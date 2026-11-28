@@ -15146,6 +15146,4051 @@
     "k": "é",
     "中": "00p"
    }
+  },
+  {
+   "fn": "mayHoldSecrets",
+   "args": [
+    "/p/.aws/x/.env//"
+   ],
+   "want": true
+  },
+  {
+   "fn": "previewWindow",
+   "args": [
+    5
+   ],
+   "want": [
+    1,
+    14
+   ]
+  },
+  {
+   "fn": "linesScript",
+   "args": [
+    "\"Z",
+    12,
+    91
+   ],
+   "want": "sed -n '12,91p;91q' < '\"Z' | head -c 65536"
+  },
+  {
+   "fn": "previewLines",
+   "args": [
+    ""
+   ],
+   "want": [
+    ""
+   ]
+  },
+  {
+   "fn": "previewEntries",
+   "args": [
+    [
+     [
+      "a b",
+      false
+     ],
+     [
+      "Café notes",
+      true
+     ],
+     [
+      ".config",
+      true
+     ],
+     [
+      "macbook-battery-rule",
+      true
+     ],
+     [
+      "Documents",
+      true
+     ]
+    ],
+    2
+   ],
+   "want": {
+    "more": 3,
+    "shown": [
+     {
+      "isDirectory": true,
+      "name": "Café notes"
+     },
+     {
+      "isDirectory": true,
+      "name": "Documents"
+     }
+    ]
+   }
+  },
+  {
+   "fn": "modeScript",
+   "args": [
+    "automatic"
+   ],
+   "want": "window.__zmPreviewMode = \"automatic\"; window.__zmDropHover && window.__zmDropHover();"
+  },
+  {
+   "fn": "sshCommand",
+   "args": [
+    "x y"
+   ],
+   "want": "ssh -o BatchMode=yes 'x y'"
+  },
+  {
+   "fn": "fillSetupPrompt",
+   "args": [
+    "none",
+    "a$&b",
+    "server",
+    "Linux x86_64",
+    "/usr/bin/zsh"
+   ],
+   "want": "none"
+  },
+  {
+   "fn": "mayHoldSecrets",
+   "args": [
+    "/U/.SSH/Credentials.json//"
+   ],
+   "want": true
+  },
+  {
+   "fn": "previewWindow",
+   "args": [
+    6
+   ],
+   "want": [
+    2,
+    15
+   ]
+  },
+  {
+   "fn": "linesScript",
+   "args": [
+    "~code/code\t[",
+    29,
+    82
+   ],
+   "want": "sed -n '29,82p;82q' < '~code/code\t[' | head -c 65536"
+  },
+  {
+   "fn": "previewLines",
+   "args": [
+    "$#\n0[\r\nZ/s\r\n[xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx\r\né#\t\r\n._\u0007\r\naé %xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx\r\n `\t\r\n\r\n é;中\r\n:\u001b[?25l\r\n`%]so`xxxxxxxxxxxx\r\n9\tp\"[xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx\r\n\u0007\r\n-#~# '\u001b[31m\r\nxxxxxxxxxxxxxxxxx\r\né [\"\u001b[31m\r\n?\"]\t\r\n0 p"
+   ],
+   "want": [
+    "$#",
+    "0[Z/s[xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxé#    ._aé %xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx…"
+   ]
+  },
+  {
+   "fn": "previewEntries",
+   "args": [
+    [
+     [
+      "v9",
+      true
+     ],
+     [
+      "ZM-x",
+      true
+     ],
+     [
+      "v9",
+      true
+     ],
+     [
+      "V2",
+      true
+     ]
+    ],
+    6
+   ],
+   "want": {
+    "more": 0,
+    "shown": [
+     {
+      "isDirectory": true,
+      "name": "V2"
+     },
+     {
+      "isDirectory": true,
+      "name": "v9"
+     },
+     {
+      "isDirectory": true,
+      "name": "v9"
+     },
+     {
+      "isDirectory": true,
+      "name": "ZM-x"
+     }
+    ]
+   }
+  },
+  {
+   "fn": "modeScript",
+   "args": [
+    "off"
+   ],
+   "want": "window.__zmPreviewMode = \"off\"; window.__zmDropHover && window.__zmDropHover();"
+  },
+  {
+   "fn": "sshCommand",
+   "args": [
+    "中文"
+   ],
+   "want": "ssh -o BatchMode=yes 中文"
+  },
+  {
+   "fn": "fillSetupPrompt",
+   "args": [
+    null,
+    "server",
+    null,
+    "Linux x86_64",
+    ""
+   ],
+   "want": "My Mac app Tessera shows terminals on my hosts through zellij's web client. Please set up the shell on server (Linux x86_64) to match my standard setup below. I'm here to answer questions.\n\nHow to work\n- server is this Mac, where you run: its files are both the reference and what you set up. Bring them to the standard below; where this Mac already does something its own way to the same effect, leave it.\n\nGround rules\n- My zsh files on server (`~/.zshrc`, `~/.zshenv`, `~/.zprofile`, `~/.p10k.zsh`) are yours to change without asking me: rewrite, reorder, or delete whatever conflicts with the standard or no longer does anything. Carry over what is clearly this host's own (module, conda or spack setup, PATH entries for tools installed there, work settings).\n- Before changing a file, copy it next to itself as `<file>.before-zm-setup-<date>-<time>` (for example `~/.zshrc.before-zm-setup-20261126-1530`). That backup is all I need.\n- Ask me before anything that needs sudo or a password (package installs, `chsh`). Those are mine to run: give me the exact command, and I'll type it in server's terminal in Tessera.\n- Never copy, print or create secrets, tokens or proxy settings. Don't open the files on this Mac that hold them (such as `~/.secrets`), and don't copy my `~/.zshrc` as a whole: it has Mac-only parts and loads secrets. Write the items below instead.\n- Leave `~/.config/zellij-manager/config.kdl` and `~/.config/zellij` on server alone: Tessera rewrites its zellij config on every connect.\n\nThe standard\n1. zsh. server has no zsh yet: it comes from the system's package manager, which needs sudo, so ask me first. Tessera already starts zsh in its sessions. If my login shell there isn't zsh, give me the `chsh -s` command to run.\n2. Oh My Zsh in `~/.oh-my-zsh`: a clone of https://github.com/ohmyzsh/ohmyzsh (`git clone --depth=1`). Don't use its installer: it changes the login shell and replaces ~/.zshrc.\n3. Theme and plugins in ~/.zshrc:\n   `ZSH_THEME=\"powerlevel10k/powerlevel10k\"`\n   `plugins=(fzf-tab git zsh-autosuggestions zsh-syntax-highlighting z sudo extract web-search docker docker-compose)`\n   The ones Oh My Zsh doesn't ship are clones (`git clone --depth=1`) in `~/.oh-my-zsh/custom`:\n   - themes/powerlevel10k: https://github.com/romkatv/powerlevel10k\n   - plugins/fzf-tab: https://github.com/Aloxaf/fzf-tab\n   - plugins/zsh-autosuggestions: https://github.com/zsh-users/zsh-autosuggestions\n   - plugins/zsh-syntax-highlighting: https://github.com/zsh-users/zsh-syntax-highlighting\n4. Atuin for shell history (https://github.com/atuinsh/atuin): from the package manager if it has a recent one, else the release build for Linux x86_64 in `~/.local/bin` (on Linux, a musl build if there is one: it runs on old systems too). Don't use its install script: it edits shell files itself.\n   - ~/.zshrc starts it after Oh My Zsh: `eval \"$(atuin init zsh --disable-up-arrow)\"`. Ctrl-R opens Atuin; the Up arrow keeps stepping through history.\n   - Import the existing history once: `atuin import auto`.\n   - Keep it on the host: don't register, log in or turn on sync.\n   fzf stays only because fzf-tab runs on it: a recent one from the package manager, or the release build for Linux x86_64 from https://github.com/junegunn/fzf/releases in `~/.local/bin`. Don't load fzf's own key bindings or completion (`~/.fzf.zsh`, `fzf --zsh`): Ctrl-R belongs to Atuin.\n5. Powerlevel10k with my prompt. `~/.p10k.zsh` is my prompt; keep it.\n   ~/.zshrc starts with p10k's instant-prompt block (before anything that prints):\n   ```\n   if [[ -r \"${XDG_CACHE_HOME:-$HOME/.cache}/p10k-instant-prompt-${(%):-%n}.zsh\" ]]; then\n     source \"${XDG_CACHE_HOME:-$HOME/.cache}/p10k-instant-prompt-${(%):-%n}.zsh\"\n   fi\n   ```\n   and sources the config after Oh My Zsh: `[[ ! -f ~/.p10k.zsh ]] || source ~/.p10k.zsh`.\n   Keep `newline` as the first item of `POWERLEVEL9K_RIGHT_PROMPT_ELEMENTS`, so the right-hand items sit on the second prompt line: items on the first line leave a broken copy of the prompt when a window gets narrower. The icons come from the font on my Mac; nothing to install for them.\n6. The rest of ~/.zshrc:\n   - `export PATH=\"$HOME/.local/bin:$PATH\"` (zellij, Atuin, fzf, Claude Code, Codex and Antigravity go there)\n   - `export EDITOR=nvim`, with neovim installed: from the package manager if it's recent, else the release build for Linux x86_64 from https://github.com/neovim/neovim/releases unpacked under `~/.local`\n   - aliases: `ll='ls -alF'`, `la='ls -A'`, `py='python3'`, `sz=\"source ~/.zshrc && echo 'Zsh config reloaded!'\"`\n   - `ZSH_THEME_TERM_TITLE_IDLE=\"%1~\"` somewhere after Oh My Zsh is sourced (Oh My Zsh sets it while loading). zellij shows the shell's title as the tab's name, and this makes it just the folder's name instead of `user@host:/full/path`.\n7. A UTF-8 locale: `locale` should show UTF-8 (for example `LANG=en_US.UTF-8` or `C.UTF-8`). If none is installed, tell me what to run.\n8. zellij started by hand should use the same config as Tessera: `export ZELLIJ_CONFIG_FILE=\"$HOME/.config/zellij-manager/config.kdl\"` in `~/.zshenv`.\n\nWhen you're done\n- Check on server that `zsh -ic exit` prints no errors, that `zsh -ic 'echo $ZSH_THEME; print -l $plugins'` shows the theme and plugins above, and that `zsh -ic 'bindkey \"^R\"'` names Atuin.\n- Tell me what you changed, where the backups are, and what's left for me to do. I'll open a new tab in Tessera to see the new prompt."
+  },
+  {
+   "fn": "mayHoldSecrets",
+   "args": [
+    "/p/.aws/x/Credentials.json/"
+   ],
+   "want": true
+  },
+  {
+   "fn": "previewWindow",
+   "args": [
+    null
+   ],
+   "want": [
+    1,
+    14
+   ]
+  },
+  {
+   "fn": "linesScript",
+   "args": [
+    " .0",
+    49,
+    87
+   ],
+   "want": "sed -n '49,87p;87q' < ' .0' | head -c 65536"
+  },
+  {
+   "fn": "previewLines",
+   "args": [
+    "=中~\u0007\n`Zxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx\n\r\n\u0007\n\r\ns%xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx\n中--|∕\u001b[?25l\n \u001b[?25l\nc"
+   ],
+   "want": [
+    "=中~",
+    "`Zxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+    "",
+    "s%xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+    "中--|∕",
+    " ",
+    "c"
+   ]
+  },
+  {
+   "fn": "previewEntries",
+   "args": [
+    [
+     [
+      "中文",
+      true
+     ],
+     [
+      "Downloads",
+      true
+     ],
+     [
+      "ZM-x",
+      false
+     ]
+    ],
+    6
+   ],
+   "want": {
+    "more": 0,
+    "shown": [
+     {
+      "isDirectory": true,
+      "name": "Downloads"
+     },
+     {
+      "isDirectory": true,
+      "name": "中文"
+     },
+     {
+      "isDirectory": false,
+      "name": "ZM-x"
+     }
+    ]
+   }
+  },
+  {
+   "fn": "modeScript",
+   "args": [
+    "automatic"
+   ],
+   "want": "window.__zmPreviewMode = \"automatic\"; window.__zmDropHover && window.__zmDropHover();"
+  },
+  {
+   "fn": "sshCommand",
+   "args": [
+    "me@host.lan"
+   ],
+   "want": "ssh -o BatchMode=yes me@host.lan"
+  },
+  {
+   "fn": "fillSetupPrompt",
+   "args": [
+    "{{HOST}} {{SSH}} {{CONFIG}} {{HOST}}",
+    "o'k",
+    "x y",
+    "",
+    "/usr/bin/zsh"
+   ],
+   "want": "o'k ssh -o BatchMode=yes 'x y' ~/.config/zellij-manager/config.kdl o'k"
+  },
+  {
+   "fn": "mayHoldSecrets",
+   "args": [
+    "/p/.aws/x/a.kdbx/"
+   ],
+   "want": true
+  },
+  {
+   "fn": "previewWindow",
+   "args": [
+    1000
+   ],
+   "want": [
+    996,
+    1009
+   ]
+  },
+  {
+   "fn": "linesScript",
+   "args": [
+    "  '",
+    33,
+    61
+   ],
+   "want": "sed -n '33,61p;61q' < '  '\\''' | head -c 65536"
+  },
+  {
+   "fn": "previewLines",
+   "args": [
+    "\t %\u0007\noc -$\n/·=a|\t"
+   ],
+   "want": [
+    "     %",
+    "oc -$",
+    "/·=a|    "
+   ]
+  },
+  {
+   "fn": "previewEntries",
+   "args": [
+    [
+     [
+      "v10",
+      false
+     ],
+     [
+      ".config",
+      true
+     ],
+     [
+      "zm-viewer-test",
+      true
+     ],
+     [
+      "life-ops",
+      false
+     ],
+     [
+      "code",
+      false
+     ],
+     [
+      ".cache",
+      true
+     ]
+    ],
+    2
+   ],
+   "want": {
+    "more": 4,
+    "shown": [
+     {
+      "isDirectory": true,
+      "name": "zm-viewer-test"
+     },
+     {
+      "isDirectory": false,
+      "name": "code"
+     }
+    ]
+   }
+  },
+  {
+   "fn": "modeScript",
+   "args": [
+    "off"
+   ],
+   "want": "window.__zmPreviewMode = \"off\"; window.__zmDropHover && window.__zmDropHover();"
+  },
+  {
+   "fn": "sshCommand",
+   "args": [
+    "[::1]"
+   ],
+   "want": "ssh -o BatchMode=yes [::1]"
+  },
+  {
+   "fn": "fillSetupPrompt",
+   "args": [
+    null,
+    "server",
+    "server",
+    "Linux x86_64",
+    "/usr/bin/zsh"
+   ],
+   "want": "My Mac app Tessera shows terminals on my hosts through zellij's web client. Please set up the shell on server (Linux x86_64) to match my standard setup below. I'm here to answer questions.\n\nHow to work\n- You run on my Mac; server is another machine. Run each command for it over ssh, as `ssh -o BatchMode=yes server '<command>'`, and copy files to it with `scp` or `rsync` (destination `server:`). My key logs in without a password.\n- This Mac is only the reference: read what you need here (my `~/.p10k.zsh`, how my `~/.zshrc` does things), but change nothing on it. Anything you download or clone here goes in a temporary folder you delete at the end.\n- server may have no internet (clusters often don't). Check first: `ssh -o BatchMode=yes server 'curl -fsI --connect-timeout 5 https://github.com >/dev/null 2>&1 && echo online || echo offline'`. If it's offline, do each download and `git clone` below on this Mac and copy the result over. Programs must be the builds for Linux x86_64, not this Mac's.\n\nGround rules\n- My zsh files on server (`~/.zshrc`, `~/.zshenv`, `~/.zprofile`, `~/.p10k.zsh`) are yours to change without asking me: rewrite, reorder, or delete whatever conflicts with the standard or no longer does anything. Carry over what is clearly this host's own (module, conda or spack setup, PATH entries for tools installed there, work settings).\n- Before changing a file, copy it next to itself as `<file>.before-zm-setup-<date>-<time>` (for example `~/.zshrc.before-zm-setup-20261126-1530`). That backup is all I need.\n- Ask me before anything that needs sudo or a password (package installs, `chsh`). Those are mine to run: give me the exact command, and I'll type it in server's terminal in Tessera.\n- Never copy, print or create secrets, tokens or proxy settings. Don't open the files on this Mac that hold them (such as `~/.secrets`), and don't copy my `~/.zshrc` as a whole: it has Mac-only parts and loads secrets. Write the items below instead.\n- Leave `~/.config/zellij-manager/config.kdl` and `~/.config/zellij` on server alone: Tessera rewrites its zellij config on every connect.\n\nThe standard\n1. zsh. zsh is installed on server at `/usr/bin/zsh`. Tessera already starts zsh in its sessions. If my login shell there isn't zsh, give me the `chsh -s` command to run.\n2. Oh My Zsh in `~/.oh-my-zsh`: a clone of https://github.com/ohmyzsh/ohmyzsh (`git clone --depth=1`). Don't use its installer: it changes the login shell and replaces ~/.zshrc.\n3. Theme and plugins in ~/.zshrc:\n   `ZSH_THEME=\"powerlevel10k/powerlevel10k\"`\n   `plugins=(fzf-tab git zsh-autosuggestions zsh-syntax-highlighting z sudo extract web-search docker docker-compose)`\n   The ones Oh My Zsh doesn't ship are clones (`git clone --depth=1`) in `~/.oh-my-zsh/custom`:\n   - themes/powerlevel10k: https://github.com/romkatv/powerlevel10k\n   - plugins/fzf-tab: https://github.com/Aloxaf/fzf-tab\n   - plugins/zsh-autosuggestions: https://github.com/zsh-users/zsh-autosuggestions\n   - plugins/zsh-syntax-highlighting: https://github.com/zsh-users/zsh-syntax-highlighting\n4. Atuin for shell history (https://github.com/atuinsh/atuin): from the package manager if it has a recent one, else the release build for Linux x86_64 in `~/.local/bin` (on Linux, a musl build if there is one: it runs on old systems too). Don't use its install script: it edits shell files itself.\n   - ~/.zshrc starts it after Oh My Zsh: `eval \"$(atuin init zsh --disable-up-arrow)\"`. Ctrl-R opens Atuin; the Up arrow keeps stepping through history.\n   - Import the existing history once: `atuin import auto`.\n   - Keep it on the host: don't register, log in or turn on sync.\n   fzf stays only because fzf-tab runs on it: a recent one from the package manager, or the release build for Linux x86_64 from https://github.com/junegunn/fzf/releases in `~/.local/bin`. Don't load fzf's own key bindings or completion (`~/.fzf.zsh`, `fzf --zsh`): Ctrl-R belongs to Atuin.\n5. Powerlevel10k with my prompt. Copy this Mac's `~/.p10k.zsh` to `~/.p10k.zsh` on server.\n   ~/.zshrc starts with p10k's instant-prompt block (before anything that prints):\n   ```\n   if [[ -r \"${XDG_CACHE_HOME:-$HOME/.cache}/p10k-instant-prompt-${(%):-%n}.zsh\" ]]; then\n     source \"${XDG_CACHE_HOME:-$HOME/.cache}/p10k-instant-prompt-${(%):-%n}.zsh\"\n   fi\n   ```\n   and sources the config after Oh My Zsh: `[[ ! -f ~/.p10k.zsh ]] || source ~/.p10k.zsh`.\n   Keep `newline` as the first item of `POWERLEVEL9K_RIGHT_PROMPT_ELEMENTS`, so the right-hand items sit on the second prompt line: items on the first line leave a broken copy of the prompt when a window gets narrower. The icons come from the font on my Mac; nothing to install for them.\n6. The rest of ~/.zshrc:\n   - `export PATH=\"$HOME/.local/bin:$PATH\"` (zellij, Atuin, fzf, Claude Code, Codex and Antigravity go there)\n   - `export EDITOR=nvim`, with neovim installed: from the package manager if it's recent, else the release build for Linux x86_64 from https://github.com/neovim/neovim/releases unpacked under `~/.local`\n   - aliases: `ll='ls -alF'`, `la='ls -A'`, `py='python3'`, `sz=\"source ~/.zshrc && echo 'Zsh config reloaded!'\"`\n   - `ZSH_THEME_TERM_TITLE_IDLE=\"%1~\"` somewhere after Oh My Zsh is sourced (Oh My Zsh sets it while loading). zellij shows the shell's title as the tab's name, and this makes it just the folder's name instead of `user@host:/full/path`.\n7. A UTF-8 locale: `locale` should show UTF-8 (for example `LANG=en_US.UTF-8` or `C.UTF-8`). If none is installed, tell me what to run.\n8. zellij started by hand should use the same config as Tessera: `export ZELLIJ_CONFIG_FILE=\"$HOME/.config/zellij-manager/config.kdl\"` in `~/.zshenv`.\n\nWhen you're done\n- Check on server that `zsh -ic exit` prints no errors, that `zsh -ic 'echo $ZSH_THEME; print -l $plugins'` shows the theme and plugins above, and that `zsh -ic 'bindkey \"^R\"'` names Atuin.\n- Tell me what you changed, where the backups are, and what's left for me to do. I'll open a new tab in Tessera to see the new prompt."
+  },
+  {
+   "fn": "mayHoldSecrets",
+   "args": [
+    "/U/.SSH/a.kdbx/"
+   ],
+   "want": true
+  },
+  {
+   "fn": "previewWindow",
+   "args": [
+    null
+   ],
+   "want": [
+    1,
+    14
+   ]
+  },
+  {
+   "fn": "linesScript",
+   "args": [
+    "~ZM-x/V2/./∕]😀b",
+    12,
+    100
+   ],
+   "want": "sed -n '12,100p;100q' < '~ZM-x/V2/./∕]😀b' | head -c 65536"
+  },
+  {
+   "fn": "previewLines",
+   "args": [
+    "axxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx\n\u001b[31m\n\"\n中b[$\n\" \nxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx\n_\né\u001b[31m\n\u0007\n\u0007\n/_p\n\r\n\u001b[?25l\nc|\n9xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx\no%xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx\n9\u001b[31m\n|中$0c \ncpa中\nc·o/?é\u001b[31m\n\u001b[?25l\n\u0007"
+   ],
+   "want": [
+    "axxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx…",
+    "",
+    "\"",
+    "中b[$",
+    "\" ",
+    "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+    "_",
+    "é",
+    "",
+    "",
+    "/_p",
+    "",
+    "c|",
+    "9xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"
+   ]
+  },
+  {
+   "fn": "previewEntries",
+   "args": [
+    [
+     [
+      "Café",
+      true
+     ],
+     [
+      "zm-viewer-test",
+      true
+     ],
+     [
+      "zm-viewer-test2",
+      true
+     ],
+     [
+      "life-ops",
+      true
+     ],
+     [
+      "zm-viewer-test",
+      false
+     ],
+     [
+      "中文",
+      false
+     ]
+    ],
+    2
+   ],
+   "want": {
+    "more": 4,
+    "shown": [
+     {
+      "isDirectory": true,
+      "name": "Café"
+     },
+     {
+      "isDirectory": true,
+      "name": "life-ops"
+     }
+    ]
+   }
+  },
+  {
+   "fn": "modeScript",
+   "args": [
+    "off"
+   ],
+   "want": "window.__zmPreviewMode = \"off\"; window.__zmDropHover && window.__zmDropHover();"
+  },
+  {
+   "fn": "sshCommand",
+   "args": [
+    "h-1_2:22"
+   ],
+   "want": "ssh -o BatchMode=yes h-1_2:22"
+  },
+  {
+   "fn": "fillSetupPrompt",
+   "args": [
+    "{{HOST}} {{SSH}} {{CONFIG}} {{HOST}}",
+    "a$&b",
+    null,
+    "Linux x86_64",
+    "/usr/bin/zsh"
+   ],
+   "want": "a$&b (none: a$&b is this Mac) ~/.config/zellij-manager/config.kdl a$&b"
+  },
+  {
+   "fn": "mayHoldSecrets",
+   "args": [
+    "/U/.SSH/a.kdbx/"
+   ],
+   "want": true
+  },
+  {
+   "fn": "previewWindow",
+   "args": [
+    0
+   ],
+   "want": [
+    1,
+    14
+   ]
+  },
+  {
+   "fn": "linesScript",
+   "args": [
+    "~ZM-x/v9/zm-viewer-test2sZ",
+    41,
+    100
+   ],
+   "want": "sed -n '41,100p;100q' < '~ZM-x/v9/zm-viewer-test2sZ' | head -c 65536"
+  },
+  {
+   "fn": "previewLines",
+   "args": [
+    " 0Zéc\u001b[31m\r\n#\t\r\n:\t\r\n=`/\tp\t\r\nxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx\r\n=`~\r\n中aé\u001b[?25l\r\n];s`xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx\r\n\r\n\r\n\t0`=·xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx\r\ns_bé\u001b[31m\r\n# pé'a\t\r\n|c9\u001b[?25l\r\n~0|·/[\u001b[?25l\r\n·~=·;0\u001b[31m\r\néé=s\u001b[31m\r\n/9 xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx\r\na%\n|-a\r\n[ $~·a\u001b[?25l\n"
+   ],
+   "want": [
+    " 0Zéc#    :    =`/    p    xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx…",
+    "|-a[ $~·a"
+   ]
+  },
+  {
+   "fn": "previewEntries",
+   "args": [
+    [
+     [
+      "Downloads",
+      false
+     ],
+     [
+      "v9",
+      false
+     ],
+     [
+      "life-ops",
+      false
+     ],
+     [
+      ".config",
+      true
+     ],
+     [
+      "V2",
+      false
+     ],
+     [
+      "cce_reverse",
+      false
+     ],
+     [
+      "v10",
+      true
+     ],
+     [
+      "v9",
+      true
+     ]
+    ],
+    0
+   ],
+   "want": {
+    "more": 8,
+    "shown": []
+   }
+  },
+  {
+   "fn": "modeScript",
+   "args": [
+    "option"
+   ],
+   "want": "window.__zmPreviewMode = \"option\"; window.__zmDropHover && window.__zmDropHover();"
+  },
+  {
+   "fn": "sshCommand",
+   "args": [
+    "me@host.lan"
+   ],
+   "want": "ssh -o BatchMode=yes me@host.lan"
+  },
+  {
+   "fn": "fillSetupPrompt",
+   "args": [
+    "{{HOST}} {{SSH}} {{CONFIG}} {{HOST}}",
+    "server",
+    "me@h",
+    "Linux x86_64",
+    ""
+   ],
+   "want": "server ssh -o BatchMode=yes me@h ~/.config/zellij-manager/config.kdl server"
+  },
+  {
+   "fn": "mayHoldSecrets",
+   "args": [
+    "~/notes.md/"
+   ],
+   "want": false
+  },
+  {
+   "fn": "previewWindow",
+   "args": [
+    1000
+   ],
+   "want": [
+    996,
+    1009
+   ]
+  },
+  {
+   "fn": "linesScript",
+   "args": [
+    " ·",
+    4,
+    70
+   ],
+   "want": "sed -n '4,70p;70q' < ' ·' | head -c 65536"
+  },
+  {
+   "fn": "previewLines",
+   "args": [
+    "o|#∕o\u001b[?25l\r\n[ 😀:b\u001b[31m\r\n\r\n _9[\t\r\n_xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx\r\n\t中%\r\n9xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx\r\ns∕|\u001b[?25l\r\n\u001b[31m\r\n%`9\u0007\r\n·Z]\u0007"
+   ],
+   "want": [
+    "o|#∕o[ 😀:b _9[    _xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx    中%9xxxxxxxxxxxxxxxxxxxxxxxx…"
+   ]
+  },
+  {
+   "fn": "previewEntries",
+   "args": [
+    [
+     [
+      "Downloads",
+      true
+     ]
+    ],
+    5
+   ],
+   "want": {
+    "more": 0,
+    "shown": [
+     {
+      "isDirectory": true,
+      "name": "Downloads"
+     }
+    ]
+   }
+  },
+  {
+   "fn": "modeScript",
+   "args": [
+    "automatic"
+   ],
+   "want": "window.__zmPreviewMode = \"automatic\"; window.__zmDropHover && window.__zmDropHover();"
+  },
+  {
+   "fn": "sshCommand",
+   "args": [
+    "[::1]"
+   ],
+   "want": "ssh -o BatchMode=yes [::1]"
+  },
+  {
+   "fn": "fillSetupPrompt",
+   "args": [
+    "none",
+    "a$&b",
+    "x y",
+    "",
+    ""
+   ],
+   "want": "none"
+  },
+  {
+   "fn": "mayHoldSecrets",
+   "args": [
+    "/u/server.PEM"
+   ],
+   "want": true
+  },
+  {
+   "fn": "previewWindow",
+   "args": [
+    6
+   ],
+   "want": [
+    2,
+    15
+   ]
+  },
+  {
+   "fn": "linesScript",
+   "args": [
+    "~#//Documents",
+    31,
+    90
+   ],
+   "want": "sed -n '31,90p;90q' < '~#//Documents' | head -c 65536"
+  },
+  {
+   "fn": "previewLines",
+   "args": [
+    ""
+   ],
+   "want": [
+    ""
+   ]
+  },
+  {
+   "fn": "previewEntries",
+   "args": [
+    [
+     [
+      "v9",
+      false
+     ],
+     [
+      "macbook-battery-rule",
+      false
+     ],
+     [
+      "cce_reverse",
+      true
+     ],
+     [
+      "Downloads",
+      true
+     ],
+     [
+      "macbook-battery-rule",
+      false
+     ],
+     [
+      "V2",
+      false
+     ]
+    ],
+    5
+   ],
+   "want": {
+    "more": 1,
+    "shown": [
+     {
+      "isDirectory": true,
+      "name": "cce_reverse"
+     },
+     {
+      "isDirectory": true,
+      "name": "Downloads"
+     },
+     {
+      "isDirectory": false,
+      "name": "macbook-battery-rule"
+     },
+     {
+      "isDirectory": false,
+      "name": "macbook-battery-rule"
+     },
+     {
+      "isDirectory": false,
+      "name": "V2"
+     }
+    ]
+   }
+  },
+  {
+   "fn": "modeScript",
+   "args": [
+    "option"
+   ],
+   "want": "window.__zmPreviewMode = \"option\"; window.__zmDropHover && window.__zmDropHover();"
+  },
+  {
+   "fn": "sshCommand",
+   "args": [
+    "$x"
+   ],
+   "want": "ssh -o BatchMode=yes '$x'"
+  },
+  {
+   "fn": "fillSetupPrompt",
+   "args": [
+    null,
+    "This Mac",
+    "x y",
+    "",
+    "/usr/bin/zsh"
+   ],
+   "want": "My Mac app Tessera shows terminals on my hosts through zellij's web client. Please set up the shell on This Mac (unknown system) to match my standard setup below. I'm here to answer questions.\n\nHow to work\n- You run on my Mac; This Mac is another machine. Run each command for it over ssh, as `ssh -o BatchMode=yes 'x y' '<command>'`, and copy files to it with `scp` or `rsync` (destination `'x y':`). My key logs in without a password.\n- This Mac is only the reference: read what you need here (my `~/.p10k.zsh`, how my `~/.zshrc` does things), but change nothing on it. Anything you download or clone here goes in a temporary folder you delete at the end.\n- This Mac may have no internet (clusters often don't). Check first: `ssh -o BatchMode=yes 'x y' 'curl -fsI --connect-timeout 5 https://github.com >/dev/null 2>&1 && echo online || echo offline'`. If it's offline, do each download and `git clone` below on this Mac and copy the result over. Programs must be the builds for unknown system, not this Mac's.\n\nGround rules\n- My zsh files on This Mac (`~/.zshrc`, `~/.zshenv`, `~/.zprofile`, `~/.p10k.zsh`) are yours to change without asking me: rewrite, reorder, or delete whatever conflicts with the standard or no longer does anything. Carry over what is clearly this host's own (module, conda or spack setup, PATH entries for tools installed there, work settings).\n- Before changing a file, copy it next to itself as `<file>.before-zm-setup-<date>-<time>` (for example `~/.zshrc.before-zm-setup-20261126-1530`). That backup is all I need.\n- Ask me before anything that needs sudo or a password (package installs, `chsh`). Those are mine to run: give me the exact command, and I'll type it in This Mac's terminal in Tessera.\n- Never copy, print or create secrets, tokens or proxy settings. Don't open the files on this Mac that hold them (such as `~/.secrets`), and don't copy my `~/.zshrc` as a whole: it has Mac-only parts and loads secrets. Write the items below instead.\n- Leave `~/.config/zellij-manager/config.kdl` and `~/.config/zellij` on This Mac alone: Tessera rewrites its zellij config on every connect.\n\nThe standard\n1. zsh. zsh is installed on This Mac at `/usr/bin/zsh`. Tessera already starts zsh in its sessions. If my login shell there isn't zsh, give me the `chsh -s` command to run.\n2. Oh My Zsh in `~/.oh-my-zsh`: a clone of https://github.com/ohmyzsh/ohmyzsh (`git clone --depth=1`). Don't use its installer: it changes the login shell and replaces ~/.zshrc.\n3. Theme and plugins in ~/.zshrc:\n   `ZSH_THEME=\"powerlevel10k/powerlevel10k\"`\n   `plugins=(fzf-tab git zsh-autosuggestions zsh-syntax-highlighting z sudo extract web-search docker docker-compose)`\n   The ones Oh My Zsh doesn't ship are clones (`git clone --depth=1`) in `~/.oh-my-zsh/custom`:\n   - themes/powerlevel10k: https://github.com/romkatv/powerlevel10k\n   - plugins/fzf-tab: https://github.com/Aloxaf/fzf-tab\n   - plugins/zsh-autosuggestions: https://github.com/zsh-users/zsh-autosuggestions\n   - plugins/zsh-syntax-highlighting: https://github.com/zsh-users/zsh-syntax-highlighting\n4. Atuin for shell history (https://github.com/atuinsh/atuin): from the package manager if it has a recent one, else the release build for unknown system in `~/.local/bin` (on Linux, a musl build if there is one: it runs on old systems too). Don't use its install script: it edits shell files itself.\n   - ~/.zshrc starts it after Oh My Zsh: `eval \"$(atuin init zsh --disable-up-arrow)\"`. Ctrl-R opens Atuin; the Up arrow keeps stepping through history.\n   - Import the existing history once: `atuin import auto`.\n   - Keep it on the host: don't register, log in or turn on sync.\n   fzf stays only because fzf-tab runs on it: a recent one from the package manager, or the release build for unknown system from https://github.com/junegunn/fzf/releases in `~/.local/bin`. Don't load fzf's own key bindings or completion (`~/.fzf.zsh`, `fzf --zsh`): Ctrl-R belongs to Atuin.\n5. Powerlevel10k with my prompt. Copy this Mac's `~/.p10k.zsh` to `~/.p10k.zsh` on This Mac.\n   ~/.zshrc starts with p10k's instant-prompt block (before anything that prints):\n   ```\n   if [[ -r \"${XDG_CACHE_HOME:-$HOME/.cache}/p10k-instant-prompt-${(%):-%n}.zsh\" ]]; then\n     source \"${XDG_CACHE_HOME:-$HOME/.cache}/p10k-instant-prompt-${(%):-%n}.zsh\"\n   fi\n   ```\n   and sources the config after Oh My Zsh: `[[ ! -f ~/.p10k.zsh ]] || source ~/.p10k.zsh`.\n   Keep `newline` as the first item of `POWERLEVEL9K_RIGHT_PROMPT_ELEMENTS`, so the right-hand items sit on the second prompt line: items on the first line leave a broken copy of the prompt when a window gets narrower. The icons come from the font on my Mac; nothing to install for them.\n6. The rest of ~/.zshrc:\n   - `export PATH=\"$HOME/.local/bin:$PATH\"` (zellij, Atuin, fzf, Claude Code, Codex and Antigravity go there)\n   - `export EDITOR=nvim`, with neovim installed: from the package manager if it's recent, else the release build for unknown system from https://github.com/neovim/neovim/releases unpacked under `~/.local`\n   - aliases: `ll='ls -alF'`, `la='ls -A'`, `py='python3'`, `sz=\"source ~/.zshrc && echo 'Zsh config reloaded!'\"`\n   - `ZSH_THEME_TERM_TITLE_IDLE=\"%1~\"` somewhere after Oh My Zsh is sourced (Oh My Zsh sets it while loading). zellij shows the shell's title as the tab's name, and this makes it just the folder's name instead of `user@host:/full/path`.\n7. A UTF-8 locale: `locale` should show UTF-8 (for example `LANG=en_US.UTF-8` or `C.UTF-8`). If none is installed, tell me what to run.\n8. zellij started by hand should use the same config as Tessera: `export ZELLIJ_CONFIG_FILE=\"$HOME/.config/zellij-manager/config.kdl\"` in `~/.zshenv`.\n\nWhen you're done\n- Check on This Mac that `zsh -ic exit` prints no errors, that `zsh -ic 'echo $ZSH_THEME; print -l $plugins'` shows the theme and plugins above, and that `zsh -ic 'bindkey \"^R\"'` names Atuin.\n- Tell me what you changed, where the backups are, and what's left for me to do. I'll open a new tab in Tessera to see the new prompt."
+  },
+  {
+   "fn": "mayHoldSecrets",
+   "args": [
+    "/p/.aws/x/.secret//"
+   ],
+   "want": true
+  },
+  {
+   "fn": "previewWindow",
+   "args": [
+    42
+   ],
+   "want": [
+    38,
+    51
+   ]
+  },
+  {
+   "fn": "linesScript",
+   "args": [
+    "~zm-viewer-test2c\r\n\t",
+    11,
+    51
+   ],
+   "want": "sed -n '11,51p;51q' < '~zm-viewer-test2c\r\n\t' | head -c 65536"
+  },
+  {
+   "fn": "previewLines",
+   "args": [
+    "é∕😀\r\néé\n\r\n. \to$xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx\nZ\"\u001b[31m\nxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx\n\u001b[?25l\nZ~∕/∕|\u001b[31m\n∕[[😀s中\t\ns?\u001b[31m\nZ/_\t\n\u0007\n= ∕\n\u0007\n]` éxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx\n.#b·\ts\t\n\u001b[31m\na中\r\n😀"
+   ],
+   "want": [
+    "é∕😀éé",
+    ".     o$xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+    "Z\"",
+    "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+    "",
+    "Z~∕/∕|",
+    "∕[[😀s中    ",
+    "s?",
+    "Z/_    ",
+    "",
+    "= ∕",
+    "",
+    "]` éxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+    ".#b·    s    "
+   ]
+  },
+  {
+   "fn": "previewEntries",
+   "args": [
+    [
+     [
+      "ZM-x",
+      false
+     ]
+    ],
+    5
+   ],
+   "want": {
+    "more": 0,
+    "shown": [
+     {
+      "isDirectory": false,
+      "name": "ZM-x"
+     }
+    ]
+   }
+  },
+  {
+   "fn": "modeScript",
+   "args": [
+    "off"
+   ],
+   "want": "window.__zmPreviewMode = \"off\"; window.__zmDropHover && window.__zmDropHover();"
+  },
+  {
+   "fn": "sshCommand",
+   "args": [
+    "[::1]"
+   ],
+   "want": "ssh -o BatchMode=yes [::1]"
+  },
+  {
+   "fn": "fillSetupPrompt",
+   "args": [
+    "none",
+    "This Mac",
+    "x y",
+    "Linux x86_64",
+    "/usr/bin/zsh"
+   ],
+   "want": "none"
+  },
+  {
+   "fn": "mayHoldSecrets",
+   "args": [
+    "/U/.SSH/keys.ts"
+   ],
+   "want": true
+  },
+  {
+   "fn": "previewWindow",
+   "args": [
+    1
+   ],
+   "want": [
+    1,
+    14
+   ]
+  },
+  {
+   "fn": "linesScript",
+   "args": [
+    " Zs",
+    10,
+    64
+   ],
+   "want": "sed -n '10,64p;64q' < ' Zs' | head -c 65536"
+  },
+  {
+   "fn": "previewLines",
+   "args": [
+    "'cZxxxxxxxxxxxxxxxxxxxxxxxxx\nb0%\u0007\ns-\n-]Z\n\n\t\n"
+   ],
+   "want": [
+    "'cZxxxxxxxxxxxxxxxxxxxxxxxxx",
+    "b0%",
+    "s-",
+    "-]Z",
+    "",
+    "    "
+   ]
+  },
+  {
+   "fn": "previewEntries",
+   "args": [
+    [
+     [
+      ".config",
+      false
+     ],
+     [
+      ".cache",
+      true
+     ]
+    ],
+    2
+   ],
+   "want": {
+    "more": 0,
+    "shown": [
+     {
+      "isDirectory": true,
+      "name": ".cache"
+     },
+     {
+      "isDirectory": false,
+      "name": ".config"
+     }
+    ]
+   }
+  },
+  {
+   "fn": "modeScript",
+   "args": [
+    "automatic"
+   ],
+   "want": "window.__zmPreviewMode = \"automatic\"; window.__zmDropHover && window.__zmDropHover();"
+  },
+  {
+   "fn": "sshCommand",
+   "args": [
+    "server"
+   ],
+   "want": "ssh -o BatchMode=yes server"
+  },
+  {
+   "fn": "fillSetupPrompt",
+   "args": [
+    "{{HOST}} {{SSH}} {{CONFIG}} {{HOST}}",
+    "This Mac",
+    "me@h",
+    "Linux x86_64",
+    ""
+   ],
+   "want": "This Mac ssh -o BatchMode=yes me@h ~/.config/zellij-manager/config.kdl This Mac"
+  },
+  {
+   "fn": "mayHoldSecrets",
+   "args": [
+    "/u/Credentials.json"
+   ],
+   "want": true
+  },
+  {
+   "fn": "previewWindow",
+   "args": [
+    6
+   ],
+   "want": [
+    2,
+    15
+   ]
+  },
+  {
+   "fn": "linesScript",
+   "args": [
+    "~中文",
+    39,
+    82
+   ],
+   "want": "sed -n '39,82p;82q' < '~中文' | head -c 65536"
+  },
+  {
+   "fn": "previewLines",
+   "args": [
+    "`\n;p`a?.xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx\n"
+   ],
+   "want": [
+    "`",
+    ";p`a?.xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx…"
+   ]
+  },
+  {
+   "fn": "previewEntries",
+   "args": [
+    [
+     [
+      "中文",
+      true
+     ],
+     [
+      "a b",
+      false
+     ],
+     [
+      "v9",
+      false
+     ],
+     [
+      "v9",
+      true
+     ],
+     [
+      "Café",
+      false
+     ],
+     [
+      ".cache",
+      false
+     ]
+    ],
+    6
+   ],
+   "want": {
+    "more": 0,
+    "shown": [
+     {
+      "isDirectory": true,
+      "name": "v9"
+     },
+     {
+      "isDirectory": true,
+      "name": "中文"
+     },
+     {
+      "isDirectory": false,
+      "name": "a b"
+     },
+     {
+      "isDirectory": false,
+      "name": "Café"
+     },
+     {
+      "isDirectory": false,
+      "name": "v9"
+     },
+     {
+      "isDirectory": false,
+      "name": ".cache"
+     }
+    ]
+   }
+  },
+  {
+   "fn": "modeScript",
+   "args": [
+    "automatic"
+   ],
+   "want": "window.__zmPreviewMode = \"automatic\"; window.__zmDropHover && window.__zmDropHover();"
+  },
+  {
+   "fn": "sshCommand",
+   "args": [
+    "server"
+   ],
+   "want": "ssh -o BatchMode=yes server"
+  },
+  {
+   "fn": "fillSetupPrompt",
+   "args": [
+    "{{HOST}} {{SSH}} {{CONFIG}} {{HOST}}",
+    "o'k",
+    "x y",
+    "Linux x86_64",
+    "/usr/bin/zsh"
+   ],
+   "want": "o'k ssh -o BatchMode=yes 'x y' ~/.config/zellij-manager/config.kdl o'k"
+  },
+  {
+   "fn": "mayHoldSecrets",
+   "args": [
+    "/u/keys.ts"
+   ],
+   "want": false
+  },
+  {
+   "fn": "previewWindow",
+   "args": [
+    5
+   ],
+   "want": [
+    1,
+    14
+   ]
+  },
+  {
+   "fn": "linesScript",
+   "args": [
+    "cv/.././a b",
+    20,
+    53
+   ],
+   "want": "sed -n '20,53p;53q' < 'cv/.././a b' | head -c 65536"
+  },
+  {
+   "fn": "previewLines",
+   "args": [
+    "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx\r\n\"b;\n\"\t\r\n/% .\u0007\r\n∕xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx\r\n#$/中\u001b[31m\r\né😀/\u001b[?25l\r\n|\u0007\r\n∕$\t:\r\né#|\t\r\n\r\nxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx\r\n\u001b[31m\r\n#[Z\u001b[31m\r\n∕Zo:=\n\u001b[?25l\r\n'-Zp~xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx\r\npéxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"
+   ],
+   "want": [
+    "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx\"b;",
+    "\"    /% .∕xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx#$/中é😀/|∕$    :é#|    xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx#[…",
+    "'-Zp~xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxpéxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx…"
+   ]
+  },
+  {
+   "fn": "previewEntries",
+   "args": [
+    [
+     [
+      "Documents",
+      false
+     ],
+     [
+      "zm-viewer-test2",
+      true
+     ]
+    ],
+    6
+   ],
+   "want": {
+    "more": 0,
+    "shown": [
+     {
+      "isDirectory": true,
+      "name": "zm-viewer-test2"
+     },
+     {
+      "isDirectory": false,
+      "name": "Documents"
+     }
+    ]
+   }
+  },
+  {
+   "fn": "modeScript",
+   "args": [
+    "option"
+   ],
+   "want": "window.__zmPreviewMode = \"option\"; window.__zmDropHover && window.__zmDropHover();"
+  },
+  {
+   "fn": "sshCommand",
+   "args": [
+    "中文"
+   ],
+   "want": "ssh -o BatchMode=yes 中文"
+  },
+  {
+   "fn": "fillSetupPrompt",
+   "args": [
+    null,
+    "This Mac",
+    "me@h",
+    "Linux x86_64",
+    "/usr/bin/zsh"
+   ],
+   "want": "My Mac app Tessera shows terminals on my hosts through zellij's web client. Please set up the shell on This Mac (Linux x86_64) to match my standard setup below. I'm here to answer questions.\n\nHow to work\n- You run on my Mac; This Mac is another machine. Run each command for it over ssh, as `ssh -o BatchMode=yes me@h '<command>'`, and copy files to it with `scp` or `rsync` (destination `me@h:`). My key logs in without a password.\n- This Mac is only the reference: read what you need here (my `~/.p10k.zsh`, how my `~/.zshrc` does things), but change nothing on it. Anything you download or clone here goes in a temporary folder you delete at the end.\n- This Mac may have no internet (clusters often don't). Check first: `ssh -o BatchMode=yes me@h 'curl -fsI --connect-timeout 5 https://github.com >/dev/null 2>&1 && echo online || echo offline'`. If it's offline, do each download and `git clone` below on this Mac and copy the result over. Programs must be the builds for Linux x86_64, not this Mac's.\n\nGround rules\n- My zsh files on This Mac (`~/.zshrc`, `~/.zshenv`, `~/.zprofile`, `~/.p10k.zsh`) are yours to change without asking me: rewrite, reorder, or delete whatever conflicts with the standard or no longer does anything. Carry over what is clearly this host's own (module, conda or spack setup, PATH entries for tools installed there, work settings).\n- Before changing a file, copy it next to itself as `<file>.before-zm-setup-<date>-<time>` (for example `~/.zshrc.before-zm-setup-20261126-1530`). That backup is all I need.\n- Ask me before anything that needs sudo or a password (package installs, `chsh`). Those are mine to run: give me the exact command, and I'll type it in This Mac's terminal in Tessera.\n- Never copy, print or create secrets, tokens or proxy settings. Don't open the files on this Mac that hold them (such as `~/.secrets`), and don't copy my `~/.zshrc` as a whole: it has Mac-only parts and loads secrets. Write the items below instead.\n- Leave `~/.config/zellij-manager/config.kdl` and `~/.config/zellij` on This Mac alone: Tessera rewrites its zellij config on every connect.\n\nThe standard\n1. zsh. zsh is installed on This Mac at `/usr/bin/zsh`. Tessera already starts zsh in its sessions. If my login shell there isn't zsh, give me the `chsh -s` command to run.\n2. Oh My Zsh in `~/.oh-my-zsh`: a clone of https://github.com/ohmyzsh/ohmyzsh (`git clone --depth=1`). Don't use its installer: it changes the login shell and replaces ~/.zshrc.\n3. Theme and plugins in ~/.zshrc:\n   `ZSH_THEME=\"powerlevel10k/powerlevel10k\"`\n   `plugins=(fzf-tab git zsh-autosuggestions zsh-syntax-highlighting z sudo extract web-search docker docker-compose)`\n   The ones Oh My Zsh doesn't ship are clones (`git clone --depth=1`) in `~/.oh-my-zsh/custom`:\n   - themes/powerlevel10k: https://github.com/romkatv/powerlevel10k\n   - plugins/fzf-tab: https://github.com/Aloxaf/fzf-tab\n   - plugins/zsh-autosuggestions: https://github.com/zsh-users/zsh-autosuggestions\n   - plugins/zsh-syntax-highlighting: https://github.com/zsh-users/zsh-syntax-highlighting\n4. Atuin for shell history (https://github.com/atuinsh/atuin): from the package manager if it has a recent one, else the release build for Linux x86_64 in `~/.local/bin` (on Linux, a musl build if there is one: it runs on old systems too). Don't use its install script: it edits shell files itself.\n   - ~/.zshrc starts it after Oh My Zsh: `eval \"$(atuin init zsh --disable-up-arrow)\"`. Ctrl-R opens Atuin; the Up arrow keeps stepping through history.\n   - Import the existing history once: `atuin import auto`.\n   - Keep it on the host: don't register, log in or turn on sync.\n   fzf stays only because fzf-tab runs on it: a recent one from the package manager, or the release build for Linux x86_64 from https://github.com/junegunn/fzf/releases in `~/.local/bin`. Don't load fzf's own key bindings or completion (`~/.fzf.zsh`, `fzf --zsh`): Ctrl-R belongs to Atuin.\n5. Powerlevel10k with my prompt. Copy this Mac's `~/.p10k.zsh` to `~/.p10k.zsh` on This Mac.\n   ~/.zshrc starts with p10k's instant-prompt block (before anything that prints):\n   ```\n   if [[ -r \"${XDG_CACHE_HOME:-$HOME/.cache}/p10k-instant-prompt-${(%):-%n}.zsh\" ]]; then\n     source \"${XDG_CACHE_HOME:-$HOME/.cache}/p10k-instant-prompt-${(%):-%n}.zsh\"\n   fi\n   ```\n   and sources the config after Oh My Zsh: `[[ ! -f ~/.p10k.zsh ]] || source ~/.p10k.zsh`.\n   Keep `newline` as the first item of `POWERLEVEL9K_RIGHT_PROMPT_ELEMENTS`, so the right-hand items sit on the second prompt line: items on the first line leave a broken copy of the prompt when a window gets narrower. The icons come from the font on my Mac; nothing to install for them.\n6. The rest of ~/.zshrc:\n   - `export PATH=\"$HOME/.local/bin:$PATH\"` (zellij, Atuin, fzf, Claude Code, Codex and Antigravity go there)\n   - `export EDITOR=nvim`, with neovim installed: from the package manager if it's recent, else the release build for Linux x86_64 from https://github.com/neovim/neovim/releases unpacked under `~/.local`\n   - aliases: `ll='ls -alF'`, `la='ls -A'`, `py='python3'`, `sz=\"source ~/.zshrc && echo 'Zsh config reloaded!'\"`\n   - `ZSH_THEME_TERM_TITLE_IDLE=\"%1~\"` somewhere after Oh My Zsh is sourced (Oh My Zsh sets it while loading). zellij shows the shell's title as the tab's name, and this makes it just the folder's name instead of `user@host:/full/path`.\n7. A UTF-8 locale: `locale` should show UTF-8 (for example `LANG=en_US.UTF-8` or `C.UTF-8`). If none is installed, tell me what to run.\n8. zellij started by hand should use the same config as Tessera: `export ZELLIJ_CONFIG_FILE=\"$HOME/.config/zellij-manager/config.kdl\"` in `~/.zshenv`.\n\nWhen you're done\n- Check on This Mac that `zsh -ic exit` prints no errors, that `zsh -ic 'echo $ZSH_THEME; print -l $plugins'` shows the theme and plugins above, and that `zsh -ic 'bindkey \"^R\"'` names Atuin.\n- Tell me what you changed, where the backups are, and what's left for me to do. I'll open a new tab in Tessera to see the new prompt."
+  },
+  {
+   "fn": "mayHoldSecrets",
+   "args": [
+    "/U/.SSH/.env.local"
+   ],
+   "want": true
+  },
+  {
+   "fn": "previewWindow",
+   "args": [
+    0
+   ],
+   "want": [
+    1,
+    14
+   ]
+  },
+  {
+   "fn": "linesScript",
+   "args": [
+    " life-ops c?",
+    23,
+    62
+   ],
+   "want": "sed -n '23,62p;62q' < ' life-ops c?' | head -c 65536"
+  },
+  {
+   "fn": "previewLines",
+   "args": [
+    "=∕\u0007\n/'\n\"_\u001b[?25l\n/p]s∕\t\n`%c\u0007\n"
+   ],
+   "want": [
+    "=∕",
+    "/'",
+    "\"_",
+    "/p]s∕    ",
+    "`%c"
+   ]
+  },
+  {
+   "fn": "previewEntries",
+   "args": [
+    [
+     [
+      "Documents",
+      false
+     ],
+     [
+      "cce_reverse",
+      false
+     ],
+     [
+      "code",
+      true
+     ],
+     [
+      ".cache",
+      false
+     ],
+     [
+      "zm-viewer-test2",
+      false
+     ],
+     [
+      "v9",
+      false
+     ],
+     [
+      ".cache",
+      false
+     ]
+    ],
+    2
+   ],
+   "want": {
+    "more": 5,
+    "shown": [
+     {
+      "isDirectory": true,
+      "name": "code"
+     },
+     {
+      "isDirectory": false,
+      "name": "cce_reverse"
+     }
+    ]
+   }
+  },
+  {
+   "fn": "modeScript",
+   "args": [
+    "automatic"
+   ],
+   "want": "window.__zmPreviewMode = \"automatic\"; window.__zmDropHover && window.__zmDropHover();"
+  },
+  {
+   "fn": "sshCommand",
+   "args": [
+    "server"
+   ],
+   "want": "ssh -o BatchMode=yes server"
+  },
+  {
+   "fn": "fillSetupPrompt",
+   "args": [
+    "{{HOST}} {{SSH}} {{CONFIG}} {{HOST}}",
+    "This Mac",
+    "x y",
+    "",
+    ""
+   ],
+   "want": "This Mac ssh -o BatchMode=yes 'x y' ~/.config/zellij-manager/config.kdl This Mac"
+  },
+  {
+   "fn": "mayHoldSecrets",
+   "args": [
+    "~/server.PEM/"
+   ],
+   "want": true
+  },
+  {
+   "fn": "previewWindow",
+   "args": [
+    1000
+   ],
+   "want": [
+    996,
+    1009
+   ]
+  },
+  {
+   "fn": "linesScript",
+   "args": [
+    "~.cache/V2/zm-viewer-test2pa",
+    50,
+    90
+   ],
+   "want": "sed -n '50,90p;90q' < '~.cache/V2/zm-viewer-test2pa' | head -c 65536"
+  },
+  {
+   "fn": "previewLines",
+   "args": [
+    "]/ 😀xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx\n sé\u001b[?25l\n $$ \u001b[?25l\n$c\n  b\u0007\n\néc[~\n中~😀∕ \u0007\n"
+   ],
+   "want": [
+    "]/ 😀xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+    " sé",
+    " $$ ",
+    "$c",
+    "  b",
+    "",
+    "éc[~",
+    "中~😀∕ "
+   ]
+  },
+  {
+   "fn": "previewEntries",
+   "args": [
+    [],
+    3
+   ],
+   "want": {
+    "more": 0,
+    "shown": []
+   }
+  },
+  {
+   "fn": "modeScript",
+   "args": [
+    "option"
+   ],
+   "want": "window.__zmPreviewMode = \"option\"; window.__zmDropHover && window.__zmDropHover();"
+  },
+  {
+   "fn": "sshCommand",
+   "args": [
+    "[::1]"
+   ],
+   "want": "ssh -o BatchMode=yes [::1]"
+  },
+  {
+   "fn": "fillSetupPrompt",
+   "args": [
+    "{{HOST}} {{SSH}} {{CONFIG}} {{HOST}}",
+    "a$&b",
+    "me@h",
+    "",
+    ""
+   ],
+   "want": "a$&b ssh -o BatchMode=yes me@h ~/.config/zellij-manager/config.kdl a$&b"
+  },
+  {
+   "fn": "mayHoldSecrets",
+   "args": [
+    "~/.netrc"
+   ],
+   "want": true
+  },
+  {
+   "fn": "previewWindow",
+   "args": [
+    0
+   ],
+   "want": [
+    1,
+    14
+   ]
+  },
+  {
+   "fn": "linesScript",
+   "args": [
+    "/中文/.config/:é' é😀",
+    21,
+    87
+   ],
+   "want": "sed -n '21,87p;87q' < '/中文/.config/:é'\\'' é😀' | head -c 65536"
+  },
+  {
+   "fn": "previewLines",
+   "args": [
+    "=\t~b9.\u001b[31m\r\n-中\u001b[31m\r\n\u001b[?25l\r\n %Z\u001b[?25l\r\n∕=s\r\n:#- 0\u001b[31m\r\n/-.\u001b[?25l\r\n b9bb\u001b[?25l\r\n=0\"'\u0007\r\né\u001b[?25l\r\n😀#s/xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx\r\n'\u001b[?25l\r\n$\"\t\r\n-=xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx\r\n\"~|\t\r\n#\r\n;b \n·axxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx\r\n\t\r\n\u001b[?25l\r\n xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"
+   ],
+   "want": [
+    "=    ~b9.-中 %Z∕=s:#- 0/-. b9bb=0\"'é😀#s/xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx…",
+    "·axxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx     xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx…"
+   ]
+  },
+  {
+   "fn": "previewEntries",
+   "args": [
+    [
+     [
+      "V2",
+      false
+     ],
+     [
+      "cv",
+      false
+     ],
+     [
+      "cv",
+      true
+     ],
+     [
+      "V2",
+      true
+     ],
+     [
+      "cce_reverse",
+      false
+     ],
+     [
+      "life-ops",
+      false
+     ],
+     [
+      "zm-viewer-test",
+      true
+     ]
+    ],
+    0
+   ],
+   "want": {
+    "more": 7,
+    "shown": []
+   }
+  },
+  {
+   "fn": "modeScript",
+   "args": [
+    "off"
+   ],
+   "want": "window.__zmPreviewMode = \"off\"; window.__zmDropHover && window.__zmDropHover();"
+  },
+  {
+   "fn": "sshCommand",
+   "args": [
+    "[::1]"
+   ],
+   "want": "ssh -o BatchMode=yes [::1]"
+  },
+  {
+   "fn": "fillSetupPrompt",
+   "args": [
+    "{{HOST}} {{SSH}} {{CONFIG}} {{HOST}}",
+    "server",
+    null,
+    "Linux x86_64",
+    ""
+   ],
+   "want": "server (none: server is this Mac) ~/.config/zellij-manager/config.kdl server"
+  },
+  {
+   "fn": "mayHoldSecrets",
+   "args": [
+    "~/Credentials.json/"
+   ],
+   "want": true
+  },
+  {
+   "fn": "previewWindow",
+   "args": [
+    1000
+   ],
+   "want": [
+    996,
+    1009
+   ]
+  },
+  {
+   "fn": "linesScript",
+   "args": [
+    "~v10",
+    0,
+    57
+   ],
+   "want": "sed -n '0,57p;57q' < '~v10' | head -c 65536"
+  },
+  {
+   "fn": "previewLines",
+   "args": [
+    "\u001b[?25l\n~o;·/\u001b[?25l\n😀~\t\n- é:xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx\np#\t]$;\t\n~]∕[0c\u001b[31m\n中%#中\u001b[?25l\n中;Zécp\u001b[31m\n[%\t=\"\"\u0007\n?-·pxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx\n9Z\r\n \u001b[31m\n _[:∕c\u001b[?25l\n\r\n_'中\u001b[?25l\n中~\r\n\u0007\n`--Z\u001b[31m\no=._ \u001b[31m"
+   ],
+   "want": [
+    "",
+    "~o;·/",
+    "😀~    ",
+    "- é:xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+    "p#    ]$;    ",
+    "~]∕[0c",
+    "中%#中",
+    "中;Zécp",
+    "[%    =\"\"",
+    "?-·pxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+    "9Z ",
+    " _[:∕c",
+    "_'中",
+    "中~"
+   ]
+  },
+  {
+   "fn": "previewEntries",
+   "args": [
+    [
+     [
+      "macbook-battery-rule",
+      true
+     ],
+     [
+      "cv",
+      true
+     ],
+     [
+      "ZM-x",
+      false
+     ]
+    ],
+    1
+   ],
+   "want": {
+    "more": 2,
+    "shown": [
+     {
+      "isDirectory": true,
+      "name": "cv"
+     }
+    ]
+   }
+  },
+  {
+   "fn": "modeScript",
+   "args": [
+    "off"
+   ],
+   "want": "window.__zmPreviewMode = \"off\"; window.__zmDropHover && window.__zmDropHover();"
+  },
+  {
+   "fn": "sshCommand",
+   "args": [
+    "it's"
+   ],
+   "want": "ssh -o BatchMode=yes 'it'\\''s'"
+  },
+  {
+   "fn": "fillSetupPrompt",
+   "args": [
+    null,
+    "a$&b",
+    "x y",
+    "Linux x86_64",
+    ""
+   ],
+   "want": "My Mac app Tessera shows terminals on my hosts through zellij's web client. Please set up the shell on a$&b (Linux x86_64) to match my standard setup below. I'm here to answer questions.\n\nHow to work\n- You run on my Mac; a$&b is another machine. Run each command for it over ssh, as `ssh -o BatchMode=yes 'x y' '<command>'`, and copy files to it with `scp` or `rsync` (destination `'x y':`). My key logs in without a password.\n- This Mac is only the reference: read what you need here (my `~/.p10k.zsh`, how my `~/.zshrc` does things), but change nothing on it. Anything you download or clone here goes in a temporary folder you delete at the end.\n- a$&b may have no internet (clusters often don't). Check first: `ssh -o BatchMode=yes 'x y' 'curl -fsI --connect-timeout 5 https://github.com >/dev/null 2>&1 && echo online || echo offline'`. If it's offline, do each download and `git clone` below on this Mac and copy the result over. Programs must be the builds for Linux x86_64, not this Mac's.\n\nGround rules\n- My zsh files on a$&b (`~/.zshrc`, `~/.zshenv`, `~/.zprofile`, `~/.p10k.zsh`) are yours to change without asking me: rewrite, reorder, or delete whatever conflicts with the standard or no longer does anything. Carry over what is clearly this host's own (module, conda or spack setup, PATH entries for tools installed there, work settings).\n- Before changing a file, copy it next to itself as `<file>.before-zm-setup-<date>-<time>` (for example `~/.zshrc.before-zm-setup-20261126-1530`). That backup is all I need.\n- Ask me before anything that needs sudo or a password (package installs, `chsh`). Those are mine to run: give me the exact command, and I'll type it in a$&b's terminal in Tessera.\n- Never copy, print or create secrets, tokens or proxy settings. Don't open the files on this Mac that hold them (such as `~/.secrets`), and don't copy my `~/.zshrc` as a whole: it has Mac-only parts and loads secrets. Write the items below instead.\n- Leave `~/.config/zellij-manager/config.kdl` and `~/.config/zellij` on a$&b alone: Tessera rewrites its zellij config on every connect.\n\nThe standard\n1. zsh. a$&b has no zsh yet: it comes from the system's package manager, which needs sudo, so ask me first. Tessera already starts zsh in its sessions. If my login shell there isn't zsh, give me the `chsh -s` command to run.\n2. Oh My Zsh in `~/.oh-my-zsh`: a clone of https://github.com/ohmyzsh/ohmyzsh (`git clone --depth=1`). Don't use its installer: it changes the login shell and replaces ~/.zshrc.\n3. Theme and plugins in ~/.zshrc:\n   `ZSH_THEME=\"powerlevel10k/powerlevel10k\"`\n   `plugins=(fzf-tab git zsh-autosuggestions zsh-syntax-highlighting z sudo extract web-search docker docker-compose)`\n   The ones Oh My Zsh doesn't ship are clones (`git clone --depth=1`) in `~/.oh-my-zsh/custom`:\n   - themes/powerlevel10k: https://github.com/romkatv/powerlevel10k\n   - plugins/fzf-tab: https://github.com/Aloxaf/fzf-tab\n   - plugins/zsh-autosuggestions: https://github.com/zsh-users/zsh-autosuggestions\n   - plugins/zsh-syntax-highlighting: https://github.com/zsh-users/zsh-syntax-highlighting\n4. Atuin for shell history (https://github.com/atuinsh/atuin): from the package manager if it has a recent one, else the release build for Linux x86_64 in `~/.local/bin` (on Linux, a musl build if there is one: it runs on old systems too). Don't use its install script: it edits shell files itself.\n   - ~/.zshrc starts it after Oh My Zsh: `eval \"$(atuin init zsh --disable-up-arrow)\"`. Ctrl-R opens Atuin; the Up arrow keeps stepping through history.\n   - Import the existing history once: `atuin import auto`.\n   - Keep it on the host: don't register, log in or turn on sync.\n   fzf stays only because fzf-tab runs on it: a recent one from the package manager, or the release build for Linux x86_64 from https://github.com/junegunn/fzf/releases in `~/.local/bin`. Don't load fzf's own key bindings or completion (`~/.fzf.zsh`, `fzf --zsh`): Ctrl-R belongs to Atuin.\n5. Powerlevel10k with my prompt. Copy this Mac's `~/.p10k.zsh` to `~/.p10k.zsh` on a$&b.\n   ~/.zshrc starts with p10k's instant-prompt block (before anything that prints):\n   ```\n   if [[ -r \"${XDG_CACHE_HOME:-$HOME/.cache}/p10k-instant-prompt-${(%):-%n}.zsh\" ]]; then\n     source \"${XDG_CACHE_HOME:-$HOME/.cache}/p10k-instant-prompt-${(%):-%n}.zsh\"\n   fi\n   ```\n   and sources the config after Oh My Zsh: `[[ ! -f ~/.p10k.zsh ]] || source ~/.p10k.zsh`.\n   Keep `newline` as the first item of `POWERLEVEL9K_RIGHT_PROMPT_ELEMENTS`, so the right-hand items sit on the second prompt line: items on the first line leave a broken copy of the prompt when a window gets narrower. The icons come from the font on my Mac; nothing to install for them.\n6. The rest of ~/.zshrc:\n   - `export PATH=\"$HOME/.local/bin:$PATH\"` (zellij, Atuin, fzf, Claude Code, Codex and Antigravity go there)\n   - `export EDITOR=nvim`, with neovim installed: from the package manager if it's recent, else the release build for Linux x86_64 from https://github.com/neovim/neovim/releases unpacked under `~/.local`\n   - aliases: `ll='ls -alF'`, `la='ls -A'`, `py='python3'`, `sz=\"source ~/.zshrc && echo 'Zsh config reloaded!'\"`\n   - `ZSH_THEME_TERM_TITLE_IDLE=\"%1~\"` somewhere after Oh My Zsh is sourced (Oh My Zsh sets it while loading). zellij shows the shell's title as the tab's name, and this makes it just the folder's name instead of `user@host:/full/path`.\n7. A UTF-8 locale: `locale` should show UTF-8 (for example `LANG=en_US.UTF-8` or `C.UTF-8`). If none is installed, tell me what to run.\n8. zellij started by hand should use the same config as Tessera: `export ZELLIJ_CONFIG_FILE=\"$HOME/.config/zellij-manager/config.kdl\"` in `~/.zshenv`.\n\nWhen you're done\n- Check on a$&b that `zsh -ic exit` prints no errors, that `zsh -ic 'echo $ZSH_THEME; print -l $plugins'` shows the theme and plugins above, and that `zsh -ic 'bindkey \"^R\"'` names Atuin.\n- Tell me what you changed, where the backups are, and what's left for me to do. I'll open a new tab in Tessera to see the new prompt."
+  },
+  {
+   "fn": "mayHoldSecrets",
+   "args": [
+    "~/.env"
+   ],
+   "want": true
+  },
+  {
+   "fn": "previewWindow",
+   "args": [
+    0
+   ],
+   "want": [
+    1,
+    14
+   ]
+  },
+  {
+   "fn": "linesScript",
+   "args": [
+    "~cvp😀\"",
+    31,
+    63
+   ],
+   "want": "sed -n '31,63p;63q' < '~cvp😀\"' | head -c 65536"
+  },
+  {
+   "fn": "previewLines",
+   "args": [
+    "%a\u001b[?25l\n[ '\u0007\n=`\"Zxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx\na%9_c\u0007\n= b:?\n\u0007\nxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx\n·😀\r\n\u001b[?25l\nxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx\n|\t;\u001b[?25l\n∕\t\t\n\"p\t\t\n😀 #po\t\n/[∕\n//cb\u001b[?25l\n`a\u0007\n0é\u001b[31m\n_ép~\ta\u0007\n-\u001b[?25l\n\n😀%\u0007\n"
+   ],
+   "want": [
+    "%a",
+    "[ '",
+    "=`\"Zxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+    "a%9_c",
+    "= b:?",
+    "",
+    "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+    "·😀",
+    "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx…",
+    "|    ;",
+    "∕        ",
+    "\"p        ",
+    "😀 #po    ",
+    "/[∕"
+   ]
+  },
+  {
+   "fn": "previewEntries",
+   "args": [
+    [
+     [
+      "life-ops",
+      false
+     ],
+     [
+      "a b",
+      true
+     ],
+     [
+      "Downloads",
+      false
+     ]
+    ],
+    2
+   ],
+   "want": {
+    "more": 1,
+    "shown": [
+     {
+      "isDirectory": true,
+      "name": "a b"
+     },
+     {
+      "isDirectory": false,
+      "name": "Downloads"
+     }
+    ]
+   }
+  },
+  {
+   "fn": "modeScript",
+   "args": [
+    "option"
+   ],
+   "want": "window.__zmPreviewMode = \"option\"; window.__zmDropHover && window.__zmDropHover();"
+  },
+  {
+   "fn": "sshCommand",
+   "args": [
+    "server"
+   ],
+   "want": "ssh -o BatchMode=yes server"
+  },
+  {
+   "fn": "fillSetupPrompt",
+   "args": [
+    null,
+    "This Mac",
+    "x y",
+    "Linux x86_64",
+    "/usr/bin/zsh"
+   ],
+   "want": "My Mac app Tessera shows terminals on my hosts through zellij's web client. Please set up the shell on This Mac (Linux x86_64) to match my standard setup below. I'm here to answer questions.\n\nHow to work\n- You run on my Mac; This Mac is another machine. Run each command for it over ssh, as `ssh -o BatchMode=yes 'x y' '<command>'`, and copy files to it with `scp` or `rsync` (destination `'x y':`). My key logs in without a password.\n- This Mac is only the reference: read what you need here (my `~/.p10k.zsh`, how my `~/.zshrc` does things), but change nothing on it. Anything you download or clone here goes in a temporary folder you delete at the end.\n- This Mac may have no internet (clusters often don't). Check first: `ssh -o BatchMode=yes 'x y' 'curl -fsI --connect-timeout 5 https://github.com >/dev/null 2>&1 && echo online || echo offline'`. If it's offline, do each download and `git clone` below on this Mac and copy the result over. Programs must be the builds for Linux x86_64, not this Mac's.\n\nGround rules\n- My zsh files on This Mac (`~/.zshrc`, `~/.zshenv`, `~/.zprofile`, `~/.p10k.zsh`) are yours to change without asking me: rewrite, reorder, or delete whatever conflicts with the standard or no longer does anything. Carry over what is clearly this host's own (module, conda or spack setup, PATH entries for tools installed there, work settings).\n- Before changing a file, copy it next to itself as `<file>.before-zm-setup-<date>-<time>` (for example `~/.zshrc.before-zm-setup-20261126-1530`). That backup is all I need.\n- Ask me before anything that needs sudo or a password (package installs, `chsh`). Those are mine to run: give me the exact command, and I'll type it in This Mac's terminal in Tessera.\n- Never copy, print or create secrets, tokens or proxy settings. Don't open the files on this Mac that hold them (such as `~/.secrets`), and don't copy my `~/.zshrc` as a whole: it has Mac-only parts and loads secrets. Write the items below instead.\n- Leave `~/.config/zellij-manager/config.kdl` and `~/.config/zellij` on This Mac alone: Tessera rewrites its zellij config on every connect.\n\nThe standard\n1. zsh. zsh is installed on This Mac at `/usr/bin/zsh`. Tessera already starts zsh in its sessions. If my login shell there isn't zsh, give me the `chsh -s` command to run.\n2. Oh My Zsh in `~/.oh-my-zsh`: a clone of https://github.com/ohmyzsh/ohmyzsh (`git clone --depth=1`). Don't use its installer: it changes the login shell and replaces ~/.zshrc.\n3. Theme and plugins in ~/.zshrc:\n   `ZSH_THEME=\"powerlevel10k/powerlevel10k\"`\n   `plugins=(fzf-tab git zsh-autosuggestions zsh-syntax-highlighting z sudo extract web-search docker docker-compose)`\n   The ones Oh My Zsh doesn't ship are clones (`git clone --depth=1`) in `~/.oh-my-zsh/custom`:\n   - themes/powerlevel10k: https://github.com/romkatv/powerlevel10k\n   - plugins/fzf-tab: https://github.com/Aloxaf/fzf-tab\n   - plugins/zsh-autosuggestions: https://github.com/zsh-users/zsh-autosuggestions\n   - plugins/zsh-syntax-highlighting: https://github.com/zsh-users/zsh-syntax-highlighting\n4. Atuin for shell history (https://github.com/atuinsh/atuin): from the package manager if it has a recent one, else the release build for Linux x86_64 in `~/.local/bin` (on Linux, a musl build if there is one: it runs on old systems too). Don't use its install script: it edits shell files itself.\n   - ~/.zshrc starts it after Oh My Zsh: `eval \"$(atuin init zsh --disable-up-arrow)\"`. Ctrl-R opens Atuin; the Up arrow keeps stepping through history.\n   - Import the existing history once: `atuin import auto`.\n   - Keep it on the host: don't register, log in or turn on sync.\n   fzf stays only because fzf-tab runs on it: a recent one from the package manager, or the release build for Linux x86_64 from https://github.com/junegunn/fzf/releases in `~/.local/bin`. Don't load fzf's own key bindings or completion (`~/.fzf.zsh`, `fzf --zsh`): Ctrl-R belongs to Atuin.\n5. Powerlevel10k with my prompt. Copy this Mac's `~/.p10k.zsh` to `~/.p10k.zsh` on This Mac.\n   ~/.zshrc starts with p10k's instant-prompt block (before anything that prints):\n   ```\n   if [[ -r \"${XDG_CACHE_HOME:-$HOME/.cache}/p10k-instant-prompt-${(%):-%n}.zsh\" ]]; then\n     source \"${XDG_CACHE_HOME:-$HOME/.cache}/p10k-instant-prompt-${(%):-%n}.zsh\"\n   fi\n   ```\n   and sources the config after Oh My Zsh: `[[ ! -f ~/.p10k.zsh ]] || source ~/.p10k.zsh`.\n   Keep `newline` as the first item of `POWERLEVEL9K_RIGHT_PROMPT_ELEMENTS`, so the right-hand items sit on the second prompt line: items on the first line leave a broken copy of the prompt when a window gets narrower. The icons come from the font on my Mac; nothing to install for them.\n6. The rest of ~/.zshrc:\n   - `export PATH=\"$HOME/.local/bin:$PATH\"` (zellij, Atuin, fzf, Claude Code, Codex and Antigravity go there)\n   - `export EDITOR=nvim`, with neovim installed: from the package manager if it's recent, else the release build for Linux x86_64 from https://github.com/neovim/neovim/releases unpacked under `~/.local`\n   - aliases: `ll='ls -alF'`, `la='ls -A'`, `py='python3'`, `sz=\"source ~/.zshrc && echo 'Zsh config reloaded!'\"`\n   - `ZSH_THEME_TERM_TITLE_IDLE=\"%1~\"` somewhere after Oh My Zsh is sourced (Oh My Zsh sets it while loading). zellij shows the shell's title as the tab's name, and this makes it just the folder's name instead of `user@host:/full/path`.\n7. A UTF-8 locale: `locale` should show UTF-8 (for example `LANG=en_US.UTF-8` or `C.UTF-8`). If none is installed, tell me what to run.\n8. zellij started by hand should use the same config as Tessera: `export ZELLIJ_CONFIG_FILE=\"$HOME/.config/zellij-manager/config.kdl\"` in `~/.zshenv`.\n\nWhen you're done\n- Check on This Mac that `zsh -ic exit` prints no errors, that `zsh -ic 'echo $ZSH_THEME; print -l $plugins'` shows the theme and plugins above, and that `zsh -ic 'bindkey \"^R\"'` names Atuin.\n- Tell me what you changed, where the backups are, and what's left for me to do. I'll open a new tab in Tessera to see the new prompt."
+  },
+  {
+   "fn": "mayHoldSecrets",
+   "args": [
+    "/p/.aws/x/.zshrc/"
+   ],
+   "want": true
+  },
+  {
+   "fn": "previewWindow",
+   "args": [
+    6
+   ],
+   "want": [
+    2,
+    15
+   ]
+  },
+  {
+   "fn": "linesScript",
+   "args": [
+    "~..//Café//Café ",
+    20,
+    60
+   ],
+   "want": "sed -n '20,60p;60q' < '~..//Café//Café ' | head -c 65536"
+  },
+  {
+   "fn": "previewLines",
+   "args": [
+    "Z\u001b[?25l\r\n?Z中\u001b[?25l\r\n\t[[é`xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx\r\n9[\u001b[?25l\r\n-=%#\r\n=éa_b中\u001b[?25l\r\n ;%\u0007\r\n\tb\u001b[31m\r\n[\u001b[?25l\r\n::\u0007\r\na;;#o\u001b[31m\r\nbxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx\r\néxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx\r\n\t\r\n\"- \u0007\r\né\u001b[31m\r\n0\u0007\n"
+   ],
+   "want": [
+    "Z?Z中    [[é`xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx9[-=%#=éa_b中 ;%    b[::a;;#obxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx…"
+   ]
+  },
+  {
+   "fn": "previewEntries",
+   "args": [
+    [
+     [
+      ".cache",
+      true
+     ],
+     [
+      "ZM-x",
+      false
+     ],
+     [
+      "macbook-battery-rule",
+      false
+     ],
+     [
+      "Documents",
+      true
+     ],
+     [
+      ".cache",
+      false
+     ],
+     [
+      "code",
+      true
+     ],
+     [
+      "Café notes",
+      true
+     ],
+     [
+      "zm-viewer-test2",
+      false
+     ]
+    ],
+    2
+   ],
+   "want": {
+    "more": 6,
+    "shown": [
+     {
+      "isDirectory": true,
+      "name": "Café notes"
+     },
+     {
+      "isDirectory": true,
+      "name": "code"
+     }
+    ]
+   }
+  },
+  {
+   "fn": "modeScript",
+   "args": [
+    "option"
+   ],
+   "want": "window.__zmPreviewMode = \"option\"; window.__zmDropHover && window.__zmDropHover();"
+  },
+  {
+   "fn": "sshCommand",
+   "args": [
+    ""
+   ],
+   "want": "ssh -o BatchMode=yes "
+  },
+  {
+   "fn": "fillSetupPrompt",
+   "args": [
+    "none",
+    "server",
+    "me@h",
+    "",
+    ""
+   ],
+   "want": "none"
+  },
+  {
+   "fn": "mayHoldSecrets",
+   "args": [
+    "/U/.SSH/keys.ts//"
+   ],
+   "want": true
+  },
+  {
+   "fn": "previewWindow",
+   "args": [
+    5
+   ],
+   "want": [
+    1,
+    14
+   ]
+  },
+  {
+   "fn": "linesScript",
+   "args": [
+    "/v10/zm-viewer-test2/cce_reverse$",
+    19,
+    80
+   ],
+   "want": "sed -n '19,80p;80q' < '/v10/zm-viewer-test2/cce_reverse$' | head -c 65536"
+  },
+  {
+   "fn": "previewLines",
+   "args": [
+    ":\u0007\r\n-é~.中o\u001b[31m\r\nsé\t\r\n\u001b[?25l\r\n:\u0007\r\n\u001b[?25l\r\no\t\r\n\t\r\n`p \r\n \t\r\n9s '.\u001b[31m\r\nbc\u001b[31m\r\n\r\n\n0\u0007\r\n\r\n|'\u001b[?25l\r\n😀 b9p∕\t\r\n\nxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx\r\no·'-a$\t"
+   ],
+   "want": [
+    ":-é~.中osé    :o        `p      9s '.bc",
+    "0|'😀 b9p∕    ",
+    "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx…"
+   ]
+  },
+  {
+   "fn": "previewEntries",
+   "args": [
+    [
+     [
+      "a b",
+      false
+     ],
+     [
+      "中文",
+      true
+     ]
+    ],
+    5
+   ],
+   "want": {
+    "more": 0,
+    "shown": [
+     {
+      "isDirectory": true,
+      "name": "中文"
+     },
+     {
+      "isDirectory": false,
+      "name": "a b"
+     }
+    ]
+   }
+  },
+  {
+   "fn": "modeScript",
+   "args": [
+    "off"
+   ],
+   "want": "window.__zmPreviewMode = \"off\"; window.__zmDropHover && window.__zmDropHover();"
+  },
+  {
+   "fn": "sshCommand",
+   "args": [
+    "h-1_2:22"
+   ],
+   "want": "ssh -o BatchMode=yes h-1_2:22"
+  },
+  {
+   "fn": "fillSetupPrompt",
+   "args": [
+    "none",
+    "a$&b",
+    "me@h",
+    "Linux x86_64",
+    "/usr/bin/zsh"
+   ],
+   "want": "none"
+  },
+  {
+   "fn": "mayHoldSecrets",
+   "args": [
+    "/U/.SSH/.env.local//"
+   ],
+   "want": true
+  },
+  {
+   "fn": "previewWindow",
+   "args": [
+    42
+   ],
+   "want": [
+    38,
+    51
+   ]
+  },
+  {
+   "fn": "linesScript",
+   "args": [
+    "~.b#",
+    17,
+    58
+   ],
+   "want": "sed -n '17,58p;58q' < '~.b#' | head -c 65536"
+  },
+  {
+   "fn": "previewLines",
+   "args": [
+    "\r\n\"·`é\u001b[?25l\r\n:\u001b[31m\r\n\u001b[?25l\n"
+   ],
+   "want": [
+    "\"·`é:"
+   ]
+  },
+  {
+   "fn": "previewEntries",
+   "args": [
+    [
+     [
+      "code",
+      false
+     ],
+     [
+      "ZM-x",
+      true
+     ],
+     [
+      "code",
+      true
+     ],
+     [
+      "中文",
+      false
+     ],
+     [
+      "zm-viewer-test",
+      false
+     ]
+    ],
+    2
+   ],
+   "want": {
+    "more": 3,
+    "shown": [
+     {
+      "isDirectory": true,
+      "name": "code"
+     },
+     {
+      "isDirectory": true,
+      "name": "ZM-x"
+     }
+    ]
+   }
+  },
+  {
+   "fn": "modeScript",
+   "args": [
+    "off"
+   ],
+   "want": "window.__zmPreviewMode = \"off\"; window.__zmDropHover && window.__zmDropHover();"
+  },
+  {
+   "fn": "sshCommand",
+   "args": [
+    "中文"
+   ],
+   "want": "ssh -o BatchMode=yes 中文"
+  },
+  {
+   "fn": "fillSetupPrompt",
+   "args": [
+    "{{HOST}} {{SSH}} {{CONFIG}} {{HOST}}",
+    "o'k",
+    "me@h",
+    "Linux x86_64",
+    ""
+   ],
+   "want": "o'k ssh -o BatchMode=yes me@h ~/.config/zellij-manager/config.kdl o'k"
+  },
+  {
+   "fn": "mayHoldSecrets",
+   "args": [
+    "a.kdbx/"
+   ],
+   "want": true
+  },
+  {
+   "fn": "previewWindow",
+   "args": [
+    1
+   ],
+   "want": [
+    1,
+    14
+   ]
+  },
+  {
+   "fn": "linesScript",
+   "args": [
+    "中文//s;a∕//a b//a b",
+    5,
+    64
+   ],
+   "want": "sed -n '5,64p;64q' < '中文//s;a∕//a b//a b' | head -c 65536"
+  },
+  {
+   "fn": "previewLines",
+   "args": [
+    "中#'\n:=\t?\u001b[?25l"
+   ],
+   "want": [
+    "中#'",
+    ":=    ?"
+   ]
+  },
+  {
+   "fn": "previewEntries",
+   "args": [
+    [
+     [
+      "v9",
+      true
+     ],
+     [
+      "zm-viewer-test2",
+      true
+     ],
+     [
+      "cce_reverse",
+      false
+     ],
+     [
+      "zm-viewer-test",
+      false
+     ],
+     [
+      "中文",
+      false
+     ],
+     [
+      "code",
+      false
+     ]
+    ],
+    4
+   ],
+   "want": {
+    "more": 2,
+    "shown": [
+     {
+      "isDirectory": true,
+      "name": "v9"
+     },
+     {
+      "isDirectory": true,
+      "name": "zm-viewer-test2"
+     },
+     {
+      "isDirectory": false,
+      "name": "cce_reverse"
+     },
+     {
+      "isDirectory": false,
+      "name": "code"
+     }
+    ]
+   }
+  },
+  {
+   "fn": "modeScript",
+   "args": [
+    "off"
+   ],
+   "want": "window.__zmPreviewMode = \"off\"; window.__zmDropHover && window.__zmDropHover();"
+  },
+  {
+   "fn": "sshCommand",
+   "args": [
+    "a\tb"
+   ],
+   "want": "ssh -o BatchMode=yes 'a\tb'"
+  },
+  {
+   "fn": "fillSetupPrompt",
+   "args": [
+    null,
+    "server",
+    null,
+    "Linux x86_64",
+    ""
+   ],
+   "want": "My Mac app Tessera shows terminals on my hosts through zellij's web client. Please set up the shell on server (Linux x86_64) to match my standard setup below. I'm here to answer questions.\n\nHow to work\n- server is this Mac, where you run: its files are both the reference and what you set up. Bring them to the standard below; where this Mac already does something its own way to the same effect, leave it.\n\nGround rules\n- My zsh files on server (`~/.zshrc`, `~/.zshenv`, `~/.zprofile`, `~/.p10k.zsh`) are yours to change without asking me: rewrite, reorder, or delete whatever conflicts with the standard or no longer does anything. Carry over what is clearly this host's own (module, conda or spack setup, PATH entries for tools installed there, work settings).\n- Before changing a file, copy it next to itself as `<file>.before-zm-setup-<date>-<time>` (for example `~/.zshrc.before-zm-setup-20261126-1530`). That backup is all I need.\n- Ask me before anything that needs sudo or a password (package installs, `chsh`). Those are mine to run: give me the exact command, and I'll type it in server's terminal in Tessera.\n- Never copy, print or create secrets, tokens or proxy settings. Don't open the files on this Mac that hold them (such as `~/.secrets`), and don't copy my `~/.zshrc` as a whole: it has Mac-only parts and loads secrets. Write the items below instead.\n- Leave `~/.config/zellij-manager/config.kdl` and `~/.config/zellij` on server alone: Tessera rewrites its zellij config on every connect.\n\nThe standard\n1. zsh. server has no zsh yet: it comes from the system's package manager, which needs sudo, so ask me first. Tessera already starts zsh in its sessions. If my login shell there isn't zsh, give me the `chsh -s` command to run.\n2. Oh My Zsh in `~/.oh-my-zsh`: a clone of https://github.com/ohmyzsh/ohmyzsh (`git clone --depth=1`). Don't use its installer: it changes the login shell and replaces ~/.zshrc.\n3. Theme and plugins in ~/.zshrc:\n   `ZSH_THEME=\"powerlevel10k/powerlevel10k\"`\n   `plugins=(fzf-tab git zsh-autosuggestions zsh-syntax-highlighting z sudo extract web-search docker docker-compose)`\n   The ones Oh My Zsh doesn't ship are clones (`git clone --depth=1`) in `~/.oh-my-zsh/custom`:\n   - themes/powerlevel10k: https://github.com/romkatv/powerlevel10k\n   - plugins/fzf-tab: https://github.com/Aloxaf/fzf-tab\n   - plugins/zsh-autosuggestions: https://github.com/zsh-users/zsh-autosuggestions\n   - plugins/zsh-syntax-highlighting: https://github.com/zsh-users/zsh-syntax-highlighting\n4. Atuin for shell history (https://github.com/atuinsh/atuin): from the package manager if it has a recent one, else the release build for Linux x86_64 in `~/.local/bin` (on Linux, a musl build if there is one: it runs on old systems too). Don't use its install script: it edits shell files itself.\n   - ~/.zshrc starts it after Oh My Zsh: `eval \"$(atuin init zsh --disable-up-arrow)\"`. Ctrl-R opens Atuin; the Up arrow keeps stepping through history.\n   - Import the existing history once: `atuin import auto`.\n   - Keep it on the host: don't register, log in or turn on sync.\n   fzf stays only because fzf-tab runs on it: a recent one from the package manager, or the release build for Linux x86_64 from https://github.com/junegunn/fzf/releases in `~/.local/bin`. Don't load fzf's own key bindings or completion (`~/.fzf.zsh`, `fzf --zsh`): Ctrl-R belongs to Atuin.\n5. Powerlevel10k with my prompt. `~/.p10k.zsh` is my prompt; keep it.\n   ~/.zshrc starts with p10k's instant-prompt block (before anything that prints):\n   ```\n   if [[ -r \"${XDG_CACHE_HOME:-$HOME/.cache}/p10k-instant-prompt-${(%):-%n}.zsh\" ]]; then\n     source \"${XDG_CACHE_HOME:-$HOME/.cache}/p10k-instant-prompt-${(%):-%n}.zsh\"\n   fi\n   ```\n   and sources the config after Oh My Zsh: `[[ ! -f ~/.p10k.zsh ]] || source ~/.p10k.zsh`.\n   Keep `newline` as the first item of `POWERLEVEL9K_RIGHT_PROMPT_ELEMENTS`, so the right-hand items sit on the second prompt line: items on the first line leave a broken copy of the prompt when a window gets narrower. The icons come from the font on my Mac; nothing to install for them.\n6. The rest of ~/.zshrc:\n   - `export PATH=\"$HOME/.local/bin:$PATH\"` (zellij, Atuin, fzf, Claude Code, Codex and Antigravity go there)\n   - `export EDITOR=nvim`, with neovim installed: from the package manager if it's recent, else the release build for Linux x86_64 from https://github.com/neovim/neovim/releases unpacked under `~/.local`\n   - aliases: `ll='ls -alF'`, `la='ls -A'`, `py='python3'`, `sz=\"source ~/.zshrc && echo 'Zsh config reloaded!'\"`\n   - `ZSH_THEME_TERM_TITLE_IDLE=\"%1~\"` somewhere after Oh My Zsh is sourced (Oh My Zsh sets it while loading). zellij shows the shell's title as the tab's name, and this makes it just the folder's name instead of `user@host:/full/path`.\n7. A UTF-8 locale: `locale` should show UTF-8 (for example `LANG=en_US.UTF-8` or `C.UTF-8`). If none is installed, tell me what to run.\n8. zellij started by hand should use the same config as Tessera: `export ZELLIJ_CONFIG_FILE=\"$HOME/.config/zellij-manager/config.kdl\"` in `~/.zshenv`.\n\nWhen you're done\n- Check on server that `zsh -ic exit` prints no errors, that `zsh -ic 'echo $ZSH_THEME; print -l $plugins'` shows the theme and plugins above, and that `zsh -ic 'bindkey \"^R\"'` names Atuin.\n- Tell me what you changed, where the backups are, and what's left for me to do. I'll open a new tab in Tessera to see the new prompt."
+  },
+  {
+   "fn": "mayHoldSecrets",
+   "args": [
+    "id_rsa"
+   ],
+   "want": true
+  },
+  {
+   "fn": "previewWindow",
+   "args": [
+    1
+   ],
+   "want": [
+    1,
+    14
+   ]
+  },
+  {
+   "fn": "linesScript",
+   "args": [
+    " zm-viewer-test;$·",
+    17,
+    62
+   ],
+   "want": "sed -n '17,62p;62q' < ' zm-viewer-test;$·' | head -c 65536"
+  },
+  {
+   "fn": "previewLines",
+   "args": [
+    ";p|中b\r\n\n]-·`\u0007\r\n |=xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx\r\np]; ·0\u0007\r\n:;\u001b[?25l\r\n😀s\t\r\n\t\n~\u0007\r\n \t\r\né\u001b[31m"
+   ],
+   "want": [
+    ";p|中b",
+    "]-·` |=xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxp]; ·0:;😀s        ",
+    "~     é"
+   ]
+  },
+  {
+   "fn": "previewEntries",
+   "args": [
+    [],
+    6
+   ],
+   "want": {
+    "more": 0,
+    "shown": []
+   }
+  },
+  {
+   "fn": "modeScript",
+   "args": [
+    "automatic"
+   ],
+   "want": "window.__zmPreviewMode = \"automatic\"; window.__zmDropHover && window.__zmDropHover();"
+  },
+  {
+   "fn": "sshCommand",
+   "args": [
+    "中文"
+   ],
+   "want": "ssh -o BatchMode=yes 中文"
+  },
+  {
+   "fn": "fillSetupPrompt",
+   "args": [
+    null,
+    "server",
+    "server",
+    "Linux x86_64",
+    ""
+   ],
+   "want": "My Mac app Tessera shows terminals on my hosts through zellij's web client. Please set up the shell on server (Linux x86_64) to match my standard setup below. I'm here to answer questions.\n\nHow to work\n- You run on my Mac; server is another machine. Run each command for it over ssh, as `ssh -o BatchMode=yes server '<command>'`, and copy files to it with `scp` or `rsync` (destination `server:`). My key logs in without a password.\n- This Mac is only the reference: read what you need here (my `~/.p10k.zsh`, how my `~/.zshrc` does things), but change nothing on it. Anything you download or clone here goes in a temporary folder you delete at the end.\n- server may have no internet (clusters often don't). Check first: `ssh -o BatchMode=yes server 'curl -fsI --connect-timeout 5 https://github.com >/dev/null 2>&1 && echo online || echo offline'`. If it's offline, do each download and `git clone` below on this Mac and copy the result over. Programs must be the builds for Linux x86_64, not this Mac's.\n\nGround rules\n- My zsh files on server (`~/.zshrc`, `~/.zshenv`, `~/.zprofile`, `~/.p10k.zsh`) are yours to change without asking me: rewrite, reorder, or delete whatever conflicts with the standard or no longer does anything. Carry over what is clearly this host's own (module, conda or spack setup, PATH entries for tools installed there, work settings).\n- Before changing a file, copy it next to itself as `<file>.before-zm-setup-<date>-<time>` (for example `~/.zshrc.before-zm-setup-20261126-1530`). That backup is all I need.\n- Ask me before anything that needs sudo or a password (package installs, `chsh`). Those are mine to run: give me the exact command, and I'll type it in server's terminal in Tessera.\n- Never copy, print or create secrets, tokens or proxy settings. Don't open the files on this Mac that hold them (such as `~/.secrets`), and don't copy my `~/.zshrc` as a whole: it has Mac-only parts and loads secrets. Write the items below instead.\n- Leave `~/.config/zellij-manager/config.kdl` and `~/.config/zellij` on server alone: Tessera rewrites its zellij config on every connect.\n\nThe standard\n1. zsh. server has no zsh yet: it comes from the system's package manager, which needs sudo, so ask me first. Tessera already starts zsh in its sessions. If my login shell there isn't zsh, give me the `chsh -s` command to run.\n2. Oh My Zsh in `~/.oh-my-zsh`: a clone of https://github.com/ohmyzsh/ohmyzsh (`git clone --depth=1`). Don't use its installer: it changes the login shell and replaces ~/.zshrc.\n3. Theme and plugins in ~/.zshrc:\n   `ZSH_THEME=\"powerlevel10k/powerlevel10k\"`\n   `plugins=(fzf-tab git zsh-autosuggestions zsh-syntax-highlighting z sudo extract web-search docker docker-compose)`\n   The ones Oh My Zsh doesn't ship are clones (`git clone --depth=1`) in `~/.oh-my-zsh/custom`:\n   - themes/powerlevel10k: https://github.com/romkatv/powerlevel10k\n   - plugins/fzf-tab: https://github.com/Aloxaf/fzf-tab\n   - plugins/zsh-autosuggestions: https://github.com/zsh-users/zsh-autosuggestions\n   - plugins/zsh-syntax-highlighting: https://github.com/zsh-users/zsh-syntax-highlighting\n4. Atuin for shell history (https://github.com/atuinsh/atuin): from the package manager if it has a recent one, else the release build for Linux x86_64 in `~/.local/bin` (on Linux, a musl build if there is one: it runs on old systems too). Don't use its install script: it edits shell files itself.\n   - ~/.zshrc starts it after Oh My Zsh: `eval \"$(atuin init zsh --disable-up-arrow)\"`. Ctrl-R opens Atuin; the Up arrow keeps stepping through history.\n   - Import the existing history once: `atuin import auto`.\n   - Keep it on the host: don't register, log in or turn on sync.\n   fzf stays only because fzf-tab runs on it: a recent one from the package manager, or the release build for Linux x86_64 from https://github.com/junegunn/fzf/releases in `~/.local/bin`. Don't load fzf's own key bindings or completion (`~/.fzf.zsh`, `fzf --zsh`): Ctrl-R belongs to Atuin.\n5. Powerlevel10k with my prompt. Copy this Mac's `~/.p10k.zsh` to `~/.p10k.zsh` on server.\n   ~/.zshrc starts with p10k's instant-prompt block (before anything that prints):\n   ```\n   if [[ -r \"${XDG_CACHE_HOME:-$HOME/.cache}/p10k-instant-prompt-${(%):-%n}.zsh\" ]]; then\n     source \"${XDG_CACHE_HOME:-$HOME/.cache}/p10k-instant-prompt-${(%):-%n}.zsh\"\n   fi\n   ```\n   and sources the config after Oh My Zsh: `[[ ! -f ~/.p10k.zsh ]] || source ~/.p10k.zsh`.\n   Keep `newline` as the first item of `POWERLEVEL9K_RIGHT_PROMPT_ELEMENTS`, so the right-hand items sit on the second prompt line: items on the first line leave a broken copy of the prompt when a window gets narrower. The icons come from the font on my Mac; nothing to install for them.\n6. The rest of ~/.zshrc:\n   - `export PATH=\"$HOME/.local/bin:$PATH\"` (zellij, Atuin, fzf, Claude Code, Codex and Antigravity go there)\n   - `export EDITOR=nvim`, with neovim installed: from the package manager if it's recent, else the release build for Linux x86_64 from https://github.com/neovim/neovim/releases unpacked under `~/.local`\n   - aliases: `ll='ls -alF'`, `la='ls -A'`, `py='python3'`, `sz=\"source ~/.zshrc && echo 'Zsh config reloaded!'\"`\n   - `ZSH_THEME_TERM_TITLE_IDLE=\"%1~\"` somewhere after Oh My Zsh is sourced (Oh My Zsh sets it while loading). zellij shows the shell's title as the tab's name, and this makes it just the folder's name instead of `user@host:/full/path`.\n7. A UTF-8 locale: `locale` should show UTF-8 (for example `LANG=en_US.UTF-8` or `C.UTF-8`). If none is installed, tell me what to run.\n8. zellij started by hand should use the same config as Tessera: `export ZELLIJ_CONFIG_FILE=\"$HOME/.config/zellij-manager/config.kdl\"` in `~/.zshenv`.\n\nWhen you're done\n- Check on server that `zsh -ic exit` prints no errors, that `zsh -ic 'echo $ZSH_THEME; print -l $plugins'` shows the theme and plugins above, and that `zsh -ic 'bindkey \"^R\"'` names Atuin.\n- Tell me what you changed, where the backups are, and what's left for me to do. I'll open a new tab in Tessera to see the new prompt."
+  },
+  {
+   "fn": "mayHoldSecrets",
+   "args": [
+    "~/id_rsa//"
+   ],
+   "want": true
+  },
+  {
+   "fn": "previewWindow",
+   "args": [
+    0
+   ],
+   "want": [
+    1,
+    14
+   ]
+  },
+  {
+   "fn": "linesScript",
+   "args": [
+    "~b-",
+    20,
+    70
+   ],
+   "want": "sed -n '20,70p;70q' < '~b-' | head -c 65536"
+  },
+  {
+   "fn": "previewLines",
+   "args": [
+    "\r\na\r\n\r\n'9bocé\u001b[31m\r\n\r\n%é\u001b[?25l\r\n[\r\n/∕-_xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx\r\n\n·xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx\r\né\r\n·`\t\r\n\u001b[31m\n"
+   ],
+   "want": [
+    "a'9bocé%é[/∕-_xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+    "·xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxé·`    "
+   ]
+  },
+  {
+   "fn": "previewEntries",
+   "args": [
+    [
+     [
+      ".cache",
+      true
+     ],
+     [
+      "code",
+      true
+     ],
+     [
+      ".cache",
+      false
+     ],
+     [
+      "v9",
+      false
+     ],
+     [
+      "Café notes",
+      false
+     ],
+     [
+      "zm-viewer-test2",
+      false
+     ],
+     [
+      "code",
+      false
+     ],
+     [
+      "life-ops",
+      true
+     ]
+    ],
+    4
+   ],
+   "want": {
+    "more": 4,
+    "shown": [
+     {
+      "isDirectory": true,
+      "name": "code"
+     },
+     {
+      "isDirectory": true,
+      "name": "life-ops"
+     },
+     {
+      "isDirectory": false,
+      "name": "Café notes"
+     },
+     {
+      "isDirectory": false,
+      "name": "code"
+     }
+    ]
+   }
+  },
+  {
+   "fn": "modeScript",
+   "args": [
+    "option"
+   ],
+   "want": "window.__zmPreviewMode = \"option\"; window.__zmDropHover && window.__zmDropHover();"
+  },
+  {
+   "fn": "sshCommand",
+   "args": [
+    "x y"
+   ],
+   "want": "ssh -o BatchMode=yes 'x y'"
+  },
+  {
+   "fn": "fillSetupPrompt",
+   "args": [
+    null,
+    "server",
+    "me@h",
+    "",
+    "/usr/bin/zsh"
+   ],
+   "want": "My Mac app Tessera shows terminals on my hosts through zellij's web client. Please set up the shell on server (unknown system) to match my standard setup below. I'm here to answer questions.\n\nHow to work\n- You run on my Mac; server is another machine. Run each command for it over ssh, as `ssh -o BatchMode=yes me@h '<command>'`, and copy files to it with `scp` or `rsync` (destination `me@h:`). My key logs in without a password.\n- This Mac is only the reference: read what you need here (my `~/.p10k.zsh`, how my `~/.zshrc` does things), but change nothing on it. Anything you download or clone here goes in a temporary folder you delete at the end.\n- server may have no internet (clusters often don't). Check first: `ssh -o BatchMode=yes me@h 'curl -fsI --connect-timeout 5 https://github.com >/dev/null 2>&1 && echo online || echo offline'`. If it's offline, do each download and `git clone` below on this Mac and copy the result over. Programs must be the builds for unknown system, not this Mac's.\n\nGround rules\n- My zsh files on server (`~/.zshrc`, `~/.zshenv`, `~/.zprofile`, `~/.p10k.zsh`) are yours to change without asking me: rewrite, reorder, or delete whatever conflicts with the standard or no longer does anything. Carry over what is clearly this host's own (module, conda or spack setup, PATH entries for tools installed there, work settings).\n- Before changing a file, copy it next to itself as `<file>.before-zm-setup-<date>-<time>` (for example `~/.zshrc.before-zm-setup-20261126-1530`). That backup is all I need.\n- Ask me before anything that needs sudo or a password (package installs, `chsh`). Those are mine to run: give me the exact command, and I'll type it in server's terminal in Tessera.\n- Never copy, print or create secrets, tokens or proxy settings. Don't open the files on this Mac that hold them (such as `~/.secrets`), and don't copy my `~/.zshrc` as a whole: it has Mac-only parts and loads secrets. Write the items below instead.\n- Leave `~/.config/zellij-manager/config.kdl` and `~/.config/zellij` on server alone: Tessera rewrites its zellij config on every connect.\n\nThe standard\n1. zsh. zsh is installed on server at `/usr/bin/zsh`. Tessera already starts zsh in its sessions. If my login shell there isn't zsh, give me the `chsh -s` command to run.\n2. Oh My Zsh in `~/.oh-my-zsh`: a clone of https://github.com/ohmyzsh/ohmyzsh (`git clone --depth=1`). Don't use its installer: it changes the login shell and replaces ~/.zshrc.\n3. Theme and plugins in ~/.zshrc:\n   `ZSH_THEME=\"powerlevel10k/powerlevel10k\"`\n   `plugins=(fzf-tab git zsh-autosuggestions zsh-syntax-highlighting z sudo extract web-search docker docker-compose)`\n   The ones Oh My Zsh doesn't ship are clones (`git clone --depth=1`) in `~/.oh-my-zsh/custom`:\n   - themes/powerlevel10k: https://github.com/romkatv/powerlevel10k\n   - plugins/fzf-tab: https://github.com/Aloxaf/fzf-tab\n   - plugins/zsh-autosuggestions: https://github.com/zsh-users/zsh-autosuggestions\n   - plugins/zsh-syntax-highlighting: https://github.com/zsh-users/zsh-syntax-highlighting\n4. Atuin for shell history (https://github.com/atuinsh/atuin): from the package manager if it has a recent one, else the release build for unknown system in `~/.local/bin` (on Linux, a musl build if there is one: it runs on old systems too). Don't use its install script: it edits shell files itself.\n   - ~/.zshrc starts it after Oh My Zsh: `eval \"$(atuin init zsh --disable-up-arrow)\"`. Ctrl-R opens Atuin; the Up arrow keeps stepping through history.\n   - Import the existing history once: `atuin import auto`.\n   - Keep it on the host: don't register, log in or turn on sync.\n   fzf stays only because fzf-tab runs on it: a recent one from the package manager, or the release build for unknown system from https://github.com/junegunn/fzf/releases in `~/.local/bin`. Don't load fzf's own key bindings or completion (`~/.fzf.zsh`, `fzf --zsh`): Ctrl-R belongs to Atuin.\n5. Powerlevel10k with my prompt. Copy this Mac's `~/.p10k.zsh` to `~/.p10k.zsh` on server.\n   ~/.zshrc starts with p10k's instant-prompt block (before anything that prints):\n   ```\n   if [[ -r \"${XDG_CACHE_HOME:-$HOME/.cache}/p10k-instant-prompt-${(%):-%n}.zsh\" ]]; then\n     source \"${XDG_CACHE_HOME:-$HOME/.cache}/p10k-instant-prompt-${(%):-%n}.zsh\"\n   fi\n   ```\n   and sources the config after Oh My Zsh: `[[ ! -f ~/.p10k.zsh ]] || source ~/.p10k.zsh`.\n   Keep `newline` as the first item of `POWERLEVEL9K_RIGHT_PROMPT_ELEMENTS`, so the right-hand items sit on the second prompt line: items on the first line leave a broken copy of the prompt when a window gets narrower. The icons come from the font on my Mac; nothing to install for them.\n6. The rest of ~/.zshrc:\n   - `export PATH=\"$HOME/.local/bin:$PATH\"` (zellij, Atuin, fzf, Claude Code, Codex and Antigravity go there)\n   - `export EDITOR=nvim`, with neovim installed: from the package manager if it's recent, else the release build for unknown system from https://github.com/neovim/neovim/releases unpacked under `~/.local`\n   - aliases: `ll='ls -alF'`, `la='ls -A'`, `py='python3'`, `sz=\"source ~/.zshrc && echo 'Zsh config reloaded!'\"`\n   - `ZSH_THEME_TERM_TITLE_IDLE=\"%1~\"` somewhere after Oh My Zsh is sourced (Oh My Zsh sets it while loading). zellij shows the shell's title as the tab's name, and this makes it just the folder's name instead of `user@host:/full/path`.\n7. A UTF-8 locale: `locale` should show UTF-8 (for example `LANG=en_US.UTF-8` or `C.UTF-8`). If none is installed, tell me what to run.\n8. zellij started by hand should use the same config as Tessera: `export ZELLIJ_CONFIG_FILE=\"$HOME/.config/zellij-manager/config.kdl\"` in `~/.zshenv`.\n\nWhen you're done\n- Check on server that `zsh -ic exit` prints no errors, that `zsh -ic 'echo $ZSH_THEME; print -l $plugins'` shows the theme and plugins above, and that `zsh -ic 'bindkey \"^R\"'` names Atuin.\n- Tell me what you changed, where the backups are, and what's left for me to do. I'll open a new tab in Tessera to see the new prompt."
+  },
+  {
+   "fn": "mayHoldSecrets",
+   "args": [
+    "/U/.SSH/.netrc//"
+   ],
+   "want": true
+  },
+  {
+   "fn": "previewWindow",
+   "args": [
+    42
+   ],
+   "want": [
+    38,
+    51
+   ]
+  },
+  {
+   "fn": "linesScript",
+   "args": [
+    " ",
+    32,
+    52
+   ],
+   "want": "sed -n '32,52p;52q' < ' ' | head -c 65536"
+  },
+  {
+   "fn": "previewLines",
+   "args": [
+    "中#.\t \t\n0xxxxxxxxxxx\n·Z\n.|. /%\n\u001b[?25l\n|;\n😀\"=\t\n9~-\t\n%]._\t\nb  $∕ \u0007\n`/\"o?😀\u001b[31m\n~\n]xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx\n\t\nZ'\" \u001b[31m\n中p# \u001b[31m\n\u0007"
+   ],
+   "want": [
+    "中#.         ",
+    "0xxxxxxxxxxx",
+    "·Z",
+    ".|. /%",
+    "",
+    "|;",
+    "😀\"=    ",
+    "9~-    ",
+    "%]._    ",
+    "b  $∕ ",
+    "`/\"o?😀",
+    "~",
+    "]xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx…",
+    "    "
+   ]
+  },
+  {
+   "fn": "previewEntries",
+   "args": [
+    [
+     [
+      "Documents",
+      true
+     ],
+     [
+      "Documents",
+      false
+     ],
+     [
+      ".config",
+      true
+     ],
+     [
+      "中文",
+      false
+     ]
+    ],
+    3
+   ],
+   "want": {
+    "more": 1,
+    "shown": [
+     {
+      "isDirectory": true,
+      "name": "Documents"
+     },
+     {
+      "isDirectory": false,
+      "name": "Documents"
+     },
+     {
+      "isDirectory": false,
+      "name": "中文"
+     }
+    ]
+   }
+  },
+  {
+   "fn": "modeScript",
+   "args": [
+    "automatic"
+   ],
+   "want": "window.__zmPreviewMode = \"automatic\"; window.__zmDropHover && window.__zmDropHover();"
+  },
+  {
+   "fn": "sshCommand",
+   "args": [
+    "$x"
+   ],
+   "want": "ssh -o BatchMode=yes '$x'"
+  },
+  {
+   "fn": "fillSetupPrompt",
+   "args": [
+    "{{HOST}} {{SSH}} {{CONFIG}} {{HOST}}",
+    "o'k",
+    "me@h",
+    "",
+    ""
+   ],
+   "want": "o'k ssh -o BatchMode=yes me@h ~/.config/zellij-manager/config.kdl o'k"
+  },
+  {
+   "fn": "mayHoldSecrets",
+   "args": [
+    "~/`$o·/"
+   ],
+   "want": false
+  },
+  {
+   "fn": "previewWindow",
+   "args": [
+    42
+   ],
+   "want": [
+    38,
+    51
+   ]
+  },
+  {
+   "fn": "linesScript",
+   "args": [
+    " zm-viewer-test/v10//.config 中p",
+    28,
+    52
+   ],
+   "want": "sed -n '28,52p;52q' < ' zm-viewer-test/v10//.config 中p' | head -c 65536"
+  },
+  {
+   "fn": "previewLines",
+   "args": [
+    "·o中\n#\n"
+   ],
+   "want": [
+    "·o中",
+    "#"
+   ]
+  },
+  {
+   "fn": "previewEntries",
+   "args": [
+    [
+     [
+      "a b",
+      true
+     ],
+     [
+      "life-ops",
+      true
+     ],
+     [
+      "a b",
+      true
+     ],
+     [
+      "Café",
+      true
+     ],
+     [
+      "a b",
+      false
+     ],
+     [
+      "v10",
+      true
+     ],
+     [
+      "code",
+      false
+     ]
+    ],
+    0
+   ],
+   "want": {
+    "more": 7,
+    "shown": []
+   }
+  },
+  {
+   "fn": "modeScript",
+   "args": [
+    "automatic"
+   ],
+   "want": "window.__zmPreviewMode = \"automatic\"; window.__zmDropHover && window.__zmDropHover();"
+  },
+  {
+   "fn": "sshCommand",
+   "args": [
+    "a\tb"
+   ],
+   "want": "ssh -o BatchMode=yes 'a\tb'"
+  },
+  {
+   "fn": "fillSetupPrompt",
+   "args": [
+    null,
+    "o'k",
+    "me@h",
+    "Linux x86_64",
+    ""
+   ],
+   "want": "My Mac app Tessera shows terminals on my hosts through zellij's web client. Please set up the shell on o'k (Linux x86_64) to match my standard setup below. I'm here to answer questions.\n\nHow to work\n- You run on my Mac; o'k is another machine. Run each command for it over ssh, as `ssh -o BatchMode=yes me@h '<command>'`, and copy files to it with `scp` or `rsync` (destination `me@h:`). My key logs in without a password.\n- This Mac is only the reference: read what you need here (my `~/.p10k.zsh`, how my `~/.zshrc` does things), but change nothing on it. Anything you download or clone here goes in a temporary folder you delete at the end.\n- o'k may have no internet (clusters often don't). Check first: `ssh -o BatchMode=yes me@h 'curl -fsI --connect-timeout 5 https://github.com >/dev/null 2>&1 && echo online || echo offline'`. If it's offline, do each download and `git clone` below on this Mac and copy the result over. Programs must be the builds for Linux x86_64, not this Mac's.\n\nGround rules\n- My zsh files on o'k (`~/.zshrc`, `~/.zshenv`, `~/.zprofile`, `~/.p10k.zsh`) are yours to change without asking me: rewrite, reorder, or delete whatever conflicts with the standard or no longer does anything. Carry over what is clearly this host's own (module, conda or spack setup, PATH entries for tools installed there, work settings).\n- Before changing a file, copy it next to itself as `<file>.before-zm-setup-<date>-<time>` (for example `~/.zshrc.before-zm-setup-20261126-1530`). That backup is all I need.\n- Ask me before anything that needs sudo or a password (package installs, `chsh`). Those are mine to run: give me the exact command, and I'll type it in o'k's terminal in Tessera.\n- Never copy, print or create secrets, tokens or proxy settings. Don't open the files on this Mac that hold them (such as `~/.secrets`), and don't copy my `~/.zshrc` as a whole: it has Mac-only parts and loads secrets. Write the items below instead.\n- Leave `~/.config/zellij-manager/config.kdl` and `~/.config/zellij` on o'k alone: Tessera rewrites its zellij config on every connect.\n\nThe standard\n1. zsh. o'k has no zsh yet: it comes from the system's package manager, which needs sudo, so ask me first. Tessera already starts zsh in its sessions. If my login shell there isn't zsh, give me the `chsh -s` command to run.\n2. Oh My Zsh in `~/.oh-my-zsh`: a clone of https://github.com/ohmyzsh/ohmyzsh (`git clone --depth=1`). Don't use its installer: it changes the login shell and replaces ~/.zshrc.\n3. Theme and plugins in ~/.zshrc:\n   `ZSH_THEME=\"powerlevel10k/powerlevel10k\"`\n   `plugins=(fzf-tab git zsh-autosuggestions zsh-syntax-highlighting z sudo extract web-search docker docker-compose)`\n   The ones Oh My Zsh doesn't ship are clones (`git clone --depth=1`) in `~/.oh-my-zsh/custom`:\n   - themes/powerlevel10k: https://github.com/romkatv/powerlevel10k\n   - plugins/fzf-tab: https://github.com/Aloxaf/fzf-tab\n   - plugins/zsh-autosuggestions: https://github.com/zsh-users/zsh-autosuggestions\n   - plugins/zsh-syntax-highlighting: https://github.com/zsh-users/zsh-syntax-highlighting\n4. Atuin for shell history (https://github.com/atuinsh/atuin): from the package manager if it has a recent one, else the release build for Linux x86_64 in `~/.local/bin` (on Linux, a musl build if there is one: it runs on old systems too). Don't use its install script: it edits shell files itself.\n   - ~/.zshrc starts it after Oh My Zsh: `eval \"$(atuin init zsh --disable-up-arrow)\"`. Ctrl-R opens Atuin; the Up arrow keeps stepping through history.\n   - Import the existing history once: `atuin import auto`.\n   - Keep it on the host: don't register, log in or turn on sync.\n   fzf stays only because fzf-tab runs on it: a recent one from the package manager, or the release build for Linux x86_64 from https://github.com/junegunn/fzf/releases in `~/.local/bin`. Don't load fzf's own key bindings or completion (`~/.fzf.zsh`, `fzf --zsh`): Ctrl-R belongs to Atuin.\n5. Powerlevel10k with my prompt. Copy this Mac's `~/.p10k.zsh` to `~/.p10k.zsh` on o'k.\n   ~/.zshrc starts with p10k's instant-prompt block (before anything that prints):\n   ```\n   if [[ -r \"${XDG_CACHE_HOME:-$HOME/.cache}/p10k-instant-prompt-${(%):-%n}.zsh\" ]]; then\n     source \"${XDG_CACHE_HOME:-$HOME/.cache}/p10k-instant-prompt-${(%):-%n}.zsh\"\n   fi\n   ```\n   and sources the config after Oh My Zsh: `[[ ! -f ~/.p10k.zsh ]] || source ~/.p10k.zsh`.\n   Keep `newline` as the first item of `POWERLEVEL9K_RIGHT_PROMPT_ELEMENTS`, so the right-hand items sit on the second prompt line: items on the first line leave a broken copy of the prompt when a window gets narrower. The icons come from the font on my Mac; nothing to install for them.\n6. The rest of ~/.zshrc:\n   - `export PATH=\"$HOME/.local/bin:$PATH\"` (zellij, Atuin, fzf, Claude Code, Codex and Antigravity go there)\n   - `export EDITOR=nvim`, with neovim installed: from the package manager if it's recent, else the release build for Linux x86_64 from https://github.com/neovim/neovim/releases unpacked under `~/.local`\n   - aliases: `ll='ls -alF'`, `la='ls -A'`, `py='python3'`, `sz=\"source ~/.zshrc && echo 'Zsh config reloaded!'\"`\n   - `ZSH_THEME_TERM_TITLE_IDLE=\"%1~\"` somewhere after Oh My Zsh is sourced (Oh My Zsh sets it while loading). zellij shows the shell's title as the tab's name, and this makes it just the folder's name instead of `user@host:/full/path`.\n7. A UTF-8 locale: `locale` should show UTF-8 (for example `LANG=en_US.UTF-8` or `C.UTF-8`). If none is installed, tell me what to run.\n8. zellij started by hand should use the same config as Tessera: `export ZELLIJ_CONFIG_FILE=\"$HOME/.config/zellij-manager/config.kdl\"` in `~/.zshenv`.\n\nWhen you're done\n- Check on o'k that `zsh -ic exit` prints no errors, that `zsh -ic 'echo $ZSH_THEME; print -l $plugins'` shows the theme and plugins above, and that `zsh -ic 'bindkey \"^R\"'` names Atuin.\n- Tell me what you changed, where the backups are, and what's left for me to do. I'll open a new tab in Tessera to see the new prompt."
+  },
+  {
+   "fn": "mayHoldSecrets",
+   "args": [
+    ".zshrc//"
+   ],
+   "want": false
+  },
+  {
+   "fn": "previewWindow",
+   "args": [
+    null
+   ],
+   "want": [
+    1,
+    14
+   ]
+  },
+  {
+   "fn": "linesScript",
+   "args": [
+    ".//.configZ",
+    28,
+    68
+   ],
+   "want": "sed -n '28,68p;68q' < './/.configZ' | head -c 65536"
+  },
+  {
+   "fn": "previewLines",
+   "args": [
+    "\u0007\r\n9a'\t\r\nZ\r\n?\t%\r\n%`\u001b[?25l\r\n\r\nZb\"·\t·\t\r\n]c~\u001b[31m\r\n=éaxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx\r\n·\u0007\r\no\t\r\n∕xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx\r\n-bs;😀p\u0007\r\n0c0=poxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx\r\n\"\u0007\r\npxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"
+   ],
+   "want": [
+    "9a'    Z?    %%`Zb\"·    ·    ]c~=éaxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx·o    ∕xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx-bs;😀p0c0=poxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx…"
+   ]
+  },
+  {
+   "fn": "previewEntries",
+   "args": [
+    [
+     [
+      "Downloads",
+      true
+     ],
+     [
+      "a b",
+      true
+     ],
+     [
+      "macbook-battery-rule",
+      false
+     ],
+     [
+      "v10",
+      true
+     ]
+    ],
+    2
+   ],
+   "want": {
+    "more": 2,
+    "shown": [
+     {
+      "isDirectory": true,
+      "name": "a b"
+     },
+     {
+      "isDirectory": true,
+      "name": "Downloads"
+     }
+    ]
+   }
+  },
+  {
+   "fn": "modeScript",
+   "args": [
+    "off"
+   ],
+   "want": "window.__zmPreviewMode = \"off\"; window.__zmDropHover && window.__zmDropHover();"
+  },
+  {
+   "fn": "sshCommand",
+   "args": [
+    "server"
+   ],
+   "want": "ssh -o BatchMode=yes server"
+  },
+  {
+   "fn": "fillSetupPrompt",
+   "args": [
+    null,
+    "This Mac",
+    "x y",
+    "",
+    "/usr/bin/zsh"
+   ],
+   "want": "My Mac app Tessera shows terminals on my hosts through zellij's web client. Please set up the shell on This Mac (unknown system) to match my standard setup below. I'm here to answer questions.\n\nHow to work\n- You run on my Mac; This Mac is another machine. Run each command for it over ssh, as `ssh -o BatchMode=yes 'x y' '<command>'`, and copy files to it with `scp` or `rsync` (destination `'x y':`). My key logs in without a password.\n- This Mac is only the reference: read what you need here (my `~/.p10k.zsh`, how my `~/.zshrc` does things), but change nothing on it. Anything you download or clone here goes in a temporary folder you delete at the end.\n- This Mac may have no internet (clusters often don't). Check first: `ssh -o BatchMode=yes 'x y' 'curl -fsI --connect-timeout 5 https://github.com >/dev/null 2>&1 && echo online || echo offline'`. If it's offline, do each download and `git clone` below on this Mac and copy the result over. Programs must be the builds for unknown system, not this Mac's.\n\nGround rules\n- My zsh files on This Mac (`~/.zshrc`, `~/.zshenv`, `~/.zprofile`, `~/.p10k.zsh`) are yours to change without asking me: rewrite, reorder, or delete whatever conflicts with the standard or no longer does anything. Carry over what is clearly this host's own (module, conda or spack setup, PATH entries for tools installed there, work settings).\n- Before changing a file, copy it next to itself as `<file>.before-zm-setup-<date>-<time>` (for example `~/.zshrc.before-zm-setup-20261126-1530`). That backup is all I need.\n- Ask me before anything that needs sudo or a password (package installs, `chsh`). Those are mine to run: give me the exact command, and I'll type it in This Mac's terminal in Tessera.\n- Never copy, print or create secrets, tokens or proxy settings. Don't open the files on this Mac that hold them (such as `~/.secrets`), and don't copy my `~/.zshrc` as a whole: it has Mac-only parts and loads secrets. Write the items below instead.\n- Leave `~/.config/zellij-manager/config.kdl` and `~/.config/zellij` on This Mac alone: Tessera rewrites its zellij config on every connect.\n\nThe standard\n1. zsh. zsh is installed on This Mac at `/usr/bin/zsh`. Tessera already starts zsh in its sessions. If my login shell there isn't zsh, give me the `chsh -s` command to run.\n2. Oh My Zsh in `~/.oh-my-zsh`: a clone of https://github.com/ohmyzsh/ohmyzsh (`git clone --depth=1`). Don't use its installer: it changes the login shell and replaces ~/.zshrc.\n3. Theme and plugins in ~/.zshrc:\n   `ZSH_THEME=\"powerlevel10k/powerlevel10k\"`\n   `plugins=(fzf-tab git zsh-autosuggestions zsh-syntax-highlighting z sudo extract web-search docker docker-compose)`\n   The ones Oh My Zsh doesn't ship are clones (`git clone --depth=1`) in `~/.oh-my-zsh/custom`:\n   - themes/powerlevel10k: https://github.com/romkatv/powerlevel10k\n   - plugins/fzf-tab: https://github.com/Aloxaf/fzf-tab\n   - plugins/zsh-autosuggestions: https://github.com/zsh-users/zsh-autosuggestions\n   - plugins/zsh-syntax-highlighting: https://github.com/zsh-users/zsh-syntax-highlighting\n4. Atuin for shell history (https://github.com/atuinsh/atuin): from the package manager if it has a recent one, else the release build for unknown system in `~/.local/bin` (on Linux, a musl build if there is one: it runs on old systems too). Don't use its install script: it edits shell files itself.\n   - ~/.zshrc starts it after Oh My Zsh: `eval \"$(atuin init zsh --disable-up-arrow)\"`. Ctrl-R opens Atuin; the Up arrow keeps stepping through history.\n   - Import the existing history once: `atuin import auto`.\n   - Keep it on the host: don't register, log in or turn on sync.\n   fzf stays only because fzf-tab runs on it: a recent one from the package manager, or the release build for unknown system from https://github.com/junegunn/fzf/releases in `~/.local/bin`. Don't load fzf's own key bindings or completion (`~/.fzf.zsh`, `fzf --zsh`): Ctrl-R belongs to Atuin.\n5. Powerlevel10k with my prompt. Copy this Mac's `~/.p10k.zsh` to `~/.p10k.zsh` on This Mac.\n   ~/.zshrc starts with p10k's instant-prompt block (before anything that prints):\n   ```\n   if [[ -r \"${XDG_CACHE_HOME:-$HOME/.cache}/p10k-instant-prompt-${(%):-%n}.zsh\" ]]; then\n     source \"${XDG_CACHE_HOME:-$HOME/.cache}/p10k-instant-prompt-${(%):-%n}.zsh\"\n   fi\n   ```\n   and sources the config after Oh My Zsh: `[[ ! -f ~/.p10k.zsh ]] || source ~/.p10k.zsh`.\n   Keep `newline` as the first item of `POWERLEVEL9K_RIGHT_PROMPT_ELEMENTS`, so the right-hand items sit on the second prompt line: items on the first line leave a broken copy of the prompt when a window gets narrower. The icons come from the font on my Mac; nothing to install for them.\n6. The rest of ~/.zshrc:\n   - `export PATH=\"$HOME/.local/bin:$PATH\"` (zellij, Atuin, fzf, Claude Code, Codex and Antigravity go there)\n   - `export EDITOR=nvim`, with neovim installed: from the package manager if it's recent, else the release build for unknown system from https://github.com/neovim/neovim/releases unpacked under `~/.local`\n   - aliases: `ll='ls -alF'`, `la='ls -A'`, `py='python3'`, `sz=\"source ~/.zshrc && echo 'Zsh config reloaded!'\"`\n   - `ZSH_THEME_TERM_TITLE_IDLE=\"%1~\"` somewhere after Oh My Zsh is sourced (Oh My Zsh sets it while loading). zellij shows the shell's title as the tab's name, and this makes it just the folder's name instead of `user@host:/full/path`.\n7. A UTF-8 locale: `locale` should show UTF-8 (for example `LANG=en_US.UTF-8` or `C.UTF-8`). If none is installed, tell me what to run.\n8. zellij started by hand should use the same config as Tessera: `export ZELLIJ_CONFIG_FILE=\"$HOME/.config/zellij-manager/config.kdl\"` in `~/.zshenv`.\n\nWhen you're done\n- Check on This Mac that `zsh -ic exit` prints no errors, that `zsh -ic 'echo $ZSH_THEME; print -l $plugins'` shows the theme and plugins above, and that `zsh -ic 'bindkey \"^R\"'` names Atuin.\n- Tell me what you changed, where the backups are, and what's left for me to do. I'll open a new tab in Tessera to see the new prompt."
+  },
+  {
+   "fn": "mayHoldSecrets",
+   "args": [
+    "/U/.SSH/.env"
+   ],
+   "want": true
+  },
+  {
+   "fn": "previewWindow",
+   "args": [
+    0
+   ],
+   "want": [
+    1,
+    14
+   ]
+  },
+  {
+   "fn": "linesScript",
+   "args": [
+    "/Documents//.config\r\n",
+    23,
+    58
+   ],
+   "want": "sed -n '23,58p;58q' < '/Documents//.config\r\n' | head -c 65536"
+  },
+  {
+   "fn": "previewLines",
+   "args": [
+    "中Z| ~\u001b[31m\r\nb-Z]\t\n"
+   ],
+   "want": [
+    "中Z| ~b-Z]    "
+   ]
+  },
+  {
+   "fn": "previewEntries",
+   "args": [
+    [
+     [
+      "zm-viewer-test2",
+      false
+     ],
+     [
+      "life-ops",
+      true
+     ],
+     [
+      "中文",
+      true
+     ]
+    ],
+    1
+   ],
+   "want": {
+    "more": 2,
+    "shown": [
+     {
+      "isDirectory": true,
+      "name": "life-ops"
+     }
+    ]
+   }
+  },
+  {
+   "fn": "modeScript",
+   "args": [
+    "automatic"
+   ],
+   "want": "window.__zmPreviewMode = \"automatic\"; window.__zmDropHover && window.__zmDropHover();"
+  },
+  {
+   "fn": "sshCommand",
+   "args": [
+    "me@host.lan"
+   ],
+   "want": "ssh -o BatchMode=yes me@host.lan"
+  },
+  {
+   "fn": "fillSetupPrompt",
+   "args": [
+    "none",
+    "o'k",
+    null,
+    "Linux x86_64",
+    ""
+   ],
+   "want": "none"
+  },
+  {
+   "fn": "mayHoldSecrets",
+   "args": [
+    "/u/.env.local//"
+   ],
+   "want": true
+  },
+  {
+   "fn": "previewWindow",
+   "args": [
+    null
+   ],
+   "want": [
+    1,
+    14
+   ]
+  },
+  {
+   "fn": "linesScript",
+   "args": [
+    "zm-viewer-test2",
+    15,
+    75
+   ],
+   "want": "sed -n '15,75p;75q' < 'zm-viewer-test2' | head -c 65536"
+  },
+  {
+   "fn": "previewLines",
+   "args": [
+    "~|c:$\n$=a [sxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx\n ∕é-]\nxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx\n\u001b[?25l\né0·\t\n😀_0\r\n\u0007\n\n`9 c \u0007\n~\u001b[31m\n[\u001b[31m\n😀 oé\u001b[?25l\n"
+   ],
+   "want": [
+    "~|c:$",
+    "$=a [sxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+    " ∕é-]",
+    "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+    "",
+    "é0·    ",
+    "😀_0",
+    "",
+    "`9 c ",
+    "~",
+    "[",
+    "😀 oé"
+   ]
+  },
+  {
+   "fn": "previewEntries",
+   "args": [
+    [
+     [
+      "v10",
+      true
+     ],
+     [
+      ".cache",
+      true
+     ],
+     [
+      "life-ops",
+      false
+     ],
+     [
+      "cce_reverse",
+      false
+     ],
+     [
+      "v10",
+      false
+     ],
+     [
+      "v10",
+      false
+     ],
+     [
+      "Café",
+      false
+     ]
+    ],
+    0
+   ],
+   "want": {
+    "more": 7,
+    "shown": []
+   }
+  },
+  {
+   "fn": "modeScript",
+   "args": [
+    "option"
+   ],
+   "want": "window.__zmPreviewMode = \"option\"; window.__zmDropHover && window.__zmDropHover();"
+  },
+  {
+   "fn": "sshCommand",
+   "args": [
+    ""
+   ],
+   "want": "ssh -o BatchMode=yes "
+  },
+  {
+   "fn": "fillSetupPrompt",
+   "args": [
+    null,
+    "a$&b",
+    "x y",
+    "Linux x86_64",
+    ""
+   ],
+   "want": "My Mac app Tessera shows terminals on my hosts through zellij's web client. Please set up the shell on a$&b (Linux x86_64) to match my standard setup below. I'm here to answer questions.\n\nHow to work\n- You run on my Mac; a$&b is another machine. Run each command for it over ssh, as `ssh -o BatchMode=yes 'x y' '<command>'`, and copy files to it with `scp` or `rsync` (destination `'x y':`). My key logs in without a password.\n- This Mac is only the reference: read what you need here (my `~/.p10k.zsh`, how my `~/.zshrc` does things), but change nothing on it. Anything you download or clone here goes in a temporary folder you delete at the end.\n- a$&b may have no internet (clusters often don't). Check first: `ssh -o BatchMode=yes 'x y' 'curl -fsI --connect-timeout 5 https://github.com >/dev/null 2>&1 && echo online || echo offline'`. If it's offline, do each download and `git clone` below on this Mac and copy the result over. Programs must be the builds for Linux x86_64, not this Mac's.\n\nGround rules\n- My zsh files on a$&b (`~/.zshrc`, `~/.zshenv`, `~/.zprofile`, `~/.p10k.zsh`) are yours to change without asking me: rewrite, reorder, or delete whatever conflicts with the standard or no longer does anything. Carry over what is clearly this host's own (module, conda or spack setup, PATH entries for tools installed there, work settings).\n- Before changing a file, copy it next to itself as `<file>.before-zm-setup-<date>-<time>` (for example `~/.zshrc.before-zm-setup-20261126-1530`). That backup is all I need.\n- Ask me before anything that needs sudo or a password (package installs, `chsh`). Those are mine to run: give me the exact command, and I'll type it in a$&b's terminal in Tessera.\n- Never copy, print or create secrets, tokens or proxy settings. Don't open the files on this Mac that hold them (such as `~/.secrets`), and don't copy my `~/.zshrc` as a whole: it has Mac-only parts and loads secrets. Write the items below instead.\n- Leave `~/.config/zellij-manager/config.kdl` and `~/.config/zellij` on a$&b alone: Tessera rewrites its zellij config on every connect.\n\nThe standard\n1. zsh. a$&b has no zsh yet: it comes from the system's package manager, which needs sudo, so ask me first. Tessera already starts zsh in its sessions. If my login shell there isn't zsh, give me the `chsh -s` command to run.\n2. Oh My Zsh in `~/.oh-my-zsh`: a clone of https://github.com/ohmyzsh/ohmyzsh (`git clone --depth=1`). Don't use its installer: it changes the login shell and replaces ~/.zshrc.\n3. Theme and plugins in ~/.zshrc:\n   `ZSH_THEME=\"powerlevel10k/powerlevel10k\"`\n   `plugins=(fzf-tab git zsh-autosuggestions zsh-syntax-highlighting z sudo extract web-search docker docker-compose)`\n   The ones Oh My Zsh doesn't ship are clones (`git clone --depth=1`) in `~/.oh-my-zsh/custom`:\n   - themes/powerlevel10k: https://github.com/romkatv/powerlevel10k\n   - plugins/fzf-tab: https://github.com/Aloxaf/fzf-tab\n   - plugins/zsh-autosuggestions: https://github.com/zsh-users/zsh-autosuggestions\n   - plugins/zsh-syntax-highlighting: https://github.com/zsh-users/zsh-syntax-highlighting\n4. Atuin for shell history (https://github.com/atuinsh/atuin): from the package manager if it has a recent one, else the release build for Linux x86_64 in `~/.local/bin` (on Linux, a musl build if there is one: it runs on old systems too). Don't use its install script: it edits shell files itself.\n   - ~/.zshrc starts it after Oh My Zsh: `eval \"$(atuin init zsh --disable-up-arrow)\"`. Ctrl-R opens Atuin; the Up arrow keeps stepping through history.\n   - Import the existing history once: `atuin import auto`.\n   - Keep it on the host: don't register, log in or turn on sync.\n   fzf stays only because fzf-tab runs on it: a recent one from the package manager, or the release build for Linux x86_64 from https://github.com/junegunn/fzf/releases in `~/.local/bin`. Don't load fzf's own key bindings or completion (`~/.fzf.zsh`, `fzf --zsh`): Ctrl-R belongs to Atuin.\n5. Powerlevel10k with my prompt. Copy this Mac's `~/.p10k.zsh` to `~/.p10k.zsh` on a$&b.\n   ~/.zshrc starts with p10k's instant-prompt block (before anything that prints):\n   ```\n   if [[ -r \"${XDG_CACHE_HOME:-$HOME/.cache}/p10k-instant-prompt-${(%):-%n}.zsh\" ]]; then\n     source \"${XDG_CACHE_HOME:-$HOME/.cache}/p10k-instant-prompt-${(%):-%n}.zsh\"\n   fi\n   ```\n   and sources the config after Oh My Zsh: `[[ ! -f ~/.p10k.zsh ]] || source ~/.p10k.zsh`.\n   Keep `newline` as the first item of `POWERLEVEL9K_RIGHT_PROMPT_ELEMENTS`, so the right-hand items sit on the second prompt line: items on the first line leave a broken copy of the prompt when a window gets narrower. The icons come from the font on my Mac; nothing to install for them.\n6. The rest of ~/.zshrc:\n   - `export PATH=\"$HOME/.local/bin:$PATH\"` (zellij, Atuin, fzf, Claude Code, Codex and Antigravity go there)\n   - `export EDITOR=nvim`, with neovim installed: from the package manager if it's recent, else the release build for Linux x86_64 from https://github.com/neovim/neovim/releases unpacked under `~/.local`\n   - aliases: `ll='ls -alF'`, `la='ls -A'`, `py='python3'`, `sz=\"source ~/.zshrc && echo 'Zsh config reloaded!'\"`\n   - `ZSH_THEME_TERM_TITLE_IDLE=\"%1~\"` somewhere after Oh My Zsh is sourced (Oh My Zsh sets it while loading). zellij shows the shell's title as the tab's name, and this makes it just the folder's name instead of `user@host:/full/path`.\n7. A UTF-8 locale: `locale` should show UTF-8 (for example `LANG=en_US.UTF-8` or `C.UTF-8`). If none is installed, tell me what to run.\n8. zellij started by hand should use the same config as Tessera: `export ZELLIJ_CONFIG_FILE=\"$HOME/.config/zellij-manager/config.kdl\"` in `~/.zshenv`.\n\nWhen you're done\n- Check on a$&b that `zsh -ic exit` prints no errors, that `zsh -ic 'echo $ZSH_THEME; print -l $plugins'` shows the theme and plugins above, and that `zsh -ic 'bindkey \"^R\"'` names Atuin.\n- Tell me what you changed, where the backups are, and what's left for me to do. I'll open a new tab in Tessera to see the new prompt."
+  },
+  {
+   "fn": "mayHoldSecrets",
+   "args": [
+    "~///"
+   ],
+   "want": false
+  },
+  {
+   "fn": "previewWindow",
+   "args": [
+    6
+   ],
+   "want": [
+    2,
+    15
+   ]
+  },
+  {
+   "fn": "linesScript",
+   "args": [
+    "/macbook-battery-rule//中文/ZM-x\"",
+    49,
+    88
+   ],
+   "want": "sed -n '49,88p;88q' < '/macbook-battery-rule//中文/ZM-x\"' | head -c 65536"
+  },
+  {
+   "fn": "previewLines",
+   "args": [
+    "|\u0007\n?\n\t\n\"é\n%xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx\n\u0007\n]bbxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx\n- %éé \u001b[31m\n o~=a$\n\n \" .xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx\n.=#.é\t\u0007\n\u001b[31m\n_9p\r\n`_\u001b[?25l\n/∕\r\n0\n\"$\u001b[31m\n% \"%s \u0007\n"
+   ],
+   "want": [
+    "|",
+    "?",
+    "    ",
+    "\"é",
+    "%xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx…",
+    "",
+    "]bbxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+    "- %éé ",
+    " o~=a$",
+    "",
+    " \" .xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+    ".=#.é    ",
+    "",
+    "_9p`_"
+   ]
+  },
+  {
+   "fn": "previewEntries",
+   "args": [
+    [
+     [
+      "V2",
+      false
+     ]
+    ],
+    0
+   ],
+   "want": {
+    "more": 1,
+    "shown": []
+   }
+  },
+  {
+   "fn": "modeScript",
+   "args": [
+    "automatic"
+   ],
+   "want": "window.__zmPreviewMode = \"automatic\"; window.__zmDropHover && window.__zmDropHover();"
+  },
+  {
+   "fn": "sshCommand",
+   "args": [
+    "中文"
+   ],
+   "want": "ssh -o BatchMode=yes 中文"
+  },
+  {
+   "fn": "fillSetupPrompt",
+   "args": [
+    "none",
+    "o'k",
+    "server",
+    "Linux x86_64",
+    "/usr/bin/zsh"
+   ],
+   "want": "none"
+  },
+  {
+   "fn": "mayHoldSecrets",
+   "args": [
+    "~/server.PEM"
+   ],
+   "want": true
+  },
+  {
+   "fn": "previewWindow",
+   "args": [
+    6
+   ],
+   "want": [
+    2,
+    15
+   ]
+  },
+  {
+   "fn": "linesScript",
+   "args": [
+    "a b/V2/cv'",
+    3,
+    67
+   ],
+   "want": "sed -n '3,67p;67q' < 'a b/V2/cv'\\''' | head -c 65536"
+  },
+  {
+   "fn": "previewLines",
+   "args": [
+    "\r\n\u001b[31m\nb |?Z\u001b[31m\n9éZ: \u001b[?25l\nxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx\n=é\u0007\n\t\n Z;;=\"\u001b[?25l\nZ:bs\":xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx\nsa_Z\t\nxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx\np]:.\n?\n].b\n"
+   ],
+   "want": [
+    "",
+    "b |?Z",
+    "9éZ: ",
+    "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+    "=é",
+    "    ",
+    " Z;;=\"",
+    "Z:bs\":xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+    "sa_Z    ",
+    "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+    "p]:.",
+    "?",
+    "].b"
+   ]
+  },
+  {
+   "fn": "previewEntries",
+   "args": [
+    [
+     [
+      "code",
+      false
+     ],
+     [
+      "V2",
+      true
+     ]
+    ],
+    5
+   ],
+   "want": {
+    "more": 0,
+    "shown": [
+     {
+      "isDirectory": true,
+      "name": "V2"
+     },
+     {
+      "isDirectory": false,
+      "name": "code"
+     }
+    ]
+   }
+  },
+  {
+   "fn": "modeScript",
+   "args": [
+    "option"
+   ],
+   "want": "window.__zmPreviewMode = \"option\"; window.__zmDropHover && window.__zmDropHover();"
+  },
+  {
+   "fn": "sshCommand",
+   "args": [
+    "server"
+   ],
+   "want": "ssh -o BatchMode=yes server"
+  },
+  {
+   "fn": "fillSetupPrompt",
+   "args": [
+    null,
+    "This Mac",
+    "x y",
+    "Linux x86_64",
+    ""
+   ],
+   "want": "My Mac app Tessera shows terminals on my hosts through zellij's web client. Please set up the shell on This Mac (Linux x86_64) to match my standard setup below. I'm here to answer questions.\n\nHow to work\n- You run on my Mac; This Mac is another machine. Run each command for it over ssh, as `ssh -o BatchMode=yes 'x y' '<command>'`, and copy files to it with `scp` or `rsync` (destination `'x y':`). My key logs in without a password.\n- This Mac is only the reference: read what you need here (my `~/.p10k.zsh`, how my `~/.zshrc` does things), but change nothing on it. Anything you download or clone here goes in a temporary folder you delete at the end.\n- This Mac may have no internet (clusters often don't). Check first: `ssh -o BatchMode=yes 'x y' 'curl -fsI --connect-timeout 5 https://github.com >/dev/null 2>&1 && echo online || echo offline'`. If it's offline, do each download and `git clone` below on this Mac and copy the result over. Programs must be the builds for Linux x86_64, not this Mac's.\n\nGround rules\n- My zsh files on This Mac (`~/.zshrc`, `~/.zshenv`, `~/.zprofile`, `~/.p10k.zsh`) are yours to change without asking me: rewrite, reorder, or delete whatever conflicts with the standard or no longer does anything. Carry over what is clearly this host's own (module, conda or spack setup, PATH entries for tools installed there, work settings).\n- Before changing a file, copy it next to itself as `<file>.before-zm-setup-<date>-<time>` (for example `~/.zshrc.before-zm-setup-20261126-1530`). That backup is all I need.\n- Ask me before anything that needs sudo or a password (package installs, `chsh`). Those are mine to run: give me the exact command, and I'll type it in This Mac's terminal in Tessera.\n- Never copy, print or create secrets, tokens or proxy settings. Don't open the files on this Mac that hold them (such as `~/.secrets`), and don't copy my `~/.zshrc` as a whole: it has Mac-only parts and loads secrets. Write the items below instead.\n- Leave `~/.config/zellij-manager/config.kdl` and `~/.config/zellij` on This Mac alone: Tessera rewrites its zellij config on every connect.\n\nThe standard\n1. zsh. This Mac has no zsh yet: it comes from the system's package manager, which needs sudo, so ask me first. Tessera already starts zsh in its sessions. If my login shell there isn't zsh, give me the `chsh -s` command to run.\n2. Oh My Zsh in `~/.oh-my-zsh`: a clone of https://github.com/ohmyzsh/ohmyzsh (`git clone --depth=1`). Don't use its installer: it changes the login shell and replaces ~/.zshrc.\n3. Theme and plugins in ~/.zshrc:\n   `ZSH_THEME=\"powerlevel10k/powerlevel10k\"`\n   `plugins=(fzf-tab git zsh-autosuggestions zsh-syntax-highlighting z sudo extract web-search docker docker-compose)`\n   The ones Oh My Zsh doesn't ship are clones (`git clone --depth=1`) in `~/.oh-my-zsh/custom`:\n   - themes/powerlevel10k: https://github.com/romkatv/powerlevel10k\n   - plugins/fzf-tab: https://github.com/Aloxaf/fzf-tab\n   - plugins/zsh-autosuggestions: https://github.com/zsh-users/zsh-autosuggestions\n   - plugins/zsh-syntax-highlighting: https://github.com/zsh-users/zsh-syntax-highlighting\n4. Atuin for shell history (https://github.com/atuinsh/atuin): from the package manager if it has a recent one, else the release build for Linux x86_64 in `~/.local/bin` (on Linux, a musl build if there is one: it runs on old systems too). Don't use its install script: it edits shell files itself.\n   - ~/.zshrc starts it after Oh My Zsh: `eval \"$(atuin init zsh --disable-up-arrow)\"`. Ctrl-R opens Atuin; the Up arrow keeps stepping through history.\n   - Import the existing history once: `atuin import auto`.\n   - Keep it on the host: don't register, log in or turn on sync.\n   fzf stays only because fzf-tab runs on it: a recent one from the package manager, or the release build for Linux x86_64 from https://github.com/junegunn/fzf/releases in `~/.local/bin`. Don't load fzf's own key bindings or completion (`~/.fzf.zsh`, `fzf --zsh`): Ctrl-R belongs to Atuin.\n5. Powerlevel10k with my prompt. Copy this Mac's `~/.p10k.zsh` to `~/.p10k.zsh` on This Mac.\n   ~/.zshrc starts with p10k's instant-prompt block (before anything that prints):\n   ```\n   if [[ -r \"${XDG_CACHE_HOME:-$HOME/.cache}/p10k-instant-prompt-${(%):-%n}.zsh\" ]]; then\n     source \"${XDG_CACHE_HOME:-$HOME/.cache}/p10k-instant-prompt-${(%):-%n}.zsh\"\n   fi\n   ```\n   and sources the config after Oh My Zsh: `[[ ! -f ~/.p10k.zsh ]] || source ~/.p10k.zsh`.\n   Keep `newline` as the first item of `POWERLEVEL9K_RIGHT_PROMPT_ELEMENTS`, so the right-hand items sit on the second prompt line: items on the first line leave a broken copy of the prompt when a window gets narrower. The icons come from the font on my Mac; nothing to install for them.\n6. The rest of ~/.zshrc:\n   - `export PATH=\"$HOME/.local/bin:$PATH\"` (zellij, Atuin, fzf, Claude Code, Codex and Antigravity go there)\n   - `export EDITOR=nvim`, with neovim installed: from the package manager if it's recent, else the release build for Linux x86_64 from https://github.com/neovim/neovim/releases unpacked under `~/.local`\n   - aliases: `ll='ls -alF'`, `la='ls -A'`, `py='python3'`, `sz=\"source ~/.zshrc && echo 'Zsh config reloaded!'\"`\n   - `ZSH_THEME_TERM_TITLE_IDLE=\"%1~\"` somewhere after Oh My Zsh is sourced (Oh My Zsh sets it while loading). zellij shows the shell's title as the tab's name, and this makes it just the folder's name instead of `user@host:/full/path`.\n7. A UTF-8 locale: `locale` should show UTF-8 (for example `LANG=en_US.UTF-8` or `C.UTF-8`). If none is installed, tell me what to run.\n8. zellij started by hand should use the same config as Tessera: `export ZELLIJ_CONFIG_FILE=\"$HOME/.config/zellij-manager/config.kdl\"` in `~/.zshenv`.\n\nWhen you're done\n- Check on This Mac that `zsh -ic exit` prints no errors, that `zsh -ic 'echo $ZSH_THEME; print -l $plugins'` shows the theme and plugins above, and that `zsh -ic 'bindkey \"^R\"'` names Atuin.\n- Tell me what you changed, where the backups are, and what's left for me to do. I'll open a new tab in Tessera to see the new prompt."
+  },
+  {
+   "fn": "mayHoldSecrets",
+   "args": [
+    "/u/a"
+   ],
+   "want": false
+  },
+  {
+   "fn": "previewWindow",
+   "args": [
+    42
+   ],
+   "want": [
+    38,
+    51
+   ]
+  },
+  {
+   "fn": "linesScript",
+   "args": [
+    "~.//..//zm-viewer-test2//Downloads",
+    17,
+    67
+   ],
+   "want": "sed -n '17,67p;67q' < '~.//..//zm-viewer-test2//Downloads' | head -c 65536"
+  },
+  {
+   "fn": "previewLines",
+   "args": [
+    "0\u001b[31m\r\ns[\u0007\r\n\u001b[31m\r\n\t\n"
+   ],
+   "want": [
+    "0s[    "
+   ]
+  },
+  {
+   "fn": "previewEntries",
+   "args": [
+    [
+     [
+      "code",
+      true
+     ],
+     [
+      "Documents",
+      false
+     ],
+     [
+      "cce_reverse",
+      false
+     ],
+     [
+      ".config",
+      false
+     ],
+     [
+      "V2",
+      true
+     ],
+     [
+      "cce_reverse",
+      false
+     ]
+    ],
+    4
+   ],
+   "want": {
+    "more": 2,
+    "shown": [
+     {
+      "isDirectory": true,
+      "name": "code"
+     },
+     {
+      "isDirectory": true,
+      "name": "V2"
+     },
+     {
+      "isDirectory": false,
+      "name": "cce_reverse"
+     },
+     {
+      "isDirectory": false,
+      "name": "cce_reverse"
+     }
+    ]
+   }
+  },
+  {
+   "fn": "modeScript",
+   "args": [
+    "automatic"
+   ],
+   "want": "window.__zmPreviewMode = \"automatic\"; window.__zmDropHover && window.__zmDropHover();"
+  },
+  {
+   "fn": "sshCommand",
+   "args": [
+    "x y"
+   ],
+   "want": "ssh -o BatchMode=yes 'x y'"
+  },
+  {
+   "fn": "fillSetupPrompt",
+   "args": [
+    "{{HOST}} {{SSH}} {{CONFIG}} {{HOST}}",
+    "o'k",
+    "me@h",
+    "",
+    ""
+   ],
+   "want": "o'k ssh -o BatchMode=yes me@h ~/.config/zellij-manager/config.kdl o'k"
+  },
+  {
+   "fn": "mayHoldSecrets",
+   "args": [
+    "/p/.aws/x/id_rsa/"
+   ],
+   "want": true
+  },
+  {
+   "fn": "previewWindow",
+   "args": [
+    42
+   ],
+   "want": [
+    38,
+    51
+   ]
+  },
+  {
+   "fn": "linesScript",
+   "args": [
+    "/cce_reverse/Downloads/v9:∕_",
+    45,
+    50
+   ],
+   "want": "sed -n '45,50p;50q' < '/cce_reverse/Downloads/v9:∕_' | head -c 65536"
+  },
+  {
+   "fn": "previewLines",
+   "args": [
+    "'o\nxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx\n"
+   ],
+   "want": [
+    "'o",
+    "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"
+   ]
+  },
+  {
+   "fn": "previewEntries",
+   "args": [
+    [
+     [
+      "Documents",
+      true
+     ],
+     [
+      "v10",
+      true
+     ]
+    ],
+    4
+   ],
+   "want": {
+    "more": 0,
+    "shown": [
+     {
+      "isDirectory": true,
+      "name": "Documents"
+     },
+     {
+      "isDirectory": true,
+      "name": "v10"
+     }
+    ]
+   }
+  },
+  {
+   "fn": "modeScript",
+   "args": [
+    "option"
+   ],
+   "want": "window.__zmPreviewMode = \"option\"; window.__zmDropHover && window.__zmDropHover();"
+  },
+  {
+   "fn": "sshCommand",
+   "args": [
+    "a\tb"
+   ],
+   "want": "ssh -o BatchMode=yes 'a\tb'"
+  },
+  {
+   "fn": "fillSetupPrompt",
+   "args": [
+    "{{HOST}} {{SSH}} {{CONFIG}} {{HOST}}",
+    "This Mac",
+    "server",
+    "Linux x86_64",
+    "/usr/bin/zsh"
+   ],
+   "want": "This Mac ssh -o BatchMode=yes server ~/.config/zellij-manager/config.kdl This Mac"
+  },
+  {
+   "fn": "mayHoldSecrets",
+   "args": [
+    "/p/.aws/x/notes.md/"
+   ],
+   "want": true
+  },
+  {
+   "fn": "previewWindow",
+   "args": [
+    42
+   ],
+   "want": [
+    38,
+    51
+   ]
+  },
+  {
+   "fn": "linesScript",
+   "args": [
+    "~/%中c😀?/v9/ZM-xp",
+    27,
+    98
+   ],
+   "want": "sed -n '27,98p;98q' < '~/%中c😀?/v9/ZM-xp' | head -c 65536"
+  },
+  {
+   "fn": "previewLines",
+   "args": [
+    "\t\r\n]o∕'\nxxxxxxxx\r\n\"; ~b\r\n%é·\"s\u001b[?25l\r\n\"é[\u001b[31m\r\n|\u001b[?25l\r\n:\n|[\t\r\n\r\n \u0007\r\n\u0007\r\no|xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx\r\n/_?\u001b[31m\r\né%.c=\r\n|·_ \r\n%~é·op\u0007"
+   ],
+   "want": [
+    "    ]o∕'",
+    "xxxxxxxx\"; ~b%é·\"s\"é[|:",
+    "|[     o|xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx/_?é%.c=|·_ %~é·op"
+   ]
+  },
+  {
+   "fn": "previewEntries",
+   "args": [
+    [
+     [
+      "macbook-battery-rule",
+      false
+     ],
+     [
+      "v10",
+      true
+     ],
+     [
+      "v9",
+      false
+     ],
+     [
+      "macbook-battery-rule",
+      false
+     ]
+    ],
+    0
+   ],
+   "want": {
+    "more": 4,
+    "shown": []
+   }
+  },
+  {
+   "fn": "modeScript",
+   "args": [
+    "automatic"
+   ],
+   "want": "window.__zmPreviewMode = \"automatic\"; window.__zmDropHover && window.__zmDropHover();"
+  },
+  {
+   "fn": "sshCommand",
+   "args": [
+    "it's"
+   ],
+   "want": "ssh -o BatchMode=yes 'it'\\''s'"
+  },
+  {
+   "fn": "fillSetupPrompt",
+   "args": [
+    null,
+    "a$&b",
+    "x y",
+    "",
+    ""
+   ],
+   "want": "My Mac app Tessera shows terminals on my hosts through zellij's web client. Please set up the shell on a$&b (unknown system) to match my standard setup below. I'm here to answer questions.\n\nHow to work\n- You run on my Mac; a$&b is another machine. Run each command for it over ssh, as `ssh -o BatchMode=yes 'x y' '<command>'`, and copy files to it with `scp` or `rsync` (destination `'x y':`). My key logs in without a password.\n- This Mac is only the reference: read what you need here (my `~/.p10k.zsh`, how my `~/.zshrc` does things), but change nothing on it. Anything you download or clone here goes in a temporary folder you delete at the end.\n- a$&b may have no internet (clusters often don't). Check first: `ssh -o BatchMode=yes 'x y' 'curl -fsI --connect-timeout 5 https://github.com >/dev/null 2>&1 && echo online || echo offline'`. If it's offline, do each download and `git clone` below on this Mac and copy the result over. Programs must be the builds for unknown system, not this Mac's.\n\nGround rules\n- My zsh files on a$&b (`~/.zshrc`, `~/.zshenv`, `~/.zprofile`, `~/.p10k.zsh`) are yours to change without asking me: rewrite, reorder, or delete whatever conflicts with the standard or no longer does anything. Carry over what is clearly this host's own (module, conda or spack setup, PATH entries for tools installed there, work settings).\n- Before changing a file, copy it next to itself as `<file>.before-zm-setup-<date>-<time>` (for example `~/.zshrc.before-zm-setup-20261126-1530`). That backup is all I need.\n- Ask me before anything that needs sudo or a password (package installs, `chsh`). Those are mine to run: give me the exact command, and I'll type it in a$&b's terminal in Tessera.\n- Never copy, print or create secrets, tokens or proxy settings. Don't open the files on this Mac that hold them (such as `~/.secrets`), and don't copy my `~/.zshrc` as a whole: it has Mac-only parts and loads secrets. Write the items below instead.\n- Leave `~/.config/zellij-manager/config.kdl` and `~/.config/zellij` on a$&b alone: Tessera rewrites its zellij config on every connect.\n\nThe standard\n1. zsh. a$&b has no zsh yet: it comes from the system's package manager, which needs sudo, so ask me first. Tessera already starts zsh in its sessions. If my login shell there isn't zsh, give me the `chsh -s` command to run.\n2. Oh My Zsh in `~/.oh-my-zsh`: a clone of https://github.com/ohmyzsh/ohmyzsh (`git clone --depth=1`). Don't use its installer: it changes the login shell and replaces ~/.zshrc.\n3. Theme and plugins in ~/.zshrc:\n   `ZSH_THEME=\"powerlevel10k/powerlevel10k\"`\n   `plugins=(fzf-tab git zsh-autosuggestions zsh-syntax-highlighting z sudo extract web-search docker docker-compose)`\n   The ones Oh My Zsh doesn't ship are clones (`git clone --depth=1`) in `~/.oh-my-zsh/custom`:\n   - themes/powerlevel10k: https://github.com/romkatv/powerlevel10k\n   - plugins/fzf-tab: https://github.com/Aloxaf/fzf-tab\n   - plugins/zsh-autosuggestions: https://github.com/zsh-users/zsh-autosuggestions\n   - plugins/zsh-syntax-highlighting: https://github.com/zsh-users/zsh-syntax-highlighting\n4. Atuin for shell history (https://github.com/atuinsh/atuin): from the package manager if it has a recent one, else the release build for unknown system in `~/.local/bin` (on Linux, a musl build if there is one: it runs on old systems too). Don't use its install script: it edits shell files itself.\n   - ~/.zshrc starts it after Oh My Zsh: `eval \"$(atuin init zsh --disable-up-arrow)\"`. Ctrl-R opens Atuin; the Up arrow keeps stepping through history.\n   - Import the existing history once: `atuin import auto`.\n   - Keep it on the host: don't register, log in or turn on sync.\n   fzf stays only because fzf-tab runs on it: a recent one from the package manager, or the release build for unknown system from https://github.com/junegunn/fzf/releases in `~/.local/bin`. Don't load fzf's own key bindings or completion (`~/.fzf.zsh`, `fzf --zsh`): Ctrl-R belongs to Atuin.\n5. Powerlevel10k with my prompt. Copy this Mac's `~/.p10k.zsh` to `~/.p10k.zsh` on a$&b.\n   ~/.zshrc starts with p10k's instant-prompt block (before anything that prints):\n   ```\n   if [[ -r \"${XDG_CACHE_HOME:-$HOME/.cache}/p10k-instant-prompt-${(%):-%n}.zsh\" ]]; then\n     source \"${XDG_CACHE_HOME:-$HOME/.cache}/p10k-instant-prompt-${(%):-%n}.zsh\"\n   fi\n   ```\n   and sources the config after Oh My Zsh: `[[ ! -f ~/.p10k.zsh ]] || source ~/.p10k.zsh`.\n   Keep `newline` as the first item of `POWERLEVEL9K_RIGHT_PROMPT_ELEMENTS`, so the right-hand items sit on the second prompt line: items on the first line leave a broken copy of the prompt when a window gets narrower. The icons come from the font on my Mac; nothing to install for them.\n6. The rest of ~/.zshrc:\n   - `export PATH=\"$HOME/.local/bin:$PATH\"` (zellij, Atuin, fzf, Claude Code, Codex and Antigravity go there)\n   - `export EDITOR=nvim`, with neovim installed: from the package manager if it's recent, else the release build for unknown system from https://github.com/neovim/neovim/releases unpacked under `~/.local`\n   - aliases: `ll='ls -alF'`, `la='ls -A'`, `py='python3'`, `sz=\"source ~/.zshrc && echo 'Zsh config reloaded!'\"`\n   - `ZSH_THEME_TERM_TITLE_IDLE=\"%1~\"` somewhere after Oh My Zsh is sourced (Oh My Zsh sets it while loading). zellij shows the shell's title as the tab's name, and this makes it just the folder's name instead of `user@host:/full/path`.\n7. A UTF-8 locale: `locale` should show UTF-8 (for example `LANG=en_US.UTF-8` or `C.UTF-8`). If none is installed, tell me what to run.\n8. zellij started by hand should use the same config as Tessera: `export ZELLIJ_CONFIG_FILE=\"$HOME/.config/zellij-manager/config.kdl\"` in `~/.zshenv`.\n\nWhen you're done\n- Check on a$&b that `zsh -ic exit` prints no errors, that `zsh -ic 'echo $ZSH_THEME; print -l $plugins'` shows the theme and plugins above, and that `zsh -ic 'bindkey \"^R\"'` names Atuin.\n- Tell me what you changed, where the backups are, and what's left for me to do. I'll open a new tab in Tessera to see the new prompt."
+  },
+  {
+   "fn": "mayHoldSecrets",
+   "args": [
+    "/u/.env.local"
+   ],
+   "want": true
+  },
+  {
+   "fn": "previewWindow",
+   "args": [
+    1
+   ],
+   "want": [
+    1,
+    14
+   ]
+  },
+  {
+   "fn": "linesScript",
+   "args": [
+    "/zm-viewer-test",
+    0,
+    79
+   ],
+   "want": "sed -n '0,79p;79q' < '/zm-viewer-test' | head -c 65536"
+  },
+  {
+   "fn": "previewLines",
+   "args": [
+    "éZ∕é .\u0007\r\n=é`\r\n\"\u001b[31m\r\n$ \u001b[31m\r\n9\u001b[31m\n"
+   ],
+   "want": [
+    "éZ∕é .=é`\"$ 9"
+   ]
+  },
+  {
+   "fn": "previewEntries",
+   "args": [
+    [
+     [
+      "v10",
+      true
+     ],
+     [
+      "zm-viewer-test2",
+      true
+     ],
+     [
+      "macbook-battery-rule",
+      false
+     ],
+     [
+      "Documents",
+      false
+     ],
+     [
+      "life-ops",
+      true
+     ],
+     [
+      "zm-viewer-test2",
+      false
+     ],
+     [
+      "ZM-x",
+      true
+     ],
+     [
+      "V2",
+      true
+     ]
+    ],
+    6
+   ],
+   "want": {
+    "more": 2,
+    "shown": [
+     {
+      "isDirectory": true,
+      "name": "life-ops"
+     },
+     {
+      "isDirectory": true,
+      "name": "V2"
+     },
+     {
+      "isDirectory": true,
+      "name": "v10"
+     },
+     {
+      "isDirectory": true,
+      "name": "zm-viewer-test2"
+     },
+     {
+      "isDirectory": true,
+      "name": "ZM-x"
+     },
+     {
+      "isDirectory": false,
+      "name": "Documents"
+     }
+    ]
+   }
+  },
+  {
+   "fn": "modeScript",
+   "args": [
+    "automatic"
+   ],
+   "want": "window.__zmPreviewMode = \"automatic\"; window.__zmDropHover && window.__zmDropHover();"
+  },
+  {
+   "fn": "sshCommand",
+   "args": [
+    "server"
+   ],
+   "want": "ssh -o BatchMode=yes server"
+  },
+  {
+   "fn": "fillSetupPrompt",
+   "args": [
+    "none",
+    "a$&b",
+    "server",
+    "Linux x86_64",
+    ""
+   ],
+   "want": "none"
+  },
+  {
+   "fn": "mayHoldSecrets",
+   "args": [
+    "/p/.aws/x/keys.ts"
+   ],
+   "want": true
+  },
+  {
+   "fn": "previewWindow",
+   "args": [
+    42
+   ],
+   "want": [
+    38,
+    51
+   ]
+  },
+  {
+   "fn": "linesScript",
+   "args": [
+    " life-ops _p",
+    24,
+    92
+   ],
+   "want": "sed -n '24,92p;92q' < ' life-ops _p' | head -c 65536"
+  },
+  {
+   "fn": "previewLines",
+   "args": [
+    "\u001b[?25l\n\u0007\n%$=|\t;\u0007"
+   ],
+   "want": [
+    "",
+    "",
+    "%$=|    ;"
+   ]
+  },
+  {
+   "fn": "previewEntries",
+   "args": [
+    [
+     [
+      "中文",
+      true
+     ],
+     [
+      "zm-viewer-test",
+      true
+     ],
+     [
+      ".cache",
+      true
+     ],
+     [
+      ".config",
+      false
+     ],
+     [
+      "v9",
+      true
+     ]
+    ],
+    4
+   ],
+   "want": {
+    "more": 1,
+    "shown": [
+     {
+      "isDirectory": true,
+      "name": "v9"
+     },
+     {
+      "isDirectory": true,
+      "name": "zm-viewer-test"
+     },
+     {
+      "isDirectory": true,
+      "name": "中文"
+     },
+     {
+      "isDirectory": true,
+      "name": ".cache"
+     }
+    ]
+   }
+  },
+  {
+   "fn": "modeScript",
+   "args": [
+    "off"
+   ],
+   "want": "window.__zmPreviewMode = \"off\"; window.__zmDropHover && window.__zmDropHover();"
+  },
+  {
+   "fn": "sshCommand",
+   "args": [
+    "$x"
+   ],
+   "want": "ssh -o BatchMode=yes '$x'"
+  },
+  {
+   "fn": "fillSetupPrompt",
+   "args": [
+    "none",
+    "This Mac",
+    null,
+    "",
+    ""
+   ],
+   "want": "none"
+  },
+  {
+   "fn": "mayHoldSecrets",
+   "args": [
+    "~/.env/"
+   ],
+   "want": true
+  },
+  {
+   "fn": "previewWindow",
+   "args": [
+    1000
+   ],
+   "want": [
+    996,
+    1009
+   ]
+  },
+  {
+   "fn": "linesScript",
+   "args": [
+    "~Café notesZ[$",
+    33,
+    79
+   ],
+   "want": "sed -n '33,79p;79q' < '~Café notesZ[$' | head -c 65536"
+  },
+  {
+   "fn": "previewLines",
+   "args": [
+    "\n.]·#\u001b[?25l\r\n#\u001b[?25l\r\n$c 0xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx\r\n·é9#p\r\n\t\r\n \u001b[31m\n"
+   ],
+   "want": [
+    "",
+    ".]·##$c 0xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx·é9#p     "
+   ]
+  },
+  {
+   "fn": "previewEntries",
+   "args": [
+    [
+     [
+      "zm-viewer-test2",
+      false
+     ],
+     [
+      "life-ops",
+      false
+     ],
+     [
+      "code",
+      false
+     ]
+    ],
+    5
+   ],
+   "want": {
+    "more": 0,
+    "shown": [
+     {
+      "isDirectory": false,
+      "name": "code"
+     },
+     {
+      "isDirectory": false,
+      "name": "life-ops"
+     },
+     {
+      "isDirectory": false,
+      "name": "zm-viewer-test2"
+     }
+    ]
+   }
+  },
+  {
+   "fn": "modeScript",
+   "args": [
+    "off"
+   ],
+   "want": "window.__zmPreviewMode = \"off\"; window.__zmDropHover && window.__zmDropHover();"
+  },
+  {
+   "fn": "sshCommand",
+   "args": [
+    "h-1_2:22"
+   ],
+   "want": "ssh -o BatchMode=yes h-1_2:22"
+  },
+  {
+   "fn": "fillSetupPrompt",
+   "args": [
+    "{{HOST}} {{SSH}} {{CONFIG}} {{HOST}}",
+    "o'k",
+    "me@h",
+    "",
+    ""
+   ],
+   "want": "o'k ssh -o BatchMode=yes me@h ~/.config/zellij-manager/config.kdl o'k"
+  },
+  {
+   "fn": "mayHoldSecrets",
+   "args": [
+    "~/·/"
+   ],
+   "want": false
+  },
+  {
+   "fn": "previewWindow",
+   "args": [
+    null
+   ],
+   "want": [
+    1,
+    14
+   ]
+  },
+  {
+   "fn": "linesScript",
+   "args": [
+    "Z`",
+    15,
+    66
+   ],
+   "want": "sed -n '15,66p;66q' < 'Z`' | head -c 65536"
+  },
+  {
+   "fn": "previewLines",
+   "args": [
+    "#c| ~\u0007\r\n_s~ c~\r\n~∕é\t\n"
+   ],
+   "want": [
+    "#c| ~_s~ c~~∕é    "
+   ]
+  },
+  {
+   "fn": "previewEntries",
+   "args": [
+    [
+     [
+      "macbook-battery-rule",
+      false
+     ],
+     [
+      "Café notes",
+      false
+     ],
+     [
+      "macbook-battery-rule",
+      true
+     ],
+     [
+      "a b",
+      true
+     ],
+     [
+      ".config",
+      false
+     ],
+     [
+      "Downloads",
+      true
+     ]
+    ],
+    2
+   ],
+   "want": {
+    "more": 4,
+    "shown": [
+     {
+      "isDirectory": true,
+      "name": "a b"
+     },
+     {
+      "isDirectory": true,
+      "name": "Downloads"
+     }
+    ]
+   }
+  },
+  {
+   "fn": "modeScript",
+   "args": [
+    "automatic"
+   ],
+   "want": "window.__zmPreviewMode = \"automatic\"; window.__zmDropHover && window.__zmDropHover();"
+  },
+  {
+   "fn": "sshCommand",
+   "args": [
+    "it's"
+   ],
+   "want": "ssh -o BatchMode=yes 'it'\\''s'"
+  },
+  {
+   "fn": "fillSetupPrompt",
+   "args": [
+    null,
+    "This Mac",
+    "me@h",
+    "Linux x86_64",
+    "/usr/bin/zsh"
+   ],
+   "want": "My Mac app Tessera shows terminals on my hosts through zellij's web client. Please set up the shell on This Mac (Linux x86_64) to match my standard setup below. I'm here to answer questions.\n\nHow to work\n- You run on my Mac; This Mac is another machine. Run each command for it over ssh, as `ssh -o BatchMode=yes me@h '<command>'`, and copy files to it with `scp` or `rsync` (destination `me@h:`). My key logs in without a password.\n- This Mac is only the reference: read what you need here (my `~/.p10k.zsh`, how my `~/.zshrc` does things), but change nothing on it. Anything you download or clone here goes in a temporary folder you delete at the end.\n- This Mac may have no internet (clusters often don't). Check first: `ssh -o BatchMode=yes me@h 'curl -fsI --connect-timeout 5 https://github.com >/dev/null 2>&1 && echo online || echo offline'`. If it's offline, do each download and `git clone` below on this Mac and copy the result over. Programs must be the builds for Linux x86_64, not this Mac's.\n\nGround rules\n- My zsh files on This Mac (`~/.zshrc`, `~/.zshenv`, `~/.zprofile`, `~/.p10k.zsh`) are yours to change without asking me: rewrite, reorder, or delete whatever conflicts with the standard or no longer does anything. Carry over what is clearly this host's own (module, conda or spack setup, PATH entries for tools installed there, work settings).\n- Before changing a file, copy it next to itself as `<file>.before-zm-setup-<date>-<time>` (for example `~/.zshrc.before-zm-setup-20261126-1530`). That backup is all I need.\n- Ask me before anything that needs sudo or a password (package installs, `chsh`). Those are mine to run: give me the exact command, and I'll type it in This Mac's terminal in Tessera.\n- Never copy, print or create secrets, tokens or proxy settings. Don't open the files on this Mac that hold them (such as `~/.secrets`), and don't copy my `~/.zshrc` as a whole: it has Mac-only parts and loads secrets. Write the items below instead.\n- Leave `~/.config/zellij-manager/config.kdl` and `~/.config/zellij` on This Mac alone: Tessera rewrites its zellij config on every connect.\n\nThe standard\n1. zsh. zsh is installed on This Mac at `/usr/bin/zsh`. Tessera already starts zsh in its sessions. If my login shell there isn't zsh, give me the `chsh -s` command to run.\n2. Oh My Zsh in `~/.oh-my-zsh`: a clone of https://github.com/ohmyzsh/ohmyzsh (`git clone --depth=1`). Don't use its installer: it changes the login shell and replaces ~/.zshrc.\n3. Theme and plugins in ~/.zshrc:\n   `ZSH_THEME=\"powerlevel10k/powerlevel10k\"`\n   `plugins=(fzf-tab git zsh-autosuggestions zsh-syntax-highlighting z sudo extract web-search docker docker-compose)`\n   The ones Oh My Zsh doesn't ship are clones (`git clone --depth=1`) in `~/.oh-my-zsh/custom`:\n   - themes/powerlevel10k: https://github.com/romkatv/powerlevel10k\n   - plugins/fzf-tab: https://github.com/Aloxaf/fzf-tab\n   - plugins/zsh-autosuggestions: https://github.com/zsh-users/zsh-autosuggestions\n   - plugins/zsh-syntax-highlighting: https://github.com/zsh-users/zsh-syntax-highlighting\n4. Atuin for shell history (https://github.com/atuinsh/atuin): from the package manager if it has a recent one, else the release build for Linux x86_64 in `~/.local/bin` (on Linux, a musl build if there is one: it runs on old systems too). Don't use its install script: it edits shell files itself.\n   - ~/.zshrc starts it after Oh My Zsh: `eval \"$(atuin init zsh --disable-up-arrow)\"`. Ctrl-R opens Atuin; the Up arrow keeps stepping through history.\n   - Import the existing history once: `atuin import auto`.\n   - Keep it on the host: don't register, log in or turn on sync.\n   fzf stays only because fzf-tab runs on it: a recent one from the package manager, or the release build for Linux x86_64 from https://github.com/junegunn/fzf/releases in `~/.local/bin`. Don't load fzf's own key bindings or completion (`~/.fzf.zsh`, `fzf --zsh`): Ctrl-R belongs to Atuin.\n5. Powerlevel10k with my prompt. Copy this Mac's `~/.p10k.zsh` to `~/.p10k.zsh` on This Mac.\n   ~/.zshrc starts with p10k's instant-prompt block (before anything that prints):\n   ```\n   if [[ -r \"${XDG_CACHE_HOME:-$HOME/.cache}/p10k-instant-prompt-${(%):-%n}.zsh\" ]]; then\n     source \"${XDG_CACHE_HOME:-$HOME/.cache}/p10k-instant-prompt-${(%):-%n}.zsh\"\n   fi\n   ```\n   and sources the config after Oh My Zsh: `[[ ! -f ~/.p10k.zsh ]] || source ~/.p10k.zsh`.\n   Keep `newline` as the first item of `POWERLEVEL9K_RIGHT_PROMPT_ELEMENTS`, so the right-hand items sit on the second prompt line: items on the first line leave a broken copy of the prompt when a window gets narrower. The icons come from the font on my Mac; nothing to install for them.\n6. The rest of ~/.zshrc:\n   - `export PATH=\"$HOME/.local/bin:$PATH\"` (zellij, Atuin, fzf, Claude Code, Codex and Antigravity go there)\n   - `export EDITOR=nvim`, with neovim installed: from the package manager if it's recent, else the release build for Linux x86_64 from https://github.com/neovim/neovim/releases unpacked under `~/.local`\n   - aliases: `ll='ls -alF'`, `la='ls -A'`, `py='python3'`, `sz=\"source ~/.zshrc && echo 'Zsh config reloaded!'\"`\n   - `ZSH_THEME_TERM_TITLE_IDLE=\"%1~\"` somewhere after Oh My Zsh is sourced (Oh My Zsh sets it while loading). zellij shows the shell's title as the tab's name, and this makes it just the folder's name instead of `user@host:/full/path`.\n7. A UTF-8 locale: `locale` should show UTF-8 (for example `LANG=en_US.UTF-8` or `C.UTF-8`). If none is installed, tell me what to run.\n8. zellij started by hand should use the same config as Tessera: `export ZELLIJ_CONFIG_FILE=\"$HOME/.config/zellij-manager/config.kdl\"` in `~/.zshenv`.\n\nWhen you're done\n- Check on This Mac that `zsh -ic exit` prints no errors, that `zsh -ic 'echo $ZSH_THEME; print -l $plugins'` shows the theme and plugins above, and that `zsh -ic 'bindkey \"^R\"'` names Atuin.\n- Tell me what you changed, where the backups are, and what's left for me to do. I'll open a new tab in Tessera to see the new prompt."
+  },
+  {
+   "fn": "mayHoldSecrets",
+   "args": [
+    "/u/oé~/"
+   ],
+   "want": false
+  },
+  {
+   "fn": "previewWindow",
+   "args": [
+    0
+   ],
+   "want": [
+    1,
+    14
+   ]
+  },
+  {
+   "fn": "linesScript",
+   "args": [
+    "",
+    2,
+    70
+   ],
+   "want": "sed -n '2,70p;70q' < '' | head -c 65536"
+  },
+  {
+   "fn": "previewLines",
+   "args": [
+    "?o\t"
+   ],
+   "want": [
+    "?o    "
+   ]
+  },
+  {
+   "fn": "previewEntries",
+   "args": [
+    [
+     [
+      "cce_reverse",
+      true
+     ],
+     [
+      "code",
+      true
+     ],
+     [
+      "a b",
+      true
+     ]
+    ],
+    2
+   ],
+   "want": {
+    "more": 1,
+    "shown": [
+     {
+      "isDirectory": true,
+      "name": "a b"
+     },
+     {
+      "isDirectory": true,
+      "name": "cce_reverse"
+     }
+    ]
+   }
+  },
+  {
+   "fn": "modeScript",
+   "args": [
+    "option"
+   ],
+   "want": "window.__zmPreviewMode = \"option\"; window.__zmDropHover && window.__zmDropHover();"
+  },
+  {
+   "fn": "sshCommand",
+   "args": [
+    "me@host.lan"
+   ],
+   "want": "ssh -o BatchMode=yes me@host.lan"
+  },
+  {
+   "fn": "fillSetupPrompt",
+   "args": [
+    "{{HOST}} {{SSH}} {{CONFIG}} {{HOST}}",
+    "server",
+    "me@h",
+    "Linux x86_64",
+    ""
+   ],
+   "want": "server ssh -o BatchMode=yes me@h ~/.config/zellij-manager/config.kdl server"
+  },
+  {
+   "fn": "mayHoldSecrets",
+   "args": [
+    ".zshrc//"
+   ],
+   "want": false
+  },
+  {
+   "fn": "previewWindow",
+   "args": [
+    0
+   ],
+   "want": [
+    1,
+    14
+   ]
+  },
+  {
+   "fn": "linesScript",
+   "args": [
+    " life-ops",
+    37,
+    66
+   ],
+   "want": "sed -n '37,66p;66q' < ' life-ops' | head -c 65536"
+  },
+  {
+   "fn": "previewLines",
+   "args": [
+    "Z.\t\n#$\u001b[?25l\n;.%\nZ😀\u0007\n\u0007"
+   ],
+   "want": [
+    "Z.    ",
+    "#$",
+    ";.%",
+    "Z😀",
+    ""
+   ]
+  },
+  {
+   "fn": "previewEntries",
+   "args": [
+    [
+     [
+      "life-ops",
+      true
+     ]
+    ],
+    1
+   ],
+   "want": {
+    "more": 0,
+    "shown": [
+     {
+      "isDirectory": true,
+      "name": "life-ops"
+     }
+    ]
+   }
+  },
+  {
+   "fn": "modeScript",
+   "args": [
+    "option"
+   ],
+   "want": "window.__zmPreviewMode = \"option\"; window.__zmDropHover && window.__zmDropHover();"
+  },
+  {
+   "fn": "sshCommand",
+   "args": [
+    "server"
+   ],
+   "want": "ssh -o BatchMode=yes server"
+  },
+  {
+   "fn": "fillSetupPrompt",
+   "args": [
+    "{{HOST}} {{SSH}} {{CONFIG}} {{HOST}}",
+    "server",
+    "x y",
+    "Linux x86_64",
+    "/usr/bin/zsh"
+   ],
+   "want": "server ssh -o BatchMode=yes 'x y' ~/.config/zellij-manager/config.kdl server"
+  },
+  {
+   "fn": "mayHoldSecrets",
+   "args": [
+    "/U/.SSH/Credentials.json/"
+   ],
+   "want": true
+  },
+  {
+   "fn": "previewWindow",
+   "args": [
+    42
+   ],
+   "want": [
+    38,
+    51
+   ]
+  },
+  {
+   "fn": "linesScript",
+   "args": [
+    "~中文-",
+    1,
+    60
+   ],
+   "want": "sed -n '1,60p;60q' < '~中文-' | head -c 65536"
+  },
+  {
+   "fn": "previewLines",
+   "args": [
+    "#[é\u0007\r\n\u001b[31m\r\nébp9_=\t\r\n😀9\u001b[31m\r\n%\t ao\u0007\r\np\"'p∕$\u001b[31m\r\ncxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx\r\n]c]ao/\u001b[31m\r\n?$\u001b[?25l\r\ns:0\"?-\u001b[?25l\r\n\u0007\r\n\u001b[?25l\r\n:=\u0007\r\na]é\u0007\r\n%·?\r\n[\t\r\n?s\u001b[31m\r\nc /c\t\u0007\r\n-\u001b[31m\n"
+   ],
+   "want": [
+    "#[éébp9_=    😀9%     aop\"'p∕$cxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx…"
+   ]
+  },
+  {
+   "fn": "previewEntries",
+   "args": [
+    [
+     [
+      "life-ops",
+      false
+     ]
+    ],
+    0
+   ],
+   "want": {
+    "more": 1,
+    "shown": []
+   }
+  },
+  {
+   "fn": "modeScript",
+   "args": [
+    "automatic"
+   ],
+   "want": "window.__zmPreviewMode = \"automatic\"; window.__zmDropHover && window.__zmDropHover();"
+  },
+  {
+   "fn": "sshCommand",
+   "args": [
+    "h-1_2:22"
+   ],
+   "want": "ssh -o BatchMode=yes h-1_2:22"
+  },
+  {
+   "fn": "fillSetupPrompt",
+   "args": [
+    "none",
+    "This Mac",
+    "server",
+    "Linux x86_64",
+    "/usr/bin/zsh"
+   ],
+   "want": "none"
   }
  ]
 }

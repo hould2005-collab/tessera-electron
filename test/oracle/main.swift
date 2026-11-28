@@ -35,6 +35,19 @@ func answer(_ fn: String, _ a: [Any]) -> Any {
     case "matches": return FolderCompletion.matches(strs(a[0]), leaf: str(a[1]))
     case "tab": return orNull(FolderCompletion.tab(str(a[0]), matches: strs(a[1])))
     case "target": return FolderCompletion.target(str(a[0]), matches: strs(a[1]), picked: a[2] is NSNull ? nil : int(a[2]))
+    case "mayHoldSecrets": return PathPreview.mayHoldSecrets(str(a[0]))
+    case "previewWindow": let w = PathPreview.window(line: a[0] is NSNull ? nil : int(a[0])); return [w.lowerBound, w.upperBound]
+    case "linesScript": return PathPreview.linesScript(str(a[0]), int(a[1])...int(a[2]))
+    case "previewLines": return PathPreview.lines(str(a[0]))
+    case "previewEntries":
+        let list = (a[0] as! [[Any]]).map { (name: str($0[0]), isDirectory: $0[1] as! Bool) }
+        let e = PathPreview.entries(list, limit: int(a[1]))
+        return ["shown": e.shown.map { ["name": $0.name, "isDirectory": $0.isDirectory] }, "more": e.more]
+    case "modeScript": return PathPreview.modeScript(PathPreview.Mode(rawValue: str(a[0]))!)
+    case "sshCommand": return SetupPrompt.sshCommand(str(a[0]))
+    case "fillSetupPrompt":
+        let f = SetupPrompt.Facts(host: str(a[1]), ssh: a[2] is NSNull ? nil : str(a[2]), system: str(a[3]), zsh: str(a[4]))
+        return SetupPrompt.fill(a[0] is NSNull ? SetupPrompt.defaultTemplate : str(a[0]), f)
     default: return ["error": "unknown fn \(fn)"]
     }
 }

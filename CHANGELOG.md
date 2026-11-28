@@ -12,3 +12,7 @@ Versions before 1.0 were built in Swift. Their changes are in that repository's 
 ### Changed
 - Tessera is built with Electron and TypeScript instead of Swift. It is not yet at parity with
   0.2 and is not for daily use.
+
+### Fixed
+- The hover preview of a file with Windows line endings (`\r\n`) shows its lines. 0.2 showed it
+  as one long line.

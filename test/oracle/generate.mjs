@@ -69,6 +69,19 @@ for (let i = 0; i < 30; i++) {
   add('keyValues', Array.from({ length: upTo(4) }, () => `${pick(['home', 'ZE_x', ' k ', 'a1', '中', ''])}=${word(4)}`).join(pick(['\n', '\r\n'])));
 }
 
+for (let i = 0; i < 40; i++) {
+  add('mayHoldSecrets', pick(['/u/', '~/', '', '/U/.SSH/', '/p/.aws/x/']) + pick(['.env', '.env.local', 'id_rsa', 'notes.md', 'server.PEM', 'Credentials.json',
+    '.netrc', '.zshrc', 'keys.ts', 'a.kdbx', '.secret', word(4)]) + pick(['', '/', '//']));
+  add('previewWindow', pick([null, 0, 1, 5, 6, 42, 1000]));
+  add('linesScript', path() + word(3), upTo(50), 50 + upTo(50));
+  add('previewLines', Array.from({ length: upTo(20) }, () => word(6) + pick(['', '\t', '\x1b[31m', '\x07', '\x1b[?25l', 'x'.repeat(upTo(300))])).join(pick(['\n', '\r\n'])) + pick(['', '\n']));
+  add('previewEntries', Array.from({ length: upTo(8) }, () => [pick(names), rand() < 0.5]), upTo(6));
+  add('modeScript', pick(['automatic', 'option', 'off']));
+  add('sshCommand', pick(['server', 'me@host.lan', 'x y', "it's", '中文', 'h-1_2:22', '[::1]', '', '$x', 'a\tb']));
+  add('fillSetupPrompt', pick([null, '{{HOST}} {{SSH}} {{CONFIG}} {{HOST}}', 'none']), pick(['server', 'This Mac', 'a$&b', "o'k"]),
+    pick([null, 'server', 'me@h', 'x y']), pick(['', 'Linux x86_64']), pick(['', '/usr/bin/zsh']));
+}
+
 const work = mkdtempSync(join(tmpdir(), 'zm-oracle-'));
 try {
   const core = join(swiftRepo, 'Sources', 'ZMCore');
