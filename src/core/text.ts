@@ -94,3 +94,13 @@ export function indexOfCharacter(s: string, c: string): number {
   }
   return -1;
 }
+
+/** `s.lastIndex(of: c)` as a UTF-16 offset, by Character. */
+export function lastIndexOfCharacter(s: string, c: string): number {
+  let at = 0, found = -1;
+  for (const g of graphemes(s)) {
+    if (g === c) found = at;
+    at += g.length;
+  }
+  return found;
+}

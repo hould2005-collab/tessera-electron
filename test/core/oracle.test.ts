@@ -14,6 +14,7 @@ import * as cli from '../../src/core/cli';
 import * as hs from '../../src/core/host-scripts';
 import * as setup from '../../src/core/host-setup';
 import * as tr from '../../src/core/transfer';
+import * as vw from '../../src/core/viewer';
 import type { AgentState } from '../../src/core/agents';
 import { hostSide, standardProfile } from '../../src/core/profile';
 import { shq } from '../../src/core/shell';
@@ -167,6 +168,19 @@ const ported: Record<string, Fn> = {
   },
   escapedPath: tr.escapedPath,
   typedPaths: tr.typedPaths,
+  fileKind: (path: string) => { const k = vw.fileKind(path); return [k.kind === 'code' ? `code:${k.lang}` : k.kind, vw.isText(k)]; },
+  pathToken: vw.pathToken,
+  escapeHTML: vw.escapeHTML,
+  escapeAttribute: vw.escapeAttribute,
+  statScript: vw.statScript,
+  readScript: vw.readScript,
+  readWithinScript: vw.readWithinScript,
+  isWithin: vw.isWithin,
+  listScript: vw.listScript,
+  existScript: vw.existScript,
+  editScript: vw.editScript,
+  parsePaneSpots: vw.parsePaneSpots,
+  foldersAt: (column: number, row: number, json: string) => vw.foldersAt(column, row, vw.parsePaneSpots(json)),
 };
 
 type Row = [string, string, string, boolean, string | null, string, string];

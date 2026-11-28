@@ -6,6 +6,7 @@ import placeSh from '../../assets/host/place.sh?raw';
 import { agentInCommand, parsePanes } from './agents';
 import { swiftInt } from './cli';
 import { asBool, asInt, asObject, asObjects, asString, parseJSON, type JSONObject } from './json';
+import { deletingLastPathComponent, lastPathComponent, standardizingPath } from './ns-path';
 import { shq } from './shell';
 import { graphemes, hasPrefix, isNewline, same, splitWhere } from './text';
 import { base64Encode, utf8Decode, utf8Encode } from './utf8';
@@ -133,39 +134,11 @@ export function catScript(path: string): string {
   return `cat -- ${shq(path)}`;
 }
 
-/**
- * `NSString.standardizingPath` without the file system: "//" and "." go, ".." goes up in an
- * absolute path, a trailing "/" goes. 0.2 also expanded "~" and dropped "/private" by looking
- * at this Mac, which was wrong for a host's path.
- */
-export function standardizingPath(path: string): string {
-  if (path === '') return '';
-  const absolute = hasPrefix(path, '/');
-  const all = splitWhere(path, (c) => c === '/');
-  const parts: string[] = [];
-  for (const part of all) {
-    if (same(part, '.')) continue;
-    if (same(part, '..') && absolute) { parts.pop(); continue; }
-    parts.push(part);
-  }
-  // As NSString has it: "." and "./" give ".", and "/." and "/./" give "/.".
-  if (parts.length === 0 && !absolute) return '.';
-  if (parts.length === 0 && all.length > 0 && all.every((p) => same(p, '.'))) return '/.';
-  return absolute ? `/${parts.join('/')}` : parts.join('/');
-}
-
-/** NSString's deletingLastPathComponent and lastPathComponent, for a standardized path. */
-function splitLast(path: string): { parent: string; name: string } {
-  if (path === '/') return { parent: '/', name: '/' };
-  const at = path.lastIndexOf('/');
-  if (at < 0) return { parent: '', name: path };
-  return { parent: at === 0 ? '/' : path.slice(0, at), name: path.slice(at + 1) };
-}
-
 /** A folder as a tar stream with one top-level entry, "./NAME". */
 export function tarScript(path: string): string {
-  const { parent, name } = splitLast(standardizingPath(path));
-  return `cd -- ${shq(parent === '' ? '/' : parent)} && tar -cf - ./${shq(name)}`;
+  const p = standardizingPath(path);
+  const parent = deletingLastPathComponent(p);
+  return `cd -- ${shq(parent === '' ? '/' : parent)} && tar -cf - ./${shq(lastPathComponent(p))}`;
 }
 
 /** Size in KB of a file or folder (`du -sk`), first field of the output. */

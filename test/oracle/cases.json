@@ -81321,6 +81321,6681 @@
     ]
    ],
    "want": null
+  },
+  {
+   "fn": "fileKind",
+   "args": [
+    "a.中"
+   ],
+   "want": [
+    "binary",
+    false
+   ]
+  },
+  {
+   "fn": "pathToken",
+   "args": [
+    "x:+5"
+   ],
+   "want": {
+    "column": null,
+    "line": 5,
+    "path": "x"
+   }
+  },
+  {
+   "fn": "escapeHTML",
+   "args": [
+    "%<&>\""
+   ],
+   "want": "%&lt;&amp;&gt;\""
+  },
+  {
+   "fn": "escapeAttribute",
+   "args": [
+    ":∕_9ao~"
+   ],
+   "want": ":∕_9ao~"
+  },
+  {
+   "fn": "statScript",
+   "args": [
+    "/a//b/./c"
+   ],
+   "want": "p='/a//b/./c'\nif [ -d \"$p\" ]; then echo d\nelif [ -f \"$p\" ]; then echo \"f $(stat -c '%s %Y' -- \"$p\" 2>/dev/null || stat -f '%z %m' -- \"$p\" 2>/dev/null)\"\nelse echo none; fi"
+  },
+  {
+   "fn": "readScript",
+   "args": [
+    "..",
+    0
+   ],
+   "want": "head -c 0 -- '..'"
+  },
+  {
+   "fn": "readWithinScript",
+   "args": [
+    "/a/b/..",
+    "/r",
+    100
+   ],
+   "want": "real() { realpath -- \"$1\" 2>/dev/null || readlink -f -- \"$1\" 2>/dev/null; }\nr=$(real '/r') && p=$(real '/a/b/..') || exit 3\ncase \"$p\" in \"$r\"/*) ;; *) exit 4 ;; esac\ncase \"${p#\"$r\"/}\" in .*|*/.*) exit 4 ;; esac\n[ -f \"$p\" ] || exit 3\nhead -c 100 -- \"$p\""
+  },
+  {
+   "fn": "isWithin",
+   "args": [
+    "/r/é/x",
+    "/r/"
+   ],
+   "want": true
+  },
+  {
+   "fn": "listScript",
+   "args": [
+    "/.."
+   ],
+   "want": "cd -- '/..' || exit 3\nfor f in * .[!.]* ..?*; do\n  [ -e \"$f\" ] || [ -L \"$f\" ] || continue\n  if [ -d \"$f\" ]; then printf 'd\\t%s\\n' \"$f\"; else printf 'f\\t%s\\n' \"$f\"; fi\ndone"
+  },
+  {
+   "fn": "existScript",
+   "args": [
+    [
+     "a/b"
+    ]
+   ],
+   "want": "if [ -d 'a/b' ]; then echo '0 d'; elif [ -e 'a/b' ]; then echo '0 f'; fi\ntrue\n"
+  },
+  {
+   "fn": "editScript",
+   "args": [
+    "/h/it's/zellij",
+    "~",
+    "a/b",
+    42
+   ],
+   "want": "'/h/it'\\''s/zellij' --session '~' action edit --floating --line-number 42 --cwd 'a' -- 'a/b' 2>&1"
+  },
+  {
+   "fn": "parsePaneSpots",
+   "args": [
+    "nope"
+   ],
+   "want": []
+  },
+  {
+   "fn": "foldersAt",
+   "args": [
+    99,
+    40,
+    "nope"
+   ],
+   "want": []
+  },
+  {
+   "fn": "fileKind",
+   "args": [
+    "x.constructor"
+   ],
+   "want": [
+    "binary",
+    false
+   ]
+  },
+  {
+   "fn": "pathToken",
+   "args": [
+    "x:+5"
+   ],
+   "want": {
+    "column": null,
+    "line": 5,
+    "path": "x"
+   }
+  },
+  {
+   "fn": "escapeHTML",
+   "args": [
+    "0·中\n$$"
+   ],
+   "want": "0·中\n$$"
+  },
+  {
+   "fn": "escapeAttribute",
+   "args": [
+    "=%`a=b"
+   ],
+   "want": "=%`a=b"
+  },
+  {
+   "fn": "statScript",
+   "args": [
+    "/中文/é"
+   ],
+   "want": "p='/中文/é'\nif [ -d \"$p\" ]; then echo d\nelif [ -f \"$p\" ]; then echo \"f $(stat -c '%s %Y' -- \"$p\" 2>/dev/null || stat -f '%z %m' -- \"$p\" 2>/dev/null)\"\nelse echo none; fi"
+  },
+  {
+   "fn": "readScript",
+   "args": [
+    "/it's/x y",
+    0
+   ],
+   "want": "head -c 0 -- '/it'\\''s/x y'"
+  },
+  {
+   "fn": "readWithinScript",
+   "args": [
+    "a/../b",
+    "/r/",
+    100
+   ],
+   "want": "real() { realpath -- \"$1\" 2>/dev/null || readlink -f -- \"$1\" 2>/dev/null; }\nr=$(real '/r/') && p=$(real 'a/../b') || exit 3\ncase \"$p\" in \"$r\"/*) ;; *) exit 4 ;; esac\ncase \"${p#\"$r\"/}\" in .*|*/.*) exit 4 ;; esac\n[ -f \"$p\" ] || exit 3\nhead -c 100 -- \"$p\""
+  },
+  {
+   "fn": "isWithin",
+   "args": [
+    "/r/a/..",
+    "/r"
+   ],
+   "want": false
+  },
+  {
+   "fn": "listScript",
+   "args": [
+    "//a"
+   ],
+   "want": "cd -- '//a' || exit 3\nfor f in * .[!.]* ..?*; do\n  [ -e \"$f\" ] || [ -L \"$f\" ] || continue\n  if [ -d \"$f\" ]; then printf 'd\\t%s\\n' \"$f\"; else printf 'f\\t%s\\n' \"$f\"; fi\ndone"
+  },
+  {
+   "fn": "existScript",
+   "args": [
+    [
+     "/中文/é"
+    ]
+   ],
+   "want": "if [ -d '/中文/é' ]; then echo '0 d'; elif [ -e '/中文/é' ]; then echo '0 f'; fi\ntrue\n"
+  },
+  {
+   "fn": "editScript",
+   "args": [
+    "zellij",
+    "~∕code∕tessera",
+    "/it's/x y",
+    0
+   ],
+   "want": "'zellij' --session '~∕code∕tessera' action edit --floating --line-number 0 --cwd '/it'\\''s' -- '/it'\\''s/x y' 2>&1"
+  },
+  {
+   "fn": "parsePaneSpots",
+   "args": [
+    "[{\"is_plugin\":false,\"is_suppressed\":true,\"pane_y\":1,\"pane_rows\":40,\"is_focused\":true,\"pane_cwd\":\"/h/x\",\"command_state\":{\"cwd\":{\"path\":\"/h/a\",\"is_local\":false}}},{\"is_plugin\":false,\"is_suppressed\":true,\"pane_x\":\"5\",\"pane_y\":0,\"pane_columns\":100,\"is_focused\":true,\"is_floating\":true,\"pane_cwd\":\"/h/w\",\"command_state\":null}]"
+   ],
+   "want": []
+  },
+  {
+   "fn": "foldersAt",
+   "args": [
+    250,
+    1,
+    "[{\"is_plugin\":false,\"is_suppressed\":true,\"pane_y\":1,\"pane_rows\":40,\"is_focused\":true,\"pane_cwd\":\"/h/x\",\"command_state\":{\"cwd\":{\"path\":\"/h/a\",\"is_local\":false}}},{\"is_plugin\":false,\"is_suppressed\":true,\"pane_x\":\"5\",\"pane_y\":0,\"pane_columns\":100,\"is_focused\":true,\"is_floating\":true,\"pane_cwd\":\"/h/w\",\"command_state\":null}]"
+   ],
+   "want": []
+  },
+  {
+   "fn": "fileKind",
+   "args": [
+    "x.tar.gz"
+   ],
+   "want": [
+    "binary",
+    false
+   ]
+  },
+  {
+   "fn": "pathToken",
+   "args": [
+    "a#L"
+   ],
+   "want": {
+    "column": null,
+    "line": null,
+    "path": "a#L"
+   }
+  },
+  {
+   "fn": "escapeHTML",
+   "args": [
+    "<&>\""
+   ],
+   "want": "&lt;&amp;&gt;\""
+  },
+  {
+   "fn": "escapeAttribute",
+   "args": [
+    "/o|p·"
+   ],
+   "want": "/o|p·"
+  },
+  {
+   "fn": "statScript",
+   "args": [
+    "a"
+   ],
+   "want": "p='a'\nif [ -d \"$p\" ]; then echo d\nelif [ -f \"$p\" ]; then echo \"f $(stat -c '%s %Y' -- \"$p\" 2>/dev/null || stat -f '%z %m' -- \"$p\" 2>/dev/null)\"\nelse echo none; fi"
+  },
+  {
+   "fn": "readScript",
+   "args": [
+    "",
+    4096
+   ],
+   "want": "head -c 4096 -- ''"
+  },
+  {
+   "fn": "readWithinScript",
+   "args": [
+    "/a/b/..",
+    "/r",
+    100
+   ],
+   "want": "real() { realpath -- \"$1\" 2>/dev/null || readlink -f -- \"$1\" 2>/dev/null; }\nr=$(real '/r') && p=$(real '/a/b/..') || exit 3\ncase \"$p\" in \"$r\"/*) ;; *) exit 4 ;; esac\ncase \"${p#\"$r\"/}\" in .*|*/.*) exit 4 ;; esac\n[ -f \"$p\" ] || exit 3\nhead -c 100 -- \"$p\""
+  },
+  {
+   "fn": "isWithin",
+   "args": [
+    "/r/a/../.b",
+    "/r/."
+   ],
+   "want": false
+  },
+  {
+   "fn": "listScript",
+   "args": [
+    "/a/b/../../c"
+   ],
+   "want": "cd -- '/a/b/../../c' || exit 3\nfor f in * .[!.]* ..?*; do\n  [ -e \"$f\" ] || [ -L \"$f\" ] || continue\n  if [ -d \"$f\" ]; then printf 'd\\t%s\\n' \"$f\"; else printf 'f\\t%s\\n' \"$f\"; fi\ndone"
+  },
+  {
+   "fn": "existScript",
+   "args": [
+    []
+   ],
+   "want": "true\n"
+  },
+  {
+   "fn": "editScript",
+   "args": [
+    "/z",
+    "~∕Café",
+    "/a/./",
+    null
+   ],
+   "want": "'/z' --session '~∕Café' action edit --floating --cwd '/a' -- '/a/./' 2>&1"
+  },
+  {
+   "fn": "parsePaneSpots",
+   "args": [
+    "[{\"is_suppressed\":true,\"pane_x\":100,\"pane_y\":1,\"pane_columns\":100,\"pane_rows\":40,\"is_focused\":1,\"is_floating\":false,\"pane_cwd\":\"/h/w\"},{\"is_plugin\":false,\"pane_x\":\"5\",\"pane_columns\":100,\"pane_rows\":0,\"is_focused\":true,\"is_floating\":true,\"pane_cwd\":\"é\",\"command_state\":{\"cwd\":{\"path\":\"/h/a\",\"is_local\":false}}},{\"is_plugin\":false,\"is_suppressed\":true,\"pane_x\":0,\"pane_y\":0,\"pane_columns\":50,\"pane_rows\":40,\"is_focused\":false,\"is_floating\":false}]"
+   ],
+   "want": [
+    {
+     "cwd": null,
+     "floating": true,
+     "focused": true,
+     "height": 0,
+     "width": 100,
+     "x": 0,
+     "y": 0
+    }
+   ]
+  },
+  {
+   "fn": "foldersAt",
+   "args": [
+    0,
+    1,
+    "[{\"is_suppressed\":true,\"pane_x\":100,\"pane_y\":1,\"pane_columns\":100,\"pane_rows\":40,\"is_focused\":1,\"is_floating\":false,\"pane_cwd\":\"/h/w\"},{\"is_plugin\":false,\"pane_x\":\"5\",\"pane_columns\":100,\"pane_rows\":0,\"is_focused\":true,\"is_floating\":true,\"pane_cwd\":\"é\",\"command_state\":{\"cwd\":{\"path\":\"/h/a\",\"is_local\":false}}},{\"is_plugin\":false,\"is_suppressed\":true,\"pane_x\":0,\"pane_y\":0,\"pane_columns\":50,\"pane_rows\":40,\"is_focused\":false,\"is_floating\":false}]"
+   ],
+   "want": []
+  },
+  {
+   "fn": "fileKind",
+   "args": [
+    "a.b/"
+   ],
+   "want": [
+    "binary",
+    false
+   ]
+  },
+  {
+   "fn": "pathToken",
+   "args": [
+    "a#Lx"
+   ],
+   "want": {
+    "column": null,
+    "line": null,
+    "path": "a#Lx"
+   }
+  },
+  {
+   "fn": "escapeHTML",
+   "args": [
+    "<&>\""
+   ],
+   "want": "&lt;&amp;&gt;\""
+  },
+  {
+   "fn": "escapeAttribute",
+   "args": [
+    ".:éZ∕<&>\""
+   ],
+   "want": ".:éZ∕&lt;&amp;&gt;&quot;"
+  },
+  {
+   "fn": "statScript",
+   "args": [
+    "a/b"
+   ],
+   "want": "p='a/b'\nif [ -d \"$p\" ]; then echo d\nelif [ -f \"$p\" ]; then echo \"f $(stat -c '%s %Y' -- \"$p\" 2>/dev/null || stat -f '%z %m' -- \"$p\" 2>/dev/null)\"\nelse echo none; fi"
+  },
+  {
+   "fn": "readScript",
+   "args": [
+    "a/b",
+    4096
+   ],
+   "want": "head -c 4096 -- 'a/b'"
+  },
+  {
+   "fn": "readWithinScript",
+   "args": [
+    "a/../b",
+    "/r",
+    100
+   ],
+   "want": "real() { realpath -- \"$1\" 2>/dev/null || readlink -f -- \"$1\" 2>/dev/null; }\nr=$(real '/r') && p=$(real 'a/../b') || exit 3\ncase \"$p\" in \"$r\"/*) ;; *) exit 4 ;; esac\ncase \"${p#\"$r\"/}\" in .*|*/.*) exit 4 ;; esac\n[ -f \"$p\" ] || exit 3\nhead -c 100 -- \"$p\""
+  },
+  {
+   "fn": "isWithin",
+   "args": [
+    "/r/a.b/c",
+    "/r/."
+   ],
+   "want": true
+  },
+  {
+   "fn": "listScript",
+   "args": [
+    "/a/."
+   ],
+   "want": "cd -- '/a/.' || exit 3\nfor f in * .[!.]* ..?*; do\n  [ -e \"$f\" ] || [ -L \"$f\" ] || continue\n  if [ -d \"$f\" ]; then printf 'd\\t%s\\n' \"$f\"; else printf 'f\\t%s\\n' \"$f\"; fi\ndone"
+  },
+  {
+   "fn": "existScript",
+   "args": [
+    [
+     "/a//b/./c",
+     "/",
+     "a/"
+    ]
+   ],
+   "want": "if [ -d '/a//b/./c' ]; then echo '0 d'; elif [ -e '/a//b/./c' ]; then echo '0 f'; fi\nif [ -d '/' ]; then echo '1 d'; elif [ -e '/' ]; then echo '1 f'; fi\nif [ -d 'a/' ]; then echo '2 d'; elif [ -e 'a/' ]; then echo '2 f'; fi\ntrue\n"
+  },
+  {
+   "fn": "editScript",
+   "args": [
+    "/opt/homebrew/bin/zellij",
+    "∕tmp∕x",
+    "./a",
+    0
+   ],
+   "want": "'/opt/homebrew/bin/zellij' --session '∕tmp∕x' action edit --floating --line-number 0 --cwd '.' -- './a' 2>&1"
+  },
+  {
+   "fn": "parsePaneSpots",
+   "args": [
+    "[{\"is_plugin\":true,\"is_suppressed\":false,\"pane_x\":100,\"pane_columns\":50,\"pane_rows\":0,\"is_focused\":false,\"is_floating\":false,\"pane_cwd\":\"é\",\"command_state\":null},{\"is_plugin\":false,\"is_suppressed\":false,\"pane_y\":0,\"pane_rows\":40,\"is_focused\":true,\"is_floating\":true,\"pane_cwd\":\"é\",\"command_state\":{\"cwd\":{\"path\":\"/far\",\"is_local\":true}}}]"
+   ],
+   "want": [
+    {
+     "cwd": "é",
+     "floating": true,
+     "focused": true,
+     "height": 40,
+     "width": 0,
+     "x": 0,
+     "y": 0
+    }
+   ]
+  },
+  {
+   "fn": "foldersAt",
+   "args": [
+    250,
+    0,
+    "[{\"is_plugin\":true,\"is_suppressed\":false,\"pane_x\":100,\"pane_columns\":50,\"pane_rows\":0,\"is_focused\":false,\"is_floating\":false,\"pane_cwd\":\"é\",\"command_state\":null},{\"is_plugin\":false,\"is_suppressed\":false,\"pane_y\":0,\"pane_rows\":40,\"is_focused\":true,\"is_floating\":true,\"pane_cwd\":\"é\",\"command_state\":{\"cwd\":{\"path\":\"/far\",\"is_local\":true}}}]"
+   ],
+   "want": [
+    "é"
+   ]
+  },
+  {
+   "fn": "fileKind",
+   "args": [
+    ""
+   ],
+   "want": [
+    "code:text",
+    true
+   ]
+  },
+  {
+   "fn": "pathToken",
+   "args": [
+    "a#L1#L2"
+   ],
+   "want": {
+    "column": null,
+    "line": 2,
+    "path": "a#L1"
+   }
+  },
+  {
+   "fn": "escapeHTML",
+   "args": [
+    ""
+   ],
+   "want": ""
+  },
+  {
+   "fn": "escapeAttribute",
+   "args": [
+    ""
+   ],
+   "want": ""
+  },
+  {
+   "fn": "statScript",
+   "args": [
+    "/é/x"
+   ],
+   "want": "p='/é/x'\nif [ -d \"$p\" ]; then echo d\nelif [ -f \"$p\" ]; then echo \"f $(stat -c '%s %Y' -- \"$p\" 2>/dev/null || stat -f '%z %m' -- \"$p\" 2>/dev/null)\"\nelse echo none; fi"
+  },
+  {
+   "fn": "readScript",
+   "args": [
+    "a",
+    4096
+   ],
+   "want": "head -c 4096 -- 'a'"
+  },
+  {
+   "fn": "readWithinScript",
+   "args": [
+    "a/",
+    "/r/",
+    100
+   ],
+   "want": "real() { realpath -- \"$1\" 2>/dev/null || readlink -f -- \"$1\" 2>/dev/null; }\nr=$(real '/r/') && p=$(real 'a/') || exit 3\ncase \"$p\" in \"$r\"/*) ;; *) exit 4 ;; esac\ncase \"${p#\"$r\"/}\" in .*|*/.*) exit 4 ;; esac\n[ -f \"$p\" ] || exit 3\nhead -c 100 -- \"$p\""
+  },
+  {
+   "fn": "isWithin",
+   "args": [
+    "r/a",
+    "/r/."
+   ],
+   "want": false
+  },
+  {
+   "fn": "listScript",
+   "args": [
+    "a/b"
+   ],
+   "want": "cd -- 'a/b' || exit 3\nfor f in * .[!.]* ..?*; do\n  [ -e \"$f\" ] || [ -L \"$f\" ] || continue\n  if [ -d \"$f\" ]; then printf 'd\\t%s\\n' \"$f\"; else printf 'f\\t%s\\n' \"$f\"; fi\ndone"
+  },
+  {
+   "fn": "existScript",
+   "args": [
+    [
+     "..",
+     "a/b",
+     ""
+    ]
+   ],
+   "want": "if [ -d '..' ]; then echo '0 d'; elif [ -e '..' ]; then echo '0 f'; fi\nif [ -d 'a/b' ]; then echo '1 d'; elif [ -e 'a/b' ]; then echo '1 f'; fi\nif [ -d '' ]; then echo '2 d'; elif [ -e '' ]; then echo '2 f'; fi\ntrue\n"
+  },
+  {
+   "fn": "editScript",
+   "args": [
+    "/z",
+    "∕tmp∕x",
+    ".",
+    null
+   ],
+   "want": "'/z' --session '∕tmp∕x' action edit --floating --cwd '' -- '.' 2>&1"
+  },
+  {
+   "fn": "parsePaneSpots",
+   "args": [
+    "[]"
+   ],
+   "want": []
+  },
+  {
+   "fn": "foldersAt",
+   "args": [
+    150,
+    0,
+    "[]"
+   ],
+   "want": []
+  },
+  {
+   "fn": "fileKind",
+   "args": [
+    "ΣΑ.MD"
+   ],
+   "want": [
+    "markdown",
+    true
+   ]
+  },
+  {
+   "fn": "pathToken",
+   "args": [
+    "x:+5"
+   ],
+   "want": {
+    "column": null,
+    "line": 5,
+    "path": "x"
+   }
+  },
+  {
+   "fn": "escapeHTML",
+   "args": [
+    ".\té<&>\""
+   ],
+   "want": ".\té&lt;&amp;&gt;\""
+  },
+  {
+   "fn": "escapeAttribute",
+   "args": [
+    "[/$90"
+   ],
+   "want": "[/$90"
+  },
+  {
+   "fn": "statScript",
+   "args": [
+    "/x/../.."
+   ],
+   "want": "p='/x/../..'\nif [ -d \"$p\" ]; then echo d\nelif [ -f \"$p\" ]; then echo \"f $(stat -c '%s %Y' -- \"$p\" 2>/dev/null || stat -f '%z %m' -- \"$p\" 2>/dev/null)\"\nelse echo none; fi"
+  },
+  {
+   "fn": "readScript",
+   "args": [
+    "/a/b/..",
+    1
+   ],
+   "want": "head -c 1 -- '/a/b/..'"
+  },
+  {
+   "fn": "readWithinScript",
+   "args": [
+    "/",
+    "/r",
+    100
+   ],
+   "want": "real() { realpath -- \"$1\" 2>/dev/null || readlink -f -- \"$1\" 2>/dev/null; }\nr=$(real '/r') && p=$(real '/') || exit 3\ncase \"$p\" in \"$r\"/*) ;; *) exit 4 ;; esac\ncase \"${p#\"$r\"/}\" in .*|*/.*) exit 4 ;; esac\n[ -f \"$p\" ] || exit 3\nhead -c 100 -- \"$p\""
+  },
+  {
+   "fn": "isWithin",
+   "args": [
+    "/r/./a",
+    "/r/é"
+   ],
+   "want": false
+  },
+  {
+   "fn": "listScript",
+   "args": [
+    "/a/."
+   ],
+   "want": "cd -- '/a/.' || exit 3\nfor f in * .[!.]* ..?*; do\n  [ -e \"$f\" ] || [ -L \"$f\" ] || continue\n  if [ -d \"$f\" ]; then printf 'd\\t%s\\n' \"$f\"; else printf 'f\\t%s\\n' \"$f\"; fi\ndone"
+  },
+  {
+   "fn": "existScript",
+   "args": [
+    []
+   ],
+   "want": "true\n"
+  },
+  {
+   "fn": "editScript",
+   "args": [
+    "/opt/homebrew/bin/zellij",
+    "~∕Café",
+    "/a//b/./c",
+    null
+   ],
+   "want": "'/opt/homebrew/bin/zellij' --session '~∕Café' action edit --floating --cwd '/a/b/.' -- '/a//b/./c' 2>&1"
+  },
+  {
+   "fn": "parsePaneSpots",
+   "args": [
+    "nope"
+   ],
+   "want": []
+  },
+  {
+   "fn": "foldersAt",
+   "args": [
+    10,
+    40,
+    "nope"
+   ],
+   "want": []
+  },
+  {
+   "fn": "fileKind",
+   "args": [
+    "x.Html"
+   ],
+   "want": [
+    "html",
+    true
+   ]
+  },
+  {
+   "fn": "pathToken",
+   "args": [
+    "a:#L5"
+   ],
+   "want": {
+    "column": null,
+    "line": 5,
+    "path": "a:"
+   }
+  },
+  {
+   "fn": "escapeHTML",
+   "args": [
+    "é9#p%ao.<&>\""
+   ],
+   "want": "é9#p%ao.&lt;&amp;&gt;\""
+  },
+  {
+   "fn": "escapeAttribute",
+   "args": [
+    " <&>\""
+   ],
+   "want": " &lt;&amp;&gt;&quot;"
+  },
+  {
+   "fn": "statScript",
+   "args": [
+    "/x/../.."
+   ],
+   "want": "p='/x/../..'\nif [ -d \"$p\" ]; then echo d\nelif [ -f \"$p\" ]; then echo \"f $(stat -c '%s %Y' -- \"$p\" 2>/dev/null || stat -f '%z %m' -- \"$p\" 2>/dev/null)\"\nelse echo none; fi"
+  },
+  {
+   "fn": "readScript",
+   "args": [
+    "a/../b",
+    4096
+   ],
+   "want": "head -c 4096 -- 'a/../b'"
+  },
+  {
+   "fn": "readWithinScript",
+   "args": [
+    "./a",
+    "/r",
+    100
+   ],
+   "want": "real() { realpath -- \"$1\" 2>/dev/null || readlink -f -- \"$1\" 2>/dev/null; }\nr=$(real '/r') && p=$(real './a') || exit 3\ncase \"$p\" in \"$r\"/*) ;; *) exit 4 ;; esac\ncase \"${p#\"$r\"/}\" in .*|*/.*) exit 4 ;; esac\n[ -f \"$p\" ] || exit 3\nhead -c 100 -- \"$p\""
+  },
+  {
+   "fn": "isWithin",
+   "args": [
+    "/r/a.b/c",
+    "/r/."
+   ],
+   "want": true
+  },
+  {
+   "fn": "listScript",
+   "args": [
+    "/é/x"
+   ],
+   "want": "cd -- '/é/x' || exit 3\nfor f in * .[!.]* ..?*; do\n  [ -e \"$f\" ] || [ -L \"$f\" ] || continue\n  if [ -d \"$f\" ]; then printf 'd\\t%s\\n' \"$f\"; else printf 'f\\t%s\\n' \"$f\"; fi\ndone"
+  },
+  {
+   "fn": "existScript",
+   "args": [
+    []
+   ],
+   "want": "true\n"
+  },
+  {
+   "fn": "editScript",
+   "args": [
+    "zellij",
+    "~∕Café",
+    "/中文/é",
+    0
+   ],
+   "want": "'zellij' --session '~∕Café' action edit --floating --line-number 0 --cwd '/中文' -- '/中文/é' 2>&1"
+  },
+  {
+   "fn": "parsePaneSpots",
+   "args": [
+    "nope"
+   ],
+   "want": []
+  },
+  {
+   "fn": "foldersAt",
+   "args": [
+    150,
+    5,
+    "nope"
+   ],
+   "want": []
+  },
+  {
+   "fn": "fileKind",
+   "args": [
+    "blob.bin"
+   ],
+   "want": [
+    "binary",
+    false
+   ]
+  },
+  {
+   "fn": "pathToken",
+   "args": [
+    "/etc/hosts:3"
+   ],
+   "want": {
+    "column": null,
+    "line": 3,
+    "path": "/etc/hosts"
+   }
+  },
+  {
+   "fn": "escapeHTML",
+   "args": [
+    "$%é=$;é<&>\""
+   ],
+   "want": "$%é=$;é&lt;&amp;&gt;\""
+  },
+  {
+   "fn": "escapeAttribute",
+   "args": [
+    "∕\n#-\n中b~<&>\""
+   ],
+   "want": "∕\n#-\n中b~&lt;&amp;&gt;&quot;"
+  },
+  {
+   "fn": "statScript",
+   "args": [
+    "a"
+   ],
+   "want": "p='a'\nif [ -d \"$p\" ]; then echo d\nelif [ -f \"$p\" ]; then echo \"f $(stat -c '%s %Y' -- \"$p\" 2>/dev/null || stat -f '%z %m' -- \"$p\" 2>/dev/null)\"\nelse echo none; fi"
+  },
+  {
+   "fn": "readScript",
+   "args": [
+    "//a",
+    1
+   ],
+   "want": "head -c 1 -- '//a'"
+  },
+  {
+   "fn": "readWithinScript",
+   "args": [
+    "/中文/é",
+    "/r",
+    100
+   ],
+   "want": "real() { realpath -- \"$1\" 2>/dev/null || readlink -f -- \"$1\" 2>/dev/null; }\nr=$(real '/r') && p=$(real '/中文/é') || exit 3\ncase \"$p\" in \"$r\"/*) ;; *) exit 4 ;; esac\ncase \"${p#\"$r\"/}\" in .*|*/.*) exit 4 ;; esac\n[ -f \"$p\" ] || exit 3\nhead -c 100 -- \"$p\""
+  },
+  {
+   "fn": "isWithin",
+   "args": [
+    "r/a",
+    "/r"
+   ],
+   "want": false
+  },
+  {
+   "fn": "listScript",
+   "args": [
+    "../a"
+   ],
+   "want": "cd -- '../a' || exit 3\nfor f in * .[!.]* ..?*; do\n  [ -e \"$f\" ] || [ -L \"$f\" ] || continue\n  if [ -d \"$f\" ]; then printf 'd\\t%s\\n' \"$f\"; else printf 'f\\t%s\\n' \"$f\"; fi\ndone"
+  },
+  {
+   "fn": "existScript",
+   "args": [
+    [
+     "x//"
+    ]
+   ],
+   "want": "if [ -d 'x//' ]; then echo '0 d'; elif [ -e 'x//' ]; then echo '0 f'; fi\ntrue\n"
+  },
+  {
+   "fn": "editScript",
+   "args": [
+    "/h/it's/zellij",
+    "work",
+    "a/",
+    null
+   ],
+   "want": "'/h/it'\\''s/zellij' --session 'work' action edit --floating --cwd '' -- 'a/' 2>&1"
+  },
+  {
+   "fn": "parsePaneSpots",
+   "args": [
+    "[]"
+   ],
+   "want": []
+  },
+  {
+   "fn": "foldersAt",
+   "args": [
+    0,
+    1,
+    "[]"
+   ],
+   "want": []
+  },
+  {
+   "fn": "fileKind",
+   "args": [
+    "q.toString"
+   ],
+   "want": [
+    "binary",
+    false
+   ]
+  },
+  {
+   "fn": "pathToken",
+   "args": [
+    "a:b:c"
+   ],
+   "want": {
+    "column": null,
+    "line": null,
+    "path": "a:b:c"
+   }
+  },
+  {
+   "fn": "escapeHTML",
+   "args": [
+    "<&>\""
+   ],
+   "want": "&lt;&amp;&gt;\""
+  },
+  {
+   "fn": "escapeAttribute",
+   "args": [
+    "bop<&>\""
+   ],
+   "want": "bop&lt;&amp;&gt;&quot;"
+  },
+  {
+   "fn": "statScript",
+   "args": [
+    "/.."
+   ],
+   "want": "p='/..'\nif [ -d \"$p\" ]; then echo d\nelif [ -f \"$p\" ]; then echo \"f $(stat -c '%s %Y' -- \"$p\" 2>/dev/null || stat -f '%z %m' -- \"$p\" 2>/dev/null)\"\nelse echo none; fi"
+  },
+  {
+   "fn": "readScript",
+   "args": [
+    "./a",
+    1
+   ],
+   "want": "head -c 1 -- './a'"
+  },
+  {
+   "fn": "readWithinScript",
+   "args": [
+    "/it's/x y",
+    "/r",
+    100
+   ],
+   "want": "real() { realpath -- \"$1\" 2>/dev/null || readlink -f -- \"$1\" 2>/dev/null; }\nr=$(real '/r') && p=$(real '/it'\\''s/x y') || exit 3\ncase \"$p\" in \"$r\"/*) ;; *) exit 4 ;; esac\ncase \"${p#\"$r\"/}\" in .*|*/.*) exit 4 ;; esac\n[ -f \"$p\" ] || exit 3\nhead -c 100 -- \"$p\""
+  },
+  {
+   "fn": "isWithin",
+   "args": [
+    "/r",
+    "/r"
+   ],
+   "want": false
+  },
+  {
+   "fn": "listScript",
+   "args": [
+    "a/"
+   ],
+   "want": "cd -- 'a/' || exit 3\nfor f in * .[!.]* ..?*; do\n  [ -e \"$f\" ] || [ -L \"$f\" ] || continue\n  if [ -d \"$f\" ]; then printf 'd\\t%s\\n' \"$f\"; else printf 'f\\t%s\\n' \"$f\"; fi\ndone"
+  },
+  {
+   "fn": "existScript",
+   "args": [
+    [
+     "a/b",
+     "/it's/x y"
+    ]
+   ],
+   "want": "if [ -d 'a/b' ]; then echo '0 d'; elif [ -e 'a/b' ]; then echo '0 f'; fi\nif [ -d '/it'\\''s/x y' ]; then echo '1 d'; elif [ -e '/it'\\''s/x y' ]; then echo '1 f'; fi\ntrue\n"
+  },
+  {
+   "fn": "editScript",
+   "args": [
+    "/opt/homebrew/bin/zellij",
+    "~∕code∕tessera",
+    "/..",
+    null
+   ],
+   "want": "'/opt/homebrew/bin/zellij' --session '~∕code∕tessera' action edit --floating --cwd '/' -- '/..' 2>&1"
+  },
+  {
+   "fn": "parsePaneSpots",
+   "args": [
+    "nope"
+   ],
+   "want": []
+  },
+  {
+   "fn": "foldersAt",
+   "args": [
+    0,
+    1,
+    "nope"
+   ],
+   "want": []
+  },
+  {
+   "fn": "fileKind",
+   "args": [
+    "notes.markdown"
+   ],
+   "want": [
+    "markdown",
+    true
+   ]
+  },
+  {
+   "fn": "pathToken",
+   "args": [
+    "a:1:2:3"
+   ],
+   "want": {
+    "column": 3,
+    "line": 2,
+    "path": "a:1"
+   }
+  },
+  {
+   "fn": "escapeHTML",
+   "args": [
+    "\":;% 's<&>\""
+   ],
+   "want": "\":;% 's&lt;&amp;&gt;\""
+  },
+  {
+   "fn": "escapeAttribute",
+   "args": [
+    "b<&>\""
+   ],
+   "want": "b&lt;&amp;&gt;&quot;"
+  },
+  {
+   "fn": "statScript",
+   "args": [
+    "/.."
+   ],
+   "want": "p='/..'\nif [ -d \"$p\" ]; then echo d\nelif [ -f \"$p\" ]; then echo \"f $(stat -c '%s %Y' -- \"$p\" 2>/dev/null || stat -f '%z %m' -- \"$p\" 2>/dev/null)\"\nelse echo none; fi"
+  },
+  {
+   "fn": "readScript",
+   "args": [
+    "a/../b",
+    4096
+   ],
+   "want": "head -c 4096 -- 'a/../b'"
+  },
+  {
+   "fn": "readWithinScript",
+   "args": [
+    ".",
+    "/r",
+    100
+   ],
+   "want": "real() { realpath -- \"$1\" 2>/dev/null || readlink -f -- \"$1\" 2>/dev/null; }\nr=$(real '/r') && p=$(real '.') || exit 3\ncase \"$p\" in \"$r\"/*) ;; *) exit 4 ;; esac\ncase \"${p#\"$r\"/}\" in .*|*/.*) exit 4 ;; esac\n[ -f \"$p\" ] || exit 3\nhead -c 100 -- \"$p\""
+  },
+  {
+   "fn": "isWithin",
+   "args": [
+    "/r/.env",
+    "r"
+   ],
+   "want": false
+  },
+  {
+   "fn": "listScript",
+   "args": [
+    "/a/b"
+   ],
+   "want": "cd -- '/a/b' || exit 3\nfor f in * .[!.]* ..?*; do\n  [ -e \"$f\" ] || [ -L \"$f\" ] || continue\n  if [ -d \"$f\" ]; then printf 'd\\t%s\\n' \"$f\"; else printf 'f\\t%s\\n' \"$f\"; fi\ndone"
+  },
+  {
+   "fn": "existScript",
+   "args": [
+    []
+   ],
+   "want": "true\n"
+  },
+  {
+   "fn": "editScript",
+   "args": [
+    "/h/it's/zellij",
+    "~∕Café",
+    "../a",
+    null
+   ],
+   "want": "'/h/it'\\''s/zellij' --session '~∕Café' action edit --floating --cwd '..' -- '../a' 2>&1"
+  },
+  {
+   "fn": "parsePaneSpots",
+   "args": [
+    "[1]"
+   ],
+   "want": []
+  },
+  {
+   "fn": "foldersAt",
+   "args": [
+    10,
+    40,
+    "[1]"
+   ],
+   "want": []
+  },
+  {
+   "fn": "fileKind",
+   "args": [
+    "x.__proto__"
+   ],
+   "want": [
+    "binary",
+    false
+   ]
+  },
+  {
+   "fn": "pathToken",
+   "args": [
+    "a/b.swift#L12"
+   ],
+   "want": {
+    "column": null,
+    "line": 12,
+    "path": "a/b.swift"
+   }
+  },
+  {
+   "fn": "escapeHTML",
+   "args": [
+    "':p\"'p∕$"
+   ],
+   "want": "':p\"'p∕$"
+  },
+  {
+   "fn": "escapeAttribute",
+   "args": [
+    "-c:|"
+   ],
+   "want": "-c:|"
+  },
+  {
+   "fn": "statScript",
+   "args": [
+    ".."
+   ],
+   "want": "p='..'\nif [ -d \"$p\" ]; then echo d\nelif [ -f \"$p\" ]; then echo \"f $(stat -c '%s %Y' -- \"$p\" 2>/dev/null || stat -f '%z %m' -- \"$p\" 2>/dev/null)\"\nelse echo none; fi"
+  },
+  {
+   "fn": "readScript",
+   "args": [
+    "/a/b/",
+    4096
+   ],
+   "want": "head -c 4096 -- '/a/b/'"
+  },
+  {
+   "fn": "readWithinScript",
+   "args": [
+    "/a/b",
+    "/r",
+    100
+   ],
+   "want": "real() { realpath -- \"$1\" 2>/dev/null || readlink -f -- \"$1\" 2>/dev/null; }\nr=$(real '/r') && p=$(real '/a/b') || exit 3\ncase \"$p\" in \"$r\"/*) ;; *) exit 4 ;; esac\ncase \"${p#\"$r\"/}\" in .*|*/.*) exit 4 ;; esac\n[ -f \"$p\" ] || exit 3\nhead -c 100 -- \"$p\""
+  },
+  {
+   "fn": "isWithin",
+   "args": [
+    "/rx/a",
+    "/"
+   ],
+   "want": true
+  },
+  {
+   "fn": "listScript",
+   "args": [
+    "./a"
+   ],
+   "want": "cd -- './a' || exit 3\nfor f in * .[!.]* ..?*; do\n  [ -e \"$f\" ] || [ -L \"$f\" ] || continue\n  if [ -d \"$f\" ]; then printf 'd\\t%s\\n' \"$f\"; else printf 'f\\t%s\\n' \"$f\"; fi\ndone"
+  },
+  {
+   "fn": "existScript",
+   "args": [
+    [
+     "/中文/é"
+    ]
+   ],
+   "want": "if [ -d '/中文/é' ]; then echo '0 d'; elif [ -e '/中文/é' ]; then echo '0 f'; fi\ntrue\n"
+  },
+  {
+   "fn": "editScript",
+   "args": [
+    "/opt/homebrew/bin/zellij",
+    "~∕Café",
+    ".",
+    42
+   ],
+   "want": "'/opt/homebrew/bin/zellij' --session '~∕Café' action edit --floating --line-number 42 --cwd '' -- '.' 2>&1"
+  },
+  {
+   "fn": "parsePaneSpots",
+   "args": [
+    "[1]"
+   ],
+   "want": []
+  },
+  {
+   "fn": "foldersAt",
+   "args": [
+    250,
+    5,
+    "[1]"
+   ],
+   "want": []
+  },
+  {
+   "fn": "fileKind",
+   "args": [
+    "a.ipynb"
+   ],
+   "want": [
+    "code:json",
+    true
+   ]
+  },
+  {
+   "fn": "pathToken",
+   "args": [
+    "a::1"
+   ],
+   "want": {
+    "column": null,
+    "line": 1,
+    "path": "a:"
+   }
+  },
+  {
+   "fn": "escapeHTML",
+   "args": [
+    ":=Z"
+   ],
+   "want": ":=Z"
+  },
+  {
+   "fn": "escapeAttribute",
+   "args": [
+    "a]é_"
+   ],
+   "want": "a]é_"
+  },
+  {
+   "fn": "statScript",
+   "args": [
+    "/a/."
+   ],
+   "want": "p='/a/.'\nif [ -d \"$p\" ]; then echo d\nelif [ -f \"$p\" ]; then echo \"f $(stat -c '%s %Y' -- \"$p\" 2>/dev/null || stat -f '%z %m' -- \"$p\" 2>/dev/null)\"\nelse echo none; fi"
+  },
+  {
+   "fn": "readScript",
+   "args": [
+    "/中文/é",
+    4096
+   ],
+   "want": "head -c 4096 -- '/中文/é'"
+  },
+  {
+   "fn": "readWithinScript",
+   "args": [
+    "/中文/é",
+    "/r",
+    100
+   ],
+   "want": "real() { realpath -- \"$1\" 2>/dev/null || readlink -f -- \"$1\" 2>/dev/null; }\nr=$(real '/r') && p=$(real '/中文/é') || exit 3\ncase \"$p\" in \"$r\"/*) ;; *) exit 4 ;; esac\ncase \"${p#\"$r\"/}\" in .*|*/.*) exit 4 ;; esac\n[ -f \"$p\" ] || exit 3\nhead -c 100 -- \"$p\""
+  },
+  {
+   "fn": "isWithin",
+   "args": [
+    "/r/a/../.b",
+    ""
+   ],
+   "want": false
+  },
+  {
+   "fn": "listScript",
+   "args": [
+    ""
+   ],
+   "want": "cd -- '' || exit 3\nfor f in * .[!.]* ..?*; do\n  [ -e \"$f\" ] || [ -L \"$f\" ] || continue\n  if [ -d \"$f\" ]; then printf 'd\\t%s\\n' \"$f\"; else printf 'f\\t%s\\n' \"$f\"; fi\ndone"
+  },
+  {
+   "fn": "existScript",
+   "args": [
+    [
+     "/中文/é"
+    ]
+   ],
+   "want": "if [ -d '/中文/é' ]; then echo '0 d'; elif [ -e '/中文/é' ]; then echo '0 f'; fi\ntrue\n"
+  },
+  {
+   "fn": "editScript",
+   "args": [
+    "/z z",
+    "~∕code∕tessera",
+    "/a/./",
+    42
+   ],
+   "want": "'/z z' --session '~∕code∕tessera' action edit --floating --line-number 42 --cwd '/a' -- '/a/./' 2>&1"
+  },
+  {
+   "fn": "parsePaneSpots",
+   "args": [
+    "nope"
+   ],
+   "want": []
+  },
+  {
+   "fn": "foldersAt",
+   "args": [
+    10,
+    0,
+    "nope"
+   ],
+   "want": []
+  },
+  {
+   "fn": "fileKind",
+   "args": [
+    "/srv/Makefile"
+   ],
+   "want": [
+    "code:shell",
+    true
+   ]
+  },
+  {
+   "fn": "pathToken",
+   "args": [
+    ":3"
+   ],
+   "want": {
+    "column": null,
+    "line": null,
+    "path": ":3"
+   }
+  },
+  {
+   "fn": "escapeHTML",
+   "args": [
+    "b. =<&>\""
+   ],
+   "want": "b. =&lt;&amp;&gt;\""
+  },
+  {
+   "fn": "escapeAttribute",
+   "args": [
+    "\t`=<&>\""
+   ],
+   "want": "\t`=&lt;&amp;&gt;&quot;"
+  },
+  {
+   "fn": "statScript",
+   "args": [
+    "//a"
+   ],
+   "want": "p='//a'\nif [ -d \"$p\" ]; then echo d\nelif [ -f \"$p\" ]; then echo \"f $(stat -c '%s %Y' -- \"$p\" 2>/dev/null || stat -f '%z %m' -- \"$p\" 2>/dev/null)\"\nelse echo none; fi"
+  },
+  {
+   "fn": "readScript",
+   "args": [
+    "x//",
+    0
+   ],
+   "want": "head -c 0 -- 'x//'"
+  },
+  {
+   "fn": "readWithinScript",
+   "args": [
+    "/a b/c d/",
+    "/r",
+    100
+   ],
+   "want": "real() { realpath -- \"$1\" 2>/dev/null || readlink -f -- \"$1\" 2>/dev/null; }\nr=$(real '/r') && p=$(real '/a b/c d/') || exit 3\ncase \"$p\" in \"$r\"/*) ;; *) exit 4 ;; esac\ncase \"${p#\"$r\"/}\" in .*|*/.*) exit 4 ;; esac\n[ -f \"$p\" ] || exit 3\nhead -c 100 -- \"$p\""
+  },
+  {
+   "fn": "isWithin",
+   "args": [
+    "/r/中/a",
+    "/r/"
+   ],
+   "want": true
+  },
+  {
+   "fn": "listScript",
+   "args": [
+    "/é/x"
+   ],
+   "want": "cd -- '/é/x' || exit 3\nfor f in * .[!.]* ..?*; do\n  [ -e \"$f\" ] || [ -L \"$f\" ] || continue\n  if [ -d \"$f\" ]; then printf 'd\\t%s\\n' \"$f\"; else printf 'f\\t%s\\n' \"$f\"; fi\ndone"
+  },
+  {
+   "fn": "existScript",
+   "args": [
+    [
+     "/"
+    ]
+   ],
+   "want": "if [ -d '/' ]; then echo '0 d'; elif [ -e '/' ]; then echo '0 f'; fi\ntrue\n"
+  },
+  {
+   "fn": "editScript",
+   "args": [
+    "/h/it's/zellij",
+    "∕tmp∕x",
+    "/it's/x y",
+    null
+   ],
+   "want": "'/h/it'\\''s/zellij' --session '∕tmp∕x' action edit --floating --cwd '/it'\\''s' -- '/it'\\''s/x y' 2>&1"
+  },
+  {
+   "fn": "parsePaneSpots",
+   "args": [
+    "[]"
+   ],
+   "want": []
+  },
+  {
+   "fn": "foldersAt",
+   "args": [
+    10,
+    1,
+    "[]"
+   ],
+   "want": []
+  },
+  {
+   "fn": "fileKind",
+   "args": [
+    "LICENSE"
+   ],
+   "want": [
+    "code:text",
+    true
+   ]
+  },
+  {
+   "fn": "pathToken",
+   "args": [
+    "src/app.ts:42:7"
+   ],
+   "want": {
+    "column": 7,
+    "line": 42,
+    "path": "src/app.ts"
+   }
+  },
+  {
+   "fn": "escapeHTML",
+   "args": [
+    "o~é/'c<&>\""
+   ],
+   "want": "o~é/'c&lt;&amp;&gt;\""
+  },
+  {
+   "fn": "escapeAttribute",
+   "args": [
+    "'=#-  \r\n"
+   ],
+   "want": "'=#-  \r\n"
+  },
+  {
+   "fn": "statScript",
+   "args": [
+    "../a"
+   ],
+   "want": "p='../a'\nif [ -d \"$p\" ]; then echo d\nelif [ -f \"$p\" ]; then echo \"f $(stat -c '%s %Y' -- \"$p\" 2>/dev/null || stat -f '%z %m' -- \"$p\" 2>/dev/null)\"\nelse echo none; fi"
+  },
+  {
+   "fn": "readScript",
+   "args": [
+    "/a/.",
+    0
+   ],
+   "want": "head -c 0 -- '/a/.'"
+  },
+  {
+   "fn": "readWithinScript",
+   "args": [
+    "/a//b/./c",
+    "/r",
+    100
+   ],
+   "want": "real() { realpath -- \"$1\" 2>/dev/null || readlink -f -- \"$1\" 2>/dev/null; }\nr=$(real '/r') && p=$(real '/a//b/./c') || exit 3\ncase \"$p\" in \"$r\"/*) ;; *) exit 4 ;; esac\ncase \"${p#\"$r\"/}\" in .*|*/.*) exit 4 ;; esac\n[ -f \"$p\" ] || exit 3\nhead -c 100 -- \"$p\""
+  },
+  {
+   "fn": "isWithin",
+   "args": [
+    "/r/.env",
+    "r"
+   ],
+   "want": false
+  },
+  {
+   "fn": "listScript",
+   "args": [
+    "/x/../.."
+   ],
+   "want": "cd -- '/x/../..' || exit 3\nfor f in * .[!.]* ..?*; do\n  [ -e \"$f\" ] || [ -L \"$f\" ] || continue\n  if [ -d \"$f\" ]; then printf 'd\\t%s\\n' \"$f\"; else printf 'f\\t%s\\n' \"$f\"; fi\ndone"
+  },
+  {
+   "fn": "existScript",
+   "args": [
+    [
+     "/a/b/..",
+     "../a",
+     "./a"
+    ]
+   ],
+   "want": "if [ -d '/a/b/..' ]; then echo '0 d'; elif [ -e '/a/b/..' ]; then echo '0 f'; fi\nif [ -d '../a' ]; then echo '1 d'; elif [ -e '../a' ]; then echo '1 f'; fi\nif [ -d './a' ]; then echo '2 d'; elif [ -e './a' ]; then echo '2 f'; fi\ntrue\n"
+  },
+  {
+   "fn": "editScript",
+   "args": [
+    "$Z",
+    "~∕code∕tessera",
+    "/a/b",
+    42
+   ],
+   "want": "'$Z' --session '~∕code∕tessera' action edit --floating --line-number 42 --cwd '/a' -- '/a/b' 2>&1"
+  },
+  {
+   "fn": "parsePaneSpots",
+   "args": [
+    "nope"
+   ],
+   "want": []
+  },
+  {
+   "fn": "foldersAt",
+   "args": [
+    10,
+    40,
+    "nope"
+   ],
+   "want": []
+  },
+  {
+   "fn": "fileKind",
+   "args": [
+    "LICENSE"
+   ],
+   "want": [
+    "code:text",
+    true
+   ]
+  },
+  {
+   "fn": "pathToken",
+   "args": [
+    "a#Lx"
+   ],
+   "want": {
+    "column": null,
+    "line": null,
+    "path": "a#Lx"
+   }
+  },
+  {
+   "fn": "escapeHTML",
+   "args": [
+    "``ébb"
+   ],
+   "want": "``ébb"
+  },
+  {
+   "fn": "escapeAttribute",
+   "args": [
+    "/.é<&>\""
+   ],
+   "want": "/.é&lt;&amp;&gt;&quot;"
+  },
+  {
+   "fn": "statScript",
+   "args": [
+    "a/b"
+   ],
+   "want": "p='a/b'\nif [ -d \"$p\" ]; then echo d\nelif [ -f \"$p\" ]; then echo \"f $(stat -c '%s %Y' -- \"$p\" 2>/dev/null || stat -f '%z %m' -- \"$p\" 2>/dev/null)\"\nelse echo none; fi"
+  },
+  {
+   "fn": "readScript",
+   "args": [
+    "/中文/é",
+    1
+   ],
+   "want": "head -c 1 -- '/中文/é'"
+  },
+  {
+   "fn": "readWithinScript",
+   "args": [
+    "/..",
+    "/r",
+    100
+   ],
+   "want": "real() { realpath -- \"$1\" 2>/dev/null || readlink -f -- \"$1\" 2>/dev/null; }\nr=$(real '/r') && p=$(real '/..') || exit 3\ncase \"$p\" in \"$r\"/*) ;; *) exit 4 ;; esac\ncase \"${p#\"$r\"/}\" in .*|*/.*) exit 4 ;; esac\n[ -f \"$p\" ] || exit 3\nhead -c 100 -- \"$p\""
+  },
+  {
+   "fn": "isWithin",
+   "args": [
+    "/rx/a",
+    "/r/."
+   ],
+   "want": false
+  },
+  {
+   "fn": "listScript",
+   "args": [
+    "/x/../.."
+   ],
+   "want": "cd -- '/x/../..' || exit 3\nfor f in * .[!.]* ..?*; do\n  [ -e \"$f\" ] || [ -L \"$f\" ] || continue\n  if [ -d \"$f\" ]; then printf 'd\\t%s\\n' \"$f\"; else printf 'f\\t%s\\n' \"$f\"; fi\ndone"
+  },
+  {
+   "fn": "existScript",
+   "args": [
+    [
+     "",
+     "/a/./"
+    ]
+   ],
+   "want": "if [ -d '' ]; then echo '0 d'; elif [ -e '' ]; then echo '0 f'; fi\nif [ -d '/a/./' ]; then echo '1 d'; elif [ -e '/a/./' ]; then echo '1 f'; fi\ntrue\n"
+  },
+  {
+   "fn": "editScript",
+   "args": [
+    "/h/it's/zellij",
+    "~∕code∕tessera",
+    "/it's/x y",
+    null
+   ],
+   "want": "'/h/it'\\''s/zellij' --session '~∕code∕tessera' action edit --floating --cwd '/it'\\''s' -- '/it'\\''s/x y' 2>&1"
+  },
+  {
+   "fn": "parsePaneSpots",
+   "args": [
+    "{}"
+   ],
+   "want": []
+  },
+  {
+   "fn": "foldersAt",
+   "args": [
+    10,
+    40,
+    "{}"
+   ],
+   "want": []
+  },
+  {
+   "fn": "fileKind",
+   "args": [
+    "x/y.pdf"
+   ],
+   "want": [
+    "pdf",
+    false
+   ]
+  },
+  {
+   "fn": "pathToken",
+   "args": [
+    ":3"
+   ],
+   "want": {
+    "column": null,
+    "line": null,
+    "path": ":3"
+   }
+  },
+  {
+   "fn": "escapeHTML",
+   "args": [
+    " ~\"c"
+   ],
+   "want": " ~\"c"
+  },
+  {
+   "fn": "escapeAttribute",
+   "args": [
+    "c∕[<&>\""
+   ],
+   "want": "c∕[&lt;&amp;&gt;&quot;"
+  },
+  {
+   "fn": "statScript",
+   "args": [
+    "a/../b"
+   ],
+   "want": "p='a/../b'\nif [ -d \"$p\" ]; then echo d\nelif [ -f \"$p\" ]; then echo \"f $(stat -c '%s %Y' -- \"$p\" 2>/dev/null || stat -f '%z %m' -- \"$p\" 2>/dev/null)\"\nelse echo none; fi"
+  },
+  {
+   "fn": "readScript",
+   "args": [
+    "/",
+    0
+   ],
+   "want": "head -c 0 -- '/'"
+  },
+  {
+   "fn": "readWithinScript",
+   "args": [
+    "/中文/é",
+    "/r",
+    100
+   ],
+   "want": "real() { realpath -- \"$1\" 2>/dev/null || readlink -f -- \"$1\" 2>/dev/null; }\nr=$(real '/r') && p=$(real '/中文/é') || exit 3\ncase \"$p\" in \"$r\"/*) ;; *) exit 4 ;; esac\ncase \"${p#\"$r\"/}\" in .*|*/.*) exit 4 ;; esac\n[ -f \"$p\" ] || exit 3\nhead -c 100 -- \"$p\""
+  },
+  {
+   "fn": "isWithin",
+   "args": [
+    "/r/docs/a.css",
+    ""
+   ],
+   "want": true
+  },
+  {
+   "fn": "listScript",
+   "args": [
+    "./a"
+   ],
+   "want": "cd -- './a' || exit 3\nfor f in * .[!.]* ..?*; do\n  [ -e \"$f\" ] || [ -L \"$f\" ] || continue\n  if [ -d \"$f\" ]; then printf 'd\\t%s\\n' \"$f\"; else printf 'f\\t%s\\n' \"$f\"; fi\ndone"
+  },
+  {
+   "fn": "existScript",
+   "args": [
+    [
+     "/.."
+    ]
+   ],
+   "want": "if [ -d '/..' ]; then echo '0 d'; elif [ -e '/..' ]; then echo '0 f'; fi\ntrue\n"
+  },
+  {
+   "fn": "editScript",
+   "args": [
+    "$Z",
+    "work",
+    "/a/b/",
+    0
+   ],
+   "want": "'$Z' --session 'work' action edit --floating --line-number 0 --cwd '/a' -- '/a/b/' 2>&1"
+  },
+  {
+   "fn": "parsePaneSpots",
+   "args": [
+    "[{\"is_plugin\":false,\"is_suppressed\":true,\"pane_y\":0,\"pane_columns\":50,\"pane_rows\":0,\"is_focused\":1,\"is_floating\":false,\"pane_cwd\":\"/h/x\",\"command_state\":null},{\"is_plugin\":1,\"is_suppressed\":true,\"pane_x\":0,\"pane_y\":1,\"pane_columns\":0,\"pane_rows\":0,\"is_focused\":1,\"pane_cwd\":\"é\",\"command_state\":{\"cwd\":{\"path\":\"/h/b\",\"is_local\":false}}}]"
+   ],
+   "want": []
+  },
+  {
+   "fn": "foldersAt",
+   "args": [
+    100,
+    0,
+    "[{\"is_plugin\":false,\"is_suppressed\":true,\"pane_y\":0,\"pane_columns\":50,\"pane_rows\":0,\"is_focused\":1,\"is_floating\":false,\"pane_cwd\":\"/h/x\",\"command_state\":null},{\"is_plugin\":1,\"is_suppressed\":true,\"pane_x\":0,\"pane_y\":1,\"pane_columns\":0,\"pane_rows\":0,\"is_focused\":1,\"pane_cwd\":\"é\",\"command_state\":{\"cwd\":{\"path\":\"/h/b\",\"is_local\":false}}}]"
+   ],
+   "want": []
+  },
+  {
+   "fn": "fileKind",
+   "args": [
+    "LICENSE"
+   ],
+   "want": [
+    "code:text",
+    true
+   ]
+  },
+  {
+   "fn": "pathToken",
+   "args": [
+    "é:1"
+   ],
+   "want": {
+    "column": null,
+    "line": 1,
+    "path": "é"
+   }
+  },
+  {
+   "fn": "escapeHTML",
+   "args": [
+    "~||<&>\""
+   ],
+   "want": "~||&lt;&amp;&gt;\""
+  },
+  {
+   "fn": "escapeAttribute",
+   "args": [
+    "\néo:\" Z]"
+   ],
+   "want": "\néo:&quot; Z]"
+  },
+  {
+   "fn": "statScript",
+   "args": [
+    "/a/."
+   ],
+   "want": "p='/a/.'\nif [ -d \"$p\" ]; then echo d\nelif [ -f \"$p\" ]; then echo \"f $(stat -c '%s %Y' -- \"$p\" 2>/dev/null || stat -f '%z %m' -- \"$p\" 2>/dev/null)\"\nelse echo none; fi"
+  },
+  {
+   "fn": "readScript",
+   "args": [
+    "/x/../..",
+    1
+   ],
+   "want": "head -c 1 -- '/x/../..'"
+  },
+  {
+   "fn": "readWithinScript",
+   "args": [
+    "a/../b",
+    "/r/",
+    100
+   ],
+   "want": "real() { realpath -- \"$1\" 2>/dev/null || readlink -f -- \"$1\" 2>/dev/null; }\nr=$(real '/r/') && p=$(real 'a/../b') || exit 3\ncase \"$p\" in \"$r\"/*) ;; *) exit 4 ;; esac\ncase \"${p#\"$r\"/}\" in .*|*/.*) exit 4 ;; esac\n[ -f \"$p\" ] || exit 3\nhead -c 100 -- \"$p\""
+  },
+  {
+   "fn": "isWithin",
+   "args": [
+    "/r/a/.git/config",
+    "/r/é"
+   ],
+   "want": false
+  },
+  {
+   "fn": "listScript",
+   "args": [
+    "/x/../.."
+   ],
+   "want": "cd -- '/x/../..' || exit 3\nfor f in * .[!.]* ..?*; do\n  [ -e \"$f\" ] || [ -L \"$f\" ] || continue\n  if [ -d \"$f\" ]; then printf 'd\\t%s\\n' \"$f\"; else printf 'f\\t%s\\n' \"$f\"; fi\ndone"
+  },
+  {
+   "fn": "existScript",
+   "args": [
+    [
+     "/a/b/"
+    ]
+   ],
+   "want": "if [ -d '/a/b/' ]; then echo '0 d'; elif [ -e '/a/b/' ]; then echo '0 f'; fi\ntrue\n"
+  },
+  {
+   "fn": "editScript",
+   "args": [
+    "$Z",
+    "∕tmp∕x",
+    "/é/x",
+    42
+   ],
+   "want": "'$Z' --session '∕tmp∕x' action edit --floating --line-number 42 --cwd '/é' -- '/é/x' 2>&1"
+  },
+  {
+   "fn": "parsePaneSpots",
+   "args": [
+    "nope"
+   ],
+   "want": []
+  },
+  {
+   "fn": "foldersAt",
+   "args": [
+    99,
+    40,
+    "nope"
+   ],
+   "want": []
+  },
+  {
+   "fn": "fileKind",
+   "args": [
+    ".zshrc"
+   ],
+   "want": [
+    "code:shell",
+    true
+   ]
+  },
+  {
+   "fn": "pathToken",
+   "args": [
+    "README.md"
+   ],
+   "want": {
+    "column": null,
+    "line": null,
+    "path": "README.md"
+   }
+  },
+  {
+   "fn": "escapeHTML",
+   "args": [
+    "·中 é"
+   ],
+   "want": "·中 é"
+  },
+  {
+   "fn": "escapeAttribute",
+   "args": [
+    "és`"
+   ],
+   "want": "és`"
+  },
+  {
+   "fn": "statScript",
+   "args": [
+    "/a b/c d/"
+   ],
+   "want": "p='/a b/c d/'\nif [ -d \"$p\" ]; then echo d\nelif [ -f \"$p\" ]; then echo \"f $(stat -c '%s %Y' -- \"$p\" 2>/dev/null || stat -f '%z %m' -- \"$p\" 2>/dev/null)\"\nelse echo none; fi"
+  },
+  {
+   "fn": "readScript",
+   "args": [
+    "/x/../..",
+    0
+   ],
+   "want": "head -c 0 -- '/x/../..'"
+  },
+  {
+   "fn": "readWithinScript",
+   "args": [
+    "/é/x",
+    "/r/",
+    100
+   ],
+   "want": "real() { realpath -- \"$1\" 2>/dev/null || readlink -f -- \"$1\" 2>/dev/null; }\nr=$(real '/r/') && p=$(real '/é/x') || exit 3\ncase \"$p\" in \"$r\"/*) ;; *) exit 4 ;; esac\ncase \"${p#\"$r\"/}\" in .*|*/.*) exit 4 ;; esac\n[ -f \"$p\" ] || exit 3\nhead -c 100 -- \"$p\""
+  },
+  {
+   "fn": "isWithin",
+   "args": [
+    "/r/../h/x",
+    ""
+   ],
+   "want": true
+  },
+  {
+   "fn": "listScript",
+   "args": [
+    "./a"
+   ],
+   "want": "cd -- './a' || exit 3\nfor f in * .[!.]* ..?*; do\n  [ -e \"$f\" ] || [ -L \"$f\" ] || continue\n  if [ -d \"$f\" ]; then printf 'd\\t%s\\n' \"$f\"; else printf 'f\\t%s\\n' \"$f\"; fi\ndone"
+  },
+  {
+   "fn": "existScript",
+   "args": [
+    []
+   ],
+   "want": "true\n"
+  },
+  {
+   "fn": "editScript",
+   "args": [
+    "$Z",
+    "~∕code∕tessera",
+    "//a",
+    null
+   ],
+   "want": "'$Z' --session '~∕code∕tessera' action edit --floating --cwd '/' -- '//a' 2>&1"
+  },
+  {
+   "fn": "parsePaneSpots",
+   "args": [
+    "{}"
+   ],
+   "want": []
+  },
+  {
+   "fn": "foldersAt",
+   "args": [
+    99,
+    5,
+    "{}"
+   ],
+   "want": []
+  },
+  {
+   "fn": "fileKind",
+   "args": [
+    "x.__proto__"
+   ],
+   "want": [
+    "binary",
+    false
+   ]
+  },
+  {
+   "fn": "pathToken",
+   "args": [
+    "a:#L5"
+   ],
+   "want": {
+    "column": null,
+    "line": 5,
+    "path": "a:"
+   }
+  },
+  {
+   "fn": "escapeHTML",
+   "args": [
+    "[~ -😀`/s<&>\""
+   ],
+   "want": "[~ -😀`/s&lt;&amp;&gt;\""
+  },
+  {
+   "fn": "escapeAttribute",
+   "args": [
+    "😀\tc[c<&>\""
+   ],
+   "want": "😀\tc[c&lt;&amp;&gt;&quot;"
+  },
+  {
+   "fn": "statScript",
+   "args": [
+    "a/b"
+   ],
+   "want": "p='a/b'\nif [ -d \"$p\" ]; then echo d\nelif [ -f \"$p\" ]; then echo \"f $(stat -c '%s %Y' -- \"$p\" 2>/dev/null || stat -f '%z %m' -- \"$p\" 2>/dev/null)\"\nelse echo none; fi"
+  },
+  {
+   "fn": "readScript",
+   "args": [
+    "/é/x",
+    0
+   ],
+   "want": "head -c 0 -- '/é/x'"
+  },
+  {
+   "fn": "readWithinScript",
+   "args": [
+    "/a/.",
+    "/r/",
+    100
+   ],
+   "want": "real() { realpath -- \"$1\" 2>/dev/null || readlink -f -- \"$1\" 2>/dev/null; }\nr=$(real '/r/') && p=$(real '/a/.') || exit 3\ncase \"$p\" in \"$r\"/*) ;; *) exit 4 ;; esac\ncase \"${p#\"$r\"/}\" in .*|*/.*) exit 4 ;; esac\n[ -f \"$p\" ] || exit 3\nhead -c 100 -- \"$p\""
+  },
+  {
+   "fn": "isWithin",
+   "args": [
+    "/r/a/.git/config",
+    ""
+   ],
+   "want": false
+  },
+  {
+   "fn": "listScript",
+   "args": [
+    "/中文/é"
+   ],
+   "want": "cd -- '/中文/é' || exit 3\nfor f in * .[!.]* ..?*; do\n  [ -e \"$f\" ] || [ -L \"$f\" ] || continue\n  if [ -d \"$f\" ]; then printf 'd\\t%s\\n' \"$f\"; else printf 'f\\t%s\\n' \"$f\"; fi\ndone"
+  },
+  {
+   "fn": "existScript",
+   "args": [
+    [
+     "a",
+     "/a b/c d/"
+    ]
+   ],
+   "want": "if [ -d 'a' ]; then echo '0 d'; elif [ -e 'a' ]; then echo '0 f'; fi\nif [ -d '/a b/c d/' ]; then echo '1 d'; elif [ -e '/a b/c d/' ]; then echo '1 f'; fi\ntrue\n"
+  },
+  {
+   "fn": "editScript",
+   "args": [
+    "$Z",
+    "∕tmp∕x",
+    "a/../b",
+    42
+   ],
+   "want": "'$Z' --session '∕tmp∕x' action edit --floating --line-number 42 --cwd 'a/..' -- 'a/../b' 2>&1"
+  },
+  {
+   "fn": "parsePaneSpots",
+   "args": [
+    "nope"
+   ],
+   "want": []
+  },
+  {
+   "fn": "foldersAt",
+   "args": [
+    100,
+    0,
+    "nope"
+   ],
+   "want": []
+  },
+  {
+   "fn": "fileKind",
+   "args": [
+    "a."
+   ],
+   "want": [
+    "code:text",
+    true
+   ]
+  },
+  {
+   "fn": "pathToken",
+   "args": [
+    "x:99999999999999999999"
+   ],
+   "want": {
+    "column": null,
+    "line": null,
+    "path": "x:99999999999999999999"
+   }
+  },
+  {
+   "fn": "escapeHTML",
+   "args": [
+    "./[$`Z9\n<&>\""
+   ],
+   "want": "./[$`Z9\n&lt;&amp;&gt;\""
+  },
+  {
+   "fn": "escapeAttribute",
+   "args": [
+    "😀p"
+   ],
+   "want": "😀p"
+  },
+  {
+   "fn": "statScript",
+   "args": [
+    ""
+   ],
+   "want": "p=''\nif [ -d \"$p\" ]; then echo d\nelif [ -f \"$p\" ]; then echo \"f $(stat -c '%s %Y' -- \"$p\" 2>/dev/null || stat -f '%z %m' -- \"$p\" 2>/dev/null)\"\nelse echo none; fi"
+  },
+  {
+   "fn": "readScript",
+   "args": [
+    "//a",
+    4096
+   ],
+   "want": "head -c 4096 -- '//a'"
+  },
+  {
+   "fn": "readWithinScript",
+   "args": [
+    "/中文/é",
+    "/r",
+    100
+   ],
+   "want": "real() { realpath -- \"$1\" 2>/dev/null || readlink -f -- \"$1\" 2>/dev/null; }\nr=$(real '/r') && p=$(real '/中文/é') || exit 3\ncase \"$p\" in \"$r\"/*) ;; *) exit 4 ;; esac\ncase \"${p#\"$r\"/}\" in .*|*/.*) exit 4 ;; esac\n[ -f \"$p\" ] || exit 3\nhead -c 100 -- \"$p\""
+  },
+  {
+   "fn": "isWithin",
+   "args": [
+    "/r/a/.git/config",
+    "/r/"
+   ],
+   "want": false
+  },
+  {
+   "fn": "listScript",
+   "args": [
+    "."
+   ],
+   "want": "cd -- '.' || exit 3\nfor f in * .[!.]* ..?*; do\n  [ -e \"$f\" ] || [ -L \"$f\" ] || continue\n  if [ -d \"$f\" ]; then printf 'd\\t%s\\n' \"$f\"; else printf 'f\\t%s\\n' \"$f\"; fi\ndone"
+  },
+  {
+   "fn": "existScript",
+   "args": [
+    [
+     "",
+     ".",
+     "/x/../.."
+    ]
+   ],
+   "want": "if [ -d '' ]; then echo '0 d'; elif [ -e '' ]; then echo '0 f'; fi\nif [ -d '.' ]; then echo '1 d'; elif [ -e '.' ]; then echo '1 f'; fi\nif [ -d '/x/../..' ]; then echo '2 d'; elif [ -e '/x/../..' ]; then echo '2 f'; fi\ntrue\n"
+  },
+  {
+   "fn": "editScript",
+   "args": [
+    "zellij",
+    "work",
+    "/x/../..",
+    null
+   ],
+   "want": "'zellij' --session 'work' action edit --floating --cwd '/x/..' -- '/x/../..' 2>&1"
+  },
+  {
+   "fn": "parsePaneSpots",
+   "args": [
+    "[1]"
+   ],
+   "want": []
+  },
+  {
+   "fn": "foldersAt",
+   "args": [
+    250,
+    0,
+    "[1]"
+   ],
+   "want": []
+  },
+  {
+   "fn": "fileKind",
+   "args": [
+    "README"
+   ],
+   "want": [
+    "code:text",
+    true
+   ]
+  },
+  {
+   "fn": "pathToken",
+   "args": [
+    "é:1"
+   ],
+   "want": {
+    "column": null,
+    "line": 1,
+    "path": "é"
+   }
+  },
+  {
+   "fn": "escapeHTML",
+   "args": [
+    "éa;"
+   ],
+   "want": "éa;"
+  },
+  {
+   "fn": "escapeAttribute",
+   "args": [
+    "$_∕o\"<&>\""
+   ],
+   "want": "$_∕o&quot;&lt;&amp;&gt;&quot;"
+  },
+  {
+   "fn": "statScript",
+   "args": [
+    "."
+   ],
+   "want": "p='.'\nif [ -d \"$p\" ]; then echo d\nelif [ -f \"$p\" ]; then echo \"f $(stat -c '%s %Y' -- \"$p\" 2>/dev/null || stat -f '%z %m' -- \"$p\" 2>/dev/null)\"\nelse echo none; fi"
+  },
+  {
+   "fn": "readScript",
+   "args": [
+    "/it's/x y",
+    0
+   ],
+   "want": "head -c 0 -- '/it'\\''s/x y'"
+  },
+  {
+   "fn": "readWithinScript",
+   "args": [
+    "/a/.",
+    "/r",
+    100
+   ],
+   "want": "real() { realpath -- \"$1\" 2>/dev/null || readlink -f -- \"$1\" 2>/dev/null; }\nr=$(real '/r') && p=$(real '/a/.') || exit 3\ncase \"$p\" in \"$r\"/*) ;; *) exit 4 ;; esac\ncase \"${p#\"$r\"/}\" in .*|*/.*) exit 4 ;; esac\n[ -f \"$p\" ] || exit 3\nhead -c 100 -- \"$p\""
+  },
+  {
+   "fn": "isWithin",
+   "args": [
+    "/r/a/../.b",
+    "/r/é"
+   ],
+   "want": false
+  },
+  {
+   "fn": "listScript",
+   "args": [
+    "/x/../.."
+   ],
+   "want": "cd -- '/x/../..' || exit 3\nfor f in * .[!.]* ..?*; do\n  [ -e \"$f\" ] || [ -L \"$f\" ] || continue\n  if [ -d \"$f\" ]; then printf 'd\\t%s\\n' \"$f\"; else printf 'f\\t%s\\n' \"$f\"; fi\ndone"
+  },
+  {
+   "fn": "existScript",
+   "args": [
+    [
+     "x//",
+     "."
+    ]
+   ],
+   "want": "if [ -d 'x//' ]; then echo '0 d'; elif [ -e 'x//' ]; then echo '0 f'; fi\nif [ -d '.' ]; then echo '1 d'; elif [ -e '.' ]; then echo '1 f'; fi\ntrue\n"
+  },
+  {
+   "fn": "editScript",
+   "args": [
+    "/z",
+    "work",
+    "/x/../..",
+    0
+   ],
+   "want": "'/z' --session 'work' action edit --floating --line-number 0 --cwd '/x/..' -- '/x/../..' 2>&1"
+  },
+  {
+   "fn": "parsePaneSpots",
+   "args": [
+    "{}"
+   ],
+   "want": []
+  },
+  {
+   "fn": "foldersAt",
+   "args": [
+    99,
+    5,
+    "{}"
+   ],
+   "want": []
+  },
+  {
+   "fn": "fileKind",
+   "args": [
+    "/"
+   ],
+   "want": [
+    "code:text",
+    true
+   ]
+  },
+  {
+   "fn": "pathToken",
+   "args": [
+    "é:1"
+   ],
+   "want": {
+    "column": null,
+    "line": 1,
+    "path": "é"
+   }
+  },
+  {
+   "fn": "escapeHTML",
+   "args": [
+    "\n /"
+   ],
+   "want": "\n /"
+  },
+  {
+   "fn": "escapeAttribute",
+   "args": [
+    "]$`<&>\""
+   ],
+   "want": "]$`&lt;&amp;&gt;&quot;"
+  },
+  {
+   "fn": "statScript",
+   "args": [
+    ""
+   ],
+   "want": "p=''\nif [ -d \"$p\" ]; then echo d\nelif [ -f \"$p\" ]; then echo \"f $(stat -c '%s %Y' -- \"$p\" 2>/dev/null || stat -f '%z %m' -- \"$p\" 2>/dev/null)\"\nelse echo none; fi"
+  },
+  {
+   "fn": "readScript",
+   "args": [
+    "/a/.",
+    4096
+   ],
+   "want": "head -c 4096 -- '/a/.'"
+  },
+  {
+   "fn": "readWithinScript",
+   "args": [
+    "/a/b/../../c",
+    "/r/",
+    100
+   ],
+   "want": "real() { realpath -- \"$1\" 2>/dev/null || readlink -f -- \"$1\" 2>/dev/null; }\nr=$(real '/r/') && p=$(real '/a/b/../../c') || exit 3\ncase \"$p\" in \"$r\"/*) ;; *) exit 4 ;; esac\ncase \"${p#\"$r\"/}\" in .*|*/.*) exit 4 ;; esac\n[ -f \"$p\" ] || exit 3\nhead -c 100 -- \"$p\""
+  },
+  {
+   "fn": "isWithin",
+   "args": [
+    "r/a",
+    "/r/"
+   ],
+   "want": false
+  },
+  {
+   "fn": "listScript",
+   "args": [
+    "x//"
+   ],
+   "want": "cd -- 'x//' || exit 3\nfor f in * .[!.]* ..?*; do\n  [ -e \"$f\" ] || [ -L \"$f\" ] || continue\n  if [ -d \"$f\" ]; then printf 'd\\t%s\\n' \"$f\"; else printf 'f\\t%s\\n' \"$f\"; fi\ndone"
+  },
+  {
+   "fn": "existScript",
+   "args": [
+    [
+     "/",
+     "/a/b"
+    ]
+   ],
+   "want": "if [ -d '/' ]; then echo '0 d'; elif [ -e '/' ]; then echo '0 f'; fi\nif [ -d '/a/b' ]; then echo '1 d'; elif [ -e '/a/b' ]; then echo '1 f'; fi\ntrue\n"
+  },
+  {
+   "fn": "editScript",
+   "args": [
+    "$Z",
+    "~",
+    "/a/./",
+    0
+   ],
+   "want": "'$Z' --session '~' action edit --floating --line-number 0 --cwd '/a' -- '/a/./' 2>&1"
+  },
+  {
+   "fn": "parsePaneSpots",
+   "args": [
+    "[1]"
+   ],
+   "want": []
+  },
+  {
+   "fn": "foldersAt",
+   "args": [
+    100,
+    1,
+    "[1]"
+   ],
+   "want": []
+  },
+  {
+   "fn": "fileKind",
+   "args": [
+    "a.中"
+   ],
+   "want": [
+    "binary",
+    false
+   ]
+  },
+  {
+   "fn": "pathToken",
+   "args": [
+    "é:1"
+   ],
+   "want": {
+    "column": null,
+    "line": 1,
+    "path": "é"
+   }
+  },
+  {
+   "fn": "escapeHTML",
+   "args": [
+    "?~:|$<&>\""
+   ],
+   "want": "?~:|$&lt;&amp;&gt;\""
+  },
+  {
+   "fn": "escapeAttribute",
+   "args": [
+    " ;["
+   ],
+   "want": " ;["
+  },
+  {
+   "fn": "statScript",
+   "args": [
+    "/a/."
+   ],
+   "want": "p='/a/.'\nif [ -d \"$p\" ]; then echo d\nelif [ -f \"$p\" ]; then echo \"f $(stat -c '%s %Y' -- \"$p\" 2>/dev/null || stat -f '%z %m' -- \"$p\" 2>/dev/null)\"\nelse echo none; fi"
+  },
+  {
+   "fn": "readScript",
+   "args": [
+    "//a",
+    4096
+   ],
+   "want": "head -c 4096 -- '//a'"
+  },
+  {
+   "fn": "readWithinScript",
+   "args": [
+    "//a",
+    "/r",
+    100
+   ],
+   "want": "real() { realpath -- \"$1\" 2>/dev/null || readlink -f -- \"$1\" 2>/dev/null; }\nr=$(real '/r') && p=$(real '//a') || exit 3\ncase \"$p\" in \"$r\"/*) ;; *) exit 4 ;; esac\ncase \"${p#\"$r\"/}\" in .*|*/.*) exit 4 ;; esac\n[ -f \"$p\" ] || exit 3\nhead -c 100 -- \"$p\""
+  },
+  {
+   "fn": "isWithin",
+   "args": [
+    "/rx/a",
+    ""
+   ],
+   "want": true
+  },
+  {
+   "fn": "listScript",
+   "args": [
+    "/中文/é"
+   ],
+   "want": "cd -- '/中文/é' || exit 3\nfor f in * .[!.]* ..?*; do\n  [ -e \"$f\" ] || [ -L \"$f\" ] || continue\n  if [ -d \"$f\" ]; then printf 'd\\t%s\\n' \"$f\"; else printf 'f\\t%s\\n' \"$f\"; fi\ndone"
+  },
+  {
+   "fn": "existScript",
+   "args": [
+    [
+     "/a/b/..",
+     "a/",
+     "/it's/x y"
+    ]
+   ],
+   "want": "if [ -d '/a/b/..' ]; then echo '0 d'; elif [ -e '/a/b/..' ]; then echo '0 f'; fi\nif [ -d 'a/' ]; then echo '1 d'; elif [ -e 'a/' ]; then echo '1 f'; fi\nif [ -d '/it'\\''s/x y' ]; then echo '2 d'; elif [ -e '/it'\\''s/x y' ]; then echo '2 f'; fi\ntrue\n"
+  },
+  {
+   "fn": "editScript",
+   "args": [
+    "/z z",
+    "~∕code∕tessera",
+    "/é/x",
+    42
+   ],
+   "want": "'/z z' --session '~∕code∕tessera' action edit --floating --line-number 42 --cwd '/é' -- '/é/x' 2>&1"
+  },
+  {
+   "fn": "parsePaneSpots",
+   "args": [
+    "[{\"is_plugin\":true,\"is_focused\":true},{\"is_plugin\":true,\"is_suppressed\":false,\"pane_x\":1.5,\"pane_columns\":100,\"pane_rows\":0,\"is_focused\":true,\"is_floating\":false,\"pane_cwd\":\"/h/x\",\"command_state\":{\"cwd\":{\"path\":\"/h/a\"}}},{\"is_suppressed\":true,\"pane_x\":\"5\",\"pane_y\":1,\"pane_columns\":50,\"pane_rows\":0,\"is_focused\":1,\"is_floating\":true,\"pane_cwd\":\"é\",\"command_state\":null},{\"is_plugin\":false,\"is_suppressed\":true,\"pane_x\":100,\"pane_y\":0,\"pane_columns\":0,\"pane_rows\":40,\"is_focused\":false,\"pane_cwd\":\"/h/x\"}]"
+   ],
+   "want": []
+  },
+  {
+   "fn": "foldersAt",
+   "args": [
+    150,
+    5,
+    "[{\"is_plugin\":true,\"is_focused\":true},{\"is_plugin\":true,\"is_suppressed\":false,\"pane_x\":1.5,\"pane_columns\":100,\"pane_rows\":0,\"is_focused\":true,\"is_floating\":false,\"pane_cwd\":\"/h/x\",\"command_state\":{\"cwd\":{\"path\":\"/h/a\"}}},{\"is_suppressed\":true,\"pane_x\":\"5\",\"pane_y\":1,\"pane_columns\":50,\"pane_rows\":0,\"is_focused\":1,\"is_floating\":true,\"pane_cwd\":\"é\",\"command_state\":null},{\"is_plugin\":false,\"is_suppressed\":true,\"pane_x\":100,\"pane_y\":0,\"pane_columns\":0,\"pane_rows\":40,\"is_focused\":false,\"pane_cwd\":\"/h/x\"}]"
+   ],
+   "want": []
+  },
+  {
+   "fn": "fileKind",
+   "args": [
+    "q.toString"
+   ],
+   "want": [
+    "binary",
+    false
+   ]
+  },
+  {
+   "fn": "pathToken",
+   "args": [
+    "#L2"
+   ],
+   "want": {
+    "column": null,
+    "line": 2,
+    "path": ""
+   }
+  },
+  {
+   "fn": "escapeHTML",
+   "args": [
+    "_;$~/😀0<&>\""
+   ],
+   "want": "_;$~/😀0&lt;&amp;&gt;\""
+  },
+  {
+   "fn": "escapeAttribute",
+   "args": [
+    "\" ·a]#"
+   ],
+   "want": "&quot; ·a]#"
+  },
+  {
+   "fn": "statScript",
+   "args": [
+    "/a/b"
+   ],
+   "want": "p='/a/b'\nif [ -d \"$p\" ]; then echo d\nelif [ -f \"$p\" ]; then echo \"f $(stat -c '%s %Y' -- \"$p\" 2>/dev/null || stat -f '%z %m' -- \"$p\" 2>/dev/null)\"\nelse echo none; fi"
+  },
+  {
+   "fn": "readScript",
+   "args": [
+    "../a",
+    0
+   ],
+   "want": "head -c 0 -- '../a'"
+  },
+  {
+   "fn": "readWithinScript",
+   "args": [
+    "..",
+    "/r/",
+    100
+   ],
+   "want": "real() { realpath -- \"$1\" 2>/dev/null || readlink -f -- \"$1\" 2>/dev/null; }\nr=$(real '/r/') && p=$(real '..') || exit 3\ncase \"$p\" in \"$r\"/*) ;; *) exit 4 ;; esac\ncase \"${p#\"$r\"/}\" in .*|*/.*) exit 4 ;; esac\n[ -f \"$p\" ] || exit 3\nhead -c 100 -- \"$p\""
+  },
+  {
+   "fn": "isWithin",
+   "args": [
+    "/rx/a",
+    "/r"
+   ],
+   "want": false
+  },
+  {
+   "fn": "listScript",
+   "args": [
+    "/é/x"
+   ],
+   "want": "cd -- '/é/x' || exit 3\nfor f in * .[!.]* ..?*; do\n  [ -e \"$f\" ] || [ -L \"$f\" ] || continue\n  if [ -d \"$f\" ]; then printf 'd\\t%s\\n' \"$f\"; else printf 'f\\t%s\\n' \"$f\"; fi\ndone"
+  },
+  {
+   "fn": "existScript",
+   "args": [
+    [
+     "a/../b"
+    ]
+   ],
+   "want": "if [ -d 'a/../b' ]; then echo '0 d'; elif [ -e 'a/../b' ]; then echo '0 f'; fi\ntrue\n"
+  },
+  {
+   "fn": "editScript",
+   "args": [
+    "zellij",
+    "~",
+    "/a/b/../../c",
+    42
+   ],
+   "want": "'zellij' --session '~' action edit --floating --line-number 42 --cwd '/a/b/../..' -- '/a/b/../../c' 2>&1"
+  },
+  {
+   "fn": "parsePaneSpots",
+   "args": [
+    "[1]"
+   ],
+   "want": []
+  },
+  {
+   "fn": "foldersAt",
+   "args": [
+    150,
+    5,
+    "[1]"
+   ],
+   "want": []
+  },
+  {
+   "fn": "fileKind",
+   "args": [
+    "notes.markdown"
+   ],
+   "want": [
+    "markdown",
+    true
+   ]
+  },
+  {
+   "fn": "pathToken",
+   "args": [
+    ":3"
+   ],
+   "want": {
+    "column": null,
+    "line": null,
+    "path": ":3"
+   }
+  },
+  {
+   "fn": "escapeHTML",
+   "args": [
+    "é; ]<&>\""
+   ],
+   "want": "é; ]&lt;&amp;&gt;\""
+  },
+  {
+   "fn": "escapeAttribute",
+   "args": [
+    "·/ss9[[<&>\""
+   ],
+   "want": "·/ss9[[&lt;&amp;&gt;&quot;"
+  },
+  {
+   "fn": "statScript",
+   "args": [
+    "a/b"
+   ],
+   "want": "p='a/b'\nif [ -d \"$p\" ]; then echo d\nelif [ -f \"$p\" ]; then echo \"f $(stat -c '%s %Y' -- \"$p\" 2>/dev/null || stat -f '%z %m' -- \"$p\" 2>/dev/null)\"\nelse echo none; fi"
+  },
+  {
+   "fn": "readScript",
+   "args": [
+    "/a/b/",
+    1
+   ],
+   "want": "head -c 1 -- '/a/b/'"
+  },
+  {
+   "fn": "readWithinScript",
+   "args": [
+    "/it's/x y",
+    "/r",
+    100
+   ],
+   "want": "real() { realpath -- \"$1\" 2>/dev/null || readlink -f -- \"$1\" 2>/dev/null; }\nr=$(real '/r') && p=$(real '/it'\\''s/x y') || exit 3\ncase \"$p\" in \"$r\"/*) ;; *) exit 4 ;; esac\ncase \"${p#\"$r\"/}\" in .*|*/.*) exit 4 ;; esac\n[ -f \"$p\" ] || exit 3\nhead -c 100 -- \"$p\""
+  },
+  {
+   "fn": "isWithin",
+   "args": [
+    "/r/../h/x",
+    "/"
+   ],
+   "want": true
+  },
+  {
+   "fn": "listScript",
+   "args": [
+    "/it's/x y"
+   ],
+   "want": "cd -- '/it'\\''s/x y' || exit 3\nfor f in * .[!.]* ..?*; do\n  [ -e \"$f\" ] || [ -L \"$f\" ] || continue\n  if [ -d \"$f\" ]; then printf 'd\\t%s\\n' \"$f\"; else printf 'f\\t%s\\n' \"$f\"; fi\ndone"
+  },
+  {
+   "fn": "existScript",
+   "args": [
+    [
+     "/a/.",
+     "a/b",
+     "/a b/c d/"
+    ]
+   ],
+   "want": "if [ -d '/a/.' ]; then echo '0 d'; elif [ -e '/a/.' ]; then echo '0 f'; fi\nif [ -d 'a/b' ]; then echo '1 d'; elif [ -e 'a/b' ]; then echo '1 f'; fi\nif [ -d '/a b/c d/' ]; then echo '2 d'; elif [ -e '/a b/c d/' ]; then echo '2 f'; fi\ntrue\n"
+  },
+  {
+   "fn": "editScript",
+   "args": [
+    "/z",
+    "work",
+    "/a/b/../../c",
+    42
+   ],
+   "want": "'/z' --session 'work' action edit --floating --line-number 42 --cwd '/a/b/../..' -- '/a/b/../../c' 2>&1"
+  },
+  {
+   "fn": "parsePaneSpots",
+   "args": [
+    "nope"
+   ],
+   "want": []
+  },
+  {
+   "fn": "foldersAt",
+   "args": [
+    100,
+    40,
+    "nope"
+   ],
+   "want": []
+  },
+  {
+   "fn": "fileKind",
+   "args": [
+    "a.tsx"
+   ],
+   "want": [
+    "code:ts",
+    true
+   ]
+  },
+  {
+   "fn": "pathToken",
+   "args": [
+    "a:b:c"
+   ],
+   "want": {
+    "column": null,
+    "line": null,
+    "path": "a:b:c"
+   }
+  },
+  {
+   "fn": "escapeHTML",
+   "args": [
+    " ?· ` '<&>\""
+   ],
+   "want": " ?· ` '&lt;&amp;&gt;\""
+  },
+  {
+   "fn": "escapeAttribute",
+   "args": [
+    "/∕/#p"
+   ],
+   "want": "/∕/#p"
+  },
+  {
+   "fn": "statScript",
+   "args": [
+    "/a/b/../../c"
+   ],
+   "want": "p='/a/b/../../c'\nif [ -d \"$p\" ]; then echo d\nelif [ -f \"$p\" ]; then echo \"f $(stat -c '%s %Y' -- \"$p\" 2>/dev/null || stat -f '%z %m' -- \"$p\" 2>/dev/null)\"\nelse echo none; fi"
+  },
+  {
+   "fn": "readScript",
+   "args": [
+    ".",
+    4096
+   ],
+   "want": "head -c 4096 -- '.'"
+  },
+  {
+   "fn": "readWithinScript",
+   "args": [
+    "a/b",
+    "/r",
+    100
+   ],
+   "want": "real() { realpath -- \"$1\" 2>/dev/null || readlink -f -- \"$1\" 2>/dev/null; }\nr=$(real '/r') && p=$(real 'a/b') || exit 3\ncase \"$p\" in \"$r\"/*) ;; *) exit 4 ;; esac\ncase \"${p#\"$r\"/}\" in .*|*/.*) exit 4 ;; esac\n[ -f \"$p\" ] || exit 3\nhead -c 100 -- \"$p\""
+  },
+  {
+   "fn": "isWithin",
+   "args": [
+    "/r/中/a",
+    "/r/é"
+   ],
+   "want": false
+  },
+  {
+   "fn": "listScript",
+   "args": [
+    "a/"
+   ],
+   "want": "cd -- 'a/' || exit 3\nfor f in * .[!.]* ..?*; do\n  [ -e \"$f\" ] || [ -L \"$f\" ] || continue\n  if [ -d \"$f\" ]; then printf 'd\\t%s\\n' \"$f\"; else printf 'f\\t%s\\n' \"$f\"; fi\ndone"
+  },
+  {
+   "fn": "existScript",
+   "args": [
+    [
+     "/it's/x y",
+     "/é/x",
+     "a/b"
+    ]
+   ],
+   "want": "if [ -d '/it'\\''s/x y' ]; then echo '0 d'; elif [ -e '/it'\\''s/x y' ]; then echo '0 f'; fi\nif [ -d '/é/x' ]; then echo '1 d'; elif [ -e '/é/x' ]; then echo '1 f'; fi\nif [ -d 'a/b' ]; then echo '2 d'; elif [ -e 'a/b' ]; then echo '2 f'; fi\ntrue\n"
+  },
+  {
+   "fn": "editScript",
+   "args": [
+    "/opt/homebrew/bin/zellij",
+    "~∕Café",
+    "/a/./",
+    42
+   ],
+   "want": "'/opt/homebrew/bin/zellij' --session '~∕Café' action edit --floating --line-number 42 --cwd '/a' -- '/a/./' 2>&1"
+  },
+  {
+   "fn": "parsePaneSpots",
+   "args": [
+    "[1]"
+   ],
+   "want": []
+  },
+  {
+   "fn": "foldersAt",
+   "args": [
+    250,
+    5,
+    "[1]"
+   ],
+   "want": []
+  },
+  {
+   "fn": "fileKind",
+   "args": [
+    "a.b/"
+   ],
+   "want": [
+    "binary",
+    false
+   ]
+  },
+  {
+   "fn": "pathToken",
+   "args": [
+    "a#L"
+   ],
+   "want": {
+    "column": null,
+    "line": null,
+    "path": "a#L"
+   }
+  },
+  {
+   "fn": "escapeHTML",
+   "args": [
+    "c%="
+   ],
+   "want": "c%="
+  },
+  {
+   "fn": "escapeAttribute",
+   "args": [
+    "#\n0=-=~"
+   ],
+   "want": "#\n0=-=~"
+  },
+  {
+   "fn": "statScript",
+   "args": [
+    "/"
+   ],
+   "want": "p='/'\nif [ -d \"$p\" ]; then echo d\nelif [ -f \"$p\" ]; then echo \"f $(stat -c '%s %Y' -- \"$p\" 2>/dev/null || stat -f '%z %m' -- \"$p\" 2>/dev/null)\"\nelse echo none; fi"
+  },
+  {
+   "fn": "readScript",
+   "args": [
+    "/中文/é",
+    0
+   ],
+   "want": "head -c 0 -- '/中文/é'"
+  },
+  {
+   "fn": "readWithinScript",
+   "args": [
+    "/a/b/../../c",
+    "/r/",
+    100
+   ],
+   "want": "real() { realpath -- \"$1\" 2>/dev/null || readlink -f -- \"$1\" 2>/dev/null; }\nr=$(real '/r/') && p=$(real '/a/b/../../c') || exit 3\ncase \"$p\" in \"$r\"/*) ;; *) exit 4 ;; esac\ncase \"${p#\"$r\"/}\" in .*|*/.*) exit 4 ;; esac\n[ -f \"$p\" ] || exit 3\nhead -c 100 -- \"$p\""
+  },
+  {
+   "fn": "isWithin",
+   "args": [
+    "/r/a/../.b",
+    "/"
+   ],
+   "want": false
+  },
+  {
+   "fn": "listScript",
+   "args": [
+    ""
+   ],
+   "want": "cd -- '' || exit 3\nfor f in * .[!.]* ..?*; do\n  [ -e \"$f\" ] || [ -L \"$f\" ] || continue\n  if [ -d \"$f\" ]; then printf 'd\\t%s\\n' \"$f\"; else printf 'f\\t%s\\n' \"$f\"; fi\ndone"
+  },
+  {
+   "fn": "existScript",
+   "args": [
+    [
+     "a/b",
+     "",
+     ""
+    ]
+   ],
+   "want": "if [ -d 'a/b' ]; then echo '0 d'; elif [ -e 'a/b' ]; then echo '0 f'; fi\nif [ -d '' ]; then echo '1 d'; elif [ -e '' ]; then echo '1 f'; fi\nif [ -d '' ]; then echo '2 d'; elif [ -e '' ]; then echo '2 f'; fi\ntrue\n"
+  },
+  {
+   "fn": "editScript",
+   "args": [
+    "/opt/homebrew/bin/zellij",
+    "~∕Café",
+    "//a",
+    null
+   ],
+   "want": "'/opt/homebrew/bin/zellij' --session '~∕Café' action edit --floating --cwd '/' -- '//a' 2>&1"
+  },
+  {
+   "fn": "parsePaneSpots",
+   "args": [
+    "{}"
+   ],
+   "want": []
+  },
+  {
+   "fn": "foldersAt",
+   "args": [
+    250,
+    40,
+    "{}"
+   ],
+   "want": []
+  },
+  {
+   "fn": "fileKind",
+   "args": [
+    "x.__proto__"
+   ],
+   "want": [
+    "binary",
+    false
+   ]
+  },
+  {
+   "fn": "pathToken",
+   "args": [
+    "a/b.swift#L12"
+   ],
+   "want": {
+    "column": null,
+    "line": 12,
+    "path": "a/b.swift"
+   }
+  },
+  {
+   "fn": "escapeHTML",
+   "args": [
+    "<&>\""
+   ],
+   "want": "&lt;&amp;&gt;\""
+  },
+  {
+   "fn": "escapeAttribute",
+   "args": [
+    "b:`'<&>\""
+   ],
+   "want": "b:`'&lt;&amp;&gt;&quot;"
+  },
+  {
+   "fn": "statScript",
+   "args": [
+    "/a/b"
+   ],
+   "want": "p='/a/b'\nif [ -d \"$p\" ]; then echo d\nelif [ -f \"$p\" ]; then echo \"f $(stat -c '%s %Y' -- \"$p\" 2>/dev/null || stat -f '%z %m' -- \"$p\" 2>/dev/null)\"\nelse echo none; fi"
+  },
+  {
+   "fn": "readScript",
+   "args": [
+    "/中文/é",
+    4096
+   ],
+   "want": "head -c 4096 -- '/中文/é'"
+  },
+  {
+   "fn": "readWithinScript",
+   "args": [
+    "/a/b/",
+    "/r",
+    100
+   ],
+   "want": "real() { realpath -- \"$1\" 2>/dev/null || readlink -f -- \"$1\" 2>/dev/null; }\nr=$(real '/r') && p=$(real '/a/b/') || exit 3\ncase \"$p\" in \"$r\"/*) ;; *) exit 4 ;; esac\ncase \"${p#\"$r\"/}\" in .*|*/.*) exit 4 ;; esac\n[ -f \"$p\" ] || exit 3\nhead -c 100 -- \"$p\""
+  },
+  {
+   "fn": "isWithin",
+   "args": [
+    "/r/./a",
+    "/r/"
+   ],
+   "want": true
+  },
+  {
+   "fn": "listScript",
+   "args": [
+    "/it's/x y"
+   ],
+   "want": "cd -- '/it'\\''s/x y' || exit 3\nfor f in * .[!.]* ..?*; do\n  [ -e \"$f\" ] || [ -L \"$f\" ] || continue\n  if [ -d \"$f\" ]; then printf 'd\\t%s\\n' \"$f\"; else printf 'f\\t%s\\n' \"$f\"; fi\ndone"
+  },
+  {
+   "fn": "existScript",
+   "args": [
+    []
+   ],
+   "want": "true\n"
+  },
+  {
+   "fn": "editScript",
+   "args": [
+    "/opt/homebrew/bin/zellij",
+    "~∕Café",
+    "/a/./",
+    0
+   ],
+   "want": "'/opt/homebrew/bin/zellij' --session '~∕Café' action edit --floating --line-number 0 --cwd '/a' -- '/a/./' 2>&1"
+  },
+  {
+   "fn": "parsePaneSpots",
+   "args": [
+    "nope"
+   ],
+   "want": []
+  },
+  {
+   "fn": "foldersAt",
+   "args": [
+    10,
+    0,
+    "nope"
+   ],
+   "want": []
+  },
+  {
+   "fn": "fileKind",
+   "args": [
+    "ΣΑ.MD"
+   ],
+   "want": [
+    "markdown",
+    true
+   ]
+  },
+  {
+   "fn": "pathToken",
+   "args": [
+    "a::1"
+   ],
+   "want": {
+    "column": null,
+    "line": 1,
+    "path": "a:"
+   }
+  },
+  {
+   "fn": "escapeHTML",
+   "args": [
+    "∕Z:`|<&>\""
+   ],
+   "want": "∕Z:`|&lt;&amp;&gt;\""
+  },
+  {
+   "fn": "escapeAttribute",
+   "args": [
+    "中[<&>\""
+   ],
+   "want": "中[&lt;&amp;&gt;&quot;"
+  },
+  {
+   "fn": "statScript",
+   "args": [
+    "/a/b"
+   ],
+   "want": "p='/a/b'\nif [ -d \"$p\" ]; then echo d\nelif [ -f \"$p\" ]; then echo \"f $(stat -c '%s %Y' -- \"$p\" 2>/dev/null || stat -f '%z %m' -- \"$p\" 2>/dev/null)\"\nelse echo none; fi"
+  },
+  {
+   "fn": "readScript",
+   "args": [
+    "a/",
+    0
+   ],
+   "want": "head -c 0 -- 'a/'"
+  },
+  {
+   "fn": "readWithinScript",
+   "args": [
+    ".",
+    "/r",
+    100
+   ],
+   "want": "real() { realpath -- \"$1\" 2>/dev/null || readlink -f -- \"$1\" 2>/dev/null; }\nr=$(real '/r') && p=$(real '.') || exit 3\ncase \"$p\" in \"$r\"/*) ;; *) exit 4 ;; esac\ncase \"${p#\"$r\"/}\" in .*|*/.*) exit 4 ;; esac\n[ -f \"$p\" ] || exit 3\nhead -c 100 -- \"$p\""
+  },
+  {
+   "fn": "isWithin",
+   "args": [
+    "/r/docs/a.css",
+    ""
+   ],
+   "want": true
+  },
+  {
+   "fn": "listScript",
+   "args": [
+    "/中文/é"
+   ],
+   "want": "cd -- '/中文/é' || exit 3\nfor f in * .[!.]* ..?*; do\n  [ -e \"$f\" ] || [ -L \"$f\" ] || continue\n  if [ -d \"$f\" ]; then printf 'd\\t%s\\n' \"$f\"; else printf 'f\\t%s\\n' \"$f\"; fi\ndone"
+  },
+  {
+   "fn": "existScript",
+   "args": [
+    [
+     "..",
+     "/it's/x y"
+    ]
+   ],
+   "want": "if [ -d '..' ]; then echo '0 d'; elif [ -e '..' ]; then echo '0 f'; fi\nif [ -d '/it'\\''s/x y' ]; then echo '1 d'; elif [ -e '/it'\\''s/x y' ]; then echo '1 f'; fi\ntrue\n"
+  },
+  {
+   "fn": "editScript",
+   "args": [
+    "$Z",
+    "~∕code∕tessera",
+    "../a",
+    0
+   ],
+   "want": "'$Z' --session '~∕code∕tessera' action edit --floating --line-number 0 --cwd '..' -- '../a' 2>&1"
+  },
+  {
+   "fn": "parsePaneSpots",
+   "args": [
+    "[1]"
+   ],
+   "want": []
+  },
+  {
+   "fn": "foldersAt",
+   "args": [
+    250,
+    5,
+    "[1]"
+   ],
+   "want": []
+  },
+  {
+   "fn": "fileKind",
+   "args": [
+    "~/x/notes.md"
+   ],
+   "want": [
+    "markdown",
+    true
+   ]
+  },
+  {
+   "fn": "pathToken",
+   "args": [
+    "a::1"
+   ],
+   "want": {
+    "column": null,
+    "line": 1,
+    "path": "a:"
+   }
+  },
+  {
+   "fn": "escapeHTML",
+   "args": [
+    ";\": [o"
+   ],
+   "want": ";\": [o"
+  },
+  {
+   "fn": "escapeAttribute",
+   "args": [
+    "[\n9中-∕"
+   ],
+   "want": "[\n9中-∕"
+  },
+  {
+   "fn": "statScript",
+   "args": [
+    "/x/../.."
+   ],
+   "want": "p='/x/../..'\nif [ -d \"$p\" ]; then echo d\nelif [ -f \"$p\" ]; then echo \"f $(stat -c '%s %Y' -- \"$p\" 2>/dev/null || stat -f '%z %m' -- \"$p\" 2>/dev/null)\"\nelse echo none; fi"
+  },
+  {
+   "fn": "readScript",
+   "args": [
+    "/..",
+    0
+   ],
+   "want": "head -c 0 -- '/..'"
+  },
+  {
+   "fn": "readWithinScript",
+   "args": [
+    "/x/../..",
+    "/r/",
+    100
+   ],
+   "want": "real() { realpath -- \"$1\" 2>/dev/null || readlink -f -- \"$1\" 2>/dev/null; }\nr=$(real '/r/') && p=$(real '/x/../..') || exit 3\ncase \"$p\" in \"$r\"/*) ;; *) exit 4 ;; esac\ncase \"${p#\"$r\"/}\" in .*|*/.*) exit 4 ;; esac\n[ -f \"$p\" ] || exit 3\nhead -c 100 -- \"$p\""
+  },
+  {
+   "fn": "isWithin",
+   "args": [
+    "/r/.env",
+    "/r/"
+   ],
+   "want": false
+  },
+  {
+   "fn": "listScript",
+   "args": [
+    "/a b/c d/"
+   ],
+   "want": "cd -- '/a b/c d/' || exit 3\nfor f in * .[!.]* ..?*; do\n  [ -e \"$f\" ] || [ -L \"$f\" ] || continue\n  if [ -d \"$f\" ]; then printf 'd\\t%s\\n' \"$f\"; else printf 'f\\t%s\\n' \"$f\"; fi\ndone"
+  },
+  {
+   "fn": "existScript",
+   "args": [
+    []
+   ],
+   "want": "true\n"
+  },
+  {
+   "fn": "editScript",
+   "args": [
+    "$Z",
+    "∕tmp∕x",
+    "//a",
+    42
+   ],
+   "want": "'$Z' --session '∕tmp∕x' action edit --floating --line-number 42 --cwd '/' -- '//a' 2>&1"
+  },
+  {
+   "fn": "parsePaneSpots",
+   "args": [
+    "[{\"is_plugin\":false,\"pane_x\":0,\"pane_y\":1,\"pane_columns\":50,\"is_floating\":false,\"pane_cwd\":\"/h/x\",\"command_state\":null}]"
+   ],
+   "want": [
+    {
+     "cwd": "/h/x",
+     "floating": false,
+     "focused": false,
+     "height": 0,
+     "width": 50,
+     "x": 0,
+     "y": 1
+    }
+   ]
+  },
+  {
+   "fn": "foldersAt",
+   "args": [
+    0,
+    0,
+    "[{\"is_plugin\":false,\"pane_x\":0,\"pane_y\":1,\"pane_columns\":50,\"is_floating\":false,\"pane_cwd\":\"/h/x\",\"command_state\":null}]"
+   ],
+   "want": [
+    "/h/x"
+   ]
+  },
+  {
+   "fn": "fileKind",
+   "args": [
+    "x.constructor"
+   ],
+   "want": [
+    "binary",
+    false
+   ]
+  },
+  {
+   "fn": "pathToken",
+   "args": [
+    "a#L3:4"
+   ],
+   "want": {
+    "column": null,
+    "line": 3,
+    "path": "a"
+   }
+  },
+  {
+   "fn": "escapeHTML",
+   "args": [
+    "Zé\r\n%"
+   ],
+   "want": "Zé\r\n%"
+  },
+  {
+   "fn": "escapeAttribute",
+   "args": [
+    "é9'😀;[_:"
+   ],
+   "want": "é9'😀;[_:"
+  },
+  {
+   "fn": "statScript",
+   "args": [
+    "/a b/c d/"
+   ],
+   "want": "p='/a b/c d/'\nif [ -d \"$p\" ]; then echo d\nelif [ -f \"$p\" ]; then echo \"f $(stat -c '%s %Y' -- \"$p\" 2>/dev/null || stat -f '%z %m' -- \"$p\" 2>/dev/null)\"\nelse echo none; fi"
+  },
+  {
+   "fn": "readScript",
+   "args": [
+    "",
+    4096
+   ],
+   "want": "head -c 4096 -- ''"
+  },
+  {
+   "fn": "readWithinScript",
+   "args": [
+    "a/../b",
+    "/r",
+    100
+   ],
+   "want": "real() { realpath -- \"$1\" 2>/dev/null || readlink -f -- \"$1\" 2>/dev/null; }\nr=$(real '/r') && p=$(real 'a/../b') || exit 3\ncase \"$p\" in \"$r\"/*) ;; *) exit 4 ;; esac\ncase \"${p#\"$r\"/}\" in .*|*/.*) exit 4 ;; esac\n[ -f \"$p\" ] || exit 3\nhead -c 100 -- \"$p\""
+  },
+  {
+   "fn": "isWithin",
+   "args": [
+    "/r/中/a",
+    "/"
+   ],
+   "want": true
+  },
+  {
+   "fn": "listScript",
+   "args": [
+    "/it's/x y"
+   ],
+   "want": "cd -- '/it'\\''s/x y' || exit 3\nfor f in * .[!.]* ..?*; do\n  [ -e \"$f\" ] || [ -L \"$f\" ] || continue\n  if [ -d \"$f\" ]; then printf 'd\\t%s\\n' \"$f\"; else printf 'f\\t%s\\n' \"$f\"; fi\ndone"
+  },
+  {
+   "fn": "existScript",
+   "args": [
+    [
+     "/a/b/../../c",
+     "/it's/x y"
+    ]
+   ],
+   "want": "if [ -d '/a/b/../../c' ]; then echo '0 d'; elif [ -e '/a/b/../../c' ]; then echo '0 f'; fi\nif [ -d '/it'\\''s/x y' ]; then echo '1 d'; elif [ -e '/it'\\''s/x y' ]; then echo '1 f'; fi\ntrue\n"
+  },
+  {
+   "fn": "editScript",
+   "args": [
+    "/z z",
+    "~∕code∕tessera",
+    ".",
+    0
+   ],
+   "want": "'/z z' --session '~∕code∕tessera' action edit --floating --line-number 0 --cwd '' -- '.' 2>&1"
+  },
+  {
+   "fn": "parsePaneSpots",
+   "args": [
+    "nope"
+   ],
+   "want": []
+  },
+  {
+   "fn": "foldersAt",
+   "args": [
+    150,
+    1,
+    "nope"
+   ],
+   "want": []
+  },
+  {
+   "fn": "fileKind",
+   "args": [
+    "x/y.pdf"
+   ],
+   "want": [
+    "pdf",
+    false
+   ]
+  },
+  {
+   "fn": "pathToken",
+   "args": [
+    "/etc/hosts:3"
+   ],
+   "want": {
+    "column": null,
+    "line": 3,
+    "path": "/etc/hosts"
+   }
+  },
+  {
+   "fn": "escapeHTML",
+   "args": [
+    ":=<&>\""
+   ],
+   "want": ":=&lt;&amp;&gt;\""
+  },
+  {
+   "fn": "escapeAttribute",
+   "args": [
+    "∕ ;\r\n"
+   ],
+   "want": "∕ ;\r\n"
+  },
+  {
+   "fn": "statScript",
+   "args": [
+    "a"
+   ],
+   "want": "p='a'\nif [ -d \"$p\" ]; then echo d\nelif [ -f \"$p\" ]; then echo \"f $(stat -c '%s %Y' -- \"$p\" 2>/dev/null || stat -f '%z %m' -- \"$p\" 2>/dev/null)\"\nelse echo none; fi"
+  },
+  {
+   "fn": "readScript",
+   "args": [
+    "/a/./",
+    1
+   ],
+   "want": "head -c 1 -- '/a/./'"
+  },
+  {
+   "fn": "readWithinScript",
+   "args": [
+    "../a",
+    "/r",
+    100
+   ],
+   "want": "real() { realpath -- \"$1\" 2>/dev/null || readlink -f -- \"$1\" 2>/dev/null; }\nr=$(real '/r') && p=$(real '../a') || exit 3\ncase \"$p\" in \"$r\"/*) ;; *) exit 4 ;; esac\ncase \"${p#\"$r\"/}\" in .*|*/.*) exit 4 ;; esac\n[ -f \"$p\" ] || exit 3\nhead -c 100 -- \"$p\""
+  },
+  {
+   "fn": "isWithin",
+   "args": [
+    "/rx/a",
+    "/r/"
+   ],
+   "want": false
+  },
+  {
+   "fn": "listScript",
+   "args": [
+    "/a b/c d/"
+   ],
+   "want": "cd -- '/a b/c d/' || exit 3\nfor f in * .[!.]* ..?*; do\n  [ -e \"$f\" ] || [ -L \"$f\" ] || continue\n  if [ -d \"$f\" ]; then printf 'd\\t%s\\n' \"$f\"; else printf 'f\\t%s\\n' \"$f\"; fi\ndone"
+  },
+  {
+   "fn": "existScript",
+   "args": [
+    []
+   ],
+   "want": "true\n"
+  },
+  {
+   "fn": "editScript",
+   "args": [
+    "$Z",
+    "work",
+    "/é/x",
+    0
+   ],
+   "want": "'$Z' --session 'work' action edit --floating --line-number 0 --cwd '/é' -- '/é/x' 2>&1"
+  },
+  {
+   "fn": "parsePaneSpots",
+   "args": [
+    "[1]"
+   ],
+   "want": []
+  },
+  {
+   "fn": "foldersAt",
+   "args": [
+    99,
+    5,
+    "[1]"
+   ],
+   "want": []
+  },
+  {
+   "fn": "fileKind",
+   "args": [
+    "a..b"
+   ],
+   "want": [
+    "binary",
+    false
+   ]
+  },
+  {
+   "fn": "pathToken",
+   "args": [
+    "a#Lx"
+   ],
+   "want": {
+    "column": null,
+    "line": null,
+    "path": "a#Lx"
+   }
+  },
+  {
+   "fn": "escapeHTML",
+   "args": [
+    "$<&>\""
+   ],
+   "want": "$&lt;&amp;&gt;\""
+  },
+  {
+   "fn": "escapeAttribute",
+   "args": [
+    ""
+   ],
+   "want": ""
+  },
+  {
+   "fn": "statScript",
+   "args": [
+    ".."
+   ],
+   "want": "p='..'\nif [ -d \"$p\" ]; then echo d\nelif [ -f \"$p\" ]; then echo \"f $(stat -c '%s %Y' -- \"$p\" 2>/dev/null || stat -f '%z %m' -- \"$p\" 2>/dev/null)\"\nelse echo none; fi"
+  },
+  {
+   "fn": "readScript",
+   "args": [
+    "//a",
+    4096
+   ],
+   "want": "head -c 4096 -- '//a'"
+  },
+  {
+   "fn": "readWithinScript",
+   "args": [
+    "./a",
+    "/r/",
+    100
+   ],
+   "want": "real() { realpath -- \"$1\" 2>/dev/null || readlink -f -- \"$1\" 2>/dev/null; }\nr=$(real '/r/') && p=$(real './a') || exit 3\ncase \"$p\" in \"$r\"/*) ;; *) exit 4 ;; esac\ncase \"${p#\"$r\"/}\" in .*|*/.*) exit 4 ;; esac\n[ -f \"$p\" ] || exit 3\nhead -c 100 -- \"$p\""
+  },
+  {
+   "fn": "isWithin",
+   "args": [
+    "/r/a.b/c",
+    "/"
+   ],
+   "want": true
+  },
+  {
+   "fn": "listScript",
+   "args": [
+    "./a"
+   ],
+   "want": "cd -- './a' || exit 3\nfor f in * .[!.]* ..?*; do\n  [ -e \"$f\" ] || [ -L \"$f\" ] || continue\n  if [ -d \"$f\" ]; then printf 'd\\t%s\\n' \"$f\"; else printf 'f\\t%s\\n' \"$f\"; fi\ndone"
+  },
+  {
+   "fn": "existScript",
+   "args": [
+    [
+     "/a/.",
+     "./a"
+    ]
+   ],
+   "want": "if [ -d '/a/.' ]; then echo '0 d'; elif [ -e '/a/.' ]; then echo '0 f'; fi\nif [ -d './a' ]; then echo '1 d'; elif [ -e './a' ]; then echo '1 f'; fi\ntrue\n"
+  },
+  {
+   "fn": "editScript",
+   "args": [
+    "/h/it's/zellij",
+    "~∕code∕tessera",
+    "/a b/c d/",
+    null
+   ],
+   "want": "'/h/it'\\''s/zellij' --session '~∕code∕tessera' action edit --floating --cwd '/a b' -- '/a b/c d/' 2>&1"
+  },
+  {
+   "fn": "parsePaneSpots",
+   "args": [
+    "[{\"is_plugin\":1,\"pane_x\":0,\"pane_columns\":50,\"pane_rows\":0,\"is_focused\":1,\"pane_cwd\":\"/h/x\",\"command_state\":null}]"
+   ],
+   "want": []
+  },
+  {
+   "fn": "foldersAt",
+   "args": [
+    100,
+    40,
+    "[{\"is_plugin\":1,\"pane_x\":0,\"pane_columns\":50,\"pane_rows\":0,\"is_focused\":1,\"pane_cwd\":\"/h/x\",\"command_state\":null}]"
+   ],
+   "want": []
+  },
+  {
+   "fn": "fileKind",
+   "args": [
+    "a.中"
+   ],
+   "want": [
+    "binary",
+    false
+   ]
+  },
+  {
+   "fn": "pathToken",
+   "args": [
+    "a#L3:4"
+   ],
+   "want": {
+    "column": null,
+    "line": 3,
+    "path": "a"
+   }
+  },
+  {
+   "fn": "escapeHTML",
+   "args": [
+    "[;p"
+   ],
+   "want": "[;p"
+  },
+  {
+   "fn": "escapeAttribute",
+   "args": [
+    "[sZ∕∕中<&>\""
+   ],
+   "want": "[sZ∕∕中&lt;&amp;&gt;&quot;"
+  },
+  {
+   "fn": "statScript",
+   "args": [
+    "/a/b/"
+   ],
+   "want": "p='/a/b/'\nif [ -d \"$p\" ]; then echo d\nelif [ -f \"$p\" ]; then echo \"f $(stat -c '%s %Y' -- \"$p\" 2>/dev/null || stat -f '%z %m' -- \"$p\" 2>/dev/null)\"\nelse echo none; fi"
+  },
+  {
+   "fn": "readScript",
+   "args": [
+    "/x/../..",
+    4096
+   ],
+   "want": "head -c 4096 -- '/x/../..'"
+  },
+  {
+   "fn": "readWithinScript",
+   "args": [
+    "a/../b",
+    "/r/",
+    100
+   ],
+   "want": "real() { realpath -- \"$1\" 2>/dev/null || readlink -f -- \"$1\" 2>/dev/null; }\nr=$(real '/r/') && p=$(real 'a/../b') || exit 3\ncase \"$p\" in \"$r\"/*) ;; *) exit 4 ;; esac\ncase \"${p#\"$r\"/}\" in .*|*/.*) exit 4 ;; esac\n[ -f \"$p\" ] || exit 3\nhead -c 100 -- \"$p\""
+  },
+  {
+   "fn": "isWithin",
+   "args": [
+    "/r/a/../.b",
+    "/r/"
+   ],
+   "want": false
+  },
+  {
+   "fn": "listScript",
+   "args": [
+    "/.."
+   ],
+   "want": "cd -- '/..' || exit 3\nfor f in * .[!.]* ..?*; do\n  [ -e \"$f\" ] || [ -L \"$f\" ] || continue\n  if [ -d \"$f\" ]; then printf 'd\\t%s\\n' \"$f\"; else printf 'f\\t%s\\n' \"$f\"; fi\ndone"
+  },
+  {
+   "fn": "existScript",
+   "args": [
+    [
+     "/a b/c d/",
+     "/x/../..",
+     "/a/b/.."
+    ]
+   ],
+   "want": "if [ -d '/a b/c d/' ]; then echo '0 d'; elif [ -e '/a b/c d/' ]; then echo '0 f'; fi\nif [ -d '/x/../..' ]; then echo '1 d'; elif [ -e '/x/../..' ]; then echo '1 f'; fi\nif [ -d '/a/b/..' ]; then echo '2 d'; elif [ -e '/a/b/..' ]; then echo '2 f'; fi\ntrue\n"
+  },
+  {
+   "fn": "editScript",
+   "args": [
+    "/z",
+    "∕tmp∕x",
+    "",
+    0
+   ],
+   "want": "'/z' --session '∕tmp∕x' action edit --floating --line-number 0 --cwd '' -- '' 2>&1"
+  },
+  {
+   "fn": "parsePaneSpots",
+   "args": [
+    "[1]"
+   ],
+   "want": []
+  },
+  {
+   "fn": "foldersAt",
+   "args": [
+    0,
+    40,
+    "[1]"
+   ],
+   "want": []
+  },
+  {
+   "fn": "fileKind",
+   "args": [
+    "p.jpeg/"
+   ],
+   "want": [
+    "image",
+    false
+   ]
+  },
+  {
+   "fn": "pathToken",
+   "args": [
+    "ép"
+   ],
+   "want": {
+    "column": null,
+    "line": null,
+    "path": "ép"
+   }
+  },
+  {
+   "fn": "escapeHTML",
+   "args": [
+    "|·'?_s<&>\""
+   ],
+   "want": "|·'?_s&lt;&amp;&gt;\""
+  },
+  {
+   "fn": "escapeAttribute",
+   "args": [
+    "∕:·%<&>\""
+   ],
+   "want": "∕:·%&lt;&amp;&gt;&quot;"
+  },
+  {
+   "fn": "statScript",
+   "args": [
+    "a/"
+   ],
+   "want": "p='a/'\nif [ -d \"$p\" ]; then echo d\nelif [ -f \"$p\" ]; then echo \"f $(stat -c '%s %Y' -- \"$p\" 2>/dev/null || stat -f '%z %m' -- \"$p\" 2>/dev/null)\"\nelse echo none; fi"
+  },
+  {
+   "fn": "readScript",
+   "args": [
+    "/a/b",
+    0
+   ],
+   "want": "head -c 0 -- '/a/b'"
+  },
+  {
+   "fn": "readWithinScript",
+   "args": [
+    "./a",
+    "/r/",
+    100
+   ],
+   "want": "real() { realpath -- \"$1\" 2>/dev/null || readlink -f -- \"$1\" 2>/dev/null; }\nr=$(real '/r/') && p=$(real './a') || exit 3\ncase \"$p\" in \"$r\"/*) ;; *) exit 4 ;; esac\ncase \"${p#\"$r\"/}\" in .*|*/.*) exit 4 ;; esac\n[ -f \"$p\" ] || exit 3\nhead -c 100 -- \"$p\""
+  },
+  {
+   "fn": "isWithin",
+   "args": [
+    "/r/a/.git/config",
+    ""
+   ],
+   "want": false
+  },
+  {
+   "fn": "listScript",
+   "args": [
+    "/a b/c d/"
+   ],
+   "want": "cd -- '/a b/c d/' || exit 3\nfor f in * .[!.]* ..?*; do\n  [ -e \"$f\" ] || [ -L \"$f\" ] || continue\n  if [ -d \"$f\" ]; then printf 'd\\t%s\\n' \"$f\"; else printf 'f\\t%s\\n' \"$f\"; fi\ndone"
+  },
+  {
+   "fn": "existScript",
+   "args": [
+    []
+   ],
+   "want": "true\n"
+  },
+  {
+   "fn": "editScript",
+   "args": [
+    "$Z",
+    "~∕Café",
+    "/it's/x y",
+    0
+   ],
+   "want": "'$Z' --session '~∕Café' action edit --floating --line-number 0 --cwd '/it'\\''s' -- '/it'\\''s/x y' 2>&1"
+  },
+  {
+   "fn": "parsePaneSpots",
+   "args": [
+    "nope"
+   ],
+   "want": []
+  },
+  {
+   "fn": "foldersAt",
+   "args": [
+    10,
+    0,
+    "nope"
+   ],
+   "want": []
+  },
+  {
+   "fn": "fileKind",
+   "args": [
+    "/srv/Makefile"
+   ],
+   "want": [
+    "code:shell",
+    true
+   ]
+  },
+  {
+   "fn": "pathToken",
+   "args": [
+    "a::1"
+   ],
+   "want": {
+    "column": null,
+    "line": 1,
+    "path": "a:"
+   }
+  },
+  {
+   "fn": "escapeHTML",
+   "args": [
+    "c"
+   ],
+   "want": "c"
+  },
+  {
+   "fn": "escapeAttribute",
+   "args": [
+    "é<&>\""
+   ],
+   "want": "é&lt;&amp;&gt;&quot;"
+  },
+  {
+   "fn": "statScript",
+   "args": [
+    "./a"
+   ],
+   "want": "p='./a'\nif [ -d \"$p\" ]; then echo d\nelif [ -f \"$p\" ]; then echo \"f $(stat -c '%s %Y' -- \"$p\" 2>/dev/null || stat -f '%z %m' -- \"$p\" 2>/dev/null)\"\nelse echo none; fi"
+  },
+  {
+   "fn": "readScript",
+   "args": [
+    "/x/../..",
+    1
+   ],
+   "want": "head -c 1 -- '/x/../..'"
+  },
+  {
+   "fn": "readWithinScript",
+   "args": [
+    "/x/../..",
+    "/r",
+    100
+   ],
+   "want": "real() { realpath -- \"$1\" 2>/dev/null || readlink -f -- \"$1\" 2>/dev/null; }\nr=$(real '/r') && p=$(real '/x/../..') || exit 3\ncase \"$p\" in \"$r\"/*) ;; *) exit 4 ;; esac\ncase \"${p#\"$r\"/}\" in .*|*/.*) exit 4 ;; esac\n[ -f \"$p\" ] || exit 3\nhead -c 100 -- \"$p\""
+  },
+  {
+   "fn": "isWithin",
+   "args": [
+    "/r//a",
+    "r"
+   ],
+   "want": false
+  },
+  {
+   "fn": "listScript",
+   "args": [
+    "a"
+   ],
+   "want": "cd -- 'a' || exit 3\nfor f in * .[!.]* ..?*; do\n  [ -e \"$f\" ] || [ -L \"$f\" ] || continue\n  if [ -d \"$f\" ]; then printf 'd\\t%s\\n' \"$f\"; else printf 'f\\t%s\\n' \"$f\"; fi\ndone"
+  },
+  {
+   "fn": "existScript",
+   "args": [
+    [
+     "a",
+     "..",
+     "/.."
+    ]
+   ],
+   "want": "if [ -d 'a' ]; then echo '0 d'; elif [ -e 'a' ]; then echo '0 f'; fi\nif [ -d '..' ]; then echo '1 d'; elif [ -e '..' ]; then echo '1 f'; fi\nif [ -d '/..' ]; then echo '2 d'; elif [ -e '/..' ]; then echo '2 f'; fi\ntrue\n"
+  },
+  {
+   "fn": "editScript",
+   "args": [
+    "/h/it's/zellij",
+    "work",
+    "/a/b",
+    0
+   ],
+   "want": "'/h/it'\\''s/zellij' --session 'work' action edit --floating --line-number 0 --cwd '/a' -- '/a/b' 2>&1"
+  },
+  {
+   "fn": "parsePaneSpots",
+   "args": [
+    "[1]"
+   ],
+   "want": []
+  },
+  {
+   "fn": "foldersAt",
+   "args": [
+    10,
+    1,
+    "[1]"
+   ],
+   "want": []
+  },
+  {
+   "fn": "fileKind",
+   "args": [
+    ".a.b"
+   ],
+   "want": [
+    "binary",
+    false
+   ]
+  },
+  {
+   "fn": "pathToken",
+   "args": [
+    "a#Lx"
+   ],
+   "want": {
+    "column": null,
+    "line": null,
+    "path": "a#Lx"
+   }
+  },
+  {
+   "fn": "escapeHTML",
+   "args": [
+    "<&>\""
+   ],
+   "want": "&lt;&amp;&gt;\""
+  },
+  {
+   "fn": "escapeAttribute",
+   "args": [
+    "`\r\n:`:\r\no<&>\""
+   ],
+   "want": "`\r\n:`:\r\no&lt;&amp;&gt;&quot;"
+  },
+  {
+   "fn": "statScript",
+   "args": [
+    "/a//b/./c"
+   ],
+   "want": "p='/a//b/./c'\nif [ -d \"$p\" ]; then echo d\nelif [ -f \"$p\" ]; then echo \"f $(stat -c '%s %Y' -- \"$p\" 2>/dev/null || stat -f '%z %m' -- \"$p\" 2>/dev/null)\"\nelse echo none; fi"
+  },
+  {
+   "fn": "readScript",
+   "args": [
+    "/中文/é",
+    1
+   ],
+   "want": "head -c 1 -- '/中文/é'"
+  },
+  {
+   "fn": "readWithinScript",
+   "args": [
+    "./a",
+    "/r",
+    100
+   ],
+   "want": "real() { realpath -- \"$1\" 2>/dev/null || readlink -f -- \"$1\" 2>/dev/null; }\nr=$(real '/r') && p=$(real './a') || exit 3\ncase \"$p\" in \"$r\"/*) ;; *) exit 4 ;; esac\ncase \"${p#\"$r\"/}\" in .*|*/.*) exit 4 ;; esac\n[ -f \"$p\" ] || exit 3\nhead -c 100 -- \"$p\""
+  },
+  {
+   "fn": "isWithin",
+   "args": [
+    "/r/../h/x",
+    "/r/"
+   ],
+   "want": false
+  },
+  {
+   "fn": "listScript",
+   "args": [
+    "/"
+   ],
+   "want": "cd -- '/' || exit 3\nfor f in * .[!.]* ..?*; do\n  [ -e \"$f\" ] || [ -L \"$f\" ] || continue\n  if [ -d \"$f\" ]; then printf 'd\\t%s\\n' \"$f\"; else printf 'f\\t%s\\n' \"$f\"; fi\ndone"
+  },
+  {
+   "fn": "existScript",
+   "args": [
+    [
+     "a/b"
+    ]
+   ],
+   "want": "if [ -d 'a/b' ]; then echo '0 d'; elif [ -e 'a/b' ]; then echo '0 f'; fi\ntrue\n"
+  },
+  {
+   "fn": "editScript",
+   "args": [
+    "$Z",
+    "∕tmp∕x",
+    "/x/../..",
+    42
+   ],
+   "want": "'$Z' --session '∕tmp∕x' action edit --floating --line-number 42 --cwd '/x/..' -- '/x/../..' 2>&1"
+  },
+  {
+   "fn": "parsePaneSpots",
+   "args": [
+    "[{\"is_suppressed\":false,\"pane_x\":\"5\",\"pane_y\":1,\"pane_columns\":100,\"pane_rows\":40,\"is_focused\":true,\"pane_cwd\":\"/h/x\",\"command_state\":null}]"
+   ],
+   "want": [
+    {
+     "cwd": "/h/x",
+     "floating": false,
+     "focused": true,
+     "height": 40,
+     "width": 100,
+     "x": 0,
+     "y": 1
+    }
+   ]
+  },
+  {
+   "fn": "foldersAt",
+   "args": [
+    150,
+    5,
+    "[{\"is_suppressed\":false,\"pane_x\":\"5\",\"pane_y\":1,\"pane_columns\":100,\"pane_rows\":40,\"is_focused\":true,\"pane_cwd\":\"/h/x\",\"command_state\":null}]"
+   ],
+   "want": [
+    "/h/x"
+   ]
+  },
+  {
+   "fn": "fileKind",
+   "args": [
+    "a..b"
+   ],
+   "want": [
+    "binary",
+    false
+   ]
+  },
+  {
+   "fn": "pathToken",
+   "args": [
+    "a#L1#L2"
+   ],
+   "want": {
+    "column": null,
+    "line": 2,
+    "path": "a#L1"
+   }
+  },
+  {
+   "fn": "escapeHTML",
+   "args": [
+    "p="
+   ],
+   "want": "p="
+  },
+  {
+   "fn": "escapeAttribute",
+   "args": [
+    "bo "
+   ],
+   "want": "bo "
+  },
+  {
+   "fn": "statScript",
+   "args": [
+    "/中文/é"
+   ],
+   "want": "p='/中文/é'\nif [ -d \"$p\" ]; then echo d\nelif [ -f \"$p\" ]; then echo \"f $(stat -c '%s %Y' -- \"$p\" 2>/dev/null || stat -f '%z %m' -- \"$p\" 2>/dev/null)\"\nelse echo none; fi"
+  },
+  {
+   "fn": "readScript",
+   "args": [
+    "/",
+    0
+   ],
+   "want": "head -c 0 -- '/'"
+  },
+  {
+   "fn": "readWithinScript",
+   "args": [
+    "a/b",
+    "/r/",
+    100
+   ],
+   "want": "real() { realpath -- \"$1\" 2>/dev/null || readlink -f -- \"$1\" 2>/dev/null; }\nr=$(real '/r/') && p=$(real 'a/b') || exit 3\ncase \"$p\" in \"$r\"/*) ;; *) exit 4 ;; esac\ncase \"${p#\"$r\"/}\" in .*|*/.*) exit 4 ;; esac\n[ -f \"$p\" ] || exit 3\nhead -c 100 -- \"$p\""
+  },
+  {
+   "fn": "isWithin",
+   "args": [
+    "r/a",
+    "/r/."
+   ],
+   "want": false
+  },
+  {
+   "fn": "listScript",
+   "args": [
+    "/.."
+   ],
+   "want": "cd -- '/..' || exit 3\nfor f in * .[!.]* ..?*; do\n  [ -e \"$f\" ] || [ -L \"$f\" ] || continue\n  if [ -d \"$f\" ]; then printf 'd\\t%s\\n' \"$f\"; else printf 'f\\t%s\\n' \"$f\"; fi\ndone"
+  },
+  {
+   "fn": "existScript",
+   "args": [
+    [
+     "/x/../..",
+     "a",
+     "./a"
+    ]
+   ],
+   "want": "if [ -d '/x/../..' ]; then echo '0 d'; elif [ -e '/x/../..' ]; then echo '0 f'; fi\nif [ -d 'a' ]; then echo '1 d'; elif [ -e 'a' ]; then echo '1 f'; fi\nif [ -d './a' ]; then echo '2 d'; elif [ -e './a' ]; then echo '2 f'; fi\ntrue\n"
+  },
+  {
+   "fn": "editScript",
+   "args": [
+    "zellij",
+    "~",
+    "a/",
+    null
+   ],
+   "want": "'zellij' --session '~' action edit --floating --cwd '' -- 'a/' 2>&1"
+  },
+  {
+   "fn": "parsePaneSpots",
+   "args": [
+    "nope"
+   ],
+   "want": []
+  },
+  {
+   "fn": "foldersAt",
+   "args": [
+    100,
+    5,
+    "nope"
+   ],
+   "want": []
+  },
+  {
+   "fn": "fileKind",
+   "args": [
+    ".ENV"
+   ],
+   "want": [
+    "code:shell",
+    true
+   ]
+  },
+  {
+   "fn": "pathToken",
+   "args": [
+    "/etc/hosts:3"
+   ],
+   "want": {
+    "column": null,
+    "line": 3,
+    "path": "/etc/hosts"
+   }
+  },
+  {
+   "fn": "escapeHTML",
+   "args": [
+    "<&>\""
+   ],
+   "want": "&lt;&amp;&gt;\""
+  },
+  {
+   "fn": "escapeAttribute",
+   "args": [
+    ":\n中·?"
+   ],
+   "want": ":\n中·?"
+  },
+  {
+   "fn": "statScript",
+   "args": [
+    "a/"
+   ],
+   "want": "p='a/'\nif [ -d \"$p\" ]; then echo d\nelif [ -f \"$p\" ]; then echo \"f $(stat -c '%s %Y' -- \"$p\" 2>/dev/null || stat -f '%z %m' -- \"$p\" 2>/dev/null)\"\nelse echo none; fi"
+  },
+  {
+   "fn": "readScript",
+   "args": [
+    "/a/b/../../c",
+    1
+   ],
+   "want": "head -c 1 -- '/a/b/../../c'"
+  },
+  {
+   "fn": "readWithinScript",
+   "args": [
+    "..",
+    "/r/",
+    100
+   ],
+   "want": "real() { realpath -- \"$1\" 2>/dev/null || readlink -f -- \"$1\" 2>/dev/null; }\nr=$(real '/r/') && p=$(real '..') || exit 3\ncase \"$p\" in \"$r\"/*) ;; *) exit 4 ;; esac\ncase \"${p#\"$r\"/}\" in .*|*/.*) exit 4 ;; esac\n[ -f \"$p\" ] || exit 3\nhead -c 100 -- \"$p\""
+  },
+  {
+   "fn": "isWithin",
+   "args": [
+    "/r/.env",
+    "/r"
+   ],
+   "want": false
+  },
+  {
+   "fn": "listScript",
+   "args": [
+    "/.."
+   ],
+   "want": "cd -- '/..' || exit 3\nfor f in * .[!.]* ..?*; do\n  [ -e \"$f\" ] || [ -L \"$f\" ] || continue\n  if [ -d \"$f\" ]; then printf 'd\\t%s\\n' \"$f\"; else printf 'f\\t%s\\n' \"$f\"; fi\ndone"
+  },
+  {
+   "fn": "existScript",
+   "args": [
+    [
+     "a",
+     "./a",
+     "/a//b/./c"
+    ]
+   ],
+   "want": "if [ -d 'a' ]; then echo '0 d'; elif [ -e 'a' ]; then echo '0 f'; fi\nif [ -d './a' ]; then echo '1 d'; elif [ -e './a' ]; then echo '1 f'; fi\nif [ -d '/a//b/./c' ]; then echo '2 d'; elif [ -e '/a//b/./c' ]; then echo '2 f'; fi\ntrue\n"
+  },
+  {
+   "fn": "editScript",
+   "args": [
+    "/z z",
+    "~",
+    "../a",
+    0
+   ],
+   "want": "'/z z' --session '~' action edit --floating --line-number 0 --cwd '..' -- '../a' 2>&1"
+  },
+  {
+   "fn": "parsePaneSpots",
+   "args": [
+    "[{\"is_suppressed\":true,\"pane_x\":1.5,\"pane_y\":1,\"pane_columns\":100,\"pane_rows\":0}]"
+   ],
+   "want": []
+  },
+  {
+   "fn": "foldersAt",
+   "args": [
+    100,
+    5,
+    "[{\"is_suppressed\":true,\"pane_x\":1.5,\"pane_y\":1,\"pane_columns\":100,\"pane_rows\":0}]"
+   ],
+   "want": []
+  },
+  {
+   "fn": "fileKind",
+   "args": [
+    "a."
+   ],
+   "want": [
+    "code:text",
+    true
+   ]
+  },
+  {
+   "fn": "pathToken",
+   "args": [
+    "é:1"
+   ],
+   "want": {
+    "column": null,
+    "line": 1,
+    "path": "é"
+   }
+  },
+  {
+   "fn": "escapeHTML",
+   "args": [
+    " ?|\r\n#~op<&>\""
+   ],
+   "want": " ?|\r\n#~op&lt;&amp;&gt;\""
+  },
+  {
+   "fn": "escapeAttribute",
+   "args": [
+    "; é·<&>\""
+   ],
+   "want": "; é·&lt;&amp;&gt;&quot;"
+  },
+  {
+   "fn": "statScript",
+   "args": [
+    "/中文/é"
+   ],
+   "want": "p='/中文/é'\nif [ -d \"$p\" ]; then echo d\nelif [ -f \"$p\" ]; then echo \"f $(stat -c '%s %Y' -- \"$p\" 2>/dev/null || stat -f '%z %m' -- \"$p\" 2>/dev/null)\"\nelse echo none; fi"
+  },
+  {
+   "fn": "readScript",
+   "args": [
+    "/x/../..",
+    0
+   ],
+   "want": "head -c 0 -- '/x/../..'"
+  },
+  {
+   "fn": "readWithinScript",
+   "args": [
+    "/a/.",
+    "/r/",
+    100
+   ],
+   "want": "real() { realpath -- \"$1\" 2>/dev/null || readlink -f -- \"$1\" 2>/dev/null; }\nr=$(real '/r/') && p=$(real '/a/.') || exit 3\ncase \"$p\" in \"$r\"/*) ;; *) exit 4 ;; esac\ncase \"${p#\"$r\"/}\" in .*|*/.*) exit 4 ;; esac\n[ -f \"$p\" ] || exit 3\nhead -c 100 -- \"$p\""
+  },
+  {
+   "fn": "isWithin",
+   "args": [
+    "/r/a/.git/config",
+    "/r/é"
+   ],
+   "want": false
+  },
+  {
+   "fn": "listScript",
+   "args": [
+    "/a//b/./c"
+   ],
+   "want": "cd -- '/a//b/./c' || exit 3\nfor f in * .[!.]* ..?*; do\n  [ -e \"$f\" ] || [ -L \"$f\" ] || continue\n  if [ -d \"$f\" ]; then printf 'd\\t%s\\n' \"$f\"; else printf 'f\\t%s\\n' \"$f\"; fi\ndone"
+  },
+  {
+   "fn": "existScript",
+   "args": [
+    [
+     "/é/x"
+    ]
+   ],
+   "want": "if [ -d '/é/x' ]; then echo '0 d'; elif [ -e '/é/x' ]; then echo '0 f'; fi\ntrue\n"
+  },
+  {
+   "fn": "editScript",
+   "args": [
+    "$Z",
+    "~∕Café",
+    "../a",
+    null
+   ],
+   "want": "'$Z' --session '~∕Café' action edit --floating --cwd '..' -- '../a' 2>&1"
+  },
+  {
+   "fn": "parsePaneSpots",
+   "args": [
+    "nope"
+   ],
+   "want": []
+  },
+  {
+   "fn": "foldersAt",
+   "args": [
+    99,
+    40,
+    "nope"
+   ],
+   "want": []
+  },
+  {
+   "fn": "fileKind",
+   "args": [
+    ".zshrc"
+   ],
+   "want": [
+    "code:shell",
+    true
+   ]
+  },
+  {
+   "fn": "pathToken",
+   "args": [
+    "x:+5"
+   ],
+   "want": {
+    "column": null,
+    "line": 5,
+    "path": "x"
+   }
+  },
+  {
+   "fn": "escapeHTML",
+   "args": [
+    "'./9\r\n.\""
+   ],
+   "want": "'./9\r\n.\""
+  },
+  {
+   "fn": "escapeAttribute",
+   "args": [
+    "\"0<&>\""
+   ],
+   "want": "&quot;0&lt;&amp;&gt;&quot;"
+  },
+  {
+   "fn": "statScript",
+   "args": [
+    "x//"
+   ],
+   "want": "p='x//'\nif [ -d \"$p\" ]; then echo d\nelif [ -f \"$p\" ]; then echo \"f $(stat -c '%s %Y' -- \"$p\" 2>/dev/null || stat -f '%z %m' -- \"$p\" 2>/dev/null)\"\nelse echo none; fi"
+  },
+  {
+   "fn": "readScript",
+   "args": [
+    "x//",
+    0
+   ],
+   "want": "head -c 0 -- 'x//'"
+  },
+  {
+   "fn": "readWithinScript",
+   "args": [
+    "/it's/x y",
+    "/r/",
+    100
+   ],
+   "want": "real() { realpath -- \"$1\" 2>/dev/null || readlink -f -- \"$1\" 2>/dev/null; }\nr=$(real '/r/') && p=$(real '/it'\\''s/x y') || exit 3\ncase \"$p\" in \"$r\"/*) ;; *) exit 4 ;; esac\ncase \"${p#\"$r\"/}\" in .*|*/.*) exit 4 ;; esac\n[ -f \"$p\" ] || exit 3\nhead -c 100 -- \"$p\""
+  },
+  {
+   "fn": "isWithin",
+   "args": [
+    "/r/a/.git/config",
+    "/r/é"
+   ],
+   "want": false
+  },
+  {
+   "fn": "listScript",
+   "args": [
+    "/a/./"
+   ],
+   "want": "cd -- '/a/./' || exit 3\nfor f in * .[!.]* ..?*; do\n  [ -e \"$f\" ] || [ -L \"$f\" ] || continue\n  if [ -d \"$f\" ]; then printf 'd\\t%s\\n' \"$f\"; else printf 'f\\t%s\\n' \"$f\"; fi\ndone"
+  },
+  {
+   "fn": "existScript",
+   "args": [
+    []
+   ],
+   "want": "true\n"
+  },
+  {
+   "fn": "editScript",
+   "args": [
+    "/h/it's/zellij",
+    "~",
+    "",
+    42
+   ],
+   "want": "'/h/it'\\''s/zellij' --session '~' action edit --floating --line-number 42 --cwd '' -- '' 2>&1"
+  },
+  {
+   "fn": "parsePaneSpots",
+   "args": [
+    "[1]"
+   ],
+   "want": []
+  },
+  {
+   "fn": "foldersAt",
+   "args": [
+    99,
+    40,
+    "[1]"
+   ],
+   "want": []
+  },
+  {
+   "fn": "fileKind",
+   "args": [
+    "~/x/notes.md"
+   ],
+   "want": [
+    "markdown",
+    true
+   ]
+  },
+  {
+   "fn": "pathToken",
+   "args": [
+    ":3"
+   ],
+   "want": {
+    "column": null,
+    "line": null,
+    "path": ":3"
+   }
+  },
+  {
+   "fn": "escapeHTML",
+   "args": [
+    " [中#a\r\no-<&>\""
+   ],
+   "want": " [中#a\r\no-&lt;&amp;&gt;\""
+  },
+  {
+   "fn": "escapeAttribute",
+   "args": [
+    "ac 0😀`\t<&>\""
+   ],
+   "want": "ac 0😀`\t&lt;&amp;&gt;&quot;"
+  },
+  {
+   "fn": "statScript",
+   "args": [
+    "/a/b/../../c"
+   ],
+   "want": "p='/a/b/../../c'\nif [ -d \"$p\" ]; then echo d\nelif [ -f \"$p\" ]; then echo \"f $(stat -c '%s %Y' -- \"$p\" 2>/dev/null || stat -f '%z %m' -- \"$p\" 2>/dev/null)\"\nelse echo none; fi"
+  },
+  {
+   "fn": "readScript",
+   "args": [
+    "/a/b",
+    4096
+   ],
+   "want": "head -c 4096 -- '/a/b'"
+  },
+  {
+   "fn": "readWithinScript",
+   "args": [
+    "/a b/c d/",
+    "/r/",
+    100
+   ],
+   "want": "real() { realpath -- \"$1\" 2>/dev/null || readlink -f -- \"$1\" 2>/dev/null; }\nr=$(real '/r/') && p=$(real '/a b/c d/') || exit 3\ncase \"$p\" in \"$r\"/*) ;; *) exit 4 ;; esac\ncase \"${p#\"$r\"/}\" in .*|*/.*) exit 4 ;; esac\n[ -f \"$p\" ] || exit 3\nhead -c 100 -- \"$p\""
+  },
+  {
+   "fn": "isWithin",
+   "args": [
+    "/rx/a",
+    "/r/é"
+   ],
+   "want": false
+  },
+  {
+   "fn": "listScript",
+   "args": [
+    "/a b/c d/"
+   ],
+   "want": "cd -- '/a b/c d/' || exit 3\nfor f in * .[!.]* ..?*; do\n  [ -e \"$f\" ] || [ -L \"$f\" ] || continue\n  if [ -d \"$f\" ]; then printf 'd\\t%s\\n' \"$f\"; else printf 'f\\t%s\\n' \"$f\"; fi\ndone"
+  },
+  {
+   "fn": "existScript",
+   "args": [
+    [
+     "/a/b/",
+     "/x/../..",
+     "/"
+    ]
+   ],
+   "want": "if [ -d '/a/b/' ]; then echo '0 d'; elif [ -e '/a/b/' ]; then echo '0 f'; fi\nif [ -d '/x/../..' ]; then echo '1 d'; elif [ -e '/x/../..' ]; then echo '1 f'; fi\nif [ -d '/' ]; then echo '2 d'; elif [ -e '/' ]; then echo '2 f'; fi\ntrue\n"
+  },
+  {
+   "fn": "editScript",
+   "args": [
+    "$Z",
+    "work",
+    "..",
+    42
+   ],
+   "want": "'$Z' --session 'work' action edit --floating --line-number 42 --cwd '' -- '..' 2>&1"
+  },
+  {
+   "fn": "parsePaneSpots",
+   "args": [
+    "[]"
+   ],
+   "want": []
+  },
+  {
+   "fn": "foldersAt",
+   "args": [
+    150,
+    40,
+    "[]"
+   ],
+   "want": []
+  },
+  {
+   "fn": "fileKind",
+   "args": [
+    ".ENV"
+   ],
+   "want": [
+    "code:shell",
+    true
+   ]
+  },
+  {
+   "fn": "pathToken",
+   "args": [
+    "a/b.swift#L12"
+   ],
+   "want": {
+    "column": null,
+    "line": 12,
+    "path": "a/b.swift"
+   }
+  },
+  {
+   "fn": "escapeHTML",
+   "args": [
+    "s0\"\n.oa·"
+   ],
+   "want": "s0\"\n.oa·"
+  },
+  {
+   "fn": "escapeAttribute",
+   "args": [
+    "\t/ "
+   ],
+   "want": "\t/ "
+  },
+  {
+   "fn": "statScript",
+   "args": [
+    "/a/."
+   ],
+   "want": "p='/a/.'\nif [ -d \"$p\" ]; then echo d\nelif [ -f \"$p\" ]; then echo \"f $(stat -c '%s %Y' -- \"$p\" 2>/dev/null || stat -f '%z %m' -- \"$p\" 2>/dev/null)\"\nelse echo none; fi"
+  },
+  {
+   "fn": "readScript",
+   "args": [
+    "/a/.",
+    0
+   ],
+   "want": "head -c 0 -- '/a/.'"
+  },
+  {
+   "fn": "readWithinScript",
+   "args": [
+    "//a",
+    "/r",
+    100
+   ],
+   "want": "real() { realpath -- \"$1\" 2>/dev/null || readlink -f -- \"$1\" 2>/dev/null; }\nr=$(real '/r') && p=$(real '//a') || exit 3\ncase \"$p\" in \"$r\"/*) ;; *) exit 4 ;; esac\ncase \"${p#\"$r\"/}\" in .*|*/.*) exit 4 ;; esac\n[ -f \"$p\" ] || exit 3\nhead -c 100 -- \"$p\""
+  },
+  {
+   "fn": "isWithin",
+   "args": [
+    "/r/docs/a.css",
+    ""
+   ],
+   "want": true
+  },
+  {
+   "fn": "listScript",
+   "args": [
+    "/a/."
+   ],
+   "want": "cd -- '/a/.' || exit 3\nfor f in * .[!.]* ..?*; do\n  [ -e \"$f\" ] || [ -L \"$f\" ] || continue\n  if [ -d \"$f\" ]; then printf 'd\\t%s\\n' \"$f\"; else printf 'f\\t%s\\n' \"$f\"; fi\ndone"
+  },
+  {
+   "fn": "existScript",
+   "args": [
+    []
+   ],
+   "want": "true\n"
+  },
+  {
+   "fn": "editScript",
+   "args": [
+    "/z",
+    "work",
+    "/中文/é",
+    0
+   ],
+   "want": "'/z' --session 'work' action edit --floating --line-number 0 --cwd '/中文' -- '/中文/é' 2>&1"
+  },
+  {
+   "fn": "parsePaneSpots",
+   "args": [
+    "[1]"
+   ],
+   "want": []
+  },
+  {
+   "fn": "foldersAt",
+   "args": [
+    0,
+    1,
+    "[1]"
+   ],
+   "want": []
+  },
+  {
+   "fn": "fileKind",
+   "args": [
+    "x.HEIC"
+   ],
+   "want": [
+    "image",
+    false
+   ]
+  },
+  {
+   "fn": "pathToken",
+   "args": [
+    "a#Lx"
+   ],
+   "want": {
+    "column": null,
+    "line": null,
+    "path": "a#Lx"
+   }
+  },
+  {
+   "fn": "escapeHTML",
+   "args": [
+    "é_b/"
+   ],
+   "want": "é_b/"
+  },
+  {
+   "fn": "escapeAttribute",
+   "args": [
+    "'--[o."
+   ],
+   "want": "'--[o."
+  },
+  {
+   "fn": "statScript",
+   "args": [
+    "/x/../.."
+   ],
+   "want": "p='/x/../..'\nif [ -d \"$p\" ]; then echo d\nelif [ -f \"$p\" ]; then echo \"f $(stat -c '%s %Y' -- \"$p\" 2>/dev/null || stat -f '%z %m' -- \"$p\" 2>/dev/null)\"\nelse echo none; fi"
+  },
+  {
+   "fn": "readScript",
+   "args": [
+    "../a",
+    0
+   ],
+   "want": "head -c 0 -- '../a'"
+  },
+  {
+   "fn": "readWithinScript",
+   "args": [
+    "./a",
+    "/r/",
+    100
+   ],
+   "want": "real() { realpath -- \"$1\" 2>/dev/null || readlink -f -- \"$1\" 2>/dev/null; }\nr=$(real '/r/') && p=$(real './a') || exit 3\ncase \"$p\" in \"$r\"/*) ;; *) exit 4 ;; esac\ncase \"${p#\"$r\"/}\" in .*|*/.*) exit 4 ;; esac\n[ -f \"$p\" ] || exit 3\nhead -c 100 -- \"$p\""
+  },
+  {
+   "fn": "isWithin",
+   "args": [
+    "/r/a/..",
+    "/r/"
+   ],
+   "want": false
+  },
+  {
+   "fn": "listScript",
+   "args": [
+    "x//"
+   ],
+   "want": "cd -- 'x//' || exit 3\nfor f in * .[!.]* ..?*; do\n  [ -e \"$f\" ] || [ -L \"$f\" ] || continue\n  if [ -d \"$f\" ]; then printf 'd\\t%s\\n' \"$f\"; else printf 'f\\t%s\\n' \"$f\"; fi\ndone"
+  },
+  {
+   "fn": "existScript",
+   "args": [
+    [
+     "/a/.",
+     "x//",
+     "//a"
+    ]
+   ],
+   "want": "if [ -d '/a/.' ]; then echo '0 d'; elif [ -e '/a/.' ]; then echo '0 f'; fi\nif [ -d 'x//' ]; then echo '1 d'; elif [ -e 'x//' ]; then echo '1 f'; fi\nif [ -d '//a' ]; then echo '2 d'; elif [ -e '//a' ]; then echo '2 f'; fi\ntrue\n"
+  },
+  {
+   "fn": "editScript",
+   "args": [
+    "/z",
+    "work",
+    "//a",
+    42
+   ],
+   "want": "'/z' --session 'work' action edit --floating --line-number 42 --cwd '/' -- '//a' 2>&1"
+  },
+  {
+   "fn": "parsePaneSpots",
+   "args": [
+    "[1]"
+   ],
+   "want": []
+  },
+  {
+   "fn": "foldersAt",
+   "args": [
+    10,
+    40,
+    "[1]"
+   ],
+   "want": []
+  },
+  {
+   "fn": "fileKind",
+   "args": [
+    "a.b/"
+   ],
+   "want": [
+    "binary",
+    false
+   ]
+  },
+  {
+   "fn": "pathToken",
+   "args": [
+    "a:#L5"
+   ],
+   "want": {
+    "column": null,
+    "line": 5,
+    "path": "a:"
+   }
+  },
+  {
+   "fn": "escapeHTML",
+   "args": [
+    "<&>\""
+   ],
+   "want": "&lt;&amp;&gt;\""
+  },
+  {
+   "fn": "escapeAttribute",
+   "args": [
+    "_?[ b"
+   ],
+   "want": "_?[ b"
+  },
+  {
+   "fn": "statScript",
+   "args": [
+    "/a/b"
+   ],
+   "want": "p='/a/b'\nif [ -d \"$p\" ]; then echo d\nelif [ -f \"$p\" ]; then echo \"f $(stat -c '%s %Y' -- \"$p\" 2>/dev/null || stat -f '%z %m' -- \"$p\" 2>/dev/null)\"\nelse echo none; fi"
+  },
+  {
+   "fn": "readScript",
+   "args": [
+    "/中文/é",
+    4096
+   ],
+   "want": "head -c 4096 -- '/中文/é'"
+  },
+  {
+   "fn": "readWithinScript",
+   "args": [
+    "/a/b/",
+    "/r/",
+    100
+   ],
+   "want": "real() { realpath -- \"$1\" 2>/dev/null || readlink -f -- \"$1\" 2>/dev/null; }\nr=$(real '/r/') && p=$(real '/a/b/') || exit 3\ncase \"$p\" in \"$r\"/*) ;; *) exit 4 ;; esac\ncase \"${p#\"$r\"/}\" in .*|*/.*) exit 4 ;; esac\n[ -f \"$p\" ] || exit 3\nhead -c 100 -- \"$p\""
+  },
+  {
+   "fn": "isWithin",
+   "args": [
+    "/r",
+    "/r"
+   ],
+   "want": false
+  },
+  {
+   "fn": "listScript",
+   "args": [
+    "/a/b/../../c"
+   ],
+   "want": "cd -- '/a/b/../../c' || exit 3\nfor f in * .[!.]* ..?*; do\n  [ -e \"$f\" ] || [ -L \"$f\" ] || continue\n  if [ -d \"$f\" ]; then printf 'd\\t%s\\n' \"$f\"; else printf 'f\\t%s\\n' \"$f\"; fi\ndone"
+  },
+  {
+   "fn": "existScript",
+   "args": [
+    []
+   ],
+   "want": "true\n"
+  },
+  {
+   "fn": "editScript",
+   "args": [
+    "/h/it's/zellij",
+    "~∕Café",
+    "/a/b",
+    null
+   ],
+   "want": "'/h/it'\\''s/zellij' --session '~∕Café' action edit --floating --cwd '/a' -- '/a/b' 2>&1"
+  },
+  {
+   "fn": "parsePaneSpots",
+   "args": [
+    "[1]"
+   ],
+   "want": []
+  },
+  {
+   "fn": "foldersAt",
+   "args": [
+    0,
+    0,
+    "[1]"
+   ],
+   "want": []
+  },
+  {
+   "fn": "fileKind",
+   "args": [
+    "x.constructor"
+   ],
+   "want": [
+    "binary",
+    false
+   ]
+  },
+  {
+   "fn": "pathToken",
+   "args": [
+    ":3"
+   ],
+   "want": {
+    "column": null,
+    "line": null,
+    "path": ":3"
+   }
+  },
+  {
+   "fn": "escapeHTML",
+   "args": [
+    ""
+   ],
+   "want": ""
+  },
+  {
+   "fn": "escapeAttribute",
+   "args": [
+    "$']/\"-b="
+   ],
+   "want": "$']/&quot;-b="
+  },
+  {
+   "fn": "statScript",
+   "args": [
+    "/a/b/../../c"
+   ],
+   "want": "p='/a/b/../../c'\nif [ -d \"$p\" ]; then echo d\nelif [ -f \"$p\" ]; then echo \"f $(stat -c '%s %Y' -- \"$p\" 2>/dev/null || stat -f '%z %m' -- \"$p\" 2>/dev/null)\"\nelse echo none; fi"
+  },
+  {
+   "fn": "readScript",
+   "args": [
+    "/x/../..",
+    0
+   ],
+   "want": "head -c 0 -- '/x/../..'"
+  },
+  {
+   "fn": "readWithinScript",
+   "args": [
+    "../a",
+    "/r",
+    100
+   ],
+   "want": "real() { realpath -- \"$1\" 2>/dev/null || readlink -f -- \"$1\" 2>/dev/null; }\nr=$(real '/r') && p=$(real '../a') || exit 3\ncase \"$p\" in \"$r\"/*) ;; *) exit 4 ;; esac\ncase \"${p#\"$r\"/}\" in .*|*/.*) exit 4 ;; esac\n[ -f \"$p\" ] || exit 3\nhead -c 100 -- \"$p\""
+  },
+  {
+   "fn": "isWithin",
+   "args": [
+    "/r//a",
+    "/r/."
+   ],
+   "want": true
+  },
+  {
+   "fn": "listScript",
+   "args": [
+    "/a/b/"
+   ],
+   "want": "cd -- '/a/b/' || exit 3\nfor f in * .[!.]* ..?*; do\n  [ -e \"$f\" ] || [ -L \"$f\" ] || continue\n  if [ -d \"$f\" ]; then printf 'd\\t%s\\n' \"$f\"; else printf 'f\\t%s\\n' \"$f\"; fi\ndone"
+  },
+  {
+   "fn": "existScript",
+   "args": [
+    [
+     "a/b"
+    ]
+   ],
+   "want": "if [ -d 'a/b' ]; then echo '0 d'; elif [ -e 'a/b' ]; then echo '0 f'; fi\ntrue\n"
+  },
+  {
+   "fn": "editScript",
+   "args": [
+    "zellij",
+    "~",
+    "a/",
+    0
+   ],
+   "want": "'zellij' --session '~' action edit --floating --line-number 0 --cwd '' -- 'a/' 2>&1"
+  },
+  {
+   "fn": "parsePaneSpots",
+   "args": [
+    "[{\"is_plugin\":true,\"pane_x\":100,\"pane_columns\":0,\"is_focused\":false,\"command_state\":null},{\"is_suppressed\":false,\"pane_columns\":0,\"is_focused\":false,\"is_floating\":false,\"pane_cwd\":\"/h/x\",\"command_state\":null},{\"is_suppressed\":true,\"pane_x\":1.5,\"pane_y\":1,\"pane_columns\":0,\"is_floating\":false,\"pane_cwd\":\"/h/w\",\"command_state\":null}]"
+   ],
+   "want": [
+    {
+     "cwd": "/h/x",
+     "floating": false,
+     "focused": false,
+     "height": 0,
+     "width": 0,
+     "x": 0,
+     "y": 0
+    }
+   ]
+  },
+  {
+   "fn": "foldersAt",
+   "args": [
+    100,
+    5,
+    "[{\"is_plugin\":true,\"pane_x\":100,\"pane_columns\":0,\"is_focused\":false,\"command_state\":null},{\"is_suppressed\":false,\"pane_columns\":0,\"is_focused\":false,\"is_floating\":false,\"pane_cwd\":\"/h/x\",\"command_state\":null},{\"is_suppressed\":true,\"pane_x\":1.5,\"pane_y\":1,\"pane_columns\":0,\"is_floating\":false,\"pane_cwd\":\"/h/w\",\"command_state\":null}]"
+   ],
+   "want": [
+    "/h/x"
+   ]
+  },
+  {
+   "fn": "fileKind",
+   "args": [
+    "a.b/"
+   ],
+   "want": [
+    "binary",
+    false
+   ]
+  },
+  {
+   "fn": "pathToken",
+   "args": [
+    "/etc/hosts:3"
+   ],
+   "want": {
+    "column": null,
+    "line": 3,
+    "path": "/etc/hosts"
+   }
+  },
+  {
+   "fn": "escapeHTML",
+   "args": [
+    "'\n 0[\r\n#é"
+   ],
+   "want": "'\n 0[\r\n#é"
+  },
+  {
+   "fn": "escapeAttribute",
+   "args": [
+    " <&>\""
+   ],
+   "want": " &lt;&amp;&gt;&quot;"
+  },
+  {
+   "fn": "statScript",
+   "args": [
+    "a/"
+   ],
+   "want": "p='a/'\nif [ -d \"$p\" ]; then echo d\nelif [ -f \"$p\" ]; then echo \"f $(stat -c '%s %Y' -- \"$p\" 2>/dev/null || stat -f '%z %m' -- \"$p\" 2>/dev/null)\"\nelse echo none; fi"
+  },
+  {
+   "fn": "readScript",
+   "args": [
+    "..",
+    4096
+   ],
+   "want": "head -c 4096 -- '..'"
+  },
+  {
+   "fn": "readWithinScript",
+   "args": [
+    "/",
+    "/r/",
+    100
+   ],
+   "want": "real() { realpath -- \"$1\" 2>/dev/null || readlink -f -- \"$1\" 2>/dev/null; }\nr=$(real '/r/') && p=$(real '/') || exit 3\ncase \"$p\" in \"$r\"/*) ;; *) exit 4 ;; esac\ncase \"${p#\"$r\"/}\" in .*|*/.*) exit 4 ;; esac\n[ -f \"$p\" ] || exit 3\nhead -c 100 -- \"$p\""
+  },
+  {
+   "fn": "isWithin",
+   "args": [
+    "/r/../h/x",
+    "/r"
+   ],
+   "want": false
+  },
+  {
+   "fn": "listScript",
+   "args": [
+    "/a//b/./c"
+   ],
+   "want": "cd -- '/a//b/./c' || exit 3\nfor f in * .[!.]* ..?*; do\n  [ -e \"$f\" ] || [ -L \"$f\" ] || continue\n  if [ -d \"$f\" ]; then printf 'd\\t%s\\n' \"$f\"; else printf 'f\\t%s\\n' \"$f\"; fi\ndone"
+  },
+  {
+   "fn": "existScript",
+   "args": [
+    [
+     "/a/b",
+     "/",
+     "/a//b/./c"
+    ]
+   ],
+   "want": "if [ -d '/a/b' ]; then echo '0 d'; elif [ -e '/a/b' ]; then echo '0 f'; fi\nif [ -d '/' ]; then echo '1 d'; elif [ -e '/' ]; then echo '1 f'; fi\nif [ -d '/a//b/./c' ]; then echo '2 d'; elif [ -e '/a//b/./c' ]; then echo '2 f'; fi\ntrue\n"
+  },
+  {
+   "fn": "editScript",
+   "args": [
+    "/z z",
+    "∕tmp∕x",
+    "..",
+    null
+   ],
+   "want": "'/z z' --session '∕tmp∕x' action edit --floating --cwd '' -- '..' 2>&1"
+  },
+  {
+   "fn": "parsePaneSpots",
+   "args": [
+    "[{\"is_plugin\":false,\"pane_x\":50,\"pane_rows\":0,\"is_focused\":false,\"pane_cwd\":\"/h/x\"}]"
+   ],
+   "want": [
+    {
+     "cwd": "/h/x",
+     "floating": false,
+     "focused": false,
+     "height": 0,
+     "width": 0,
+     "x": 50,
+     "y": 0
+    }
+   ]
+  },
+  {
+   "fn": "foldersAt",
+   "args": [
+    0,
+    5,
+    "[{\"is_plugin\":false,\"pane_x\":50,\"pane_rows\":0,\"is_focused\":false,\"pane_cwd\":\"/h/x\"}]"
+   ],
+   "want": [
+    "/h/x"
+   ]
+  },
+  {
+   "fn": "fileKind",
+   "args": [
+    "q.toString"
+   ],
+   "want": [
+    "binary",
+    false
+   ]
+  },
+  {
+   "fn": "pathToken",
+   "args": [
+    "x:99999999999999999999"
+   ],
+   "want": {
+    "column": null,
+    "line": null,
+    "path": "x:99999999999999999999"
+   }
+  },
+  {
+   "fn": "escapeHTML",
+   "args": [
+    ""
+   ],
+   "want": ""
+  },
+  {
+   "fn": "escapeAttribute",
+   "args": [
+    "ao%ap<&>\""
+   ],
+   "want": "ao%ap&lt;&amp;&gt;&quot;"
+  },
+  {
+   "fn": "statScript",
+   "args": [
+    "."
+   ],
+   "want": "p='.'\nif [ -d \"$p\" ]; then echo d\nelif [ -f \"$p\" ]; then echo \"f $(stat -c '%s %Y' -- \"$p\" 2>/dev/null || stat -f '%z %m' -- \"$p\" 2>/dev/null)\"\nelse echo none; fi"
+  },
+  {
+   "fn": "readScript",
+   "args": [
+    "/a b/c d/",
+    4096
+   ],
+   "want": "head -c 4096 -- '/a b/c d/'"
+  },
+  {
+   "fn": "readWithinScript",
+   "args": [
+    "/a/b/../../c",
+    "/r",
+    100
+   ],
+   "want": "real() { realpath -- \"$1\" 2>/dev/null || readlink -f -- \"$1\" 2>/dev/null; }\nr=$(real '/r') && p=$(real '/a/b/../../c') || exit 3\ncase \"$p\" in \"$r\"/*) ;; *) exit 4 ;; esac\ncase \"${p#\"$r\"/}\" in .*|*/.*) exit 4 ;; esac\n[ -f \"$p\" ] || exit 3\nhead -c 100 -- \"$p\""
+  },
+  {
+   "fn": "isWithin",
+   "args": [
+    "/r/a/.git/config",
+    "/r/é"
+   ],
+   "want": false
+  },
+  {
+   "fn": "listScript",
+   "args": [
+    "/a/b"
+   ],
+   "want": "cd -- '/a/b' || exit 3\nfor f in * .[!.]* ..?*; do\n  [ -e \"$f\" ] || [ -L \"$f\" ] || continue\n  if [ -d \"$f\" ]; then printf 'd\\t%s\\n' \"$f\"; else printf 'f\\t%s\\n' \"$f\"; fi\ndone"
+  },
+  {
+   "fn": "existScript",
+   "args": [
+    [
+     ".",
+     "/é/x",
+     "/.."
+    ]
+   ],
+   "want": "if [ -d '.' ]; then echo '0 d'; elif [ -e '.' ]; then echo '0 f'; fi\nif [ -d '/é/x' ]; then echo '1 d'; elif [ -e '/é/x' ]; then echo '1 f'; fi\nif [ -d '/..' ]; then echo '2 d'; elif [ -e '/..' ]; then echo '2 f'; fi\ntrue\n"
+  },
+  {
+   "fn": "editScript",
+   "args": [
+    "/z",
+    "work",
+    "/",
+    0
+   ],
+   "want": "'/z' --session 'work' action edit --floating --line-number 0 --cwd '/' -- '/' 2>&1"
+  },
+  {
+   "fn": "parsePaneSpots",
+   "args": [
+    "[{\"pane_x\":1.5,\"pane_y\":1,\"pane_columns\":100,\"pane_rows\":40,\"is_floating\":false,\"command_state\":null},{\"is_plugin\":1,\"pane_x\":50,\"pane_columns\":100,\"is_focused\":true,\"is_floating\":true,\"pane_cwd\":\"/h/x\"}]"
+   ],
+   "want": [
+    {
+     "cwd": null,
+     "floating": false,
+     "focused": false,
+     "height": 40,
+     "width": 100,
+     "x": 0,
+     "y": 1
+    }
+   ]
+  },
+  {
+   "fn": "foldersAt",
+   "args": [
+    0,
+    0,
+    "[{\"pane_x\":1.5,\"pane_y\":1,\"pane_columns\":100,\"pane_rows\":40,\"is_floating\":false,\"command_state\":null},{\"is_plugin\":1,\"pane_x\":50,\"pane_columns\":100,\"is_focused\":true,\"is_floating\":true,\"pane_cwd\":\"/h/x\"}]"
+   ],
+   "want": []
+  },
+  {
+   "fn": "fileKind",
+   "args": [
+    "é.md"
+   ],
+   "want": [
+    "markdown",
+    true
+   ]
+  },
+  {
+   "fn": "pathToken",
+   "args": [
+    "x:+5"
+   ],
+   "want": {
+    "column": null,
+    "line": 5,
+    "path": "x"
+   }
+  },
+  {
+   "fn": "escapeHTML",
+   "args": [
+    "·"
+   ],
+   "want": "·"
+  },
+  {
+   "fn": "escapeAttribute",
+   "args": [
+    "<&>\""
+   ],
+   "want": "&lt;&amp;&gt;&quot;"
+  },
+  {
+   "fn": "statScript",
+   "args": [
+    "/"
+   ],
+   "want": "p='/'\nif [ -d \"$p\" ]; then echo d\nelif [ -f \"$p\" ]; then echo \"f $(stat -c '%s %Y' -- \"$p\" 2>/dev/null || stat -f '%z %m' -- \"$p\" 2>/dev/null)\"\nelse echo none; fi"
+  },
+  {
+   "fn": "readScript",
+   "args": [
+    "..",
+    0
+   ],
+   "want": "head -c 0 -- '..'"
+  },
+  {
+   "fn": "readWithinScript",
+   "args": [
+    "./a",
+    "/r",
+    100
+   ],
+   "want": "real() { realpath -- \"$1\" 2>/dev/null || readlink -f -- \"$1\" 2>/dev/null; }\nr=$(real '/r') && p=$(real './a') || exit 3\ncase \"$p\" in \"$r\"/*) ;; *) exit 4 ;; esac\ncase \"${p#\"$r\"/}\" in .*|*/.*) exit 4 ;; esac\n[ -f \"$p\" ] || exit 3\nhead -c 100 -- \"$p\""
+  },
+  {
+   "fn": "isWithin",
+   "args": [
+    "/r/./a",
+    "/r/"
+   ],
+   "want": true
+  },
+  {
+   "fn": "listScript",
+   "args": [
+    "/a/./"
+   ],
+   "want": "cd -- '/a/./' || exit 3\nfor f in * .[!.]* ..?*; do\n  [ -e \"$f\" ] || [ -L \"$f\" ] || continue\n  if [ -d \"$f\" ]; then printf 'd\\t%s\\n' \"$f\"; else printf 'f\\t%s\\n' \"$f\"; fi\ndone"
+  },
+  {
+   "fn": "existScript",
+   "args": [
+    []
+   ],
+   "want": "true\n"
+  },
+  {
+   "fn": "editScript",
+   "args": [
+    "/z z",
+    "~∕code∕tessera",
+    "/it's/x y",
+    42
+   ],
+   "want": "'/z z' --session '~∕code∕tessera' action edit --floating --line-number 42 --cwd '/it'\\''s' -- '/it'\\''s/x y' 2>&1"
+  },
+  {
+   "fn": "parsePaneSpots",
+   "args": [
+    "nope"
+   ],
+   "want": []
+  },
+  {
+   "fn": "foldersAt",
+   "args": [
+    250,
+    40,
+    "nope"
+   ],
+   "want": []
+  },
+  {
+   "fn": "fileKind",
+   "args": [
+    "x.constructor"
+   ],
+   "want": [
+    "binary",
+    false
+   ]
+  },
+  {
+   "fn": "pathToken",
+   "args": [
+    "a:#L5"
+   ],
+   "want": {
+    "column": null,
+    "line": 5,
+    "path": "a:"
+   }
+  },
+  {
+   "fn": "escapeHTML",
+   "args": [
+    "c·中é_"
+   ],
+   "want": "c·中é_"
+  },
+  {
+   "fn": "escapeAttribute",
+   "args": [
+    "_\"b\r\né #<&>\""
+   ],
+   "want": "_&quot;b\r\né #&lt;&amp;&gt;&quot;"
+  },
+  {
+   "fn": "statScript",
+   "args": [
+    "/中文/é"
+   ],
+   "want": "p='/中文/é'\nif [ -d \"$p\" ]; then echo d\nelif [ -f \"$p\" ]; then echo \"f $(stat -c '%s %Y' -- \"$p\" 2>/dev/null || stat -f '%z %m' -- \"$p\" 2>/dev/null)\"\nelse echo none; fi"
+  },
+  {
+   "fn": "readScript",
+   "args": [
+    "./a",
+    0
+   ],
+   "want": "head -c 0 -- './a'"
+  },
+  {
+   "fn": "readWithinScript",
+   "args": [
+    "../a",
+    "/r",
+    100
+   ],
+   "want": "real() { realpath -- \"$1\" 2>/dev/null || readlink -f -- \"$1\" 2>/dev/null; }\nr=$(real '/r') && p=$(real '../a') || exit 3\ncase \"$p\" in \"$r\"/*) ;; *) exit 4 ;; esac\ncase \"${p#\"$r\"/}\" in .*|*/.*) exit 4 ;; esac\n[ -f \"$p\" ] || exit 3\nhead -c 100 -- \"$p\""
+  },
+  {
+   "fn": "isWithin",
+   "args": [
+    "/r/.env",
+    "r"
+   ],
+   "want": false
+  },
+  {
+   "fn": "listScript",
+   "args": [
+    "x//"
+   ],
+   "want": "cd -- 'x//' || exit 3\nfor f in * .[!.]* ..?*; do\n  [ -e \"$f\" ] || [ -L \"$f\" ] || continue\n  if [ -d \"$f\" ]; then printf 'd\\t%s\\n' \"$f\"; else printf 'f\\t%s\\n' \"$f\"; fi\ndone"
+  },
+  {
+   "fn": "existScript",
+   "args": [
+    []
+   ],
+   "want": "true\n"
+  },
+  {
+   "fn": "editScript",
+   "args": [
+    "zellij",
+    "~∕code∕tessera",
+    "a/",
+    42
+   ],
+   "want": "'zellij' --session '~∕code∕tessera' action edit --floating --line-number 42 --cwd '' -- 'a/' 2>&1"
+  },
+  {
+   "fn": "parsePaneSpots",
+   "args": [
+    "nope"
+   ],
+   "want": []
+  },
+  {
+   "fn": "foldersAt",
+   "args": [
+    99,
+    5,
+    "nope"
+   ],
+   "want": []
+  },
+  {
+   "fn": "fileKind",
+   "args": [
+    "a."
+   ],
+   "want": [
+    "code:text",
+    true
+   ]
+  },
+  {
+   "fn": "pathToken",
+   "args": [
+    "a:b:c"
+   ],
+   "want": {
+    "column": null,
+    "line": null,
+    "path": "a:b:c"
+   }
+  },
+  {
+   "fn": "escapeHTML",
+   "args": [
+    "_\r\n'é<&>\""
+   ],
+   "want": "_\r\n'é&lt;&amp;&gt;\""
+  },
+  {
+   "fn": "escapeAttribute",
+   "args": [
+    "\"]Z .~9<&>\""
+   ],
+   "want": "&quot;]Z .~9&lt;&amp;&gt;&quot;"
+  },
+  {
+   "fn": "statScript",
+   "args": [
+    ".."
+   ],
+   "want": "p='..'\nif [ -d \"$p\" ]; then echo d\nelif [ -f \"$p\" ]; then echo \"f $(stat -c '%s %Y' -- \"$p\" 2>/dev/null || stat -f '%z %m' -- \"$p\" 2>/dev/null)\"\nelse echo none; fi"
+  },
+  {
+   "fn": "readScript",
+   "args": [
+    "..",
+    1
+   ],
+   "want": "head -c 1 -- '..'"
+  },
+  {
+   "fn": "readWithinScript",
+   "args": [
+    "//a",
+    "/r/",
+    100
+   ],
+   "want": "real() { realpath -- \"$1\" 2>/dev/null || readlink -f -- \"$1\" 2>/dev/null; }\nr=$(real '/r/') && p=$(real '//a') || exit 3\ncase \"$p\" in \"$r\"/*) ;; *) exit 4 ;; esac\ncase \"${p#\"$r\"/}\" in .*|*/.*) exit 4 ;; esac\n[ -f \"$p\" ] || exit 3\nhead -c 100 -- \"$p\""
+  },
+  {
+   "fn": "isWithin",
+   "args": [
+    "/r/a.b/c",
+    "r"
+   ],
+   "want": false
+  },
+  {
+   "fn": "listScript",
+   "args": [
+    "/a/b"
+   ],
+   "want": "cd -- '/a/b' || exit 3\nfor f in * .[!.]* ..?*; do\n  [ -e \"$f\" ] || [ -L \"$f\" ] || continue\n  if [ -d \"$f\" ]; then printf 'd\\t%s\\n' \"$f\"; else printf 'f\\t%s\\n' \"$f\"; fi\ndone"
+  },
+  {
+   "fn": "existScript",
+   "args": [
+    [
+     "/"
+    ]
+   ],
+   "want": "if [ -d '/' ]; then echo '0 d'; elif [ -e '/' ]; then echo '0 f'; fi\ntrue\n"
+  },
+  {
+   "fn": "editScript",
+   "args": [
+    "/z",
+    "~∕Café",
+    "../a",
+    null
+   ],
+   "want": "'/z' --session '~∕Café' action edit --floating --cwd '..' -- '../a' 2>&1"
+  },
+  {
+   "fn": "parsePaneSpots",
+   "args": [
+    "[{\"is_suppressed\":false,\"pane_x\":100,\"pane_rows\":40,\"is_floating\":false,\"pane_cwd\":\"é\",\"command_state\":{\"cwd\":{\"path\":\"/h/a\"}}},{\"is_plugin\":false,\"is_suppressed\":false,\"pane_columns\":0,\"is_focused\":false,\"is_floating\":true,\"pane_cwd\":\"/h/x\",\"command_state\":null}]"
+   ],
+   "want": [
+    {
+     "cwd": "é",
+     "floating": false,
+     "focused": false,
+     "height": 40,
+     "width": 0,
+     "x": 100,
+     "y": 0
+    },
+    {
+     "cwd": "/h/x",
+     "floating": true,
+     "focused": false,
+     "height": 0,
+     "width": 0,
+     "x": 0,
+     "y": 0
+    }
+   ]
+  },
+  {
+   "fn": "foldersAt",
+   "args": [
+    0,
+    1,
+    "[{\"is_suppressed\":false,\"pane_x\":100,\"pane_rows\":40,\"is_floating\":false,\"pane_cwd\":\"é\",\"command_state\":{\"cwd\":{\"path\":\"/h/a\"}}},{\"is_plugin\":false,\"is_suppressed\":false,\"pane_columns\":0,\"is_focused\":false,\"is_floating\":true,\"pane_cwd\":\"/h/x\",\"command_state\":null}]"
+   ],
+   "want": [
+    "é",
+    "/h/x"
+   ]
+  },
+  {
+   "fn": "fileKind",
+   "args": [
+    "~/x/notes.md"
+   ],
+   "want": [
+    "markdown",
+    true
+   ]
+  },
+  {
+   "fn": "pathToken",
+   "args": [
+    "a#L"
+   ],
+   "want": {
+    "column": null,
+    "line": null,
+    "path": "a#L"
+   }
+  },
+  {
+   "fn": "escapeHTML",
+   "args": [
+    " %a9"
+   ],
+   "want": " %a9"
+  },
+  {
+   "fn": "escapeAttribute",
+   "args": [
+    "😀.<&>\""
+   ],
+   "want": "😀.&lt;&amp;&gt;&quot;"
+  },
+  {
+   "fn": "statScript",
+   "args": [
+    "/a/b"
+   ],
+   "want": "p='/a/b'\nif [ -d \"$p\" ]; then echo d\nelif [ -f \"$p\" ]; then echo \"f $(stat -c '%s %Y' -- \"$p\" 2>/dev/null || stat -f '%z %m' -- \"$p\" 2>/dev/null)\"\nelse echo none; fi"
+  },
+  {
+   "fn": "readScript",
+   "args": [
+    "./a",
+    1
+   ],
+   "want": "head -c 1 -- './a'"
+  },
+  {
+   "fn": "readWithinScript",
+   "args": [
+    "/a//b/./c",
+    "/r/",
+    100
+   ],
+   "want": "real() { realpath -- \"$1\" 2>/dev/null || readlink -f -- \"$1\" 2>/dev/null; }\nr=$(real '/r/') && p=$(real '/a//b/./c') || exit 3\ncase \"$p\" in \"$r\"/*) ;; *) exit 4 ;; esac\ncase \"${p#\"$r\"/}\" in .*|*/.*) exit 4 ;; esac\n[ -f \"$p\" ] || exit 3\nhead -c 100 -- \"$p\""
+  },
+  {
+   "fn": "isWithin",
+   "args": [
+    "/r/a.b/c",
+    "r"
+   ],
+   "want": false
+  },
+  {
+   "fn": "listScript",
+   "args": [
+    "/a/./"
+   ],
+   "want": "cd -- '/a/./' || exit 3\nfor f in * .[!.]* ..?*; do\n  [ -e \"$f\" ] || [ -L \"$f\" ] || continue\n  if [ -d \"$f\" ]; then printf 'd\\t%s\\n' \"$f\"; else printf 'f\\t%s\\n' \"$f\"; fi\ndone"
+  },
+  {
+   "fn": "existScript",
+   "args": [
+    [
+     "..",
+     "a",
+     "/a/b"
+    ]
+   ],
+   "want": "if [ -d '..' ]; then echo '0 d'; elif [ -e '..' ]; then echo '0 f'; fi\nif [ -d 'a' ]; then echo '1 d'; elif [ -e 'a' ]; then echo '1 f'; fi\nif [ -d '/a/b' ]; then echo '2 d'; elif [ -e '/a/b' ]; then echo '2 f'; fi\ntrue\n"
+  },
+  {
+   "fn": "editScript",
+   "args": [
+    "/z z",
+    "~",
+    "/it's/x y",
+    0
+   ],
+   "want": "'/z z' --session '~' action edit --floating --line-number 0 --cwd '/it'\\''s' -- '/it'\\''s/x y' 2>&1"
+  },
+  {
+   "fn": "parsePaneSpots",
+   "args": [
+    "[{\"is_plugin\":false,\"is_suppressed\":false,\"pane_x\":0,\"pane_y\":0,\"pane_columns\":50,\"is_floating\":false,\"pane_cwd\":\"é\"},{\"is_plugin\":1,\"pane_x\":100,\"pane_y\":0,\"pane_columns\":50,\"is_focused\":false,\"pane_cwd\":\"é\",\"command_state\":null}]"
+   ],
+   "want": [
+    {
+     "cwd": "é",
+     "floating": false,
+     "focused": false,
+     "height": 0,
+     "width": 50,
+     "x": 0,
+     "y": 0
+    }
+   ]
+  },
+  {
+   "fn": "foldersAt",
+   "args": [
+    99,
+    0,
+    "[{\"is_plugin\":false,\"is_suppressed\":false,\"pane_x\":0,\"pane_y\":0,\"pane_columns\":50,\"is_floating\":false,\"pane_cwd\":\"é\"},{\"is_plugin\":1,\"pane_x\":100,\"pane_y\":0,\"pane_columns\":50,\"is_focused\":false,\"pane_cwd\":\"é\",\"command_state\":null}]"
+   ],
+   "want": [
+    "é"
+   ]
+  },
+  {
+   "fn": "fileKind",
+   "args": [
+    "ΣΑ.MD"
+   ],
+   "want": [
+    "markdown",
+    true
+   ]
+  },
+  {
+   "fn": "pathToken",
+   "args": [
+    "x:-1"
+   ],
+   "want": {
+    "column": null,
+    "line": -1,
+    "path": "x"
+   }
+  },
+  {
+   "fn": "escapeHTML",
+   "args": [
+    "~\r\n·'"
+   ],
+   "want": "~\r\n·'"
+  },
+  {
+   "fn": "escapeAttribute",
+   "args": [
+    "·]0_é  b<&>\""
+   ],
+   "want": "·]0_é  b&lt;&amp;&gt;&quot;"
+  },
+  {
+   "fn": "statScript",
+   "args": [
+    "/中文/é"
+   ],
+   "want": "p='/中文/é'\nif [ -d \"$p\" ]; then echo d\nelif [ -f \"$p\" ]; then echo \"f $(stat -c '%s %Y' -- \"$p\" 2>/dev/null || stat -f '%z %m' -- \"$p\" 2>/dev/null)\"\nelse echo none; fi"
+  },
+  {
+   "fn": "readScript",
+   "args": [
+    "/a/.",
+    0
+   ],
+   "want": "head -c 0 -- '/a/.'"
+  },
+  {
+   "fn": "readWithinScript",
+   "args": [
+    "/a/b/../../c",
+    "/r/",
+    100
+   ],
+   "want": "real() { realpath -- \"$1\" 2>/dev/null || readlink -f -- \"$1\" 2>/dev/null; }\nr=$(real '/r/') && p=$(real '/a/b/../../c') || exit 3\ncase \"$p\" in \"$r\"/*) ;; *) exit 4 ;; esac\ncase \"${p#\"$r\"/}\" in .*|*/.*) exit 4 ;; esac\n[ -f \"$p\" ] || exit 3\nhead -c 100 -- \"$p\""
+  },
+  {
+   "fn": "isWithin",
+   "args": [
+    "/r/",
+    "/r"
+   ],
+   "want": false
+  },
+  {
+   "fn": "listScript",
+   "args": [
+    "x//"
+   ],
+   "want": "cd -- 'x//' || exit 3\nfor f in * .[!.]* ..?*; do\n  [ -e \"$f\" ] || [ -L \"$f\" ] || continue\n  if [ -d \"$f\" ]; then printf 'd\\t%s\\n' \"$f\"; else printf 'f\\t%s\\n' \"$f\"; fi\ndone"
+  },
+  {
+   "fn": "existScript",
+   "args": [
+    [
+     "x//"
+    ]
+   ],
+   "want": "if [ -d 'x//' ]; then echo '0 d'; elif [ -e 'x//' ]; then echo '0 f'; fi\ntrue\n"
+  },
+  {
+   "fn": "editScript",
+   "args": [
+    "/h/it's/zellij",
+    "work",
+    "./a",
+    0
+   ],
+   "want": "'/h/it'\\''s/zellij' --session 'work' action edit --floating --line-number 0 --cwd '.' -- './a' 2>&1"
+  },
+  {
+   "fn": "parsePaneSpots",
+   "args": [
+    "{}"
+   ],
+   "want": []
+  },
+  {
+   "fn": "foldersAt",
+   "args": [
+    100,
+    0,
+    "{}"
+   ],
+   "want": []
+  },
+  {
+   "fn": "fileKind",
+   "args": [
+    "LICENSE"
+   ],
+   "want": [
+    "code:text",
+    true
+   ]
+  },
+  {
+   "fn": "pathToken",
+   "args": [
+    "a#Lx"
+   ],
+   "want": {
+    "column": null,
+    "line": null,
+    "path": "a#Lx"
+   }
+  },
+  {
+   "fn": "escapeHTML",
+   "args": [
+    "<&>\""
+   ],
+   "want": "&lt;&amp;&gt;\""
+  },
+  {
+   "fn": "escapeAttribute",
+   "args": [
+    "'~p' ∕Z"
+   ],
+   "want": "'~p' ∕Z"
+  },
+  {
+   "fn": "statScript",
+   "args": [
+    "/a//b/./c"
+   ],
+   "want": "p='/a//b/./c'\nif [ -d \"$p\" ]; then echo d\nelif [ -f \"$p\" ]; then echo \"f $(stat -c '%s %Y' -- \"$p\" 2>/dev/null || stat -f '%z %m' -- \"$p\" 2>/dev/null)\"\nelse echo none; fi"
+  },
+  {
+   "fn": "readScript",
+   "args": [
+    "a",
+    1
+   ],
+   "want": "head -c 1 -- 'a'"
+  },
+  {
+   "fn": "readWithinScript",
+   "args": [
+    "/a/b/",
+    "/r/",
+    100
+   ],
+   "want": "real() { realpath -- \"$1\" 2>/dev/null || readlink -f -- \"$1\" 2>/dev/null; }\nr=$(real '/r/') && p=$(real '/a/b/') || exit 3\ncase \"$p\" in \"$r\"/*) ;; *) exit 4 ;; esac\ncase \"${p#\"$r\"/}\" in .*|*/.*) exit 4 ;; esac\n[ -f \"$p\" ] || exit 3\nhead -c 100 -- \"$p\""
+  },
+  {
+   "fn": "isWithin",
+   "args": [
+    "/rx/a",
+    "/r/é"
+   ],
+   "want": false
+  },
+  {
+   "fn": "listScript",
+   "args": [
+    "../a"
+   ],
+   "want": "cd -- '../a' || exit 3\nfor f in * .[!.]* ..?*; do\n  [ -e \"$f\" ] || [ -L \"$f\" ] || continue\n  if [ -d \"$f\" ]; then printf 'd\\t%s\\n' \"$f\"; else printf 'f\\t%s\\n' \"$f\"; fi\ndone"
+  },
+  {
+   "fn": "existScript",
+   "args": [
+    [
+     "",
+     ""
+    ]
+   ],
+   "want": "if [ -d '' ]; then echo '0 d'; elif [ -e '' ]; then echo '0 f'; fi\nif [ -d '' ]; then echo '1 d'; elif [ -e '' ]; then echo '1 f'; fi\ntrue\n"
+  },
+  {
+   "fn": "editScript",
+   "args": [
+    "/z",
+    "~∕Café",
+    "",
+    0
+   ],
+   "want": "'/z' --session '~∕Café' action edit --floating --line-number 0 --cwd '' -- '' 2>&1"
+  },
+  {
+   "fn": "parsePaneSpots",
+   "args": [
+    "nope"
+   ],
+   "want": []
+  },
+  {
+   "fn": "foldersAt",
+   "args": [
+    99,
+    5,
+    "nope"
+   ],
+   "want": []
+  },
+  {
+   "fn": "fileKind",
+   "args": [
+    "x.tar.gz"
+   ],
+   "want": [
+    "binary",
+    false
+   ]
+  },
+  {
+   "fn": "pathToken",
+   "args": [
+    "a#Lx"
+   ],
+   "want": {
+    "column": null,
+    "line": null,
+    "path": "a#Lx"
+   }
+  },
+  {
+   "fn": "escapeHTML",
+   "args": [
+    "Z <&>\""
+   ],
+   "want": "Z &lt;&amp;&gt;\""
+  },
+  {
+   "fn": "escapeAttribute",
+   "args": [
+    "`0\n ]'s"
+   ],
+   "want": "`0\n ]'s"
+  },
+  {
+   "fn": "statScript",
+   "args": [
+    "/a/."
+   ],
+   "want": "p='/a/.'\nif [ -d \"$p\" ]; then echo d\nelif [ -f \"$p\" ]; then echo \"f $(stat -c '%s %Y' -- \"$p\" 2>/dev/null || stat -f '%z %m' -- \"$p\" 2>/dev/null)\"\nelse echo none; fi"
+  },
+  {
+   "fn": "readScript",
+   "args": [
+    ".",
+    1
+   ],
+   "want": "head -c 1 -- '.'"
+  },
+  {
+   "fn": "readWithinScript",
+   "args": [
+    "x//",
+    "/r",
+    100
+   ],
+   "want": "real() { realpath -- \"$1\" 2>/dev/null || readlink -f -- \"$1\" 2>/dev/null; }\nr=$(real '/r') && p=$(real 'x//') || exit 3\ncase \"$p\" in \"$r\"/*) ;; *) exit 4 ;; esac\ncase \"${p#\"$r\"/}\" in .*|*/.*) exit 4 ;; esac\n[ -f \"$p\" ] || exit 3\nhead -c 100 -- \"$p\""
+  },
+  {
+   "fn": "isWithin",
+   "args": [
+    "/r/a/.git/config",
+    ""
+   ],
+   "want": false
+  },
+  {
+   "fn": "listScript",
+   "args": [
+    ".."
+   ],
+   "want": "cd -- '..' || exit 3\nfor f in * .[!.]* ..?*; do\n  [ -e \"$f\" ] || [ -L \"$f\" ] || continue\n  if [ -d \"$f\" ]; then printf 'd\\t%s\\n' \"$f\"; else printf 'f\\t%s\\n' \"$f\"; fi\ndone"
+  },
+  {
+   "fn": "existScript",
+   "args": [
+    [
+     "a"
+    ]
+   ],
+   "want": "if [ -d 'a' ]; then echo '0 d'; elif [ -e 'a' ]; then echo '0 f'; fi\ntrue\n"
+  },
+  {
+   "fn": "editScript",
+   "args": [
+    "/z",
+    "~",
+    "",
+    42
+   ],
+   "want": "'/z' --session '~' action edit --floating --line-number 42 --cwd '' -- '' 2>&1"
+  },
+  {
+   "fn": "parsePaneSpots",
+   "args": [
+    "{}"
+   ],
+   "want": []
+  },
+  {
+   "fn": "foldersAt",
+   "args": [
+    150,
+    1,
+    "{}"
+   ],
+   "want": []
+  },
+  {
+   "fn": "fileKind",
+   "args": [
+    ".ENV"
+   ],
+   "want": [
+    "code:shell",
+    true
+   ]
+  },
+  {
+   "fn": "pathToken",
+   "args": [
+    "a:b:c"
+   ],
+   "want": {
+    "column": null,
+    "line": null,
+    "path": "a:b:c"
+   }
+  },
+  {
+   "fn": "escapeHTML",
+   "args": [
+    "s<&>\""
+   ],
+   "want": "s&lt;&amp;&gt;\""
+  },
+  {
+   "fn": "escapeAttribute",
+   "args": [
+    "c"
+   ],
+   "want": "c"
+  },
+  {
+   "fn": "statScript",
+   "args": [
+    "x//"
+   ],
+   "want": "p='x//'\nif [ -d \"$p\" ]; then echo d\nelif [ -f \"$p\" ]; then echo \"f $(stat -c '%s %Y' -- \"$p\" 2>/dev/null || stat -f '%z %m' -- \"$p\" 2>/dev/null)\"\nelse echo none; fi"
+  },
+  {
+   "fn": "readScript",
+   "args": [
+    "/中文/é",
+    1
+   ],
+   "want": "head -c 1 -- '/中文/é'"
+  },
+  {
+   "fn": "readWithinScript",
+   "args": [
+    "./a",
+    "/r/",
+    100
+   ],
+   "want": "real() { realpath -- \"$1\" 2>/dev/null || readlink -f -- \"$1\" 2>/dev/null; }\nr=$(real '/r/') && p=$(real './a') || exit 3\ncase \"$p\" in \"$r\"/*) ;; *) exit 4 ;; esac\ncase \"${p#\"$r\"/}\" in .*|*/.*) exit 4 ;; esac\n[ -f \"$p\" ] || exit 3\nhead -c 100 -- \"$p\""
+  },
+  {
+   "fn": "isWithin",
+   "args": [
+    "/r/.env",
+    "/"
+   ],
+   "want": false
+  },
+  {
+   "fn": "listScript",
+   "args": [
+    "/a/./"
+   ],
+   "want": "cd -- '/a/./' || exit 3\nfor f in * .[!.]* ..?*; do\n  [ -e \"$f\" ] || [ -L \"$f\" ] || continue\n  if [ -d \"$f\" ]; then printf 'd\\t%s\\n' \"$f\"; else printf 'f\\t%s\\n' \"$f\"; fi\ndone"
+  },
+  {
+   "fn": "existScript",
+   "args": [
+    [
+     "/é/x",
+     "a",
+     "/a b/c d/"
+    ]
+   ],
+   "want": "if [ -d '/é/x' ]; then echo '0 d'; elif [ -e '/é/x' ]; then echo '0 f'; fi\nif [ -d 'a' ]; then echo '1 d'; elif [ -e 'a' ]; then echo '1 f'; fi\nif [ -d '/a b/c d/' ]; then echo '2 d'; elif [ -e '/a b/c d/' ]; then echo '2 f'; fi\ntrue\n"
+  },
+  {
+   "fn": "editScript",
+   "args": [
+    "/opt/homebrew/bin/zellij",
+    "~∕Café",
+    "/it's/x y",
+    42
+   ],
+   "want": "'/opt/homebrew/bin/zellij' --session '~∕Café' action edit --floating --line-number 42 --cwd '/it'\\''s' -- '/it'\\''s/x y' 2>&1"
+  },
+  {
+   "fn": "parsePaneSpots",
+   "args": [
+    "nope"
+   ],
+   "want": []
+  },
+  {
+   "fn": "foldersAt",
+   "args": [
+    99,
+    5,
+    "nope"
+   ],
+   "want": []
+  },
+  {
+   "fn": "fileKind",
+   "args": [
+    "$.md"
+   ],
+   "want": [
+    "markdown",
+    true
+   ]
+  },
+  {
+   "fn": "pathToken",
+   "args": [
+    "a::1"
+   ],
+   "want": {
+    "column": null,
+    "line": 1,
+    "path": "a:"
+   }
+  },
+  {
+   "fn": "escapeHTML",
+   "args": [
+    "/p0😀`_ "
+   ],
+   "want": "/p0😀`_ "
+  },
+  {
+   "fn": "escapeAttribute",
+   "args": [
+    "; é·~%\"<&>\""
+   ],
+   "want": "; é·~%&quot;&lt;&amp;&gt;&quot;"
+  },
+  {
+   "fn": "statScript",
+   "args": [
+    "./a"
+   ],
+   "want": "p='./a'\nif [ -d \"$p\" ]; then echo d\nelif [ -f \"$p\" ]; then echo \"f $(stat -c '%s %Y' -- \"$p\" 2>/dev/null || stat -f '%z %m' -- \"$p\" 2>/dev/null)\"\nelse echo none; fi"
+  },
+  {
+   "fn": "readScript",
+   "args": [
+    "../a",
+    0
+   ],
+   "want": "head -c 0 -- '../a'"
+  },
+  {
+   "fn": "readWithinScript",
+   "args": [
+    "/",
+    "/r/",
+    100
+   ],
+   "want": "real() { realpath -- \"$1\" 2>/dev/null || readlink -f -- \"$1\" 2>/dev/null; }\nr=$(real '/r/') && p=$(real '/') || exit 3\ncase \"$p\" in \"$r\"/*) ;; *) exit 4 ;; esac\ncase \"${p#\"$r\"/}\" in .*|*/.*) exit 4 ;; esac\n[ -f \"$p\" ] || exit 3\nhead -c 100 -- \"$p\""
+  },
+  {
+   "fn": "isWithin",
+   "args": [
+    "/r/中/a",
+    ""
+   ],
+   "want": true
+  },
+  {
+   "fn": "listScript",
+   "args": [
+    "/"
+   ],
+   "want": "cd -- '/' || exit 3\nfor f in * .[!.]* ..?*; do\n  [ -e \"$f\" ] || [ -L \"$f\" ] || continue\n  if [ -d \"$f\" ]; then printf 'd\\t%s\\n' \"$f\"; else printf 'f\\t%s\\n' \"$f\"; fi\ndone"
+  },
+  {
+   "fn": "existScript",
+   "args": [
+    [
+     "/x/../..",
+     "a/b",
+     "/.."
+    ]
+   ],
+   "want": "if [ -d '/x/../..' ]; then echo '0 d'; elif [ -e '/x/../..' ]; then echo '0 f'; fi\nif [ -d 'a/b' ]; then echo '1 d'; elif [ -e 'a/b' ]; then echo '1 f'; fi\nif [ -d '/..' ]; then echo '2 d'; elif [ -e '/..' ]; then echo '2 f'; fi\ntrue\n"
+  },
+  {
+   "fn": "editScript",
+   "args": [
+    "/opt/homebrew/bin/zellij",
+    "work",
+    "x//",
+    42
+   ],
+   "want": "'/opt/homebrew/bin/zellij' --session 'work' action edit --floating --line-number 42 --cwd '' -- 'x//' 2>&1"
+  },
+  {
+   "fn": "parsePaneSpots",
+   "args": [
+    "nope"
+   ],
+   "want": []
+  },
+  {
+   "fn": "foldersAt",
+   "args": [
+    99,
+    0,
+    "nope"
+   ],
+   "want": []
+  },
+  {
+   "fn": "fileKind",
+   "args": [
+    "a.PNG"
+   ],
+   "want": [
+    "image",
+    false
+   ]
+  },
+  {
+   "fn": "pathToken",
+   "args": [
+    "x:-1"
+   ],
+   "want": {
+    "column": null,
+    "line": -1,
+    "path": "x"
+   }
+  },
+  {
+   "fn": "escapeHTML",
+   "args": [
+    "|"
+   ],
+   "want": "|"
+  },
+  {
+   "fn": "escapeAttribute",
+   "args": [
+    "😀 ; \r\nb"
+   ],
+   "want": "😀 ; \r\nb"
+  },
+  {
+   "fn": "statScript",
+   "args": [
+    "."
+   ],
+   "want": "p='.'\nif [ -d \"$p\" ]; then echo d\nelif [ -f \"$p\" ]; then echo \"f $(stat -c '%s %Y' -- \"$p\" 2>/dev/null || stat -f '%z %m' -- \"$p\" 2>/dev/null)\"\nelse echo none; fi"
+  },
+  {
+   "fn": "readScript",
+   "args": [
+    "../a",
+    0
+   ],
+   "want": "head -c 0 -- '../a'"
+  },
+  {
+   "fn": "readWithinScript",
+   "args": [
+    "//a",
+    "/r",
+    100
+   ],
+   "want": "real() { realpath -- \"$1\" 2>/dev/null || readlink -f -- \"$1\" 2>/dev/null; }\nr=$(real '/r') && p=$(real '//a') || exit 3\ncase \"$p\" in \"$r\"/*) ;; *) exit 4 ;; esac\ncase \"${p#\"$r\"/}\" in .*|*/.*) exit 4 ;; esac\n[ -f \"$p\" ] || exit 3\nhead -c 100 -- \"$p\""
+  },
+  {
+   "fn": "isWithin",
+   "args": [
+    "/r",
+    "/r/"
+   ],
+   "want": false
+  },
+  {
+   "fn": "listScript",
+   "args": [
+    "/a/b"
+   ],
+   "want": "cd -- '/a/b' || exit 3\nfor f in * .[!.]* ..?*; do\n  [ -e \"$f\" ] || [ -L \"$f\" ] || continue\n  if [ -d \"$f\" ]; then printf 'd\\t%s\\n' \"$f\"; else printf 'f\\t%s\\n' \"$f\"; fi\ndone"
+  },
+  {
+   "fn": "existScript",
+   "args": [
+    [
+     "",
+     "a/b",
+     "/.."
+    ]
+   ],
+   "want": "if [ -d '' ]; then echo '0 d'; elif [ -e '' ]; then echo '0 f'; fi\nif [ -d 'a/b' ]; then echo '1 d'; elif [ -e 'a/b' ]; then echo '1 f'; fi\nif [ -d '/..' ]; then echo '2 d'; elif [ -e '/..' ]; then echo '2 f'; fi\ntrue\n"
+  },
+  {
+   "fn": "editScript",
+   "args": [
+    "zellij",
+    "~∕code∕tessera",
+    "/a b/c d/",
+    0
+   ],
+   "want": "'zellij' --session '~∕code∕tessera' action edit --floating --line-number 0 --cwd '/a b' -- '/a b/c d/' 2>&1"
+  },
+  {
+   "fn": "parsePaneSpots",
+   "args": [
+    "[]"
+   ],
+   "want": []
+  },
+  {
+   "fn": "foldersAt",
+   "args": [
+    100,
+    1,
+    "[]"
+   ],
+   "want": []
+  },
+  {
+   "fn": "fileKind",
+   "args": [
+    "a..b"
+   ],
+   "want": [
+    "binary",
+    false
+   ]
+  },
+  {
+   "fn": "pathToken",
+   "args": [
+    "x:+5"
+   ],
+   "want": {
+    "column": null,
+    "line": 5,
+    "path": "x"
+   }
+  },
+  {
+   "fn": "escapeHTML",
+   "args": [
+    "中Z~<&>\""
+   ],
+   "want": "中Z~&lt;&amp;&gt;\""
+  },
+  {
+   "fn": "escapeAttribute",
+   "args": [
+    "]é\n?<&>\""
+   ],
+   "want": "]é\n?&lt;&amp;&gt;&quot;"
+  },
+  {
+   "fn": "statScript",
+   "args": [
+    "//a"
+   ],
+   "want": "p='//a'\nif [ -d \"$p\" ]; then echo d\nelif [ -f \"$p\" ]; then echo \"f $(stat -c '%s %Y' -- \"$p\" 2>/dev/null || stat -f '%z %m' -- \"$p\" 2>/dev/null)\"\nelse echo none; fi"
+  },
+  {
+   "fn": "readScript",
+   "args": [
+    "/a//b/./c",
+    4096
+   ],
+   "want": "head -c 4096 -- '/a//b/./c'"
+  },
+  {
+   "fn": "readWithinScript",
+   "args": [
+    "a",
+    "/r/",
+    100
+   ],
+   "want": "real() { realpath -- \"$1\" 2>/dev/null || readlink -f -- \"$1\" 2>/dev/null; }\nr=$(real '/r/') && p=$(real 'a') || exit 3\ncase \"$p\" in \"$r\"/*) ;; *) exit 4 ;; esac\ncase \"${p#\"$r\"/}\" in .*|*/.*) exit 4 ;; esac\n[ -f \"$p\" ] || exit 3\nhead -c 100 -- \"$p\""
+  },
+  {
+   "fn": "isWithin",
+   "args": [
+    "r/a",
+    "/r/."
+   ],
+   "want": false
+  },
+  {
+   "fn": "listScript",
+   "args": [
+    "/a b/c d/"
+   ],
+   "want": "cd -- '/a b/c d/' || exit 3\nfor f in * .[!.]* ..?*; do\n  [ -e \"$f\" ] || [ -L \"$f\" ] || continue\n  if [ -d \"$f\" ]; then printf 'd\\t%s\\n' \"$f\"; else printf 'f\\t%s\\n' \"$f\"; fi\ndone"
+  },
+  {
+   "fn": "existScript",
+   "args": [
+    [
+     ".."
+    ]
+   ],
+   "want": "if [ -d '..' ]; then echo '0 d'; elif [ -e '..' ]; then echo '0 f'; fi\ntrue\n"
+  },
+  {
+   "fn": "editScript",
+   "args": [
+    "/h/it's/zellij",
+    "~∕code∕tessera",
+    "/a b/c d/",
+    null
+   ],
+   "want": "'/h/it'\\''s/zellij' --session '~∕code∕tessera' action edit --floating --cwd '/a b' -- '/a b/c d/' 2>&1"
+  },
+  {
+   "fn": "parsePaneSpots",
+   "args": [
+    "[1]"
+   ],
+   "want": []
+  },
+  {
+   "fn": "foldersAt",
+   "args": [
+    99,
+    40,
+    "[1]"
+   ],
+   "want": []
+  },
+  {
+   "fn": "fileKind",
+   "args": [
+    "a.b/"
+   ],
+   "want": [
+    "binary",
+    false
+   ]
+  },
+  {
+   "fn": "pathToken",
+   "args": [
+    "a:#L5"
+   ],
+   "want": {
+    "column": null,
+    "line": 5,
+    "path": "a:"
+   }
+  },
+  {
+   "fn": "escapeHTML",
+   "args": [
+    "9∕%a<&>\""
+   ],
+   "want": "9∕%a&lt;&amp;&gt;\""
+  },
+  {
+   "fn": "escapeAttribute",
+   "args": [
+    "%"
+   ],
+   "want": "%"
+  },
+  {
+   "fn": "statScript",
+   "args": [
+    "/a/b"
+   ],
+   "want": "p='/a/b'\nif [ -d \"$p\" ]; then echo d\nelif [ -f \"$p\" ]; then echo \"f $(stat -c '%s %Y' -- \"$p\" 2>/dev/null || stat -f '%z %m' -- \"$p\" 2>/dev/null)\"\nelse echo none; fi"
+  },
+  {
+   "fn": "readScript",
+   "args": [
+    "/a/b/..",
+    1
+   ],
+   "want": "head -c 1 -- '/a/b/..'"
+  },
+  {
+   "fn": "readWithinScript",
+   "args": [
+    "/..",
+    "/r",
+    100
+   ],
+   "want": "real() { realpath -- \"$1\" 2>/dev/null || readlink -f -- \"$1\" 2>/dev/null; }\nr=$(real '/r') && p=$(real '/..') || exit 3\ncase \"$p\" in \"$r\"/*) ;; *) exit 4 ;; esac\ncase \"${p#\"$r\"/}\" in .*|*/.*) exit 4 ;; esac\n[ -f \"$p\" ] || exit 3\nhead -c 100 -- \"$p\""
+  },
+  {
+   "fn": "isWithin",
+   "args": [
+    "/r//a",
+    "/r/"
+   ],
+   "want": true
+  },
+  {
+   "fn": "listScript",
+   "args": [
+    "/a/./"
+   ],
+   "want": "cd -- '/a/./' || exit 3\nfor f in * .[!.]* ..?*; do\n  [ -e \"$f\" ] || [ -L \"$f\" ] || continue\n  if [ -d \"$f\" ]; then printf 'd\\t%s\\n' \"$f\"; else printf 'f\\t%s\\n' \"$f\"; fi\ndone"
+  },
+  {
+   "fn": "existScript",
+   "args": [
+    [
+     ""
+    ]
+   ],
+   "want": "if [ -d '' ]; then echo '0 d'; elif [ -e '' ]; then echo '0 f'; fi\ntrue\n"
+  },
+  {
+   "fn": "editScript",
+   "args": [
+    "/opt/homebrew/bin/zellij",
+    "~∕Café",
+    "../a",
+    null
+   ],
+   "want": "'/opt/homebrew/bin/zellij' --session '~∕Café' action edit --floating --cwd '..' -- '../a' 2>&1"
+  },
+  {
+   "fn": "parsePaneSpots",
+   "args": [
+    "[1]"
+   ],
+   "want": []
+  },
+  {
+   "fn": "foldersAt",
+   "args": [
+    0,
+    1,
+    "[1]"
+   ],
+   "want": []
   }
  ]
 }

@@ -58,6 +58,9 @@ func sessionRows(_ a: Any) -> [CLI.SessionRow] {
     (a as! [[Any]]).map { r in CLI.SessionRow(id: str(r[0]), host: str(r[1]), folder: r[2] is NSNull ? nil : str(r[2]), status: str(r[3]),
         agents: (r[4] as! [[Any]]).map { CLI.SessionRow.Agent(pane: int($0[0]), agent: str($0[1]), state: str($0[2])) }) }
 }
+func spotJSON(_ s: PaneSpot) -> [String: Any] {
+    ["x": s.x, "y": s.y, "width": s.width, "height": s.height, "cwd": orNull(s.cwd), "focused": s.focused, "floating": s.floating]
+}
 func outcomeJSON(_ o: AgentWait.Outcome?) -> Any {
     switch o {
     case nil: return NSNull()
@@ -234,6 +237,33 @@ func answer(_ fn: String, _ a: [Any]) -> Any {
         return "temporary"
     case "escapedPath": return ShellText.escaped(str(a[0]))
     case "typedPaths": return ShellText.typed(strs(a[0]))
+    case "fileKind":
+        let k = FileKind.of(path: str(a[0]))
+        let name: String
+        switch k {
+        case .markdown: name = "markdown"
+        case .html: name = "html"
+        case .image: name = "image"
+        case .pdf: name = "pdf"
+        case .directory: name = "directory"
+        case .binary: name = "binary"
+        case .code(let l): name = "code:" + l
+        }
+        return [name, k.isText] as [Any]
+    case "pathToken":
+        let t = PathToken(str(a[0]))
+        return ["path": t.path, "line": orNull(t.line), "column": orNull(t.column)] as [String: Any]
+    case "escapeHTML": return MarkdownHTML.escape(str(a[0]))
+    case "escapeAttribute": return MarkdownHTML.attr(str(a[0]))
+    case "statScript": return FileScripts.stat(str(a[0]))
+    case "readScript": return FileScripts.read(str(a[0]), limit: int(a[1]))
+    case "readWithinScript": return FileScripts.readWithin(str(a[0]), root: str(a[1]), limit: int(a[2]))
+    case "isWithin": return FileScripts.isWithin(str(a[0]), root: str(a[1]))
+    case "listScript": return FileScripts.list(str(a[0]))
+    case "existScript": return FileScripts.exist(strs(a[0]))
+    case "editScript": return FileScripts.edit(zellij: str(a[0]), session: str(a[1]), path: str(a[2]), line: a[3] is NSNull ? nil : int(a[3]))
+    case "parsePaneSpots": return PaneSpot.parse(str(a[0])).map(spotJSON)
+    case "foldersAt": return PaneSpot.folders(at: int(a[0]), row: int(a[1]), in: PaneSpot.parse(str(a[2])))
     default: return ["error": "unknown fn \(fn)"]
     }
 }

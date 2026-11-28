@@ -11,7 +11,7 @@ import { waitForClient } from './host-scripts';
 import { fuzzyTerms } from './navigation';
 import { abbreviate, displayPathForName, expand, normalize } from './session-name';
 import { shq } from './shell';
-import { count, graphemes, hasPrefix, indexOfCharacter, lowercased, same, splitWhere, trimWhitespace, trimWhitespaceAndNewlines } from './text';
+import { count, graphemes, hasPrefix, indexOfCharacter, lastIndexOfCharacter, lowercased, same, splitWhere, trimWhitespace, trimWhitespaceAndNewlines } from './text';
 import { utf8Decode, utf8Encode } from './utf8';
 
 export type Result<T> = { ok: true; value: T } | { ok: false; message: string };
@@ -422,16 +422,6 @@ export function standardize(path: string): string {
     parts.push(part);
   }
   return `/${parts.join('/')}`;
-}
-
-/** Swift's lastIndex(of: "#"): by Character, as a UTF-16 offset. */
-function lastIndexOfCharacter(s: string, c: string): number {
-  let at = 0, found = -1;
-  for (const g of graphemes(s)) {
-    if (g === c) found = at;
-    at += g.length;
-  }
-  return found;
 }
 
 /**

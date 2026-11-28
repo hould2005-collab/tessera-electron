@@ -3,6 +3,7 @@ import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, 
 import { tmpdir } from 'node:os';
 import { basename, join } from 'node:path';
 import { afterAll, describe, expect, test } from 'vitest';
+import { standardizingPath } from '../../src/core/ns-path';
 import * as T from '../../src/core/transfer';
 import { utf8Decode, utf8Encode } from '../../src/core/utf8';
 import { shSyntaxError } from './sh-syntax';
@@ -135,7 +136,7 @@ describe('names and typed paths', () => {
     ['.', '.'], ['./.', '.'], ['./', '.'], ['./a', 'a'], ['a/.', 'a'], ['a/./b', 'a/b'], ['.//a', 'a'], ['..', '..'],
     ['../a', '../a'], ['a/..', 'a/..'], ['/.', '/.'], ['/./', '/.'], ['x//', 'x'], ['/a/.', '/a'], ['./..', '..'],
     ['/..', '/'], ['/../a', '/a'], ['//', '/'], ['/a/b/../..', '/'], ['/nonexist/x/..', '/nonexist'],
-  ])('standardizing %j as NSString does: %j', (path, want) => { expect(T.standardizingPath(path)).toBe(want); });
+  ])('standardizing %j as NSString does: %j', (path, want) => { expect(standardizingPath(path)).toBe(want); });
 });
 
 describe('the focused pane', () => {

@@ -1,0 +1,67 @@
+import { describe, expect, test } from 'vitest';
+import * as V from '../../src/core/viewer';
+
+describe('paths written in terminals', () => {
+  test('with line and column', () => { expect(V.pathToken('src/app.ts:42:7')).toEqual({ path: 'src/app.ts', line: 42, column: 7 }); });
+  test('without a line', () => { expect(V.pathToken('README.md').line).toBeNull(); });
+  test('with #L', () => { expect(V.pathToken('a/b.swift#L12')).toEqual({ path: 'a/b.swift', line: 12, column: null }); });
+  test('absolute, with a line', () => { expect(V.pathToken('/etc/hosts:3').path).toBe('/etc/hosts'); });
+});
+
+describe('file kinds', () => {
+  test.each<[string, V.FileKind]>([
+    ['~/x/notes.md', { kind: 'markdown' }],
+    ['a.PNG', { kind: 'image' }],
+    ['/srv/Makefile', { kind: 'code', lang: 'shell' }],
+    ['a.tsx', { kind: 'code', lang: 'ts' }],
+    ['blob.bin', { kind: 'binary' }],
+    ['LICENSE', { kind: 'code', lang: 'text' }],
+    ['x.constructor', { kind: 'binary' }],
+  ])('%s', (path, want) => { expect(V.fileKind(path)).toEqual(want); });
+});
+
+describe('Markdown', () => {
+  const md = V.markdownBody([
+    '# T', '', '*e* **s** `c` [l](b.md) <kbd>x</kbd> ~~d~~ ![p](p.png)', '',
+    '| a | b |', '|---|--:|', '| 1 | 2 |', '',
+    '```swift', 'let x = 1 < 2', '```', '',
+    '- [ ] todo', '- [x] done', '- plain',
+  ].join('\n'));
+  test.each([
+    '<h1>T</h1>', '<em>e</em>', '<strong>s</strong>', '<code>c</code>', '<a href="b.md">l</a>', '<kbd>x</kbd>',
+    '<th>a</th>', '<td style="text-align:right">2</td>', '<code class="language-swift">let x = 1 &lt; 2',
+    '<del>d</del>', '<img src="p.png" alt="p" loading="lazy">',
+    '<li class="task"><input type="checkbox" disabled> todo</li>', '<li class="task"><input type="checkbox" disabled checked> done</li>',
+    '<li>plain</li>',
+  ])('has %s', (part) => { expect(md).toContain(part); });
+  test('after raw HTML', () => { expect(V.markdownBody('<script>x</script>\n\nhi')).toContain('<p>hi</p>'); });
+  test('front matter as a quiet block', () => {
+    expect(V.markdownBody('---\ntitle: <x>\n---\n# H')).toBe('<pre class="front-matter">title: &lt;x&gt;</pre>\n<h1>H</h1>\n');
+  });
+  test('no javascript: links', () => { expect(V.markdownBody('[j](javascript:alert(1))')).not.toContain('<a'); });
+});
+
+describe('pane spots', () => {
+  const spots = V.parsePaneSpots(`[{"is_plugin":true,"pane_x":0,"pane_y":0,"pane_columns":200,"pane_rows":1},
+    {"is_plugin":false,"pane_x":0,"pane_y":1,"pane_columns":100,"pane_rows":40,"is_focused":false,"command_state":{"cwd":{"path":"/h/a"}}},
+    {"is_plugin":false,"pane_x":100,"pane_y":1,"pane_columns":100,"pane_rows":40,"is_focused":true,"command_state":{"cwd":{"path":"/h/b"}}}]`);
+  test('without plugins', () => { expect(spots.length).toBe(2); });
+  test('folders, the pane clicked in first', () => { expect(V.foldersAt(10, 5, spots)).toEqual(['/h/a', '/h/b']); });
+  test('folders, the right pane', () => { expect(V.foldersAt(150, 5, spots)).toEqual(['/h/b', '/h/a']); });
+  // A host without zellij's shell integration: only `pane_cwd`, command_state unknown.
+  const plain = V.parsePaneSpots(`[{"is_plugin":false,"pane_x":0,"pane_y":1,"pane_columns":100,"pane_rows":40,"is_focused":true,
+      "pane_cwd":"/h/w","command_state":{"phase":"Unknown","running":null,"last":null}},
+    {"is_plugin":false,"pane_x":100,"pane_y":1,"pane_columns":100,"pane_rows":40,"pane_cwd":"/h/x",
+      "command_state":{"cwd":{"path":"/far/away","is_local":false}}}]`);
+  test('folders from pane_cwd, not one another machine reported', () => { expect(V.foldersAt(10, 5, plain)).toEqual(['/h/w']); });
+});
+
+describe('what an HTML page may load', () => {
+  test.each([
+    ['/r/docs/a.css', true, 'a file inside the page folder'],
+    ['/r/../etc/passwd', false, 'climbing out of the page folder'],
+    ['/r/.env', false, 'a hidden file in the page folder'],
+    ['/r/a/.git/config', false, 'a hidden folder in the page folder'],
+    ['/rx/a', false, 'a folder with the same start'],
+  ])('%s: %s (%s)', (path, want) => { expect(V.isWithin(path, '/r')).toBe(want); });
+});

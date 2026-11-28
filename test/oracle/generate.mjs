@@ -314,6 +314,36 @@ for (let i = 0; i < 60; i++) {
     pick(['s', '~∕code∕x']), pick([null, null, [45, 5], [5, 5], [85, 5], [200, 5]]));
 }
 
+// Viewer: file kinds, paths in terminals, escaping, the file scripts, pane spots.
+const vpaths = ['~/x/notes.md', 'a.PNG', '/srv/Makefile', 'a.tsx', 'blob.bin', 'LICENSE', 'x.tar.gz', '.zshrc', '.ENV', 'a.', '.a.b',
+  'a.b c', 'README', 'Dockerfile', 'a.MD', 'x/y.pdf', 'p.jpeg/', '/', '', 'é.md', 'a.中', 'x.Html', 'notes.markdown', 'a.ipynb',
+  'q.toString', 'a..b', 'ΣΑ.MD', 'x.\t', 'a.b/', 'x.constructor', 'x.__proto__', 'İ.MD', 'GNUmakefile', 'x.HEIC'];
+const spotPart = () => JSON.stringify({
+  is_plugin: pick([false, false, true, 1, undefined]), is_suppressed: pick([undefined, false, true]),
+  pane_x: pick([0, 100, 50, '5', 1.5, undefined]), pane_y: pick([0, 1, undefined]), pane_columns: pick([100, 50, 0, undefined]),
+  pane_rows: pick([40, 0, undefined]), is_focused: pick([undefined, true, false, 1]), is_floating: pick([undefined, true, false]),
+  pane_cwd: pick([undefined, '/h/w', '/h/x', 'é', 'é']),
+  command_state: pick([undefined, null, { cwd: { path: pick(['/h/a', '/h/b', '/far']), is_local: pick([undefined, true, false]) } }]),
+});
+for (let i = 0; i < 60; i++) {
+  add('fileKind', pick([...vpaths, word(6) + pick(['.md', '.py', '', '.x'])]));
+  add('pathToken', pick(['src/app.ts:42:7', 'README.md', 'a/b.swift#L12', '/etc/hosts:3', ':3', 'a:b:c', 'a:1:2:3', 'x:+5', 'x:-1', 'a#L',
+    'a#Lx', 'a#L3:4', 'a:#L5', 'a::1', 'é:1', 'x:99999999999999999999', 'a#L1#L2', word(6) + pick([':1', '#L2', ''])]));
+  add('escapeHTML', word(8) + pick(['<&>"', '']));
+  add('escapeAttribute', word(8) + pick(['<&>"', '']));
+  add('statScript', pick(tpaths));
+  add('readScript', pick(tpaths), pick([0, 1, 4096]));
+  add('readWithinScript', pick(tpaths), pick(['/r', '/r/']), 100);
+  add('isWithin', pick(['/r/docs/a.css', '/r/../h/x', '/r/.env', '/r/a/.git/config', '/rx/a', '/r', '/r/', '/r//a', '/r/./a', 'r/a', '/r/a/..',
+    '/r/a/../.b', '/r/中/a', '/r/a.b/c', '/r/é/x']), pick(['/r', '/r/', '/r/.', 'r', '/', '', '/r/é']));
+  add('listScript', pick(tpaths));
+  add('existScript', Array.from({ length: upTo(3) }, () => pick(tpaths)));
+  add('editScript', pick(zellijs), pick(sessionNames), pick(tpaths), pick([null, 0, 42]));
+  const spots = pick([`[${Array.from({ length: upTo(4) }, spotPart).join(',')}]`, 'nope', '{}', '[1]']);
+  add('parsePaneSpots', spots);
+  add('foldersAt', pick([0, 10, 99, 100, 150, 250]), pick([0, 1, 5, 40]), spots);
+}
+
 const work = mkdtempSync(join(tmpdir(), 'zm-oracle-'));
 try {
   const core = join(swiftRepo, 'Sources', 'ZMCore');
