@@ -15,6 +15,12 @@ export const terminalChannels = {
 } as const;
 
 /**
+ * The page's key input has a half in each world (src/preload/key-input.ts, and the shim
+ * src/shims/key-input.ts): its element, and the event that carries what it sends.
+ */
+export const keyInputNames = { element: 'zm-input', event: 'zm-input' } as const;
+
+/**
  * What can change while the app runs, read on every load of the page, so a page that loads
  * again (a reconnect) starts with the current ones, as 0.2's reinstalled scripts do.
  */

@@ -6,15 +6,16 @@
 // so each is a self-contained function, with what it needs passed as arguments.
 
 import { contextBridge, ipcRenderer } from 'electron';
-import { terminalChannels as channel, terminalValues } from '../core/terminal-page';
+import { terminalChannels as channel, keyInputNames, terminalValues } from '../core/terminal-page';
 import { fontSizes, terminalLook } from '../core/terminal-look';
 import { bridge } from '../shims/bridge';
 import { diagnostics } from '../shims/diagnostics';
+import { keyInput } from '../shims/key-input';
 import { previewMode } from '../shims/preview-mode';
 import { resizeGate } from '../shims/resize-gate';
 import { sessionName } from '../shims/session-name';
-import { shiftedInput } from '../shims/shifted-input';
 import { terminalExtras } from '../shims/terminal-extras';
+import { installKeyInput } from './key-input';
 
 const values = terminalValues(ipcRenderer.sendSync(channel.values));
 
@@ -28,14 +29,15 @@ contextBridge.exposeInMainWorld('webkit', {
   },
 });
 
-// 0.2's order.
+// 0.2's order, with the key input where 0.2 had its fix for shifted input-method text.
 const run = <A extends unknown[]>(func: (...args: A) => void, ...args: A) => {
   contextBridge.executeInMainWorld({ func, args });
 };
 run(diagnostics);
 run(resizeGate);
-run(shiftedInput);
+run(keyInput, keyInputNames);
 run(previewMode, values.previewMode);
 run(sessionName);
 run(bridge, terminalLook, values.fontDelta, fontSizes.min, fontSizes.max);
 run(terminalExtras);
+installKeyInput();

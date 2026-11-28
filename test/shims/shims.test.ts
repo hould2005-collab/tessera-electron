@@ -9,7 +9,7 @@ import vm from 'node:vm';
 import ts from 'typescript';
 import { afterAll, beforeAll, describe, expect, test } from 'vitest';
 import { fontSizes, terminalLook } from '../../src/core/terminal-look';
-import { terminalChannels, terminalValues } from '../../src/core/terminal-page';
+import { keyInputNames, terminalChannels, terminalValues } from '../../src/core/terminal-page';
 
 type Shim = (...args: unknown[]) => void;
 interface Loaded {
@@ -43,9 +43,11 @@ function load(values: unknown): Loaded {
       invoke: (...a: unknown[]) => { loaded.invoked.push(a); return Promise.resolve('answer'); },
     },
   };
-  // A sandboxed preload can require only electron.
+  // A sandboxed preload can require only electron. The page is still loading: the key input
+  // waits for its body.
   const require = (m: string) => { if (m === 'electron') return electron; throw new Error(`the preload requires ${m}`); };
-  vm.runInNewContext(bundle, { require, console });
+  const document = { readyState: 'loading', addEventListener: () => undefined };
+  vm.runInNewContext(bundle, { require, console, document });
   return loaded;
 }
 
@@ -53,7 +55,8 @@ describe('the terminal preload', () => {
   test('runs the shims in 0.2\'s order, with the current values', () => {
     const { shims } = load({ fontDelta: -2, previewMode: 'option' });
     expect(shims.map((s) => s.func.name)).toEqual(
-      ['diagnostics', 'resizeGate', 'shiftedInput', 'previewMode', 'sessionName', 'bridge', 'terminalExtras']);
+      ['diagnostics', 'resizeGate', 'keyInput', 'previewMode', 'sessionName', 'bridge', 'terminalExtras']);
+    expect(shims[2]?.args).toEqual([keyInputNames]);
     expect(shims[3]?.args).toEqual(['option']);
     expect(shims[5]?.args).toEqual([terminalLook, -2, fontSizes.min, fontSizes.max]);
   });
@@ -163,40 +166,4 @@ const fail = (m) => { console.log("gate: " + m); process.exit(1); };
 })();
 `;
   expect(inNode({ 'gate.js': shim('resizeGate'), 'assets/app.js': app }, run)).toBe('ok');
-}, 30_000);
-
-// The orders of events WebKit gives (logged from Squirrel and the US layout). Only text committed
-// while Shift is down, ahead of its key, is sent here; xterm.js sends the rest.
-test('shifted input', () => {
-  const run = `globalThis.window = new EventTarget();
-let sent = [];
-window.term = { textarea: window, input: (d) => sent.push(d) };
-require("./shift.js");
-const fire = (type, props) => window.dispatchEvent(Object.assign(new Event(type), props || {}));
-const key = (type, k) => fire(type, { key: k });
-const text = (data, isComposing) => fire("input", { inputType: "insertText", data, isComposing: !!isComposing });
-const run = (name, steps, want) => {
-  sent = [];
-  steps();
-  const got = JSON.stringify(sent);
-  if (got !== JSON.stringify(want)) { console.log(name + ": sent " + got + ", want " + JSON.stringify(want)); process.exit(1); }
-};
-run("Squirrel Shift+9", () => {
-  key("keydown", "Shift"); text("（"); key("keydown", "("); key("keyup", "("); key("keyup", "Shift");
-}, ["（"]);
-run("Shift held, second press left to xterm.js", () => {
-  key("keydown", "Shift"); text("（"); key("keydown", "("); key("keyup", "(");
-  text("（"); key("keydown", "("); key("keyup", "("); key("keyup", "Shift");
-}, ["（"]);
-run("US layout", () => {
-  key("keydown", "Shift"); key("keydown", "("); text("("); key("keyup", "("); key("keyup", "Shift");
-}, []);
-run("no Shift", () => { text("，"); key("keydown", ","); key("keyup", ","); }, []);
-run("composition committed by Shift", () => {
-  key("keydown", "n"); fire("compositionstart"); text("n", true); key("keyup", "n");
-  key("keydown", "Shift"); fire("compositionend"); text("n"); key("keyup", "Shift");
-}, []);
-console.log("ok");
-`;
-  expect(inNode({ 'shift.js': shim('shiftedInput') }, run)).toBe('ok');
 }, 30_000);

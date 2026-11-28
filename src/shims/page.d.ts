@@ -30,11 +30,19 @@ export interface XtermTerminal {
       cursorX: number;
       cursorY: number;
       viewportY: number;
-      getLine(y: number): { getCell(x: number): XtermCell | undefined } | undefined;
+      baseY: number;
+      getLine(y: number): { getCell(x: number): XtermCell | undefined; translateToString(trim?: boolean): string } | undefined;
     };
   };
-  options: { fontSize?: number; fontFamily?: string; linkHandler?: XtermLinkHandler | null };
+  options: {
+    fontSize?: number;
+    fontFamily?: string;
+    linkHandler?: XtermLinkHandler | null;
+    theme?: { background?: string; foreground?: string };
+  };
   input(data: string, wasUserInput?: boolean): void;
+  /** Pastes text: bracketed when the program asked for it. */
+  paste(data: string): void;
   hasSelection(): boolean;
   getSelection(): string;
   registerLinkProvider(provider: { provideLinks(y: number, callback: (links: XtermLink[] | undefined) => void): void }): unknown;

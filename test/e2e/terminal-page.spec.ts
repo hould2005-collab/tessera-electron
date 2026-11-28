@@ -30,8 +30,7 @@ const term = <T>(fn: (t: Term) => T): Promise<T> =>
 const screen = () => term((t) => {
   const rows: string[] = [];
   for (let y = 0; y < t.rows; y++) {
-    const line = t.buffer.active.getLine(t.buffer.active.viewportY + y) as unknown as { translateToString(trim: boolean): string } | undefined;
-    rows.push(line?.translateToString(true) ?? '');
+    rows.push(t.buffer.active.getLine(t.buffer.active.viewportY + y)?.translateToString(true) ?? '');
   }
   return rows;
 });

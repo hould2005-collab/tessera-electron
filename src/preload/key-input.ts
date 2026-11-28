@@ -1,0 +1,107 @@
+// The terminal's key input, in the preload's world. The page's half is src/shims/key-input.ts.
+//
+// A browser terminal usually reads keys from a hidden textarea and works out what was typed
+// from the order of key, composition and input events, which differs between browsers and
+// input methods. 0.2 lost text that way (Squirrel's "（" on Shift+9, a comma after Chinese).
+// Here the two never mix: text comes only from EditContext, which hands over what was typed
+// and what an input method commits as text, whatever the keys did; every other key comes from
+// its keydown and goes through `keyBytes`. A key an input method has (keyCode 229, or one
+// pressed while composing) is left to it.
+
+import { keyBytes } from '../core/keys';
+import { keyInputNames as names } from '../core/terminal-page';
+
+type Sent = { data: string } | { paste: string };
+
+function send(m: Sent): void {
+  // Only a string crosses to the page's world as an event's detail.
+  document.dispatchEvent(new CustomEvent(names.event, { detail: JSON.stringify(m) }));
+}
+
+function start(): void {
+  const el = document.createElement('div');
+  el.id = names.element;
+  // The page's half moves it onto the cursor and gives it the terminal's font and colours.
+  Object.assign(el.style, {
+    position: 'fixed', left: '0', top: '0', zIndex: '10', minWidth: '1px',
+    pointerEvents: 'none', whiteSpace: 'pre', textDecoration: 'underline', outline: 'none',
+  });
+  const ec = new EditContext();
+  el.editContext = ec;
+  let composing = false;
+
+  // The buffer holds only what is being composed: anything else has gone already.
+  const clear = () => { ec.updateText(0, ec.text.length, ''); ec.updateSelection(0, 0); };
+  const caret = () => {
+    const r = el.getBoundingClientRect();
+    return new DOMRect(r.right, r.top, 0, r.height);
+  };
+  /** Where the input method's candidates go: the text being composed, on the cursor. */
+  const bounds = () => {
+    ec.updateControlBounds(el.getBoundingClientRect());
+    ec.updateSelectionBounds(caret());
+  };
+  const charRects = (start: number, end: number) => {
+    const node = el.firstChild;
+    const rects: DOMRect[] = [];
+    for (let i = start; i < end; i++) {
+      if (node instanceof Text && i < node.length) {
+        const range = document.createRange();
+        range.setStart(node, i);
+        range.setEnd(node, i + 1);
+        rects.push(range.getBoundingClientRect());
+      } else rects.push(caret());
+    }
+    return rects;
+  };
+
+  ec.addEventListener('textupdate', (e) => {
+    if (composing) {
+      el.textContent = ec.text;
+      bounds();
+      return;
+    }
+    clear();
+    if (e.text) send({ data: e.text });
+  });
+  ec.addEventListener('compositionstart', () => {
+    composing = true;
+    bounds();
+  });
+  ec.addEventListener('compositionend', () => {
+    composing = false;
+    const text = ec.text;
+    el.textContent = '';
+    clear();
+    if (text) send({ data: text });
+  });
+  ec.addEventListener('characterboundsupdate', (e) => {
+    ec.updateCharacterBounds(e.rangeStart, charRects(e.rangeStart, e.rangeEnd));
+  });
+
+  el.addEventListener('keydown', (ev) => {
+    // eslint-disable-next-line @typescript-eslint/no-deprecated -- 229 is how Chromium marks a key an input method has
+    if (ev.isComposing || composing || ev.keyCode === 229) return;
+    const bytes = keyBytes({ key: ev.key, code: ev.code, shift: ev.shiftKey, ctrl: ev.ctrlKey, alt: ev.altKey, meta: ev.metaKey });
+    if (bytes === null) return;
+    ev.preventDefault();
+    ev.stopPropagation();
+    send({ data: bytes });
+  });
+  el.addEventListener('paste', (ev) => {
+    const text = ev.clipboardData?.getData('text/plain') ?? '';
+    ev.preventDefault();
+    if (text) send({ paste: text });
+  });
+
+  document.body.appendChild(el);
+  // It takes the keys unless something else of the page's has them (a dialog of zellij's).
+  const active = document.activeElement;
+  if (!active || active === document.body || active.classList.contains('xterm-helper-textarea')) el.focus();
+}
+
+/** Takes the page's keys once it has a body. */
+export function installKeyInput(): void {
+  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', start, { once: true });
+  else start();
+}

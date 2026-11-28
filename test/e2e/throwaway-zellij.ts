@@ -59,8 +59,9 @@ async function freePort(): Promise<number> {
   return port;
 }
 
-/** Starts the web server and `sessions`, each with a shell ready for keys. */
-export async function throwawayZellij(sessions: string[]): Promise<Throwaway> {
+/** Starts the web server and `sessions`, each with a shell ready for keys. `config` goes in
+ * the config ahead of the throwaway's own lines (the app's config.kdl, say). */
+export async function throwawayZellij(sessions: string[], { config: extra = '' } = {}): Promise<Throwaway> {
   const root = mkdtempSync('/tmp/zmE.');
   const config = join(root, 'c.kdl');
   const port = await freePort();
@@ -71,7 +72,7 @@ export async function throwawayZellij(sessions: string[]): Promise<Throwaway> {
     return { out: `${r.stdout}${r.stderr}`, ok: r.status === 0 };
   };
   // A session takes web_sharing from the config it starts with; without it, it refuses the client.
-  writeFileSync(config, `web_server_port ${String(port)}\nweb_sharing "on"\nshow_startup_tips false\nshow_release_notes false\n`);
+  writeFileSync(config, `${extra}\nweb_server_port ${String(port)}\nweb_sharing "on"\nshow_startup_tips false\nshow_release_notes false\n`);
   let tokenName = '';
   const stop = () => {
     if (tokenName) zellij('web', '--revoke-token', tokenName);

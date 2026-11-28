@@ -2,10 +2,8 @@ import type { PageMessage, PathHit, PreviewData, XtermLink, XtermTerminal } from
 
 /**
  * Makes the terminal behave like a Mac terminal app:
- *  - ⌘ shortcuts go to the app's menus (the client would send them all to zellij as "super"
- *    keys), except ⌘V (paste) and ⌘C with text selected in the page; ⌘← / ⌘→ / ⌘⌫ move to the
- *    start / end of the line and delete to its start;
- *  - Shift+Enter reaches the pane as a modified Enter;
+ *  - ⌘C with text selected in the page copies it (keys are the key input's,
+ *    src/preload/key-input.ts);
  *  - copies (zellij's mouse selection, and programs like neovim using OSC 52) reach the Mac
  *    clipboard through the app. Programs can't read the clipboard;
  *  - links open through the app (web links in the browser, file links in the viewer);
@@ -142,15 +140,6 @@ export function terminalExtras(): void {
     }
     dropHover();
     quiet();
-    const t = window.term;
-    // The client leaves Shift+Enter to xterm.js, which sends a plain Enter.
-    if (ev.key === 'Enter' && ev.shiftKey && !ev.ctrlKey && !ev.altKey && !ev.metaKey &&
-        // eslint-disable-next-line @typescript-eslint/no-deprecated -- 229 is how WebKit and Chromium mark a key an input method has
-        !ev.isComposing && ev.keyCode !== 229 && ev.target === t?.textarea) {
-      ev.preventDefault();
-      ev.stopImmediatePropagation();
-      t.input('\x1b[13;2u', true);
-    }
   }, true);
   window.addEventListener('keyup', (ev) => {
     if (ev.key === 'Alt' && previewMode() === 'option') dropHover();
@@ -159,28 +148,14 @@ export function terminalExtras(): void {
   window.addEventListener('blur', () => { dropHover(); });
   document.addEventListener('mouseleave', () => { pointer = null; dropHover(); });
 
-  // ⌘ keys.
-  const lineEdits: Record<string, string | undefined> = { ArrowLeft: '\x01', ArrowRight: '\x05', Backspace: '\x15' };
+  // ⌘C with a selection copies it. Other ⌘ keys go on to the key input, which leaves those
+  // that aren't line edits to the app's menus.
   window.addEventListener('keydown', (ev) => {
-    // ⌥⌘V (Paste into Current Folder) and ⇧⌥⌘V (Paste as Paths) are the app's menus'.
-    if (ev.metaKey && ev.altKey && !ev.ctrlKey && ev.code === 'KeyV') { ev.stopImmediatePropagation(); return; }
-    if (!ev.metaKey || ev.ctrlKey || ev.altKey) return;
+    if (!ev.metaKey || ev.ctrlKey || ev.altKey || (ev.key !== 'c' && ev.key !== 'C')) return;
     const t = window.term;
-    const edit = lineEdits[ev.key];
-    if (edit && t) {
-      t.input(edit, true);
-      ev.preventDefault();
-      ev.stopImmediatePropagation();
-      return;
-    }
-    if (ev.key === 'v' || ev.key === 'V') return;
-    if ((ev.key === 'c' || ev.key === 'C') && t?.hasSelection()) {
-      tell({ copy: t.getSelection() });
-      ev.preventDefault();
-      ev.stopImmediatePropagation();
-      return;
-    }
-    // Not prevented, so it goes on to the app's menus.
+    if (!t?.hasSelection()) return;
+    tell({ copy: t.getSelection() });
+    ev.preventDefault();
     ev.stopImmediatePropagation();
   }, true);
 

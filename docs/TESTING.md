@@ -27,7 +27,8 @@ ported, their checks move here.
     - it requires only electron, and runs the shims in 0.2's order with the current values;
     - each shim compiles on its own, and TypeScript's checker finds no name in it from outside
       itself (a bundler helper or a module-level name would break it in the page);
-    - 0.2's behaviour checks for the resize gate and shifted input, run in node.
+    - 0.2's behaviour checks for the resize gate, run in node.
+  - **Keys** (`test/core/keys.test.ts`): the bytes each key press sends.
 
 `npm run e2e` builds the app, then runs Playwright on `test/e2e`:
 - **The terminal page** (`terminal-page.spec.ts`). The built terminal preload in zellij's real
@@ -41,6 +42,36 @@ ported, their checks move here.
   - Shift+Enter reaches a program that asks for the kitty keyboard protocol as `ESC[13;2u`;
   - the shims log no errors. zellij's client logs one of its own as it starts, with no preload
     too ("Still in CONNECTING state"); that one is left out.
+- **The key input** (`key-input.spec.ts`), in the same page, against a throwaway zellij with
+  the app's config. A program in a pane (`terminal-page/reader.py`) asks for a mode and writes
+  down every byte it reads. It checks:
+  - each key in a table reaches a program as it asked: one that asked for nothing, one that
+    asked for the kitty keyboard protocol, one in application cursor mode (below);
+  - typed text and an input method's text (Chromium's own, through CDP) arrive once, and what
+    is being composed not at all; Esc while composing is the input method's;
+  - text committed ahead of its key, while another key is down (what Squirrel does, and what
+    0.2 lost), arrives once;
+  - a paste is bracketed when the program asked;
+  - focus stays with the key input, and xterm.js's cursor follows it.
+
+What zellij 0.46.1's web server writes a program for what the key input sends (checked with
+the reader; a kitty program gets the CSI u forms as sent):
+
+| Sent | Legacy program | Application cursor mode |
+|---|---|---|
+| `CSI 27 u` (Esc) | `ESC` | |
+| `CSI 99;5 u` (Ctrl+C) | `^C` | |
+| `CSI 91;5 u` (Ctrl+[) | `ESC` | |
+| `CSI 97;6 u` (Ctrl+Shift+A) | `^A` | |
+| `CSI 13;2 u` (Shift+Enter) | `CR` | |
+| `CSI 9;2 u` (Shift+Tab) | `CSI Z` | |
+| `CSI 127;3 u` (⌥⌫) | `ESC DEL` | |
+| `CSI A`, `CSI H` | as sent | `SS3 A`, `SS3 H` |
+| `ESC b` (⌥←), `ESC >` (⌥⇧.) | as sent; a kitty program gets `CSI 98;3 u`, `CSI 62;3 u` | |
+
+Two that don't work, and so aren't sent: a lone `ESC` (dropped, and the key after it read
+wrong), and `CSI 46;4 u` for ⌥⇧. (a legacy program gets `ESC .`). With zellij's default
+config, not the app's, zellij keeps ⌥ and the arrows for moving between panes.
 
 Also checked once, by hand: node-pty spawns a pty of a given size under both the system Node (26)
 and Electron's (24). Its npm tarball drops `spawn-helper`'s exec bit, which
@@ -147,10 +178,13 @@ Results:
 
 ## Not yet checked by hand
 
-Everything in the app; it has no features yet. Also:
-- the shifted-input shim with Squirrel: it works around the order WebKit sends an input
-  method's text and its key in. Whether Chromium sends them in that order too (and so whether
-  the shim is needed) is checked on the first build (M3).
+Everything in the app; it has no features yet. Also, from the key input, with real keys:
+- Squirrel's text, punctuation and candidates, in Chromium. The e2e stands in for it with
+  Chromium's own input method events and Squirrel's order as 0.2 saw it;
+- where the candidate window comes up (on the cursor);
+- ⌥ with a dead key (⌥E, ⌥U): whether Chromium gives its keydown to the key input or to the
+  input method (keyCode 229, and then it starts é);
+- vim, less and Claude Code with real keys.
 
 From Spike B, with real keys:
 - ⌘ shortcuts reach the menu from a terminal view;
