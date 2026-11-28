@@ -8,7 +8,7 @@ How Tessera 1.0 is built. 0.2's behaviour, which 1.0 matches, is in
 | Milestone | What | State |
 |---|---|---|
 | M0 | Scaffold, `npm run check`, two spikes (zellij isolation; zellij's page in Electron) | done: results in [TESTING.md](TESTING.md) |
-| M1 | `src/core`: ZMCore and the app layer's decisions, with every zm-check case | in progress: done up to the viewer pages; WebShims to go |
+| M1 | `src/core`: ZMCore and the app layer's decisions, with every zm-check case | ZMCore done, the shims included. The app layer's decisions come over with the code that uses them, in M2 and M3 |
 | M2 | `src/host` and `src/app`: connections, polling, transfers, the store | not started |
 | M3 | The Electron app at parity | not started |
 | M4 | Switch: the standard profile, install and rollback, checks by hand | not started |
@@ -85,12 +85,21 @@ zellij shares some things between socket folders (Spike A):
 own before `ensureWebServer` runs. That script stops a web server that isn't the app's with
 `web --stop`, which stops every web server in the socket folder, the user's 0.2 one included.
 
+**The socket folder is short.** `web --stop` silently does nothing once
+`<folder>/contract_version_1/web_server_bus` is longer than 98 bytes (TESTING.md), so a profile's
+folder is at most 64 bytes, on this Mac and on hosts. After a stop, the app checks that the port
+is free before starting a server.
+
 ## zellij's page inside Electron *(Spike B checked it; built in M3)*
 
 - **Views and partitions.** Each open session is a `WebContentsView` with `backgroundThrottling: false`, in an in-memory partition for its host.
   - Hosts can't share a partition: every host's web server is on 127.0.0.1 at its own port, and cookies ignore ports.
   - The login cookie is set with `cookies.set`: HttpOnly, SameSite=Strict, Path=/.
-- **Shims.** The terminal preload runs each shim in the page's own world with `contextBridge.executeInMainWorld`, before zellij's `app.js`. zellij's CSP (`default-src 'self'`) would block a `<script>` tag.
+- **Shims.** The terminal preload (`src/preload/terminal.ts`) runs each shim in the page's own world with `contextBridge.executeInMainWorld`, before zellij's `app.js`. zellij's CSP (`default-src 'self'`) would block a `<script>` tag.
+  - In 0.2's order, one file each in `src/shims`: `diagnostics` (errors, sockets and the cell size to the web log), `resizeGate` (one resize per change of size), `shiftedInput`, `previewMode`, `sessionName` (names that aren't plain URL text), `bridge` (the look, font size steps, session switches and refusals), `terminalExtras` (⌘ keys, Shift+Enter, the clipboard, links and paths, hover previews).
+  - The page's types are in `src/shims/page.d.ts`; shims may import types from it and nothing else.
+  - The preload reads `TerminalValues` (font steps, hover preview mode) from main with `sendSync` on every load, so a page that loads again starts with the current ones. The channels are `terminalChannels` in `src/core/terminal-page.ts`.
+  - Live changes (a font step, a new preview mode) reach open pages from main with `executeJavaScript`, calling what the shims leave on `window` (`__zmSetFontDelta`, `modeScript`).
   - A shim is a self-contained function; values come in as arguments.
   - `window.webkit.messageHandlers.*` is exposed with `exposeInMainWorld`, so the shims keep 0.2's calls.
 - **The terminal's font.** The look (`src/core/terminal-look.ts`) names the installed JetBrainsMono Nerd Font Mono, which Chromium finds, icons included. 0.2's `zmfont` handler, which sent the font files to the page, isn't needed.

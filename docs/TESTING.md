@@ -22,6 +22,25 @@ ported, their checks move here.
     needs swiftc and the Swift repository.
   - **Host scripts.** `sh -n` and `dash -n` run on every host script (`test/core/sh-syntax.ts`).
     The written `config.kdl` passes `zellij setup --check`.
+  - **The shims, as they ship** (`test/shims`). The terminal preload is built into a temp folder
+    and run with a stand-in for electron:
+    - it requires only electron, and runs the shims in 0.2's order with the current values;
+    - each shim compiles on its own, and TypeScript's checker finds no name in it from outside
+      itself (a bundler helper or a module-level name would break it in the page);
+    - 0.2's behaviour checks for the resize gate and shifted input, run in node.
+
+`npm run e2e` builds the app, then runs Playwright on `test/e2e`:
+- **The terminal page** (`terminal-page.spec.ts`). The built terminal preload in zellij's real
+  page, against a throwaway zellij (`throwaway-zellij.ts`: its own socket folder, web server and
+  free port). It checks:
+  - the bridge gives the terminal the look's font, colours and size, and View ▸ Bigger /
+    Smaller's steps;
+  - diagnostics report the sockets and the cell size;
+  - a path on screen is listed for Open File, and a Shift-click opens it through main;
+  - copies and `window.open` go to main; the page can't read the clipboard;
+  - Shift+Enter reaches a program that asks for the kitty keyboard protocol as `ESC[13;2u`;
+  - the shims log no errors. zellij's client logs one of its own as it starts, with no preload
+    too ("Still in CONNECTING state"); that one is left out.
 
 Also checked once, by hand: node-pty spawns a pty of a given size under both the system Node (26)
 and Electron's (24). Its npm tarball drops `spawn-helper`'s exec bit, which
@@ -54,6 +73,15 @@ ports 8191 and 8192. Results:
   zellij. zellij 0.46.1 picks token names itself. So the dev profile revokes only the tokens it
   made, by name.
 - **Passed: the user's session list** is the same at the end as at the start.
+- **Changed, found later: `web --stop` needs a short socket folder.** It prints "Stopped web
+  server." and does nothing when `$ZELLIJ_SOCKET_DIR/contract_version_1/web_server_bus` is
+  longer than 98 bytes: the server keeps running and keeps its port, so a new one can't start
+  ("Address already in use"). Measured on this Mac: 95–98 bytes stop it, 99 and 103–104 don't,
+  under `/var` and `/private/var` alike.
+  - Spike A's and Spike B's folders were short enough, so their stops worked.
+  - zellij's own folder (`$TMPDIR/zellij-501`) gives 93 bytes, so 0.2 is unaffected.
+  - The e2e tests' zellij (`test/e2e/throwaway-zellij.ts`) uses `/tmp/zmE.*`, and checks that
+    the port is free after the stop.
 
 ### Spike B: zellij's page in Electron
 
@@ -119,7 +147,12 @@ Results:
 
 ## Not yet checked by hand
 
-Everything in the app; it has no features yet. Also, from Spike B, with real keys:
+Everything in the app; it has no features yet. Also:
+- the shifted-input shim with Squirrel: it works around the order WebKit sends an input
+  method's text and its key in. Whether Chromium sends them in that order too (and so whether
+  the shim is needed) is checked on the first build (M3).
+
+From Spike B, with real keys:
 - ⌘ shortcuts reach the menu from a terminal view;
 - ⌃⇥, ⌘= and ⌘ held alone reach `before-input-event`;
 - focus goes back to the terminal when an overlay closes.
