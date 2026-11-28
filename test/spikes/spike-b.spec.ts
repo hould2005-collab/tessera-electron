@@ -66,10 +66,14 @@ test.beforeAll(async () => {
   writeFileSync(config, `web_server_port ${PORT}\nweb_sharing "on"\nshow_startup_tips false\nshow_release_notes false\n`);
   spawnSync('zellij', ['--config', config, 'web', '--daemonize'], { env, stdio: 'ignore', timeout: 20_000 });
   await until('web server', () => zellij('--config', config, 'web', '--status', '--timeout', '2').out.includes('online'));
-  for (const s of SESSIONS.slice(0, 2)) zellij('attach', '--create-background', s);
-  // spk2 prints every 5 s, so a connected view keeps getting messages.
-  zellij('--session', 'spk2', 'action', 'write-chars', 'while :; do date; sleep 5; done');
-  zellij('--session', 'spk2', 'action', 'write', '13');
+  // With the config, as the app starts them: web_sharing comes from the config a session starts
+  // with, and a session without it refuses the web client, which then reloads every few seconds.
+  for (const s of SESSIONS.slice(0, 2)) zellij('--config', config, 'attach', '--create-background', s);
+  // spk2 prints every 5 s, so a connected view keeps getting messages. By pane id: with no
+  // client attached yet, zellij drops keys sent to "the focused pane".
+  await new Promise((r) => setTimeout(r, 1000));   // the session's shell, ready for keys
+  zellij('--session', 'spk2', 'action', 'write-chars', '--pane-id', 'terminal_0', 'while :; do date; sleep 5; done');
+  zellij('--session', 'spk2', 'action', 'write', '--pane-id', 'terminal_0', '13');
   const made = zellij('web', '--create-token').out;
   const m = /^(token_\d+): (\S+)$/m.exec(made);
   if (!m?.[2] || !m[1]) throw new Error('no token');
@@ -125,6 +129,19 @@ test('the shims run before zellij\'s app.js and CSP does not stop them', async (
     return (window as unknown as { __inline?: number }).__inline ?? null;
   });
   expect(inline).toBeNull();
+});
+
+test('the sessions take the web client: connected, and no reloads', async () => {
+  await new Promise((r) => setTimeout(r, 6000));
+  const m = await mainState(app);
+  expect(m.requests.filter((q) => !q.own).map((q) => q.url)).toEqual([]);
+  for (const name of SESSIONS) {
+    const page = pages[name];
+    if (!page) throw new Error(`no ${name}`);
+    const st = await state(page);
+    expect(st.sockets.filter((k) => k.closedAt === null).map((k) => k.url.replace(/^.*\/ws\//, '')).sort(), name)
+      .toEqual(['control', `terminal/${name}`]);
+  }
 });
 
 test('a reply handler answers through main', async () => {
@@ -224,6 +241,37 @@ test('which key presses reach before-input-event and the menu', async () => {
   expect((await state(page)).keydowns).toContain('x');
 });
 
+// What a view created hidden sees, and whether output reaches it hidden and shown.
+test('a view created hidden: its size, and output while hidden and shown', async () => {
+  const sizes: Record<string, unknown> = {};
+  for (const name of SESSIONS) {
+    const page = pages[name];
+    if (!page) continue;
+    sizes[name] = await page.evaluate(() => {
+      const t = (window as unknown as { term?: { cols: number; rows: number } }).term;
+      return { w: innerWidth, h: innerHeight, cols: t?.cols, rows: t?.rows };
+    });
+  }
+  console.log('sizes:', JSON.stringify(sizes));
+  const dates = (zellij('--session', 'spk2', 'action', 'dump-screen', '--pane-id', 'terminal_0').out.match(/20\d\d/g) ?? []).length;
+  console.log('dates on spk2\'s screen (zellij):', dates);
+  const hidden = pages.spk2;
+  if (!hidden) throw new Error('no spk2');
+  const count = async () => (await state(hidden)).sockets.find((k) => k.url.endsWith('/terminal/spk2') && k.closedAt === null)?.messages ?? -1;
+  const views = (show: boolean) => app.evaluate((_e, v) => {
+    (globalThis as unknown as { spike: { views: Record<string, { setVisible: (b: boolean) => void }> } }).spike.views.spk2?.setVisible(v);
+  }, show);
+  const wait = () => new Promise((r) => setTimeout(r, 12_000));
+  const a = await count(); await wait(); const b = await count();
+  await views(true); await wait(); const c = await count();
+  const shownSize = await hidden.evaluate(() => {
+    const t = (window as unknown as { term?: { cols: number; rows: number } }).term;
+    return { w: innerWidth, h: innerHeight, cols: t?.cols, rows: t?.rows };
+  });
+  await views(false); await wait(); const d = await count();
+  console.log(`spk2 messages: hidden +${String(b - a)} in 12 s, shown +${String(c - b)}, hidden again +${String(d - c)}; size once shown ${JSON.stringify(shownSize)}`);
+});
+
 test('a hidden view is still connected after 10 minutes', async () => {
   test.skip(process.env.SPIKE_LONG !== '1', 'SPIKE_LONG=1 runs this one');
   test.setTimeout(13 * 60_000);
@@ -245,7 +293,8 @@ test('a hidden view is still connected after 10 minutes', async () => {
   const samples: string[] = [];
   const brief = (st: SpikeState | null, load: number): string => !st ? 'no state' : `${st.loadId === load ? 'same load' : 'RELOADED'}; ${
     st.sockets.map((k) => `${k.url.replace(/^.*\/ws\//, '')} ${k.closedAt ? `closed ${String(k.code)}` : 'open'} ${String(k.messages)} msgs, last ${String(Math.round((Date.now() - k.lastAt) / 1000))}s ago`).join(' | ')}`;
-  for (let t = 30; t <= 600; t += 30) {
+  const total = Number(process.env.SPIKE_WAIT_S ?? '600');
+  for (let t = 30; t <= total; t += 30) {
     await new Promise((r) => setTimeout(r, 30_000));
     samples.push(`${String(t)}s hidden: ${brief(await read(hidden), firstLoad.hidden)}`);
     if (t % 60 === 0) samples.push(`${String(t)}s shown:  ${brief(await read(shown), firstLoad.shown)}`);
@@ -262,4 +311,9 @@ test('a hidden view is still connected after 10 minutes', async () => {
   console.log('visibility of the hidden view:', await hidden.evaluate(() => document.visibilityState).catch(() => '?'));
   expect(loads).toEqual([]);
   expect(end.hidden?.loadId).toBe(firstLoad.hidden);
+  // Still getting spk2's output, not just holding an open socket.
+  const term = (st: SpikeState | null) => st?.sockets.find((k) => k.url.endsWith('/terminal/spk2') && k.closedAt === null);
+  expect(Date.now() - (term(end.hidden)?.lastAt ?? 0)).toBeLessThan(15_000);
+  // spk2 prints every 5 s: at least half of those arrived.
+  expect(term(end.hidden)?.messages ?? 0).toBeGreaterThan((term(first.hidden)?.messages ?? 0) + total / 10);
 });

@@ -7,8 +7,8 @@ How Tessera 1.0 is built. 0.2's behaviour, which 1.0 matches, is in
 
 | Milestone | What | State |
 |---|---|---|
-| M0 | Scaffold, `npm run check`, two spikes (zellij isolation; zellij's page in Electron) | in progress |
-| M1 | `src/core`: ZMCore and the app layer's decisions, with every zm-check case | not started |
+| M0 | Scaffold, `npm run check`, two spikes (zellij isolation; zellij's page in Electron) | done: results in [TESTING.md](TESTING.md) |
+| M1 | `src/core`: ZMCore and the app layer's decisions, with every zm-check case | in progress: done up to the viewer pages; WebShims to go |
 | M2 | `src/host` and `src/app`: connections, polling, transfers, the store | not started |
 | M3 | The Electron app at parity | not started |
 | M4 | Switch: the standard profile, install and rollback, checks by hand | not started |
@@ -33,6 +33,28 @@ AGENTS.md has the table. The rule behind it:
 - **The boundaries are enforced twice.** Each folder's tsconfig leaves out the types the folder
   mustn't use. `eslint.config.js` bans imports across folders.
 
+## The port against 0.2
+
+`src/core` must answer as 0.2's ZMCore does, so the port is checked against 0.2 itself.
+`test/oracle` compiles 0.2's ZMCore with a small Swift driver. It records 0.2's answers to
+generated inputs, and the port must give the same ones (TESTING.md). Matching 0.2 means copying
+how Swift and Foundation behave where JavaScript differs:
+- text is split into Characters (`Intl.Segmenter`), and strings compare by canonical
+  equivalence;
+- `NSRegularExpression`'s `$` matches only at the end;
+- JSON is read as `JSONSerialization`'s casts read it, and written in `JSONEncoder`'s pretty
+  format;
+- tables pad by UTF-16 unit, as `NSString` does;
+- bytes decode to text with one U+FFFD for each bad UTF-8 piece.
+
+Where 1.0 fixes a 0.2 bug on purpose, the oracle leaves those cases out (`fixedIn10`) and
+CHANGELOG.md says so.
+
+**Host texts.** `config.kdl` and the fixed sh scripts are files in `assets/host`, copied from
+0.2 unchanged. `src/core` imports them with `?raw`. The scripts with values in them are
+template literals in `src/core/host-scripts.ts` and `host-setup.ts`, with every value quoted
+by `shq`. Under the standard profile, all of them come out byte for byte as 0.2's do.
+
 ## Profiles
 
 A profile fixes everything that touches the outside world: the bundle id, the folders (userData, Chromium's own data, Logs, Caches, the config folder on the Mac and on hosts), the zellij socket folder, the web port, the `tessera` socket and the single-instance lock.
@@ -50,7 +72,20 @@ Every command the app runs on this Mac gets `localEnvironment` (`src/core/enviro
 
 So a dev app started from inside a zellij pane can't act on that session.
 
-## zellij's page inside Electron *(planned; M0 Spike B checks it)*
+They are defined in `src/core/profile.ts`. What the host scripts need from a profile is its
+`HostSide`: the host folder, the web port, and the "Written by" stamp.
+
+zellij shares some things between socket folders (Spike A):
+- **Ended sessions.** zellij keeps them in its cache folder, which every socket folder sees. So
+  the dev profile lists, restarts and deletes only the ended sessions it started.
+- **Login tokens.** These are shared too, and zellij picks their names. So each profile revokes
+  only the tokens it made, by name.
+
+**On a host (M2).** The dev profile must set the host's `ZELLIJ_SOCKET_DIR` to a folder of its
+own before `ensureWebServer` runs. That script stops a web server that isn't the app's with
+`web --stop`, which stops every web server in the socket folder, the user's 0.2 one included.
+
+## zellij's page inside Electron *(Spike B checked it; built in M3)*
 
 - **Views and partitions.** Each open session is a `WebContentsView` with `backgroundThrottling: false`, in an in-memory partition for its host.
   - Hosts can't share a partition: every host's web server is on 127.0.0.1 at its own port, and cookies ignore ports.
@@ -58,9 +93,19 @@ So a dev app started from inside a zellij pane can't act on that session.
 - **Shims.** The terminal preload runs each shim in the page's own world with `contextBridge.executeInMainWorld`, before zellij's `app.js`. zellij's CSP (`default-src 'self'`) would block a `<script>` tag.
   - A shim is a self-contained function; values come in as arguments.
   - `window.webkit.messageHandlers.*` is exposed with `exposeInMainWorld`, so the shims keep 0.2's calls.
-- **Navigation.** Main-frame loads pass through the partition's `webRequest.onBeforeRequest`. Its callback can wait, so a reload of an ended session can be refused after asking the host, as 0.2 does.
+- **The terminal's font.** The look (`src/core/terminal-look.ts`) names the installed JetBrainsMono Nerd Font Mono, which Chromium finds, icons included. 0.2's `zmfont` handler, which sent the font files to the page, isn't needed.
+- **Hidden views stay live.** A hidden view keeps its sockets and keeps receiving output, and one created hidden already has its full size.
+- **Typing into a session from the app (M2)** names the pane: `zellij action write-chars` without `--pane-id` is dropped when no client is attached.
+- **Sessions start with the app's config.** A session started without `web_sharing "on"` refuses the web client, which then loads again every few seconds.
+- **Navigation.** Main-frame loads pass through the partition's `webRequest.onBeforeRequest`. Its callback can wait, so a reload of an ended session can be refused after asking the host, as 0.2 does. zellij's own reloads, after its web server restarts, come through here too.
 - **Overlays.** Views draw above the window's page, so the palette, sheets and alerts go in a full-window overlay view. The transfer panel goes in a corner one.
 - **The viewer** is a view of its own with its own partition and no preload, because HTML files run their own scripts there.
+  - Its pages (`src/core/viewer-page.ts`) carry their script inline under a fresh nonce. The script and CSS are `assets/viewer/page.js` and `page.css`.
+  - They name the installed JetBrainsMono Nerd Font Mono. 0.2 had to send the font files to the page, because WebKit hides installed fonts from pages; Chromium doesn't.
+- **Tests.**
+  - Playwright sees each view as a page.
+  - Its key presses reach the page but not `before-input-event` or the menu, so tests click menu items by id and call the key handlers directly.
+  - A picture of the window is each view's `capturePage`, drawn at the view's bounds.
 
 ## Milestones after M0
 
