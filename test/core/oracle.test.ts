@@ -9,6 +9,7 @@ import * as parsing from '../../src/core/parsing';
 import * as preview from '../../src/core/path-preview';
 import * as prompt from '../../src/core/setup-prompt';
 import * as names from '../../src/core/session-name';
+import * as agents from '../../src/core/agents';
 import * as hs from '../../src/core/host-scripts';
 import * as setup from '../../src/core/host-setup';
 import { hostSide, standardProfile } from '../../src/core/profile';
@@ -80,6 +81,28 @@ const ported: Record<string, Fn> = {
   killSession: hs.killSession,
   deleteSession: hs.deleteSession,
   listFolders: hs.listFolders,
+  agentTitle: agents.agentTitle,
+  agentIn: agents.agentIn,
+  agentInCommand: agents.agentInCommand,
+  agentInTitle: agents.agentInTitle,
+  topicInTitle: agents.topicInTitle,
+  tabLabel: agents.tabLabel,
+  labeled: (list: [string, string, string | null][]) => agents.labeled(list.map(([agent, tabName, topic], i) => ({
+    session: 's', paneID: i, tabID: 0, tabPosition: 0, tabName, agent, state: 'idle', message: '', kind: null, seen: false,
+    focused: false, cwd: null, changedAt: null, attentionNews: false, topic, label: topic ?? tabName,
+  }))).map((p) => p.label),
+  listPanesScript: agents.listPanesScript,
+  splitSessions: agents.splitSessions,
+  watchedTabs: (json: string) => { const t = agents.watchedTabs(json); return t === null ? null : [...t].sort((a, b) => a - b); },
+  // Swift's Date keeps seconds since 2001, so its seconds since 1970 go through that.
+  parsePanes: (session: string, json: string) => agents.parsePanes(session, json)?.map((p) => ({
+    ...p, changedAt: p.changedAt === null ? null : p.changedAt / 1000 - 978307200 + 978307200,
+  })) ?? null,
+  focusScript: agents.focusScript,
+  markSeenScript: agents.markSeenScript,
+  newTabScript: agents.newTabScript,
+  newestShellPane: agents.newestShellPane,
+  typeScript: agents.typeScript,
 };
 
 interface Case { fn: string; args: unknown[]; want: unknown }

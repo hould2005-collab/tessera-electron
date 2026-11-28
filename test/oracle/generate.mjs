@@ -120,6 +120,63 @@ for (let i = 0; i < 20; i++) {
   add('agentForNewTab', pick(['claude', 'codex', 'agy', 'vim', '']), found);
 }
 
+// Agents: zellij's pane JSON, with odd values where Swift's casts decide.
+const titles = ['✳ Claude Code', '⠐ Codex', '✳ Fix sidebar rows', 'me@host:~/code/claude-notes', 'zsh', 'agy', 'OpenAI Codex',
+  'claude --resume', 'Tab #3', 'tessera', 'Café notes', '  ✳ code review  ', 'Gemini CLI', 'cursor-agent', 'claude-code-x',
+  '中文 任务', '42 things', '', '⠐', 'ΑΣ', 'Codex · tessera'];
+const tabNames = ['Tab #1', 'Tab #12', 'Tab #3\n', 'Tab #٣', 'work', 'claude', 'Codex', 'tessera', 'Fix it', ''];
+const someOf = (xs) => xs.filter(() => rand() < 0.5);
+const odd = (v) => pick([v, v, v, v, String(v), v + 0.5, true, null]);
+const pane = () => {
+  const p = {};
+  const put = (k, v) => { if (rand() < 0.85) p[k] = v; };
+  put('id', odd(upTo(9)));
+  put('is_plugin', pick([false, false, true, 1, 0, 'true']));
+  put('title', pick(titles));
+  put('terminal_command', pick(['claude --resume', '/usr/bin/codex', 'vim x', '', '///', 'Codex', 'agy  run']));
+  put('tab_id', odd(upTo(3)));
+  put('tab_position', odd(upTo(3)));
+  put('tab_name', pick(tabNames));
+  put('is_focused', pick([true, false, 1, 2]));
+  put('attention', pick([{}, 'x', {
+    status: pick(['NeedsYou', 'needsyou', 'Done', 'failed', 'working', 'idle', '', 3]),
+    seen: pick([true, false, 0]), text: pick(['', 'Allow Bash?', word(4)]), changed_ms: pick([0, 1795873700522, 1795873700522.5, -1, '5']),
+    detail: pick([{}, { app: pick(['claude', 'Codex', 'antigravity', 'Some-Tool', '', 7]), body: pick(['', 'Running tests']), kind: pick(['Permission', 'question', null]) }]),
+  }]));
+  put('program_status', pick([[], [1, 2], Array.from({ length: upTo(3) }, () => ({
+    app: pick(['claude', 'codex', 'gemini', 'MyAgent', '']), state: pick(['working', 'blocked', 'done', 'error', 'Weird']),
+    msg: pick(['', 'Thinking', word(3)]), kind: pick(['auth', 'Question', 1]), updated_ms: pick([1, 2, 2, 5, '9', 3.5]),
+  }))]));
+  put('command_state', pick([{ cwd: { path: pick(['/Users/me/code/tessera', '/', '/tmp/x/', 'rel']) } }, { cwd: 'x' }, {}]));
+  return p;
+};
+const sessionNames = ['~∕code∕tessera', 'work', '∕tmp∕x', '~', '~∕Café'];
+for (let i = 0; i < 60; i++) {
+  add('parsePanes', pick(sessionNames), JSON.stringify(Array.from({ length: upTo(5) }, pane)));
+}
+for (const j of ['', 'not json', '{}', '[1]', '[{"id":1}] x', '[]', ' [ ] ']) add('parsePanes', 'work', j);
+for (let i = 0; i < 40; i++) {
+  const t = pick([...titles, word(8)]);
+  add('agentTitle', pick(['claude', 'agy', 'gemini', 'x', '', 'Claude']));
+  add('agentIn', pick([t, word(6), 'Claude-Code', 'my codex run', 'antigravity-cli', 'codexx']));
+  add('agentInCommand', pick([t, ' claude', 'CLAUDE', '/opt/x/Codex -h', '///', '', 'agy/']));
+  add('agentInTitle', t);
+  add('topicInTitle', t, pick(['claude', 'codex']), pick(tabNames), someOf(['tessera', 'Café notes', 'code', 'x']));
+  add('tabLabel', pick([...tabNames, t]), pick(['claude', 'codex']));
+  add('labeled', Array.from({ length: upTo(5) }, () => [pick(['claude', 'codex']), pick(tabNames), pick([null, null, 'Fix it', 'work'])]));
+  add('listPanesScript', pick(zellijs), someOf(sessionNames));
+  add('splitSessions', Array.from({ length: upTo(3) }, () => '\u001e' + pick(sessionNames) + pick(['\n', '\r\n', '']) + pick(['[]', '[{"id":1}]', ''])
+    + pick(['', '\u001f\n[{"tab_id":1}]', '\u001f'])).join('') + pick(['', 'junk']));
+  add('watchedTabs', pick(['', '3\n', 'warn: x\n']) + JSON.stringify(Array.from({ length: upTo(3) }, () => ({
+    tab_id: odd(upTo(4)), other_focused_clients: pick([[], [1], ['a', 'b'], 'x', null]) }))) + pick(['', ' ', ' x']));
+  add('newestShellPane', pick(['claude', 'codex', 'work']), pick(['', '12\n']) + JSON.stringify(Array.from({ length: upTo(5) }, () => ({
+    id: odd(upTo(9)), is_plugin: pick([false, true, 1]), tab_name: pick(['claude', 'codex', 'work', 5]), tab_id: odd(upTo(3)) }))));
+  add('focusScript', pick(zellijs), pick(sessionNames), upTo(9), upTo(30));
+  add('markSeenScript', pick(zellijs), pick(sessionNames), upTo(30));
+  add('newTabScript', pick(zellijs), pick(sessionNames), pick(['claude', "it's"]), pick([null, '/h/x y', "/h/a'b"]));
+  add('typeScript', pick(zellijs), pick(sessionNames), upTo(30), pick(['claude\r', "it's\n$x", word(5)]));
+}
+
 const work = mkdtempSync(join(tmpdir(), 'zm-oracle-'));
 try {
   const core = join(swiftRepo, 'Sources', 'ZMCore');

@@ -56,3 +56,41 @@ export function count(s: string): number {
   for (const _ of segmenter.segment(s)) n++;
   return n;
 }
+
+/** Character.isLetter: its first scalar is Alphabetic. */
+export function isLetter(c: string): boolean {
+  return /^\p{Alphabetic}/u.test(c);
+}
+
+/** Character.isNumber: its first scalar has a numeric type (those outside \p{N} are Alphabetic). */
+export function isNumber(c: string): boolean {
+  return /^\p{N}/u.test(c);
+}
+
+/** `s.split(whereSeparator:)`: by Characters, empty pieces left out. */
+export function splitWhere(s: string, isSeparator: (c: string) => boolean): string[] {
+  const out: string[] = [];
+  let cur = '';
+  for (const c of graphemes(s)) {
+    if (isSeparator(c)) { if (cur !== '') out.push(cur); cur = ''; } else cur += c;
+  }
+  if (cur !== '') out.push(cur);
+  return out;
+}
+
+/** `s.lowercased()`: each scalar on its own, so Σ is σ wherever it stands, as in Swift. */
+export function lowercased(s: string): string {
+  let out = '';
+  for (const c of s) out += c.toLowerCase();
+  return out;
+}
+
+/** `s.firstIndex(of: c)` as a UTF-16 offset: a Character, so "\n" isn't found inside "\r\n". */
+export function indexOfCharacter(s: string, c: string): number {
+  let at = 0;
+  for (const g of graphemes(s)) {
+    if (g === c) return at;
+    at += g.length;
+  }
+  return -1;
+}

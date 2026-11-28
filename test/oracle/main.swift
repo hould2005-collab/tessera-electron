@@ -16,6 +16,13 @@ func toolJSON(_ t: HostSetup.ToolState) -> [String: String] {
     }
 }
 
+func paneJSON(_ p: AgentPane) -> [String: Any] {
+    ["session": p.session, "paneID": p.paneID, "tabID": p.tabID, "tabPosition": p.tabPosition, "tabName": p.tabName,
+     "agent": p.agent, "state": p.state.rawValue, "message": p.message, "kind": orNull(p.kind), "seen": p.seen,
+     "focused": p.focused, "cwd": orNull(p.cwd), "changedAt": orNull(p.changedAt?.timeIntervalSince1970),
+     "attentionNews": p.attentionNews, "topic": orNull(p.topic), "label": p.label]
+}
+
 func answer(_ fn: String, _ a: [Any]) -> Any {
     switch fn {
     case "shq": return shq(str(a[0]))
@@ -87,6 +94,27 @@ func answer(_ fn: String, _ a: [Any]) -> Any {
     case "killSession": return HostScripts.killSession(zellij: str(a[0]), name: str(a[1]))
     case "deleteSession": return HostScripts.deleteSession(zellij: str(a[0]), name: str(a[1]))
     case "listFolders": return HostScripts.listFolders(str(a[0]))
+    case "agentTitle": return Agents.title(for: str(a[0]))
+    case "agentIn": return orNull(Agents.agent(in: str(a[0])))
+    case "agentInCommand": return orNull(Agents.agent(inCommand: str(a[0])))
+    case "agentInTitle": return orNull(Agents.agent(inTitle: str(a[0])))
+    case "topicInTitle": return orNull(Agents.topic(inTitle: str(a[0]), agent: str(a[1]), tabName: str(a[2]), folders: strs(a[3])))
+    case "tabLabel": return Agents.tabLabel(str(a[0]), agent: str(a[1]))
+    case "labeled":
+        let panes = (a[0] as! [[Any]]).enumerated().map { i, x in
+            AgentPane(session: "s", paneID: i, tabID: 0, tabPosition: 0, tabName: str(x[1]), agent: str(x[0]), state: .idle,
+                      message: "", kind: nil, seen: false, focused: false, cwd: nil, topic: x[2] is NSNull ? nil : str(x[2]))
+        }
+        return Agents.labeled(panes).map(\.label)
+    case "listPanesScript": return Agents.listPanesScript(zellij: str(a[0]), sessions: strs(a[1]))
+    case "splitSessions": return Agents.splitSessions(str(a[0])).map { ["session": $0.session, "json": $0.json, "tabs": $0.tabs] }
+    case "watchedTabs": return orNull(Agents.watchedTabs(str(a[0])).map { $0.sorted() })
+    case "parsePanes": return orNull(Agents.parse(session: str(a[0]), json: str(a[1]))?.map(paneJSON))
+    case "focusScript": return Agents.focusScript(zellij: str(a[0]), session: str(a[1]), tabID: int(a[2]), paneID: int(a[3]))
+    case "markSeenScript": return Agents.markSeenScript(zellij: str(a[0]), session: str(a[1]), paneID: int(a[2]))
+    case "newTabScript": return Agents.newTabScript(zellij: str(a[0]), session: str(a[1]), name: str(a[2]), folder: a[3] is NSNull ? nil : str(a[3]))
+    case "newestShellPane": return orNull(Agents.newestShellPane(named: str(a[0]), json: str(a[1])))
+    case "typeScript": return Agents.typeScript(zellij: str(a[0]), session: str(a[1]), paneID: int(a[2]), text: str(a[3]))
     default: return ["error": "unknown fn \(fn)"]
     }
 }
