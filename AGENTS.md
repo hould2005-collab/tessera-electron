@@ -1,0 +1,64 @@
+# Working on Tessera
+
+Read this before changing anything. It holds for people and for coding agents alike.
+
+Tessera is a macOS app that shows zellij sessions through zellij's web client. It runs them on this Mac and on ssh hosts.
+
+This repository is Tessera 1.0, built with Electron and TypeScript. It replaces the Swift app (0.2, in `~/WorkSpace/tessera`), which stays in use until 1.0 does everything it does.
+- [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) says how 1.0 is built and how far the port has come.
+- [docs/0.2/](docs/0.2/) holds 0.2's own architecture and testing notes. That is the behaviour 1.0 has to match. Read the part you are about to port.
+
+## Layout
+
+| Folder | What it holds |
+|---|---|
+| `src/core` | Pure logic: parsing zellij's output, the host scripts, the decisions. No Node, DOM or Electron. |
+| `src/host` | Node only: processes, ssh, shell channels, the tunnel, polling, files, transfers. |
+| `src/app` | Node only: the app's store. Electron's pieces come in as interfaces. |
+| `src/main` | Electron: windows and views, menus and keys, notifications, Dock, pasteboard. |
+| `src/preload` | The app UI's bridge, and the terminal preload that runs the shims in zellij's page. |
+| `src/shims` | The JavaScript run in zellij's page. |
+| `src/renderer` | React: sidebar, palette, sheets, viewer, transfer panel. |
+| `assets/host` | The sh fragments and `config.kdl`. |
+| `test/` | Vitest (`core`, `host`), Playwright (`e2e`), Docker hosts (`hosts`). |
+| `docs/`, `BACKLOG.md`, `CHANGELOG.md`, `VERSION` | The documents. |
+
+Each `src` folder has its own tsconfig, and `eslint.config.js` sets which folders may import which. That is how `src/core` stays free of Node and the DOM. Don't loosen a boundary to make an import work; move the code instead.
+
+## Commands
+
+- Check: `npm run check` (typecheck each folder, lint, Vitest).
+- The app in Playwright: `npm run e2e`.
+- Run the dev app: `npm run dev`. It uses the dev profile: its own zellij, folders and port.
+- Which zellij a profile sees: `ZELLIJ_SOCKET_DIR=<its socket folder> zellij list-sessions`.
+
+## Rules
+
+1. `main` always builds and passes `npm run check`.
+   - Work on a branch (`fix/…`, `feat/…`).
+   - Several agents work on this repo. If another one may be using this checkout, work in your own `git worktree`.
+   - Merge into `main` only when the check passes.
+2. A change someone using the app would notice gets a line under `## Unreleased` in CHANGELOG.md, in the same commit.
+3. Keep the documents true:
+   - a part that now works differently: `docs/ARCHITECTURE.md`;
+   - a problem found but not fixed: `BACKLOG.md`;
+   - something checked only partly: "Not yet checked by hand" in `docs/TESTING.md`.
+4. Put decisions in `src/core` as functions with Vitest cases, and keep `src/main` and `src/renderer` thin. 0.2's hand-found bugs were app-layer decisions that no check could reach.
+5. Hosts: the app installs nothing on a host except these, in the profile's config folder (`~/.config/zellij-manager` for the standard profile, `~/.config/zellij-manager-dev` for dev):
+   - `config.kdl` and `bin/tessera`, which it writes on every connect;
+   - a socket in `sockets/` while connected.
+
+   Host behaviour changes by changing the app.
+   - Host scripts are POSIX `sh`, because hosts may have dash.
+   - Every value from the user or the host goes through `shq`.
+   - The tests run `sh -n` and `dash -n` on them.
+6. zellij is pinned to 0.46.1. The shims depend on its web client, so a new zellij means checking them again (docs/TESTING.md).
+7. Profiles:
+   - **standard** keeps 0.2's identity: bundle id `local.zellij-manager`, the `ZellijManager` folders, port 8082 and `mac.sock`. Settings, permissions and host configs depend on them. Only release builds use it.
+   - **dev** and **test** have their own zellij socket folder, folders and ports. Development and tests use these, so they never touch the user's sessions, nor the Swift app's web server, `config.kdl` or `mac.sock`.
+8. Don't commit build products: `node_modules/`, `out/`, `dist/`, `test-results/`.
+9. Try changes in the dev profile, not in the user's sessions.
+   - Connect a real ssh host only with the user's OK.
+   - Close what you open.
+   - Say what you couldn't try.
+10. Text in the app is plain and short. Comments say why, not what.

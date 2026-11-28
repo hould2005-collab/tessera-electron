@@ -1,0 +1,51 @@
+import js from '@eslint/js';
+import { defineConfig } from 'eslint/config';
+import reactHooks from 'eslint-plugin-react-hooks';
+import tseslint from 'typescript-eslint';
+
+// Which folder may import what. tsconfig already keeps Node, DOM and Electron types out of
+// the folders that shouldn't have them; these rules also stop imports across folders.
+const folders = ['core', 'host', 'app', 'main', 'preload', 'shims', 'renderer'];
+function boundary(folder, { allow, modules = [] }) {
+  const banned = folders.filter((f) => f !== folder && !allow.includes(f));
+  return {
+    files: [`src/${folder}/**/*.{ts,tsx}`],
+    rules: {
+      'no-restricted-imports': ['error', {
+        patterns: [
+          ...banned.map((f) => ({ group: [`**/${f}/*`, `**/${f}`], message: `src/${folder} may not import src/${f}.` })),
+          ...modules.map((m) => ({ group: [m], message: `src/${folder} may not import ${m}.` })),
+        ],
+      }],
+    },
+  };
+}
+
+export default defineConfig(
+  { ignores: ['out/', 'dist/', 'node_modules/', 'test-results/', 'playwright-report/', 'coverage/'] },
+  js.configs.recommended,
+  tseslint.configs.strictTypeChecked,
+  tseslint.configs.stylisticTypeChecked,
+  {
+    languageOptions: {
+      parserOptions: { projectService: true, tsconfigRootDir: import.meta.dirname },
+    },
+    rules: {
+      '@typescript-eslint/restrict-template-expressions': ['error', { allowNumber: true }],
+      '@typescript-eslint/no-unused-vars': ['error', { argsIgnorePattern: '^_', varsIgnorePattern: '^_' }],
+    },
+  },
+  {
+    files: ['**/*.js', '**/*.mjs', '**/*.cjs'],
+    extends: [tseslint.configs.disableTypeChecked],
+    languageOptions: { globals: { process: 'readonly', console: 'readonly' } },
+  },
+  { files: ['src/renderer/**/*.tsx', 'src/renderer/**/*.ts'], extends: [reactHooks.configs.flat.recommended] },
+  boundary('core', { allow: [], modules: ['node:*', 'electron', 'react', 'react-dom', 'react-dom/*'] }),
+  boundary('host', { allow: ['core'], modules: ['electron', 'react', 'react-dom'] }),
+  boundary('app', { allow: ['core', 'host'], modules: ['electron', 'react', 'react-dom'] }),
+  boundary('main', { allow: ['core', 'host', 'app'], modules: ['react', 'react-dom'] }),
+  boundary('preload', { allow: ['core', 'shims'], modules: ['react', 'react-dom'] }),
+  boundary('shims', { allow: [], modules: ['*'] }),
+  boundary('renderer', { allow: ['core'], modules: ['node:*', 'electron'] }),
+);

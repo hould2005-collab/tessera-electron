@@ -1,0 +1,41 @@
+# Backlog
+
+Known problems and work not started, most useful first. Take an item off when its change lands
+(and note it in CHANGELOG.md). What hasn't been checked by hand is in
+[docs/TESTING.md](docs/TESTING.md). The port itself is planned in
+[docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
+
+## Carried over from 0.2
+
+These hold for 1.0 too, since 1.0 does what 0.2 does.
+
+### Agents using Tessera
+
+Decided: agents get an interface of their own, the `tessera` command, which speaks the
+palette's language. They aren't restricted; what they do is logged. No agent is built into the
+app. Next:
+
+- An instruction file for agents: what `tessera` does and when to use it, to add to their own
+  global instructions.
+- A helper slot: an agent of the user's choice in a fixed session, called up with a hotkey.
+- An MCP server on top of `tessera`, if an agent needs one.
+- One list of commands for the palette and `tessera`. In 0.2 each keeps its own, and they say
+  the same things in two places. Do this while porting them.
+
+### Hosts and zellij
+
+- A running session can keep the keys of the config it started with. `~/zm-viewer-test`,
+  started before sessions started locked, starts locked but still unlocks with ⌃G and ignores
+  ⌃⇧G. Why isn't known yet. Quitting the session and starting it again gives it the current
+  keys.
+- Going to an agent can move another terminal attached to the same session (say, `zellij attach`
+  in iTerm) instead of Tessera's. zellij's CLI switches tabs for the client that typed last,
+  else the first attached, and has no way to name a client. Only keys make a client the last.
+- Warn when a host's zellij is newer than 0.46.1. The shims were checked against 0.46.1 only.
+
+### Later
+
+- A private GitHub repository: a backup, and issues instead of this file. Needs the owner's OK
+  before anything is pushed.
+- A graphical client for Codex (`codex app-server`) and agy (`agy acp`), each with its own
+  conversations, after parity (M5 in docs/ARCHITECTURE.md).
