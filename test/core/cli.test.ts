@@ -1,0 +1,286 @@
+import { spawn, spawnSync } from 'node:child_process';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { createServer, type Server } from 'node:net';
+import { join } from 'node:path';
+import { afterAll, beforeAll, describe, expect, test } from 'vitest';
+import type { AgentState } from '../../src/core/agents';
+import * as C from '../../src/core/cli';
+import { cliScript, socketFolder, socketPath, writeCLI, binFolder } from '../../src/core/host-setup';
+import { hostSide, standardProfile } from '../../src/core/profile';
+import { nameForDisplayPath } from '../../src/core/session-name';
+import { shq } from '../../src/core/shell';
+import { utf8Decode, utf8Encode } from '../../src/core/utf8';
+
+const ok = (args: string[]) => { const r = C.parseCLI(args); return r.ok ? r.value : null; };
+const message = (args: string[]) => { const r = C.parseCLI(args); return r.ok ? null : r.message; };
+const inv = (command: C.CLICommand, json = false): C.CLIInvocation => ({ command, json });
+
+describe('requests', () => {
+  const pairs = C.decodeForm('arg=send&arg=hello%20world&arg=a+b%2Bc&arg=%E4%B8%AD%27&arg=&via=1a2b&cwd=%2Fh%2Fx');
+  test('form keys', () => { expect(pairs.map((p) => p[0])).toEqual(['arg', 'arg', 'arg', 'arg', 'arg', 'via', 'cwd']); });
+  test('form values', () => { expect(pairs.map((p) => p[1])).toEqual(['send', 'hello world', 'a b+c', "中'", '', '1a2b', '/h/x']); });
+  const req = C.requestFromForm(pairs);
+  test('request args in order', () => { expect(req.args).toEqual(['send', 'hello world', 'a b+c', "中'", '']); });
+  test('request via and cwd', () => { expect([req.via, req.cwd]).toEqual(['1a2b', '/h/x']); });
+  test('no stdin unless sent', () => { expect(req.stdin).toBeNull(); });
+  test('bad escape kept as typed', () => { expect(C.decodeForm('arg=%zz').map((p) => p[1])).toEqual(['%zz']); });
+
+  const body = 'arg=agents';
+  const raw = `POST /run HTTP/1.1\r\nHost: tessera\r\nContent-Length: ${String(body.length)}\r\nContent-Type: application/x-www-form-urlencoded\r\n\r\n`;
+  test('http: body still to come', () => { expect(C.parseHTTP(utf8Encode(raw)).kind).toBe('incomplete'); });
+  test('http: header still to come', () => { expect(C.parseHTTP(utf8Encode('POST /run HTTP/1.1\r\nHost: x')).kind).toBe('incomplete'); });
+  test('http: a complete request', () => {
+    const r = C.parseHTTP(utf8Encode(raw + body));
+    if (r.kind !== 'request') throw new Error(r.kind);
+    expect([r.request.method, r.request.path, utf8Decode(r.request.body), r.request.headers['content-type']])
+      .toEqual(['POST', '/run', body, 'application/x-www-form-urlencoded']);
+  });
+  test('http: junk is bad', () => { expect(C.parseHTTP(utf8Encode('hello\r\n\r\n')).kind).toBe('bad'); });
+  test('http: too big is bad', () => { expect(C.parseHTTP(utf8Encode('POST / HTTP/1.1\r\nContent-Length: 99999999999\r\n\r\n')).kind).toBe('bad'); });
+  test('http response, last line break left to the script', () => {
+    expect(utf8Decode(C.httpResponse(C.replyNotFound('No such session.\n'))))
+      .toBe('HTTP/1.1 404 Not Found\r\nContent-Type: text/plain; charset=utf-8\r\nContent-Length: 16\r\nConnection: close\r\n\r\nNo such session.');
+  });
+  test('reply without trailing line breaks', () => { expect(C.replyOK('x\n\n').body).toBe('x'); });
+});
+
+describe('parsing the command line', () => {
+  test.each<[string[], C.CLIInvocation, string]>([
+    [[], inv({ kind: 'help', command: null }), 'no arguments: help'],
+    [['--help'], inv({ kind: 'help', command: null }), '--help: help'],
+    [['help', 'send'], inv({ kind: 'help', command: 'send' }), 'help for a command'],
+    [['send', '-h'], inv({ kind: 'help', command: 'send' }), '-h after a command'],
+    [['agents', '--waiting', '--json'], inv({ kind: 'agents', waiting: true }, true), 'agents flags'],
+    [['agents'], inv({ kind: 'agents', waiting: false }), 'agents'],
+    [['sessions', '--json'], inv({ kind: 'sessions' }, true), 'sessions --json'],
+    [['context'], inv({ kind: 'context' }), 'context'],
+    [['go', 'server:~/x#3'], inv({ kind: 'go', target: 'server:~/x#3' }), 'go'],
+    [['new', '~/x', '--go'], inv({ kind: 'new', folder: '~/x', go: true }), 'new --go'],
+    [['tab'], inv({ kind: 'tab', agent: null, in: null, prompt: null, go: false }), "tab with ⌘T's agent"],
+    [['tab', 'codex', '--in', 'server:x', '--prompt', 'fix it', '--go'], inv({ kind: 'tab', agent: 'codex', in: 'server:x', prompt: 'fix it', go: true }), 'tab with everything'],
+    [['codex', '--prompt=fix it'], inv({ kind: 'tab', agent: 'codex', in: null, prompt: 'fix it', go: false }), 'agent name as command, --flag=value'],
+    [['agent', 'antigravity'], inv({ kind: 'tab', agent: 'agy', in: null, prompt: null, go: false }), 'agent by title'],
+    [['claude-code'], inv({ kind: 'tab', agent: 'claude', in: null, prompt: null, go: false }), 'agent by dashed title'],
+    [['send', '#3', 'run', 'the tests'], inv({ kind: 'send', target: '#3', text: 'run the tests', enter: true }), 'send joins the text'],
+    [['send', '#3', '--no-enter', '--', '--force'], inv({ kind: 'send', target: '#3', text: '--force', enter: false }), '-- ends the options'],
+    [['send', '#3', ''], inv({ kind: 'send', target: '#3', text: '', enter: true }), 'send nothing: just Return'],
+    [['send', '#3', '-'], inv({ kind: 'send', target: '#3', text: '-', enter: true }), 'send - (stdin)'],
+    [['read', '#3', '--lines', '20', '--full'], inv({ kind: 'read', target: '#3', lines: 20, full: true }), 'read flags'],
+    [['wait', 'x'], inv({ kind: 'wait', target: 'x', timeout: 3600 }), "wait's default timeout"],
+    [['wait', 'x', '--timeout', '30'], inv({ kind: 'wait', target: 'x', timeout: 30 }), 'wait --timeout'],
+    [['seen'], inv({ kind: 'seen', target: null }), 'seen all'],
+    [['SEEN', 'x'], inv({ kind: 'seen', target: 'x' }), 'commands in any case'],
+    [['quit', 'x'], inv({ kind: 'quit', session: 'x' }), 'quit'],
+    [['delete', 'x'], inv({ kind: 'delete', session: 'x' }), 'delete'],
+  ])('%j: %s', (args, want, _why) => { expect(ok(args)).toEqual(want); });
+
+  test.each<[string[], string, string]>([
+    [['frobnicate'], 'tessera: no command “frobnicate”', 'unknown command'],
+    [['agents', '--everything'], 'tessera agents: no option --everything.', 'unknown option'],
+    [['read', '#3', '--lines', 'many'], 'whole number', '--lines needs a number'],
+    [['read', '#3', '--lines'], '--lines needs a value', '--lines without its value'],
+    [['agents', '--json=yes'], 'takes no value', 'a switch given a value'],
+    [['send', '#3'], 'what text?', 'send without text'],
+    [['go'], 'which one?', 'go without target'],
+    [['tab', 'vim'], 'no agent “vim”', 'tab with an unknown agent'],
+    [['codex', 'fix it'], '--prompt', 'a prompt without --prompt'],
+    [['go', 'a', 'b'], 'one at a time', 'go with two targets'],
+    [['help', 'nope'], 'no command “nope”', 'help for an unknown command'],
+  ])('%j: %s', (args, want, _why) => { expect(message(args)).toContain(want); });
+
+  test('help lists the commands', () => { expect(C.helpText()).toContain('send TARGET TEXT'); });
+  test("a command's help", () => { expect(C.helpText('send').startsWith('Usage: tessera send TARGET TEXT [--no-enter]')).toBe(true); });
+  test("an agent's help is tab's", () => { expect(C.helpText('codex').startsWith('Usage: tessera tab')).toBe(true); });
+});
+
+describe('targets', () => {
+  const hosts: C.CLIHost[] = [{ name: 'This Mac', home: '/Users/me' }, { name: 'server', home: '/home/me' }];
+  const sessions: C.CLISession[] = [
+    { host: 0, name: nameForDisplayPath('~/code/tessera') }, { host: 0, name: nameForDisplayPath('~/proj') },
+    { host: 1, name: nameForDisplayPath('~/proj') }, { host: 1, name: nameForDisplayPath('~/work/life-ops') },
+    { host: 1, name: 'dev' }, { host: 1, name: nameForDisplayPath('/srv/data') }, { host: 1, name: nameForDisplayPath('~/c#/x') },
+  ];
+  const onServer = C.place(1, nameForDisplayPath('~/work/life-ops'), '/home/me/work/life-ops/src');
+  const nowhere = C.place(null, '', '');
+  const target = (t: string, here = onServer): string => {
+    const r = C.resolveTarget(t, hosts, sessions, here);
+    if (!r.ok) return `! ${r.message}`;
+    const s = sessions[r.value.session];
+    return s ? C.targetID(hosts[s.host] ?? { name: '', home: '' }, s.name, r.value.pane) : '?';
+  };
+  test.each<[string, string, string]>([
+    ['server:~/proj#3', 'server:~/proj#3', 'full pane id'],
+    ['thismac:~/proj', 'thismac:~/proj', 'host handle, folder'],
+    ['This Mac:~/proj', 'thismac:~/proj', 'host name as shown'],
+    ['~/proj', 'server:~/proj', "same folder on two hosts: the caller's"],
+    ['proj', 'server:~/proj', "last part, caller's host first"],
+    ['#5', 'server:~/work/life-ops#5', 'a pane of this session'],
+    ['.', 'server:~/work/life-ops', 'this session'],
+    ['', 'server:~/work/life-ops', 'nothing: this session'],
+    ['./', '! No session matches “./”. `tessera sessions` lists them.', 'this folder is a subfolder, not a session'],
+    ['..', 'server:~/work/life-ops', 'the parent folder'],
+    ['/home/me/proj', 'server:~/proj', "absolute path abbreviated with the host's home"],
+    ['/srv/data#2', 'server:/srv/data#2', 'absolute folder outside home'],
+    ['dev', 'server:dev', 'a session not named after a folder'],
+    ['tess', 'thismac:~/code/tessera', 'a few letters'],
+    ['lo', 'server:~/work/life-ops', 'letters at word starts'],
+    ['TESSERA', 'thismac:~/code/tessera', 'last part in any case'],
+    ['server:tessera', '! No session matches “server:tessera”. `tessera sessions` lists them.', 'host narrows the search'],
+    ['~/c#/x', 'server:~/c#/x', "a # that isn't a pane id"],
+    ['~/c#/x#4', 'server:~/c#/x#4', 'a # in the folder, then a pane'],
+    ['thismac:', '! Which session on This Mac?', 'another host alone'],
+    ['server:', 'server:~/work/life-ops', 'this host alone: this session'],
+    ['zzzz', '! No session matches “zzzz”. `tessera sessions` lists them.', 'no match'],
+    ['.#5', 'server:~/work/life-ops#5', 'a pane of this session, without a #-comment'],
+  ])('%s', (t, want, _why) => { expect(target(t)).toBe(want); });
+  test('same folder, caller on neither', () => {
+    expect(target('~/proj', nowhere).startsWith('! “~/proj” could be any of: thismac:~/proj, server:~/proj')).toBe(true);
+  });
+  test('#5 outside a session', () => { expect(target('#5', nowhere)).toBe("! This terminal isn't in a session Tessera shows: name one."); });
+  test("a colon that isn't a host", () => { expect(C.splitHost('odd:name', hosts).host).toBeNull(); });
+  test('relative to the folder it ran in', () => { expect(C.absolutePath('x/../y', '/h', '/h/a')).toBe('/h/a/y'); });
+  test('~ path', () => { expect(C.absolutePath('~/x/', '/h', '/h/a')).toBe('/h/x'); });
+  test('relative to home without a folder', () => { expect(C.absolutePath('x', '/h', null)).toBe('/h/x'); });
+  test('socket name for a host', () => { expect(C.via('1A2B3C4D-0000-0000-0000-000000000000')).toBe('1a2b3c4d'); });
+});
+
+describe('output', () => {
+  const t0 = 1_000_000_000;
+  test.each([[42, '42s'], [125, '2m'], [7300, '2h'], [200_000, '2d']])('%i s ago: %s', (s, want) => { expect(C.ago(t0, t0 + s * 1000)).toBe(want); });
+  test('unknown', () => { expect(C.ago(null, t0)).toBe('-'); });
+  test('table columns', () => { expect(C.table([['a', 'bbb', 'c'], ['dddd', 'e', '']])).toBe('a     bbb  c\ndddd  e'); });
+  const rows: C.AgentRow[] = [{ id: 'server:~/x#3', agent: 'claude', state: 'needs-you', waiting: true, since: C.iso(t0), label: 'Fix rows', message: 'Allow Bash?' }];
+  test('agents table', () => {
+    expect(C.agentsText(rows, t0 + 90_000)).toBe('ID            AGENT   STATE      SINCE  ABOUT\nserver:~/x#3  claude  needs-you  1m     Fix rows · Allow Bash?');
+  });
+  test('no agents: nothing', () => { expect(C.agentsText([], t0)).toBe(''); });
+  test('agents JSON, slashes as they are', () => { expect(C.prettyJSON(rows)).toContain('"id" : "server:~/x#3"'); });
+  test('sessions table', () => {
+    expect(C.sessionsText([{ id: 'server:~/x', host: 'server', folder: '~/x', status: 'running', agents: [{ pane: 3, agent: 'codex', state: 'working' }] }]))
+      .toBe('ID          STATUS   AGENTS\nserver:~/x  running  codex#3 working');
+  });
+  test('screen without blank rows at the end', () => { expect(C.screen('one  \ntwo\n\n   \n\n', null)).toBe('one\ntwo'); });
+  test('last lines of a screen', () => { expect(C.screen('a\nb\nc\n\n', 2)).toBe('b\nc'); });
+  test('blank rows in the middle fold into one', () => {
+    expect(C.screen('• pong\n\n\n\n\n› Ask\n\n  model', 4)).toBe('• pong\n\n› Ask\n\n  model'.split('\n').slice(-4).join('\n'));
+  });
+  test('one blank row where there were several', () => { expect(C.screen('• pong\n\n\n\n› Ask', null)).toBe('• pong\n\n› Ask'); });
+  test('wait: a message that repeats the state', () => { expect(C.waitLine('x#3', 'done', 'done')).toBe('x#3 done'); });
+  test('wait: what the agent asks', () => { expect(C.waitLine('x#3', 'needsYou', 'Allow Bash?')).toBe('x#3 needs-you: Allow Bash?'); });
+  test('wait: needs you, said in words', () => { expect(C.waitLine('x#3', 'needsYou', 'needs you')).toBe('x#3 needs-you'); });
+  test('an empty list in JSON', () => { expect(C.prettyJSON([])).toBe('[]'); });
+  test('claude starts on a prompt', () => { expect(C.startLine('claude', "fix 'it'")).toBe(`claude ${shq("fix 'it'")}`); });
+  test('Antigravity starts on a prompt', () => { expect(C.startLine('agy', 'go')).toBe("agy -i 'go'"); });
+  test('no prompt', () => { expect(C.startLine('codex', null)).toBe('codex'); });
+});
+
+describe('wait: when it is over', () => {
+  const t0 = 1_000_000_000;
+  const waited = (initial: AgentState | null, steps: [AgentState | null, number | null, number][]) => {
+    const w = new C.AgentWait(t0, initial);
+    return steps.map(([s, changed, now]) => w.step(s, changed === null ? null : t0 + changed * 1000, t0 + now * 1000));
+  };
+  const st = (state: AgentState): C.WaitOutcome => ({ kind: 'state', state });
+  test.each<[AgentState | null, [AgentState | null, number | null, number][], (C.WaitOutcome | null)[], string]>([
+    ['idle', [['idle', -50, 1], ['working', 2, 3], ['working', 2, 5], ['idle', 6, 7]], [null, null, null, st('idle')], 'sent, worked, finished into idle'],
+    ['idle', [['idle', -50, 1], ['done', 3, 4]], [null, st('done')], 'a finish between two polls'],
+    ['idle', [['idle', 2, 3]], [st('idle')], 'worked and finished between two polls'],
+    ['done', [['done', -50, 1], ['idle', 2, 3], ['working', 4, 5], ['done', 6, 7]], [null, null, null, st('done')], "an old done fading to idle isn't the finish"],
+    ['needsYou', [['needsYou', -50, 1], ['needsYou', -50, 4]], [null, st('needsYou')], 'needing you from before counts after a moment'],
+    ['needsYou', [['needsYou', -50, 1], ['working', 2, 3]], [null, null], 'answered: it works again'],
+    ['working', [['needsYou', 5, 6]], [st('needsYou')], 'working, then needs you'],
+    ['working', [['failed', null, 6]], [st('failed')], 'working, then failed'],
+    ['idle', [['idle', -50, 1], ['idle', -50, 100]], [null, null], 'nothing happens: keeps waiting'],
+    [null, [[null, null, 3], ['idle', null, 9], ['working', 10, 11], ['idle', 20, 21]], [null, null, null, st('idle')], 'a new tab shows up as an agent, then works'],
+    [null, [[null, null, 3], [null, null, 16]], [null, { kind: 'notAgent' }], 'never an agent'],
+    ['working', [[null, null, 3]], [{ kind: 'gone' }], 'the agent went away'],
+  ])('%s: %s', (initial, steps, want, _why) => { expect(waited(initial, steps)).toEqual(want); });
+});
+
+// The tessera script, end to end: it runs against a socket that answers like the app, with the
+// arguments it got back as the answer. Under /tmp: a socket path must fit in 104 bytes.
+describe('the tessera script', () => {
+  const side = hostSide(standardProfile('/h', '/tmp'), 'test');
+  const dir = mkdtempSync('/tmp/zmc-');
+  const home = join(dir, 'h');
+  const sockets = join(home, socketFolder(side));
+  const script = join(dir, 'tessera');
+  const seen: C.CLIRequest[] = [];
+  let server: Server;
+  beforeAll(async () => {
+    mkdirSync(sockets, { recursive: true });
+    writeFileSync(script, cliScript(side));
+    // A socket nobody listens on any more, as a dropped ssh connection leaves: skipped.
+    spawnSync('python3', ['-c', 'import socket,sys; socket.socket(socket.AF_UNIX).bind(sys.argv[1])', join(sockets, '0000dead.sock')]);
+    server = createServer((c) => {
+      let data = new Uint8Array();
+      c.on('data', (chunk: Buffer) => {
+        const next = new Uint8Array(data.length + chunk.length);
+        next.set(data); next.set(chunk, data.length);
+        data = next;
+        const parsed = C.parseHTTP(data);
+        if (parsed.kind === 'incomplete') return;
+        let reply = C.replyFailed('unparsed');
+        if (parsed.kind === 'request') {
+          const req = C.requestFromForm(C.decodeForm(utf8Decode(parsed.request.body)));
+          seen.push(req);
+          const status = C.swiftInt(req.args[0] ?? '') ?? 200;
+          reply = C.reply(status, req.args.slice(1).join('|') + (req.stdin === null ? '' : `|stdin=${req.stdin}`));
+        }
+        c.end(C.httpResponse(reply));
+      });
+    });
+    await new Promise<void>((r) => server.listen(socketPath(side, home, '1a2b3c4d'), r));
+  });
+  afterAll(() => { server.close(); rmSync(dir, { recursive: true, force: true }); });
+
+  // Not spawnSync: the server answering it runs in this process.
+  const run = (args: string[], stdin?: string) => new Promise<{ status: number | null; out: string; err: string }>((resolve, reject) => {
+    const p = spawn('/bin/sh', [script, ...args], {
+      cwd: dir, env: { HOME: home, PATH: '/usr/bin:/bin', ZELLIJ_SESSION_NAME: '~∕a b', ZELLIJ_PANE_ID: '7' },
+    });
+    let out = '';
+    let err = '';
+    p.stdout.setEncoding('utf8').on('data', (d: string) => { out += d; });
+    p.stderr.setEncoding('utf8').on('data', (d: string) => { err += d; });
+    p.on('error', reject);
+    p.on('close', (status) => { resolve({ status, out, err }); });
+    p.stdin.end(stdin ?? '');
+  });
+  const odd = 'it\'s "odd" $HOME `x` \\ & = + % ä 中\nsecond line';
+  test('200 exits 0, the arguments arrive as typed, the answer on stdout', async () => {
+    const a = await run(['200', odd, '', '-x']);
+    expect([a.status, a.out]).toEqual([0, `${odd}||-x\n`]);
+    const last = seen.at(-1);
+    expect([last?.via, last?.session, last?.pane]).toEqual(['1a2b3c4d', '~∕a b', '7']);
+    expect(last?.cwd.endsWith(dir)).toBe(true);
+  });
+  test('400 exits 2, on stderr', async () => { const b = await run(['400', 'usage']); expect([b.status, b.out, b.err]).toEqual([2, '', 'usage\n']); });
+  test('504 exits 124', async () => { expect((await run(['504', 'still working'])).status).toBe(124); });
+  test('other answers exit 1', async () => { const d = await run(['404', 'no such']); expect([d.status, d.err]).toEqual([1, 'no such\n']); });
+  test('"-" sends stdin', async () => { expect((await run(['200', '-'], 'from\nstdin\n')).out).toBe('-|stdin=from\nstdin\n'); });
+  test('an empty answer prints nothing', async () => { const f = await run(['200']); expect([f.status, f.out]).toEqual([0, '']); });
+  test('no socket answers: exit 3, and it says so', async () => {
+    await new Promise<void>((r) => server.close(() => { r(); }));
+    rmSync(socketPath(side, home, '1a2b3c4d'), { force: true });
+    const g = await run(['200']);
+    expect(g.status).toBe(3);
+    expect(g.err).toContain("can't reach Tessera");
+  });
+  test('written into the bin folder, runnable, as is', () => {
+    const w = spawnSync('/bin/sh', ['-c', writeCLI(side)], { env: { HOME: home, PATH: '/usr/bin:/bin' } });
+    expect(w.status).toBe(0);
+    const file = join(home, binFolder(side), 'tessera');
+    expect(statSync(file).mode & 0o777).toBe(0o755);
+    expect(readFileSync(file, 'utf8')).toBe(`${cliScript(side)}\n`);
+  });
+});
+
+describe('the pane scripts parse as sh and dash', () => {
+  test.each([
+    ['send', C.paneSend('/z z', "a'b", 3, "it's\nmulti $x `y`", true)],
+    ['send-enter', C.paneSend('/z', 'a', 3, '', true)],
+    ['read', C.paneRead('/z', "a'b", 3, true)],
+    ['focus', C.paneFocus('/z', "a'b", 3)],
+  ])('%s', async (_l, s) => { const { shSyntaxError } = await import('./sh-syntax'); expect(shSyntaxError(s)).toBeNull(); });
+});

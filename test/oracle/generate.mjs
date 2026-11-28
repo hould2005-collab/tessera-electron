@@ -1,6 +1,7 @@
 // Makes test/oracle/cases.json: generated inputs and what 0.2's ZMCore answers for them.
 // Needs the Swift repository (TESSERA_SWIFT, default ~/WorkSpace/tessera) and swiftc.
 //   node test/oracle/generate.mjs
+import { Buffer } from 'node:buffer';
 import { execFileSync } from 'node:child_process';
 import { mkdtempSync, readdirSync, writeFileSync, rmSync } from 'node:fs';
 import { homedir, tmpdir } from 'node:os';
@@ -175,6 +176,88 @@ for (let i = 0; i < 40; i++) {
   add('markSeenScript', pick(zellijs), pick(sessionNames), upTo(30));
   add('newTabScript', pick(zellijs), pick(sessionNames), pick(['claude', "it's"]), pick([null, '/h/x y', "/h/a'b"]));
   add('typeScript', pick(zellijs), pick(sessionNames), upTo(30), pick(['claude\r', "it's\n$x", word(5)]));
+}
+
+// The tessera command.
+const words = ['help', 'context', 'sessions', 'agents', 'go', 'open', 'new', 'tab', 'agent', 'send', 'read', 'wait', 'seen', 'quit',
+  'delete', 'codex', 'Claude', 'claude-code', 'antigravity', 'agy', 'nope', 'HELP', 'Go'];
+const flags = ['--json', '--waiting', '--go', '--in', '--in=x', '--prompt', '--prompt=hi there', '--lines', '5', '--lines=0',
+  '--lines=x', '--timeout', '10', '--timeout=+7', '--timeout=99999999999999999999', '--no-enter', '--full', '--', '-h', '--help',
+  '--bogus', '--go=1', '-', 'x', '~/code/x', 'server:~/y#3', '', 'two words'];
+for (let i = 0; i < 150; i++) {
+  add('parseCLI', [pick([...words, ...flags]), ...Array.from({ length: upTo(4) }, () => pick([...flags, ...words, word(4)]))]);
+}
+add('parseCLI', []);
+const target = () => pick(['.', '#3', 'x', 'server:~/y#3', '~/code/x', '-', '--x']);
+const templates = [
+  () => ['agents', ...someOf(['--waiting', '--json'])], () => [pick(['context', 'sessions']), ...someOf(['--json'])],
+  () => [pick(['go', 'open', 'quit', 'delete']), target()], () => ['new', pick(['~/x', './y', 'server:/z']), ...someOf(['--go'])],
+  () => [pick(['tab', 'agent']), ...someOf([pick(['codex', 'claude', 'Antigravity', 'claude-code'])]), ...someOf(['--in', 'work']), ...someOf(['--prompt', 'fix it']), ...someOf(['--go'])],
+  () => [pick(['codex', 'claude', 'agy']), ...someOf(['--prompt=hi', '--go', '--in=s'])],
+  () => ['send', target(), ...someOf(['hello', 'world', '-']), ...someOf(['--no-enter'])],
+  () => ['read', target(), ...someOf(['--lines', pick(['1', '20', '0', '+3']), '--full'])],
+  () => ['wait', target(), ...someOf([pick(['--timeout=5', '--timeout', '60'])])],
+  () => ['seen', ...someOf([target()])], () => ['help', ...someOf([pick(['send', 'codex', 'x'])])],
+  () => [pick(['send', 'read', 'go']), '--', '--json', 'x'],
+];
+for (let i = 0; i < 150; i++) add('parseCLI', pick(templates)());
+for (const c of [null, ...words, 'x', '-h']) add('helpText', c);
+const hostList = [['This Mac', '/Users/me'], ['server', '/home/me'], ['GPU box', '/root'], ['Café', '/home/café']];
+const sessionList = [[0, '~∕code∕tessera'], [0, '~∕code∕x'], [1, '~∕x'], [1, '~∕code∕tessera'], [0, '∕tmp∕x'], [2, 'work'],
+  [0, '~∕code∕tessera-electron'], [3, '~∕Café'], [2, '~'], [1, '∕home∕me∕y']];
+const inputs = ['', '.', '#3', '.#3', 'x', 'tessera', '~/code/x', '/Users/me/code/x', './sub', '../x', '..', 'server:~/x', 'server:',
+  'thismac:.', 'gpubox:work', 'tes', 'zzz', '~/code/x#12', 'x#', 'x#a', ' x ', 'SERVER:tessera', '/home/me/x', 'This Mac:x',
+  'café:~/Café', '~', 'te-el', '~/code/tessera#99999999999999999999', 'gpu box:~', './code/x', 'y'];
+for (let i = 0; i < 150; i++) {
+  const ss = sessionList.filter(() => rand() < 0.7);
+  add('resolveTarget', pick(inputs), hostList, ss, [pick([null, 0, 1, 2]), pick([null, '', '~∕code∕x', 'work', '~∕x']),
+    pick([null, '', '/Users/me/code', '/home/me', '/'])]);
+}
+for (let i = 0; i < 40; i++) {
+  add('decodeForm', Array.from({ length: upTo(5) }, () => pick(['arg', 'via', 'cwd', 'a+b', '%E4%B8%AD', '%zz', '']) + pick(['=', '==', '']) +
+    pick(['hello%20world', 'a+b%2Bc', '%E4%B8%AD%27', '', '%', '%C3', 'x=y', word(3)])).join(pick(['&', '&&'])));
+  add('requestFromForm', Array.from({ length: upTo(6) }, () => [pick(['arg', 'via', 'session', 'pane', 'cwd', 'stdin', 'other']), word(3)]));
+  const bodyText = pick(['arg=agents', '', 'x'.repeat(upTo(20)), '中文']);
+  const bytes = [...Buffer.from(pick(['POST /run HTTP/1.1', 'GET / HTTP/1.0', 'hello', 'POST  /x  HTTP/1.1', 'POST /x HTTP/2', 'A B C D']) + '\r\n'
+    + Array.from({ length: upTo(3) }, () => pick(['Host: tessera', 'Content-Length: ' + pick([String(Buffer.byteLength(bodyText)), '99999999999', '-1', ' 3', 'x', '+2', '0']),
+      'X-Odd:  a b  ', 'NoColon', 'Content-Type: application/x-www-form-urlencoded'])).join('\r\n') + pick(['\r\n\r\n', '\r\n']) + bodyText)];
+  add('parseHTTP', pick([bytes, bytes, bytes.slice(0, upTo(bytes.length)), [...bytes, 0xff, 0xc3], [0xff, 0xfe, 13, 10, 13, 10]]));
+  const good = Buffer.from(bodyText);
+  add('parseHTTP', [...Buffer.from(`POST /run HTTP/1.1\r\nHost: tessera\r\nContent-Length: ${String(good.length)}\r\n${pick(['', 'Expect:\r\n', 'X: \u00e9\r\n', 'Content-Length: 0\r\n'])}\r\n`), ...good, ...pick([[], [1, 2]])]);
+  add('httpResponse', pick([200, 400, 404, 409, 504, 500]), pick(['', 'No such session.\n', '中文\n\n', 'a\r\n', word(5)]));
+  add('reply', pick(['', 'x\n', 'x\n\n', 'x\r\n', 'x\n\r\n', '\n', word(4)]));
+  add('handle', pick(['This Mac', 'GPU  box', ' Café ', 'a\tb', 'x\u00a0y', 'ΑΣ', 'İx', word(5)]));
+  add('via', pick(['1A2B3C4D-0000-4000-8000-000000000000', '9f8e7d6c-1111-4222-8333-444455556666']));
+  add('targetID', pick(['This Mac', 'server']), pick(['~∕code∕x', 'work', '∕tmp']), pick([null, 3]));
+  add('splitHost', pick(inputs), hostList);
+  add('absolutePath', pick(['~', '~/x', '/a/./b/../c', 'x', '../../..', './y', '', '~x', 'a//b']), pick(['/Users/me', '/']), pick([null, '/w/d', '/']));
+  add('standardize', pick(['/a/./b/../c', '/../..', '', '//', 'a/b/', '/x/./', word(5) + '/..']));
+  const sec = pick([0, 59, 60, 3599, 3600, 86399, 86400, 200000, -5]);
+  add('ago', pick([null, 1795873700, 1795873700 - sec]), 1795873700);
+  add('table', Array.from({ length: upTo(4) }, () => Array.from({ length: upTo(3) }, () => pick(['a', 'abc', '中文', 'a😀', 'e\u0301e', '', ' ', 'x \u000b', word(4)]))));
+  add('iso', pick([null, 0, 0.4, 0.6, 0.9999, -0.5, 1795873700.5, 1795873700]));
+  const arow = () => [pick(['mac:~/x#3', 'server:~/y#12']), pick(['claude', 'codex']), pick(['needs-you', 'done', 'idle']), rand() < 0.5,
+    pick([null, '2026-11-28T13:48:20Z', '2026-11-28T13:40:00Z', '2026-11-28T21:40:00+08:00', 'garbage', '2026-11-28T13:48:20.5Z']),
+    pick(['', 'Fix rows', 'work · 1']), pick(['', 'Allow Bash?', 'q"\\/\n\t\u0001\u007f\u2028é😀\r\b\f\u001b'])];
+  add('agentsText', Array.from({ length: upTo(3) }, arow), 1795874000);
+  add('agentsJSON', Array.from({ length: upTo(3) }, arow));
+  const srow = () => [pick(['mac:~/x', 'server:work']), pick(['This Mac', 'server']), pick([null, '~/x']), pick(['running', 'exited', 'offline']),
+    Array.from({ length: upTo(2) }, () => [upTo(9), pick(['claude', 'codex']), pick(['done', 'needs-you'])])];
+  add('sessionsText', Array.from({ length: upTo(3) }, srow));
+  add('sessionsJSON', Array.from({ length: upTo(3) }, srow));
+  const ctx = [pick([null, 'This Mac']), pick([null, '~/x']), pick([null, '3']), pick([null, '/Users/me']), 'Tessera 1.0.0 (build 1)'];
+  add('contextText', ctx);
+  add('contextJSON', ctx);
+  add('screen', Array.from({ length: upTo(8) }, () => pick(['', '  ', 'a  ', 'b\u000b', 'c\u0085', '\u2028', 'x y', '\r'])).join('\n') + pick(['', '\n', '\n\n']),
+    pick([null, 1, 2, 5]));
+  add('waitLine', 'mac:~/x#3', pick(['needsYou', 'done', 'failed', 'working', 'idle']), pick(['', 'done', ' Done ', 'needs you', 'needs-you', 'Allow Bash?', '\nx\n']));
+  add('startLine', pick(['claude', 'codex', 'agy']), pick([null, '', 'fix it', "it's"]));
+  const states = [null, 'needsYou', 'failed', 'done', 'working', 'idle'];
+  const t0 = 1795873700;
+  add('agentWait', t0, pick(states), Array.from({ length: 1 + upTo(4) }, (_, k) => [pick(states), pick([null, t0 - 10, t0, t0 + 3]), t0 + pick([1, 3, 4, 5, 14, 15, 20]) + k]));
+  add('paneSend', pick(zellijs), pick(sessionNames), upTo(9), pick(['', "it's\nmulti $x `y`", 'x']), rand() < 0.5);
+  add('paneRead', pick(zellijs), pick(sessionNames), upTo(9), rand() < 0.5);
+  add('paneFocus', pick(zellijs), pick(sessionNames), upTo(9));
 }
 
 const work = mkdtempSync(join(tmpdir(), 'zm-oracle-'));

@@ -23,6 +23,50 @@ func paneJSON(_ p: AgentPane) -> [String: Any] {
      "attentionNews": p.attentionNews, "topic": orNull(p.topic), "label": p.label]
 }
 
+func commandJSON(_ c: CLICommand) -> [String: Any] {
+    switch c {
+    case .help(let x): return ["kind": "help", "command": orNull(x)]
+    case .context: return ["kind": "context"]
+    case .sessions: return ["kind": "sessions"]
+    case .agents(let w): return ["kind": "agents", "waiting": w]
+    case .go(let t): return ["kind": "go", "target": t]
+    case .open(let t): return ["kind": "open", "target": t]
+    case .new(let f, let go): return ["kind": "new", "folder": f, "go": go]
+    case .tab(let a, let i, let p, let go): return ["kind": "tab", "agent": orNull(a), "in": orNull(i), "prompt": orNull(p), "go": go]
+    case .send(let t, let text, let enter): return ["kind": "send", "target": t, "text": text, "enter": enter]
+    case .read(let t, let lines, let full): return ["kind": "read", "target": t, "lines": orNull(lines), "full": full]
+    case .wait(let t, let timeout): return ["kind": "wait", "target": t, "timeout": timeout]
+    case .seen(let t): return ["kind": "seen", "target": orNull(t)]
+    case .quit(let x): return ["kind": "quit", "session": x]
+    case .delete(let x): return ["kind": "delete", "session": x]
+    }
+}
+func resultJSON<T>(_ r: Result<T, CLIProblem>, _ f: (T) -> Any) -> Any {
+    switch r {
+    case .success(let v): return ["ok": true, "value": f(v)]
+    case .failure(let e): return ["ok": false, "message": e.message]
+    }
+}
+func hostsArg(_ a: Any) -> [CLI.Host] { (a as! [[String]]).map { CLI.Host(name: $0[0], home: $0[1]) } }
+func sessionsArg(_ a: Any) -> [CLI.Session] { (a as! [[Any]]).map { CLI.Session(host: int($0[0]), name: str($0[1])) } }
+func date(_ a: Any) -> Date? { a is NSNull ? nil : Date(timeIntervalSince1970: (a as! NSNumber).doubleValue) }
+func agentRows(_ a: Any) -> [CLI.AgentRow] {
+    (a as! [[Any]]).map { CLI.AgentRow(id: str($0[0]), agent: str($0[1]), state: str($0[2]), waiting: $0[3] as! Bool,
+                                       since: $0[4] is NSNull ? nil : str($0[4]), label: str($0[5]), message: str($0[6])) }
+}
+func sessionRows(_ a: Any) -> [CLI.SessionRow] {
+    (a as! [[Any]]).map { r in CLI.SessionRow(id: str(r[0]), host: str(r[1]), folder: r[2] is NSNull ? nil : str(r[2]), status: str(r[3]),
+        agents: (r[4] as! [[Any]]).map { CLI.SessionRow.Agent(pane: int($0[0]), agent: str($0[1]), state: str($0[2])) }) }
+}
+func outcomeJSON(_ o: AgentWait.Outcome?) -> Any {
+    switch o {
+    case nil: return NSNull()
+    case .state(let s): return ["kind": "state", "state": s.rawValue]
+    case .gone: return ["kind": "gone"]
+    case .notAgent: return ["kind": "notAgent"]
+    }
+}
+
 func answer(_ fn: String, _ a: [Any]) -> Any {
     switch fn {
     case "shq": return shq(str(a[0]))
@@ -115,6 +159,54 @@ func answer(_ fn: String, _ a: [Any]) -> Any {
     case "newTabScript": return Agents.newTabScript(zellij: str(a[0]), session: str(a[1]), name: str(a[2]), folder: a[3] is NSNull ? nil : str(a[3]))
     case "newestShellPane": return orNull(Agents.newestShellPane(named: str(a[0]), json: str(a[1])))
     case "typeScript": return Agents.typeScript(zellij: str(a[0]), session: str(a[1]), paneID: int(a[2]), text: str(a[3]))
+    case "decodeForm": return Form.decode(str(a[0])).map { [$0.0, $0.1] }
+    case "requestFromForm":
+        let r = CLIRequest(form: (a[0] as! [[String]]).map { ($0[0], $0[1]) })
+        return ["args": r.args, "via": r.via, "session": r.session, "pane": r.pane, "cwd": r.cwd, "stdin": orNull(r.stdin)]
+    case "parseHTTP":
+        switch MiniHTTP.parse(Data((a[0] as! [NSNumber]).map { $0.uint8Value })) {
+        case .incomplete: return ["kind": "incomplete"]
+        case .bad(let m): return ["kind": "bad", "message": m]
+        case .request(let r): return ["kind": "request", "request": ["method": r.method, "path": r.path, "headers": r.headers, "body": [UInt8](r.body)]]
+        }
+    case "httpResponse": return [UInt8](MiniHTTP.response(CLIReply(status: int(a[0]), body: str(a[1]))))
+    case "reply": return CLIReply(status: 200, body: str(a[0])).body
+    case "parseCLI": return resultJSON(CLI.parse(strs(a[0]))) { ["command": commandJSON($0.command), "json": $0.json] }
+    case "helpText": return CLI.help(a[0] is NSNull ? nil : str(a[0]))
+    case "handle": return CLI.handle(str(a[0]))
+    case "via": return CLI.via(for: UUID(uuidString: str(a[0]))!)
+    case "targetID": return CLI.id(host: CLI.Host(name: str(a[0]), home: "/"), session: str(a[1]), pane: a[2] is NSNull ? nil : int(a[2]))
+    case "splitHost": let r = CLI.splitHost(str(a[0]), hosts: hostsArg(a[1])); return ["host": orNull(r.host), "rest": r.rest]
+    case "absolutePath": return CLI.absolute(str(a[0]), home: str(a[1]), cwd: a[2] is NSNull ? nil : str(a[2]))
+    case "standardize": return CLI.standardize(str(a[0]))
+    case "resolveTarget":
+        let here = a[3] as! [Any]
+        let place = CLI.Place(host: here[0] is NSNull ? nil : int(here[0]), session: here[1] is NSNull ? nil : str(here[1]), cwd: here[2] is NSNull ? nil : str(here[2]))
+        return resultJSON(CLI.resolve(str(a[0]), hosts: hostsArg(a[1]), sessions: sessionsArg(a[2]), here: place)) { ["session": $0.session, "pane": orNull($0.pane)] }
+    case "ago": return CLI.ago(date(a[0]), now: date(a[1])!)
+    case "table": return CLI.table(a[0] as! [[String]])
+    case "agentsJSON": return CLI.json(agentRows(a[0]))
+    case "sessionsJSON": return CLI.json(sessionRows(a[0]))
+    case "contextJSON":
+        let c = (a[0] as! [Any]).map { $0 is NSNull ? nil : str($0) }
+        return CLI.json(CLI.Context(host: c[0], session: c[1], pane: c[2], cwd: c[3], app: c[4]!))
+    case "contextText":
+        let c = (a[0] as! [Any]).map { $0 is NSNull ? nil : str($0) }
+        return CLI.contextText(CLI.Context(host: c[0], session: c[1], pane: c[2], cwd: c[3], app: c[4]!))
+    case "iso": return orNull(CLI.iso(date(a[0])))
+    case "agentsText": return CLI.agentsText(agentRows(a[0]), now: date(a[1])!)
+    case "sessionsText": return CLI.sessionsText(sessionRows(a[0]))
+    case "screen": return CLI.screen(str(a[0]), lines: a[1] is NSNull ? nil : int(a[1]))
+    case "waitLine": return CLI.waitLine(id: str(a[0]), state: AgentPane.State(rawValue: str(a[1]))!, message: str(a[2]))
+    case "startLine": return CLI.startLine(agent: str(a[0]), prompt: a[1] is NSNull ? nil : str(a[1]))
+    case "agentWait":
+        var w = AgentWait(start: date(a[0])!, initial: a[1] is NSNull ? nil : AgentPane.State(rawValue: str(a[1]))!)
+        return (a[2] as! [[Any]]).map { st in
+            outcomeJSON(w.step(st[0] is NSNull ? nil : AgentPane.State(rawValue: str(st[0]))!, changedAt: date(st[1]), now: date(st[2])!))
+        }
+    case "paneSend": return PaneScripts.send(zellij: str(a[0]), session: str(a[1]), pane: int(a[2]), text: str(a[3]), enter: a[4] as! Bool)
+    case "paneRead": return PaneScripts.read(zellij: str(a[0]), session: str(a[1]), pane: int(a[2]), full: a[3] as! Bool)
+    case "paneFocus": return PaneScripts.focus(zellij: str(a[0]), session: str(a[1]), pane: int(a[2]))
     default: return ["error": "unknown fn \(fn)"]
     }
 }

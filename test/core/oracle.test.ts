@@ -10,8 +10,10 @@ import * as preview from '../../src/core/path-preview';
 import * as prompt from '../../src/core/setup-prompt';
 import * as names from '../../src/core/session-name';
 import * as agents from '../../src/core/agents';
+import * as cli from '../../src/core/cli';
 import * as hs from '../../src/core/host-scripts';
 import * as setup from '../../src/core/host-setup';
+import type { AgentState } from '../../src/core/agents';
 import { hostSide, standardProfile } from '../../src/core/profile';
 import { shq } from '../../src/core/shell';
 
@@ -103,7 +105,51 @@ const ported: Record<string, Fn> = {
   newTabScript: agents.newTabScript,
   newestShellPane: agents.newestShellPane,
   typeScript: agents.typeScript,
+  decodeForm: cli.decodeForm,
+  requestFromForm: cli.requestFromForm,
+  parseHTTP: (bytes: number[]) => {
+    const r = cli.parseHTTP(Uint8Array.from(bytes));
+    return r.kind === 'request' ? { kind: r.kind, request: { ...r.request, body: [...r.request.body] } } : r;
+  },
+  httpResponse: (status: number, body: string) => [...cli.httpResponse(cli.reply(status, body))],
+  reply: (body: string) => cli.reply(200, body).body,
+  parseCLI: cli.parseCLI,
+  helpText: cli.helpText,
+  handle: cli.handle,
+  via: cli.via,
+  targetID: (host: string, session: string, pane: number | null) => cli.targetID({ name: host, home: '/' }, session, pane),
+  splitHost: (text: string, hosts: [string, string][]) => cli.splitHost(text, hosts.map(([name, home]) => ({ name, home }))),
+  absolutePath: cli.absolutePath,
+  standardize: cli.standardize,
+  resolveTarget: (input: string, hosts: [string, string][], sessions: [number, string][], here: [number | null, string | null, string | null]) =>
+    cli.resolveTarget(input, hosts.map(([name, home]) => ({ name, home })), sessions.map(([host, name]) => ({ host, name })), cli.place(...here)),
+  ago: (date: number | null, now: number) => cli.ago(date === null ? null : date * 1000, now * 1000),
+  table: cli.table,
+  agentsJSON: (rows: Row[]) => cli.prettyJSON(rows.map(agentRow)),
+  sessionsJSON: (rows: SRow[]) => cli.prettyJSON(rows.map(sessionRow)),
+  contextJSON: (c: (string | null)[]) => cli.prettyJSON(context(c)),
+  contextText: (c: (string | null)[]) => cli.contextText(context(c)),
+  iso: (date: number | null) => cli.iso(date === null ? null : date * 1000),
+  agentsText: (rows: Row[], now: number) => cli.agentsText(rows.map(agentRow), now * 1000),
+  sessionsText: (rows: SRow[]) => cli.sessionsText(rows.map(sessionRow)),
+  screen: cli.screen,
+  waitLine: cli.waitLine,
+  startLine: cli.startLine,
+  agentWait: (start: number, initial: AgentState | null, steps: [AgentState | null, number | null, number][]) => {
+    const w = new cli.AgentWait(start * 1000, initial);
+    return steps.map(([st, changed, now]) => w.step(st, changed === null ? null : changed * 1000, now * 1000));
+  },
+  paneSend: cli.paneSend,
+  paneRead: cli.paneRead,
+  paneFocus: cli.paneFocus,
 };
+
+type Row = [string, string, string, boolean, string | null, string, string];
+type SRow = [string, string, string | null, string, [number, string, string][]];
+const agentRow = ([id, agent, state, waiting, since, label, message]: Row): cli.AgentRow => ({ id, agent, state, waiting, since, label, message });
+const sessionRow = ([id, host, folder, status, list]: SRow): cli.SessionRow =>
+  ({ id, host, folder, status, agents: list.map(([pane, agent, state]) => ({ pane, agent, state })) });
+const context = (c: (string | null)[]): cli.Context => ({ host: c[0] ?? null, session: c[1] ?? null, pane: c[2] ?? null, cwd: c[3] ?? null, app: c[4] ?? '' });
 
 interface Case { fn: string; args: unknown[]; want: unknown }
 
