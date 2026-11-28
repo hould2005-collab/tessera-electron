@@ -95,16 +95,16 @@ markdown.renderer.rules.image = (tokens, i, options, env, self) => {
   tokens[i]?.attrSet('loading', 'lazy');
   return image ? image(tokens, i, options, env, self) : self.renderToken(tokens, i, options);
 };
-// GitHub's task lists: "- [ ] x" and "- [x] x" as check boxes.
+// GitHub's task lists: "- [ ] x" and "- [x] x" as check boxes (0.2's page script did this).
 markdown.core.ruler.after('inline', 'task-lists', (state) => {
   const tokens = state.tokens;
   for (let i = 2; i < tokens.length; i++) {
     const t = tokens[i], para = tokens[i - 1], item = tokens[i - 2];
     if (t?.type !== 'inline' || para?.type !== 'paragraph_open' || item?.type !== 'list_item_open') continue;
     const first = t.children?.[0];
-    const m = first?.type === 'text' ? /^\[([ xX])\] /.exec(first.content) : null;
+    const m = first?.type === 'text' ? /^\[([ xX])\]\s+/.exec(first.content) : null;
     if (!m || !first) continue;
-    first.content = first.content.slice(4);
+    first.content = first.content.slice(m[0].length);
     const box = new state.Token('html_inline', '', 0);
     box.content = `<input type="checkbox" disabled${m[1] === ' ' ? '' : ' checked'}> `;
     t.children?.unshift(box);

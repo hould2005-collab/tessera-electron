@@ -49,6 +49,11 @@ export default defineConfig(
         'fetch', 'setTimeout', 'performance'].map((g) => [g, 'readonly'])),
     },
   },
+  {
+    // The viewer pages' inline script: a classic script in a page.
+    files: ['assets/viewer/**/*.js'],
+    languageOptions: { sourceType: 'script', globals: { document: 'readonly', window: 'readonly' } },
+  },
   { files: ['src/renderer/**/*.tsx', 'src/renderer/**/*.ts'], extends: [reactHooks.configs.flat.recommended] },
   boundary('core', { allow: [], modules: ['node:*', 'electron', 'react', 'react-dom', 'react-dom/*'] }),
   boundary('host', { allow: ['core'], modules: ['electron', 'react', 'react-dom'] }),

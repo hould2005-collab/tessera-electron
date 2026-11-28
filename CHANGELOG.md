@@ -9,9 +9,6 @@ Versions before 1.0 were built in Swift. Their changes are in that repository's 
 
 ## Unreleased
 
-### Added
-- Markdown task lists (`- [ ]`, `- [x]`) show as check boxes in the viewer.
-
 ### Changed
 - Tessera is built with Electron and TypeScript instead of Swift. It is not yet at parity with
   0.2 and is not for daily use.
