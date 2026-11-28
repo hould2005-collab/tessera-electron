@@ -24,6 +24,7 @@ const homes = ['/home/platelet', '/Users/me', '/', '', '/Users/café', '/Users/c
 const segment = () => pick([...names, word(5), '', '.', '..']);
 const path = () => pick(['~', '/', '', ' ']) + Array.from({ length: upTo(4) }, segment).join(pick(['/', '//', '/']));
 
+const agentCount = 3;
 const cases = [];
 const add = (fn, ...args) => cases.push({ fn, args });
 for (let i = 0; i < 60; i++) {
@@ -80,6 +81,43 @@ for (let i = 0; i < 40; i++) {
   add('sshCommand', pick(['server', 'me@host.lan', 'x y', "it's", '中文', 'h-1_2:22', '[::1]', '', '$x', 'a\tb']));
   add('fillSetupPrompt', pick([null, '{{HOST}} {{SSH}} {{CONFIG}} {{HOST}}', 'none']), pick(['server', 'This Mac', 'a$&b', "o'k"]),
     pick([null, 'server', 'me@h', 'x y']), pick(['', 'Linux x86_64']), pick(['', '/usr/bin/zsh']));
+}
+
+// Host setup and scripts: the scripts must be 0.2's, byte for byte.
+const stamps = ['Tessera (development build)', 'Tessera 1.0.0 (build 7)', "Tessera 9.9 (it's $(odd) `here`)", ''];
+const zellijs = ['/z', '/z z', "/h/it's/zellij", '/opt/homebrew/bin/zellij', 'zellij', '$Z'];
+add('installZellij');
+add('probe');
+add('cliScript');
+add('writeCLI');
+add('terminalEnvironment');
+add('tools');
+for (let i = 0; i < agentCount; i++) add('installAgent', i);
+for (let i = 0; i < 20; i++) {
+  const stamp = pick(stamps);
+  add('writeConfig', stamp);
+  add('ensureWebServer', pick(zellijs), stamp);
+  add('createSession', pick(zellijs), pick(['~∕a\'b', 'code', word(6)]), pick(['/h/a\'b', '/', path()]), stamp);
+  add('freshToken', pick(zellijs), pick([null, '', 'token_3', "n'm", word(4)]));
+  add('revokeToken', pick(zellijs), pick(['token_1', "n'm", word(4)]));
+  add('listSessions', pick(zellijs));
+  add('resolveFolder', path());
+  add('shareSession', pick(zellijs), pick(["n'm $x", 'code', word(5)]));
+  add('waitForClient', pick(zellijs), pick(["a'b", '~∕code', word(5)]));
+  add('killSession', pick(zellijs), word(5));
+  add('deleteSession', pick(zellijs), word(5));
+  add('listFolders', path());
+  add('socketPath', pick(homes), pick(['mac', '1a2b3c4d', word(4)]));
+  add('prepareSocket', pick(['/h/a b/.config/zellij-manager/sockets/1a2b3c4d.sock', '/home/me/.config/zellij-manager/sockets/mac.sock',
+    '/x.sock', 'rel/x.sock', '/a/b/', "/h/it's/s/x.sock"]));
+  add('zellijTarget', pick(['Linux x86_64', 'Linux amd64', 'Linux aarch64', 'Linux arm64', 'Darwin arm64', 'Darwin x86_64',
+    'FreeBSD amd64', 'Linux  x86_64', ' Linux x86_64 ', 'Linux x86_64 extra', 'Linux', '', 'linux x86_64', 'Darwin\tarm64']));
+  add('installZellijFromInput', pick(['x86_64-unknown-linux-musl', 'aarch64-apple-darwin', "it's"]), pick(['0'.repeat(64), 'abc', "a'b"]));
+  const outs = ['claude', 'codex', 'agy'].map((t) => `${pick(['', 'file_'])}${t}=${pick(['', '/h/.local/bin/' + t, t, 'alias x'])}`);
+  add('parseTools', outs.join(pick(['\n', '\r\n'])) + pick(['', '\n', '\nzz=1']));
+  const kinds = [{ kind: 'onPath' }, { kind: 'offPath', path: '/x' }, { kind: 'missing' }];
+  const found = Object.fromEntries(['claude', 'codex', 'agy'].filter(() => rand() < 0.8).map((t) => [t, pick(kinds)]));
+  add('agentForNewTab', pick(['claude', 'codex', 'agy', 'vim', '']), found);
 }
 
 const work = mkdtempSync(join(tmpdir(), 'zm-oracle-'));

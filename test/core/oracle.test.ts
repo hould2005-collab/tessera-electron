@@ -9,7 +9,13 @@ import * as parsing from '../../src/core/parsing';
 import * as preview from '../../src/core/path-preview';
 import * as prompt from '../../src/core/setup-prompt';
 import * as names from '../../src/core/session-name';
+import * as hs from '../../src/core/host-scripts';
+import * as setup from '../../src/core/host-setup';
+import { hostSide, standardProfile } from '../../src/core/profile';
 import { shq } from '../../src/core/shell';
+
+// 0.2's host side: the standard profile. Its default stamp, for the scripts that don't set one.
+const std = (writtenBy = 'Tessera (development build)') => hostSide(standardProfile('/Users/me', '/tmp'), writtenBy);
 
 type Fn = (...args: never[]) => unknown;
 const ported: Record<string, Fn> = {
@@ -45,6 +51,35 @@ const ported: Record<string, Fn> = {
   sshCommand: prompt.sshCommand,
   fillSetupPrompt: (template: string | null, host: string, ssh: string | null, system: string, zsh: string) =>
     prompt.fillSetupPrompt(template ?? prompt.defaultTemplate, { host, ssh, system, zsh }),
+  writeConfig: (stamp: string) => setup.preferredShell + setup.writeConfig(std(stamp)),
+  cliScript: () => setup.cliScript(std()),
+  writeCLI: () => setup.writeCLI(std()),
+  socketPath: (home: string, via: string) => setup.socketPath(std(), home, via),
+  prepareSocket: setup.prepareSocket,
+  zellijTarget: setup.zellijTarget,
+  installZellij: () => setup.installZellij,
+  installZellijFromInput: setup.installZellijFromInput,
+  installAgent: (i: number) => {
+    const a = setup.agents[i];
+    if (a === undefined) throw new Error(`no agent ${String(i)}`);
+    return setup.installAgent(std(), a);
+  },
+  tools: () => setup.tools(std()),
+  parseTools: setup.parseTools,
+  agentForNewTab: setup.agentForNewTab,
+  probe: () => hs.probe,
+  ensureWebServer: (z: string, stamp: string) => hs.ensureWebServer(std(stamp), z),
+  freshToken: hs.freshToken,
+  revokeToken: hs.revokeToken,
+  listSessions: hs.listSessions,
+  resolveFolder: hs.resolveFolder,
+  createSession: (z: string, name: string, folder: string, stamp: string) => hs.createSession(std(stamp), z, name, folder),
+  terminalEnvironment: () => setup.terminalEnvironment(std()),
+  shareSession: hs.shareSession,
+  waitForClient: hs.waitForClient,
+  killSession: hs.killSession,
+  deleteSession: hs.deleteSession,
+  listFolders: hs.listFolders,
 };
 
 interface Case { fn: string; args: unknown[]; want: unknown }

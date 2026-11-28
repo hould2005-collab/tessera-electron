@@ -19,7 +19,7 @@ This repository is Tessera 1.0, built with Electron and TypeScript. It replaces 
 | `src/preload` | The app UI's bridge, and the terminal preload that runs the shims in zellij's page. |
 | `src/shims` | The JavaScript run in zellij's page. |
 | `src/renderer` | React: sidebar, palette, sheets, viewer, transfer panel. |
-| `assets/host` | The sh fragments and `config.kdl`. |
+| `assets/` | Texts kept as files: in `host/`, zellij's `config.kdl` and the fixed sh scripts; the setup prompt. `src/core` imports them with `?raw`. |
 | `test/` | Vitest (`core`, `host`), Playwright (`e2e`), Docker hosts (`hosts`). |
 | `docs/`, `BACKLOG.md`, `CHANGELOG.md`, `VERSION` | The documents. |
 

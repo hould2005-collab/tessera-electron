@@ -16,7 +16,8 @@ const spike = {
   appLoads: new Set(),   // URLs the app itself loads
   inputs: [],            // before-input-event, per webContents
   menu: [],
-  zm: [],
+  zm: [],                // what the shims tell main, with the view and time
+  console: [],           // the pages' console messages
   views: {},             // name -> WebContentsView
   overlay: null,
   win: null,
@@ -78,6 +79,10 @@ function addView(name, bounds, visible) {
   view.setBounds(bounds);
   view.setVisible(visible);
   recordInput(view.webContents, name);
+  view.webContents.on('console-message', (e, level, message) => {
+    spike.console.push({ view: name, at: Date.now(), level: e.level ?? level, message: e.message ?? message });
+  });
+  view.webContents.on('render-process-gone', (_e, d) => { spike.console.push({ view: name, at: Date.now(), level: 'gone', message: d.reason }); });
   const url = `${base}/${name}`;
   spike.appLoads.add(url);
   void view.webContents.loadURL(url);
@@ -135,7 +140,10 @@ spike.capture = async (file) => {
 };
 
 ipcMain.on('spike:values', (e) => { e.returnValue = { fontDelta: 2, previewMode: 'option' }; });
-ipcMain.on('zm', (_e, body) => { spike.zm.push(body); });
+ipcMain.on('zm', (e, body) => {
+  const view = Object.keys(spike.views).find((n) => spike.views[n].webContents === e.sender) ?? '?';
+  spike.zm.push({ ...body, view, at: Date.now() });
+});
 ipcMain.handle('zmpath', (_e, body) => ({ reply: 'from main', got: body }));
 
 void app.whenReady().then(async () => {

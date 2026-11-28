@@ -8,6 +8,14 @@ func strs(_ a: Any) -> [String] { a as! [String] }
 func opt(_ a: Any) -> Any { a is NSNull ? NSNull() : a }
 func orNull(_ v: Any?) -> Any { v ?? NSNull() }
 
+func toolJSON(_ t: HostSetup.ToolState) -> [String: String] {
+    switch t {
+    case .onPath: return ["kind": "onPath"]
+    case .offPath(let p): return ["kind": "offPath", "path": p]
+    case .missing: return ["kind": "missing"]
+    }
+}
+
 func answer(_ fn: String, _ a: [Any]) -> Any {
     switch fn {
     case "shq": return shq(str(a[0]))
@@ -48,6 +56,37 @@ func answer(_ fn: String, _ a: [Any]) -> Any {
     case "fillSetupPrompt":
         let f = SetupPrompt.Facts(host: str(a[1]), ssh: a[2] is NSNull ? nil : str(a[2]), system: str(a[3]), zsh: str(a[4]))
         return SetupPrompt.fill(a[0] is NSNull ? SetupPrompt.defaultTemplate : str(a[0]), f)
+    case "writeConfig": HostSetup.writtenBy = str(a[0]); return HostSetup.preferredShell + HostSetup.writeConfig
+    case "cliScript": return HostSetup.cliScript
+    case "writeCLI": return HostSetup.writeCLI
+    case "socketPath": return HostSetup.socketPath(home: str(a[0]), via: str(a[1]))
+    case "prepareSocket": return HostSetup.prepareSocket(str(a[0]))
+    case "zellijTarget": return orNull(HostSetup.zellijTarget(system: str(a[0])))
+    case "installZellij": return HostSetup.installZellij
+    case "installZellijFromInput": return HostSetup.installZellijFromInput(target: str(a[0]), sha256: str(a[1]))
+    case "installAgent": return HostSetup.installAgent(HostSetup.agents[int(a[0])])
+    case "tools": return HostSetup.tools
+    case "parseTools": return HostSetup.parseTools(str(a[0])).mapValues(toolJSON)
+    case "agentForNewTab":
+        let found = (a[1] as! [String: [String: String]]).mapValues { t -> HostSetup.ToolState in
+            switch t["kind"]! { case "onPath": .onPath; case "offPath": .offPath(t["path"]!); default: .missing }
+        }
+        return orNull(HostSetup.agentForNewTab(last: str(a[0]), found: found))
+    case "probe": return HostScripts.probe
+    case "ensureWebServer": HostSetup.writtenBy = str(a[1]); return HostScripts.ensureWebServer(zellij: str(a[0]))
+    case "freshToken": return HostScripts.freshToken(zellij: str(a[0]), revoking: a[1] is NSNull ? nil : str(a[1]))
+    case "revokeToken": return HostScripts.revokeToken(zellij: str(a[0]), name: str(a[1]))
+    case "listSessions": return HostScripts.listSessions(zellij: str(a[0]))
+    case "resolveFolder": return HostScripts.resolveFolder(str(a[0]))
+    case "createSession":
+        HostSetup.writtenBy = str(a[3])
+        return HostScripts.createSession(zellij: str(a[0]), name: str(a[1]), folder: str(a[2]))
+    case "terminalEnvironment": return HostScripts.terminalEnvironment
+    case "shareSession": return HostScripts.shareSession(zellij: str(a[0]), name: str(a[1]))
+    case "waitForClient": return HostScripts.waitForClient(zellij: str(a[0]), session: str(a[1]))
+    case "killSession": return HostScripts.killSession(zellij: str(a[0]), name: str(a[1]))
+    case "deleteSession": return HostScripts.deleteSession(zellij: str(a[0]), name: str(a[1]))
+    case "listFolders": return HostScripts.listFolders(str(a[0]))
     default: return ["error": "unknown fn \(fn)"]
     }
 }

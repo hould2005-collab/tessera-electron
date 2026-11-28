@@ -29,7 +29,29 @@ function shim(values) {
     lastMessageAt: 0,
     keydowns: [],
     visibility: [],
+    // Which load of the page this is: a reload starts these counters again.
+    loadId: performance.timeOrigin,
+    // Every socket the client opens, however it listens to it.
+    sockets: [],
   });
+  const WS = window.WebSocket;
+  const Counted = function (url, protocols) {
+    const ws = protocols === undefined ? new WS(url) : new WS(url, protocols);
+    const rec = { url: String(url).replace(/\?.*/, ''), openedAt: Date.now(), closedAt: null, code: null, messages: 0, lastAt: 0 };
+    s.sockets.push(rec);
+    // Also told to main, where the record outlives a reload of the page.
+    const tell = (what, more) => window.webkit.messageHandlers.zm.postMessage({ ws: what, url: rec.url, messages: rec.messages, ...more });
+    ws.addEventListener('message', () => { rec.messages++; rec.lastAt = Date.now(); });
+    ws.addEventListener('open', () => { tell('open', {}); });
+    ws.addEventListener('close', (e) => {
+      rec.closedAt = Date.now(); rec.code = e.code;
+      tell('close', { code: e.code, reason: e.reason, clean: e.wasClean, lastMessageAgoMs: rec.lastAt ? Date.now() - rec.lastAt : null });
+    });
+    return ws;
+  };
+  Counted.prototype = WS.prototype;
+  for (const k of ['CONNECTING', 'OPEN', 'CLOSING', 'CLOSED']) Counted[k] = WS[k];
+  window.WebSocket = Counted;
   // 0.2's terminalExtras: the client keeps its terminal in window.term.
   let current;
   Object.defineProperty(window, 'term', {
@@ -64,6 +86,7 @@ function shim(values) {
     set(fn) { close.set.call(this, function (e) { s.wsClosed++; return typeof fn === 'function' ? fn.call(this, e) : undefined; }); },
   });
   window.addEventListener('keydown', (e) => { s.keydowns.push(e.key); }, true);
+  window.addEventListener('pagehide', () => { window.webkit.messageHandlers.zm.postMessage({ pagehide: true }); });
   document.addEventListener('visibilitychange', () => { s.visibility.push(document.visibilityState); });
   // Can the page's canvas use the installed font by its name? Proportional serif "i"s are
   // narrow; the monospaced font's aren't. If the name isn't found both fall back to serif.

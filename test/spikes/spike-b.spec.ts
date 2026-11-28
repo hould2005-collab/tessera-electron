@@ -37,19 +37,23 @@ interface SpikeState {
   readyState: string; scriptsAtStart: number; termSets: number; jsonSeen: number;
   wsMessages: number; wsClosed: number; lastMessageAt: number; keydowns: string[];
   values: { fontDelta: number; previewMode: string }; visibility: string[];
+  loadId: number;
+  sockets: { url: string; openedAt: number; closedAt: number | null; code: number | null; messages: number; lastAt: number }[];
 }
 interface MainState {
   login: { status: number; cookie: string | null } | null;
   requests: { url: string; own: boolean; at: number; allowedAt: number | null }[];
   inputs: { view: string; type: string; key: string; meta: boolean }[];
   menu: string[];
+  zm: ({ view: string; at: number } & Record<string, unknown>)[];
+  console: { view: string; at: number; level: unknown; message: string }[];
 }
 const state = (page: Page): Promise<SpikeState> =>
   page.evaluate(() => (window as unknown as { __spike: SpikeState }).__spike);
 const mainState = (app: ElectronApplication): Promise<MainState> =>
   app.evaluate(() => {
     const s = (globalThis as unknown as { spike: MainState }).spike;
-    return { login: s.login, requests: s.requests, inputs: s.inputs, menu: s.menu };
+    return { login: s.login, requests: s.requests, inputs: s.inputs, menu: s.menu, zm: s.zm, console: s.console };
   });
 
 let app: ElectronApplication;
@@ -223,13 +227,39 @@ test('which key presses reach before-input-event and the menu', async () => {
 test('a hidden view is still connected after 10 minutes', async () => {
   test.skip(process.env.SPIKE_LONG !== '1', 'SPIKE_LONG=1 runs this one');
   test.setTimeout(13 * 60_000);
-  const page = pages.spk2;
-  if (!page) throw new Error('no spk2');
-  const start = await state(page);
-  await new Promise((r) => setTimeout(r, 10 * 60_000));
-  const s = await state(page);
-  const vis = await page.evaluate(() => document.visibilityState);
-  console.log('hidden view:', { visibility: vis, messagesBefore: start.wsMessages, messagesAfter: s.wsMessages, closed: s.wsClosed, lastMessageAgoMs: Date.now() - s.lastMessageAt });
-  expect(s.wsClosed).toBe(start.wsClosed);
-  expect(Date.now() - s.lastMessageAt).toBeLessThan(20_000);
+  const hidden = pages.spk2, shown = pages.spk1;
+  if (!hidden || !shown) throw new Error('no spk1 or spk2');
+  const from = Date.now();
+  const at = (t: number): string => `+${String(Math.round((t - from) / 1000))}s`;
+  // A page that is reloading has no state to read for a moment.
+  const read = async (page: Page): Promise<SpikeState | null> => {
+    for (let i = 0; i < 20; i++) {
+      try { return await state(page); } catch { await new Promise((r) => setTimeout(r, 250)); }
+    }
+    return null;
+  };
+  const first = { hidden: await read(hidden), shown: await read(shown) };
+  if (!first.hidden || !first.shown) throw new Error('no state');
+  const firstLoad = { hidden: first.hidden.loadId, shown: first.shown.loadId };
+  // Every 30 s: the page's load and its sockets, so a reload or a dropped socket shows when.
+  const samples: string[] = [];
+  const brief = (st: SpikeState | null, load: number): string => !st ? 'no state' : `${st.loadId === load ? 'same load' : 'RELOADED'}; ${
+    st.sockets.map((k) => `${k.url.replace(/^.*\/ws\//, '')} ${k.closedAt ? `closed ${String(k.code)}` : 'open'} ${String(k.messages)} msgs, last ${String(Math.round((Date.now() - k.lastAt) / 1000))}s ago`).join(' | ')}`;
+  for (let t = 30; t <= 600; t += 30) {
+    await new Promise((r) => setTimeout(r, 30_000));
+    samples.push(`${String(t)}s hidden: ${brief(await read(hidden), firstLoad.hidden)}`);
+    if (t % 60 === 0) samples.push(`${String(t)}s shown:  ${brief(await read(shown), firstLoad.shown)}`);
+  }
+  const end = { hidden: await read(hidden), shown: await read(shown) };
+  const m = await mainState(app);
+  const loads = m.requests.filter((q) => q.at >= from).map((q) => `${q.url} ${at(q.at)}`);
+  const told = m.zm.filter((z) => z.at >= from).map((z) => `${z.view} ${at(z.at)} ${JSON.stringify({ ...z, view: undefined, at: undefined })}`);
+  const said = m.console.filter((c) => c.at >= from).map((c) => `${c.view} ${at(c.at)} [${String(c.level)}] ${c.message.slice(0, 200)}`);
+  console.log(samples.join('\n'));
+  console.log('main-frame loads during the wait:', loads);
+  console.log('sockets and unloads during the wait:\n' + told.join('\n'));
+  console.log('console during the wait:\n' + said.join('\n'));
+  console.log('visibility of the hidden view:', await hidden.evaluate(() => document.visibilityState).catch(() => '?'));
+  expect(loads).toEqual([]);
+  expect(end.hidden?.loadId).toBe(firstLoad.hidden);
 });

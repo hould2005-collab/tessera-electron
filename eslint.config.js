@@ -13,7 +13,8 @@ function boundary(folder, { allow, modules = [] }) {
     rules: {
       'no-restricted-imports': ['error', {
         patterns: [
-          ...banned.map((f) => ({ group: [`**/${f}/*`, `**/${f}`], message: `src/${folder} may not import src/${f}.` })),
+          // Relative paths into src/<f>, so assets/host and the like stay allowed.
+          ...banned.map((f) => ({ regex: `^(\\.\\./)+(src/)?${f}(/|$)`, message: `src/${folder} may not import src/${f}.` })),
           ...modules.map((m) => ({ group: [m], message: `src/${folder} may not import ${m}.` })),
         ],
       }],
@@ -45,7 +46,7 @@ export default defineConfig(
     files: ['test/spikes/electron/**'],
     languageOptions: {
       globals: Object.fromEntries(['window', 'document', 'WebSocket', 'Response', 'location', 'require', 'Buffer',
-        'fetch', 'setTimeout'].map((g) => [g, 'readonly'])),
+        'fetch', 'setTimeout', 'performance'].map((g) => [g, 'readonly'])),
     },
   },
   { files: ['src/renderer/**/*.tsx', 'src/renderer/**/*.ts'], extends: [reactHooks.configs.flat.recommended] },
