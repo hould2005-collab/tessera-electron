@@ -13,9 +13,11 @@ import * as agents from '../../src/core/agents';
 import * as cli from '../../src/core/cli';
 import * as hs from '../../src/core/host-scripts';
 import * as setup from '../../src/core/host-setup';
+import * as tr from '../../src/core/transfer';
 import type { AgentState } from '../../src/core/agents';
 import { hostSide, standardProfile } from '../../src/core/profile';
 import { shq } from '../../src/core/shell';
+import { same } from '../../src/core/text';
 
 // 0.2's host side: the standard profile. Its default stamp, for the scripts that don't set one.
 const std = (writtenBy = 'Tessera (development build)') => hostSide(standardProfile('/Users/me', '/tmp'), writtenBy);
@@ -142,6 +144,29 @@ const ported: Record<string, Fn> = {
   paneSend: cli.paneSend,
   paneRead: cli.paneRead,
   paneFocus: cli.paneFocus,
+  channelLoop: () => tr.channelLoop,
+  channelRequest: (script: string) => [...tr.channelRequest(script)],
+  channelParse: (chunks: number[][]) => {
+    const p = new tr.ChannelParser();
+    return chunks.map((c) => ({
+      answers: p.feed(Uint8Array.from(c)).map((a) => ({ status: a.status, out: [...a.out], err: [...a.err] })),
+      ready: p.isReady,
+    }));
+  },
+  placeScript: (folder: string | null) => tr.placeScript(folder === null ? { kind: 'temporary' } : { kind: 'folder', path: folder }),
+  catScript: tr.catScript,
+  tarScript: tr.tarScript,
+  sizeScript: tr.sizeScript,
+  freeName: (name: string, taken: string[]) => tr.freeName(name, (n) => taken.some((t) => same(t, n))),
+  focusedPaneScript: tr.focusedPaneScript,
+  parseFocusedPane: (output: string, session: string, cursor: [number, number] | null) =>
+    tr.parseFocusedPane(output, session, cursor === null ? null : { x: cursor[0], y: cursor[1] }),
+  placeFor: (kind: tr.FocusedPane['kind'] | null, cwd: string | null) => {
+    const p = tr.placeFor(kind === null ? null : { id: 1, kind, cwd, command: null });
+    return p.kind === 'folder' ? p.path : 'temporary';
+  },
+  escapedPath: tr.escapedPath,
+  typedPaths: tr.typedPaths,
 };
 
 type Row = [string, string, string, boolean, string | null, string, string];

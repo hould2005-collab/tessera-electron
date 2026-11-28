@@ -260,6 +260,60 @@ for (let i = 0; i < 40; i++) {
   add('paneFocus', pick(zellijs), pick(sessionNames), upTo(9));
 }
 
+// Transfer: the shell channel, paste places, names, the focused pane, typed paths.
+const utf8 = (t) => [...Buffer.from(t)];
+add('channelLoop');
+const tpaths = ['/a/b', '/a/b/', '/a//b/./c', '/a/b/..', '/', '', 'a/b', 'a', './a', '../a', '/x/../..', "/it's/x y", '/a/./', 'a/../b',
+  '//a', 'a/', '/a/b/../../c', '/中文/é', '/é/x', '/a/.', '.', '..', '/..', 'x//', '/a b/c d/'];
+const panePart = (id, x, o) => JSON.stringify({
+  id: o.idText ? String(id) : id, is_plugin: o.plugin, is_focused: true, title: o.title, terminal_command: o.command,
+  pane_content_x: x, pane_content_y: 1, pane_content_columns: o.cols, pane_content_rows: 20,
+  tab_id: 0, tab_position: 0, tab_name: 't', ...(o.paneCwd === undefined ? {} : { pane_cwd: o.paneCwd }),
+  command_state: o.state === null ? null : { phase: 'Running', running: o.running === null ? null : { command: { text: o.running, source: 'Process' } },
+    cwd: o.cwdInfo === null ? null : { path: o.cwdInfo, ...(o.local === undefined ? {} : { is_local: o.local }) } },
+});
+for (let i = 0; i < 60; i++) {
+  add('channelRequest', pick(['', 'true', "printf 'a\\000b'", 'echo 中文', word(8), 'x'.repeat(upTo(10))]));
+  const bytes = [];
+  if (rand() < 0.5) bytes.push(...utf8(pick(['motd\n', 'ZMREAD\n', 'ZMREADYZMREADY\n', 'Last login\r\n'])));
+  if (rand() < 0.85) bytes.push(...utf8('ZMREADY\n'));
+  for (let k = upTo(4); k > 0; k--) {
+    const out = utf8(pick(['', 'abc', '中', 'x\ny\n', 'ZMR 0 0 0\n'])), err = utf8(pick(['', 'err!', '\n']));
+    const st = pick(['0', '2', '-1', '+3', '127', '2147483648', 'x', '']);
+    bytes.push(...utf8(pick([`ZMR ${st} ${String(out.length)} ${String(err.length)}\n`, `ZMR  0 ${String(out.length)}  ${String(err.length)}\n`,
+      'junk line\n', `ZMR 0 ${String(out.length)}\n`, 'zmr 0 0 0\n', `ZMR 0 ${String(out.length)} ${String(err.length)} x\n`])), ...out, ...err);
+    if (rand() < 0.2) bytes.push(0xff, 0xc3, 0x0a);
+  }
+  const chunks = [];
+  for (let at = 0; at < bytes.length;) { const n = 1 + upTo(bytes.length - at); chunks.push(bytes.slice(at, at + n)); at += n; }
+  add('channelParse', chunks.length > 0 ? chunks : [[]]);
+  add('placeScript', pick([null, '/w', "/a b/it's", '~/x', '', '/中文']));
+  add('catScript', pick(tpaths));
+  add('sizeScript', pick(tpaths));
+  add('tarScript', pick(tpaths));
+  const nm = pick(['a.png', '.env', 'README', 'a.b.c', '.x.y', 'é.txt', 'é.txt', 'a.', '.', '..', 'tar.gz', 'my shot.png', 'x.中']);
+  add('freeName', nm, ['a.png', 'a 2.png', 'a 3.png', '.env', '.env 2', 'README', 'a.b 2.c', 'a.b.c', 'é.txt', 'é 2.txt', 'é 3.txt',
+    '.x 2.y', '.x.y', 'a 2.', '. 2', '.. 2', 'tar 2.gz', 'x 2.中', 'x.中', 'my shot.png', nm].filter(() => rand() < 0.6));
+  add('focusedPaneScript', pick(zellijs), pick(sessionNames));
+  add('placeFor', pick([null, 'shell', 'agent', 'program']), pick([null, '/w', '']));
+  const escapable = ['/tmp/my shot (1).png', 'a&b', '~/x', 'x~', 'a\nb', 'a\r\nb', 'é', 'é x', "it's", '#tag', ' ́x', '\t', 'a\\b', '$HOME', '[a]{b}<c>|;`!*?"', word(6)];
+  add('escapedPath', pick(escapable));
+  add('typedPaths', Array.from({ length: upTo(3) }, () => pick(escapable)));
+
+  const n = 1 + upTo(4);
+  const panes = Array.from({ length: n }, (_, k) => panePart(k + 1, k * 40, {
+    idText: rand() < 0.05, plugin: pick([false, false, true, 1, 0, undefined]), title: pick(['zsh', '✳ Fix rows', 'vim', 'codex']),
+    command: pick([null, null, 'codex', 'claude --resume']), cols: pick([40, 40, 0]), paneCwd: pick([undefined, '/w', '/r', 3]),
+    state: pick([{}, {}, null]), running: pick([null, 'claude', 'vim notes.md', '/usr/bin/zsh -l', 'codex --yolo', '   ', '', 'ssh other', '-zsh']),
+    cwdInfo: pick([null, '/w', '/remote']), local: pick([undefined, true, false, 0]),
+  }));
+  const clientLines = Array.from({ length: upTo(3) }, () => `${String(upTo(9))}${pick(['  ', '\t', ' '])}${pick(['terminal_1', 'terminal_2', 'terminal_3', 'terminal_4', 'plugin_2', 'terminal_x', 'terminal_+4', 'terminal_'])}${pick(['  zsh', '', '  vim x'])}`);
+  const clients = pick(['CLIENT_ID  ZELLIJ_PANE_ID RUNNING_COMMAND\n', '', 'CLIENT_ID ZELLIJ_PANE_ID\r\n']) + clientLines.join(pick(['\n', '\r\n'])) + pick(['\n', '']);
+  const json = `[${panes.join(',')}]`;
+  add('parseFocusedPane', clients + pick(['\u001e\n', '\u001e\n', '\u001e\n\u001e\n', '\u001e']) + pick([json, json, 'not json', '{}']),
+    pick(['s', '~∕code∕x']), pick([null, null, [45, 5], [5, 5], [85, 5], [200, 5]]));
+}
+
 const work = mkdtempSync(join(tmpdir(), 'zm-oracle-'));
 try {
   const core = join(swiftRepo, 'Sources', 'ZMCore');

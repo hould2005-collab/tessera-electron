@@ -5,6 +5,7 @@
 // (OSC 9/777/99) or a bell count as "needs you". `zellij action list-panes --json --all` returns
 // that per pane, with the tab it is in.
 import { waitForClient } from './host-scripts';
+import { asBool, asInt, asNumber, asObject, asObjects, asString, parseJSON, type JSONObject } from './json';
 import { displayPathForName } from './session-name';
 import { shq } from './shell';
 import { hasPrefix, indexOfCharacter, isLetter, isNumber, lowercased, same, splitWhere, trimWhitespace, graphemes } from './text';
@@ -203,20 +204,6 @@ export function splitSessions(output: string): { session: string; json: string; 
       : { session: chunk.slice(0, nl), json: body.slice(0, us), tabs: body.slice(us + 1) });
   }
   return parts;
-}
-
-// JSONSerialization's values, read as Swift's `as?` reads them.
-type JSONObject = Record<string, unknown>;
-const isObject = (v: unknown): v is JSONObject => typeof v === 'object' && v !== null && !Array.isArray(v);
-const asString = (v: unknown): string | null => (typeof v === 'string' ? v : null);
-const asNumber = (v: unknown): number | null => (typeof v === 'number' ? v : typeof v === 'boolean' ? Number(v) : null);
-const asInt = (v: unknown): number | null => { const n = asNumber(v); return n !== null && Number.isSafeInteger(n) ? n : null; };
-const asBool = (v: unknown): boolean | null => (typeof v === 'boolean' ? v : v === 0 || v === 1 ? v === 1 : null);
-const asObject = (v: unknown): JSONObject | null => (isObject(v) ? v : null);
-const asObjects = (v: unknown): JSONObject[] | null => (Array.isArray(v) && v.every(isObject) ? v : null);
-
-function parseJSON(text: string): unknown {
-  try { return JSON.parse(text); } catch { return undefined; }
 }
 
 /** The JSON array from its first "[" on: anything printed before it (a tab id, a warning) is skipped. */

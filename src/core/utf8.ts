@@ -40,3 +40,17 @@ export function utf8Encode(s: string): Uint8Array {
   }
   return Uint8Array.from(out);
 }
+
+const alphabet = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/';
+
+/** `Data.base64EncodedString()`: padded, no line breaks. */
+export function base64Encode(b: Uint8Array): string {
+  let out = '';
+  for (let i = 0; i < b.length; i += 3) {
+    const n = ((b[i] ?? 0) << 16) | ((b[i + 1] ?? 0) << 8) | (b[i + 2] ?? 0);
+    const left = b.length - i;
+    out += (alphabet[(n >> 18) & 63] ?? '') + (alphabet[(n >> 12) & 63] ?? '')
+      + (left > 1 ? alphabet[(n >> 6) & 63] ?? '' : '=') + (left > 2 ? alphabet[n & 63] ?? '' : '=');
+  }
+  return out;
+}

@@ -207,6 +207,33 @@ func answer(_ fn: String, _ a: [Any]) -> Any {
     case "paneSend": return PaneScripts.send(zellij: str(a[0]), session: str(a[1]), pane: int(a[2]), text: str(a[3]), enter: a[4] as! Bool)
     case "paneRead": return PaneScripts.read(zellij: str(a[0]), session: str(a[1]), pane: int(a[2]), full: a[3] as! Bool)
     case "paneFocus": return PaneScripts.focus(zellij: str(a[0]), session: str(a[1]), pane: int(a[2]))
+    case "channelLoop": return ShellChannelProtocol.loop
+    case "channelRequest": return [UInt8](ShellChannelProtocol.request(str(a[0])))
+    case "channelParse":
+        var p = ShellChannelProtocol.Parser()
+        return (a[0] as! [[Any]]).map { chunk -> Any in
+            let answers = p.feed(Data(chunk.map { UInt8(int($0)) }))
+            return ["ready": p.isReady, "answers": answers.map { ["status": Int($0.status), "out": [UInt8]($0.out), "err": [UInt8]($0.err)] }] as [String: Any]
+        }
+    case "placeScript": return Transfer.placeScript(a[0] is NSNull ? .temporary : .folder(str(a[0])))
+    case "catScript": return Transfer.catScript(str(a[0]))
+    case "tarScript": return Transfer.tarScript(str(a[0]))
+    case "sizeScript": return Transfer.sizeScript(str(a[0]))
+    case "freeName":
+        let taken = Set(strs(a[1]))
+        return Transfer.freeName(str(a[0])) { taken.contains($0) }
+    case "focusedPaneScript": return FocusedPane.script(zellij: str(a[0]), session: str(a[1]))
+    case "parseFocusedPane":
+        let c: (x: Int, y: Int)? = a[2] is NSNull ? nil : (x: int((a[2] as! [Any])[0]), y: int((a[2] as! [Any])[1]))
+        guard let f = FocusedPane.parse(str(a[0]), session: str(a[1]), cursor: c) else { return NSNull() }
+        return ["id": f.id, "kind": f.kind.rawValue, "cwd": orNull(f.cwd), "command": orNull(f.command)] as [String: Any]
+    case "placeFor":
+        guard let k = a[0] as? String else { return "temporary" }
+        let place = Transfer.place(for: FocusedPane(id: 1, kind: FocusedPane.Kind(rawValue: k)!, cwd: a[1] is NSNull ? nil : str(a[1]), command: nil))
+        if case .folder(let path) = place { return path }
+        return "temporary"
+    case "escapedPath": return ShellText.escaped(str(a[0]))
+    case "typedPaths": return ShellText.typed(strs(a[0]))
     default: return ["error": "unknown fn \(fn)"]
     }
 }
