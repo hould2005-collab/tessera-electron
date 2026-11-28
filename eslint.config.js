@@ -40,6 +40,14 @@ export default defineConfig(
     extends: [tseslint.configs.disableTypeChecked],
     languageOptions: { globals: { process: 'readonly', console: 'readonly' } },
   },
+  {
+    // The spike's Electron files: plain JS for main, a sandboxed preload and the page.
+    files: ['test/spikes/electron/**'],
+    languageOptions: {
+      globals: Object.fromEntries(['window', 'document', 'WebSocket', 'Response', 'location', 'require', 'Buffer',
+        'fetch', 'setTimeout'].map((g) => [g, 'readonly'])),
+    },
+  },
   { files: ['src/renderer/**/*.tsx', 'src/renderer/**/*.ts'], extends: [reactHooks.configs.flat.recommended] },
   boundary('core', { allow: [], modules: ['node:*', 'electron', 'react', 'react-dom', 'react-dom/*'] }),
   boundary('host', { allow: ['core'], modules: ['electron', 'react', 'react-dom'] }),

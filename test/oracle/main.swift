@@ -1,0 +1,46 @@
+// The 0.2 oracle: answers calls into 0.2's ZMCore, compiled from its sources, so the
+// TypeScript port can be compared with it on many inputs (test/oracle/README.md).
+import Foundation
+
+func str(_ a: Any) -> String { a as! String }
+func int(_ a: Any) -> Int { (a as! NSNumber).intValue }
+func strs(_ a: Any) -> [String] { a as! [String] }
+func opt(_ a: Any) -> Any { a is NSNull ? NSNull() : a }
+func orNull(_ v: Any?) -> Any { v ?? NSNull() }
+
+func answer(_ fn: String, _ a: [Any]) -> Any {
+    switch fn {
+    case "shq": return shq(str(a[0]))
+    case "sessions": return ZellijOutput.sessions(str(a[0])).map { ["name": $0.name, "exited": $0.exited, "created": $0.created] }
+    case "createdToken": return orNull(ZellijOutput.createdToken(str(a[0])).map { ["name": $0.name, "token": $0.token] })
+    case "portInStatus": return orNull(ZellijOutput.port(inStatus: str(a[0])))
+    case "version": return orNull(ZellijOutput.version(str(a[0])).map { [$0.0, $0.1, $0.2] })
+    case "keyValues": return ZellijOutput.keyValues(str(a[0]))
+    case "nameForDisplayPath": return SessionName.name(forDisplayPath: str(a[0]))
+    case "displayPathForName": return orNull(SessionName.displayPath(forName: str(a[0])))
+    case "abbreviate": return SessionName.abbreviate(str(a[0]), home: str(a[1]))
+    case "expand": return SessionName.expand(str(a[0]), home: str(a[1]))
+    case "normalize": return SessionName.normalize(str(a[0]))
+    case "problemWithDisplayPath": return orNull(SessionName.problem(withDisplayPath: str(a[0])))
+    case "urlPathComponent": return SessionName.urlPathComponent(forName: str(a[0]))
+    case "fuzzyScore": return orNull(Fuzzy.score(str(a[0]), str(a[1])))
+    case "fuzzyTerms": return orNull(Fuzzy.terms(str(a[0]), primary: str(a[1]), text: str(a[2])))
+    case "ghostText": return orNull(Ghost.text(typed: str(a[0]), completed: a[1] is NSNull ? nil : str(a[1])))
+    case "parsePaletteInput":
+        let p = PaletteInput.parse(str(a[0]))
+        let mode: String = switch p.mode { case .goTo: "goTo"; case .command: "command"; case .help: "help" }
+        return ["mode": mode, "query": p.query, "argument": orNull(p.argument)]
+    case "splitTyped": let s = FolderCompletion.split(str(a[0])); return ["parent": s.parent, "leaf": s.leaf]
+    case "listed": return FolderCompletion.listed(str(a[0]))
+    case "matches": return FolderCompletion.matches(strs(a[0]), leaf: str(a[1]))
+    case "tab": return orNull(FolderCompletion.tab(str(a[0]), matches: strs(a[1])))
+    case "target": return FolderCompletion.target(str(a[0]), matches: strs(a[1]), picked: a[2] is NSNull ? nil : int(a[2]))
+    default: return ["error": "unknown fn \(fn)"]
+    }
+}
+
+let input = try! Data(contentsOf: URL(fileURLWithPath: CommandLine.arguments[1]))
+let cases = try! JSONSerialization.jsonObject(with: input) as! [[String: Any]]
+let results = cases.map { c in answer(c["fn"] as! String, c["args"] as! [Any]) }
+let out = try! JSONSerialization.data(withJSONObject: results, options: [.sortedKeys, .fragmentsAllowed])
+FileHandle.standardOutput.write(out)

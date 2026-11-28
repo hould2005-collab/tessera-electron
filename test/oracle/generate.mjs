@@ -1,0 +1,85 @@
+// Makes test/oracle/cases.json: generated inputs and what 0.2's ZMCore answers for them.
+// Needs the Swift repository (TESSERA_SWIFT, default ~/WorkSpace/tessera) and swiftc.
+//   node test/oracle/generate.mjs
+import { execFileSync } from 'node:child_process';
+import { mkdtempSync, readdirSync, writeFileSync, rmSync } from 'node:fs';
+import { homedir, tmpdir } from 'node:os';
+import { join } from 'node:path';
+
+const swiftRepo = process.env.TESSERA_SWIFT ?? join(homedir(), 'WorkSpace', 'tessera');
+const here = import.meta.dirname;
+
+// A small seeded generator, so the cases are the same on every run.
+let seed = 20261128;
+const rand = () => ((seed = (seed * 1103515245 + 12345) % 2147483648) / 2147483648);
+const pick = (xs) => xs[Math.floor(rand() * xs.length)];
+const upTo = (n) => Math.floor(rand() * (n + 1));
+
+const pool = ['a', 'b', 'c', 'Z', 'o', 'p', 's', '-', '_', '.', ' ', '/', '~', 'é', 'é', '中', '😀', '∕',
+  '\n', '\r\n', '\t', ' ', ' ', "'", '"', '$', '%', '?', '#', ';', '`', '[', ']', '0', '9', '=', ':', '|', '·'];
+const word = (n = 8) => Array.from({ length: upTo(n) }, () => pick(pool)).join('');
+const names = ['cce_reverse', 'cv', 'code', 'Downloads', 'Documents', 'life-ops', 'macbook-battery-rule', 'zm-viewer-test',
+  'zm-viewer-test2', '.config', '.cache', 'Café', 'Café notes', '中文', 'v10', 'v9', 'V2', 'a b', 'ZM-x'];
+const homes = ['/home/platelet', '/Users/me', '/', '', '/Users/café', '/Users/café', ' /h/ '];
+const segment = () => pick([...names, word(5), '', '.', '..']);
+const path = () => pick(['~', '/', '', ' ']) + Array.from({ length: upTo(4) }, segment).join(pick(['/', '//', '/']));
+
+const cases = [];
+const add = (fn, ...args) => cases.push({ fn, args });
+for (let i = 0; i < 60; i++) {
+  add('shq', word());
+  add('nameForDisplayPath', path());
+  add('displayPathForName', pick([path(), word(), '~' + word()]).replaceAll('/', pick(['/', '∕'])));
+  add('abbreviate', pick([path(), pick(homes) + '/' + segment()]), pick(homes));
+  add('expand', pick([path(), word()]), pick(homes));
+  add('normalize', pick([path(), word()]) + pick(['', '/', '//', ' ', '\n']));
+  add('problemWithDisplayPath', pick([path(), word()]));
+  add('urlPathComponent', word(10));
+}
+for (let i = 0; i < 40; i++) {
+  const text = pick([...names, path(), word()]);
+  const t = [...text];
+  const sub = t.slice(upTo(t.length), upTo(t.length) + upTo(4)).join('');
+  const initials = text.split(/[-_ ./]/).map((w) => [...w][0] ?? '').join('');
+  for (const q of [sub, initials, word(3), text.toUpperCase(), '']) add('fuzzyScore', q, text);
+  add('fuzzyTerms', `${sub} ${word(2)}`, pick(names), path());
+  add('fuzzyTerms', pick([sub, initials]), text, pick(names));
+  add('ghostText', sub, pick([text, null, text.toUpperCase()]));
+  add('ghostText', text.slice(0, upTo(text.length)), text);
+}
+for (let i = 0; i < 40; i++) {
+  const input = pick([':', '>', '?', '', ' ', '  :']) + word(6) + pick(['', ' ', '  ']) + word(6);
+  add('parsePaletteInput', input);
+}
+for (let i = 0; i < 80; i++) {
+  const list = names.filter(() => rand() < 0.6);
+  const typed = pick(['', '~', '~/', '/', ' ~/ ', 'code/', '~/code/']) + pick([pick(names).slice(0, upTo(5)), word(3), '.c', '']);
+  const leaf = typed.trim().includes('/') ? typed.trim().slice(typed.trim().lastIndexOf('/') + 1) : typed.trim();
+  add('splitTyped', typed);
+  add('listed', pick(['~/', '/', '~/code/', '/a/b/', '~/é/']));
+  add('matches', list, leaf);
+  add('tab', typed, list);
+  add('target', typed, list, pick([null, 0, 1, 99]));
+}
+for (let i = 0; i < 30; i++) {
+  add('sessions', Array.from({ length: upTo(4) }, () => `${pick([word(5), pick(names)])} [Created ${upTo(9)}h ago]${pick(['', ' (current)', ' (EXITED - attach to resurrect)'])}`).join(pick(['\n', '\r\n', ' '])) + pick(['', '\nNo active zellij sessions found.']));
+  add('createdToken', pick(['token_1: ', 'x y: ', ': ', 'token_9:']) + pick(['3f2b8c1e-9a4d-4e6f-8b7a-1c2d3e4f5a6b', 'abcdef', 'ABCDEF0123456789', 'g'.repeat(20)]) + pick(['', ' (read-only)', '\n']));
+  add('portInStatus', pick(['checked: http://127.0.0.1:', 'https://h:', 'http://[::1]:', 'x ']) + pick(['8082', '1', '123456', '80', '']) + pick(['', '/', ' ok']));
+  add('version', pick(['zellij 0.46.1', 'v1.2', '10.20.30-rc', '', 'zellij 0.43.0\n']));
+  add('keyValues', Array.from({ length: upTo(4) }, () => `${pick(['home', 'ZE_x', ' k ', 'a1', '中', ''])}=${word(4)}`).join(pick(['\n', '\r\n'])));
+}
+
+const work = mkdtempSync(join(tmpdir(), 'zm-oracle-'));
+try {
+  const core = join(swiftRepo, 'Sources', 'ZMCore');
+  const sources = readdirSync(core).filter((f) => f.endsWith('.swift')).map((f) => join(core, f));
+  const bin = join(work, 'oracle');
+  execFileSync('swiftc', ['-O', '-module-name', 'Oracle', '-o', bin, ...sources, join(here, 'main.swift')], { stdio: 'inherit' });
+  writeFileSync(join(work, 'cases.json'), JSON.stringify(cases));
+  const results = JSON.parse(execFileSync(bin, [join(work, 'cases.json')], { maxBuffer: 64 << 20 }).toString());
+  const commit = execFileSync('git', ['-C', swiftRepo, 'rev-parse', '--short', 'HEAD']).toString().trim();
+  writeFileSync(join(here, 'cases.json'), JSON.stringify({ from: `tessera ${commit}`, cases: cases.map((c, i) => ({ ...c, want: results[i] })) }, null, 1) + '\n');
+  console.log(`${cases.length} cases from tessera ${commit}`);
+} finally {
+  rmSync(work, { recursive: true, force: true });
+}
