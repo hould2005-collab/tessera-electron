@@ -48,21 +48,21 @@ describe('a shell channel', () => {
     const c = channel();
     const slow = c.run('sleep 5', 300);
     const queued = c.run('echo never', 5000);
-    expect(await slow).toEqual({ kind: 'lost', mayHaveRun: true });
-    expect(await queued).toEqual({ kind: 'lost', mayHaveRun: false });
+    expect(await slow).toEqual({ kind: 'lost', mayHaveRun: true, timedOut: true });
+    expect(await queued).toEqual({ kind: 'lost', mayHaveRun: false, timedOut: false });
     expect(c.isDead).toBe(true);
-    expect(await c.run('echo', 5000)).toEqual({ kind: 'lost', mayHaveRun: false });
+    expect(await c.run('echo', 5000)).toEqual({ kind: 'lost', mayHaveRun: false, timedOut: false });
   });
 
   test('a channel that dies mid-request', async () => {
     const c = channel();
     const r = c.run('kill -9 $PPID; sleep 1', 5000);
-    expect(await r).toEqual({ kind: 'lost', mayHaveRun: true });
+    expect(await r).toEqual({ kind: 'lost', mayHaveRun: true, timedOut: false });
   });
 
   test('a loop that never got ready ran nothing', async () => {
     const c = channel('exit 3');
-    expect(await c.run('echo hi', 5000)).toEqual({ kind: 'lost', mayHaveRun: false });
+    expect(await c.run('echo hi', 5000)).toEqual({ kind: 'lost', mayHaveRun: false, timedOut: false });
   });
 
   test("a login script's output before the loop is dropped", async () => {

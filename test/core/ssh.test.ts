@@ -31,6 +31,14 @@ describe('ssh arguments', () => {
     expect(a.slice(-3)).toEqual(['-T', 'server', "sh -c 'echo '\\''hi'\\'''"]);
     expect(opts(a)).toContain('ControlMaster=no');
   });
+  test.each<ssh.SSHRun>([{ kind: 'script', script: 'true' }, { kind: 'client', command: 'x' }])(
+    'a run on the master never connects by itself, even when the master is gone or full: $kind', (run) => {
+      expect(opts(ssh.sshArgs(user, run))).toEqual(expect.arrayContaining(['ControlMaster=no', 'ProxyCommand=/usr/bin/false']));
+    });
+  test('the master and Add Host\'s run do connect', () => {
+    expect(opts(ssh.sshArgs(user, { kind: 'master' }))).not.toContain('ProxyCommand=/usr/bin/false');
+    expect(opts(ssh.sshArgs(user, { kind: 'once', script: 'true' }))).not.toContain('ProxyCommand=/usr/bin/false');
+  });
   test('the hidden client gets a tty', () => {
     expect(ssh.sshArgs(user, { kind: 'client', command: 'exec z attach x' }).slice(-3)).toEqual(['-tt', 'server', 'exec z attach x']);
   });
@@ -93,6 +101,27 @@ describe("the master's sessions", () => {
     for (let i = 0; i < 3; i++) b.take('channel');
     expect(b.take('direct')).toBe(true);
     expect(b.check('watch')).toBe('wait');
+  });
+  test('a refused session teaches the limit: the next one waits', () => {
+    const b = new ssh.SessionBudget();
+    b.take('channel'); b.take('channel'); b.take('direct');
+    b.refusedAt(b.inUse());
+    expect(b.limit).toBe(2);
+    b.release('direct');
+    expect(b.check('direct')).toBe('wait');
+    b.release('channel');
+    expect(b.check('direct')).toBe('ok');
+    b.refusedAt(1);
+    expect(b.limit).toBe(1);
+  });
+  test('on a host with few sessions, channels leave one for the rest', () => {
+    const two = new ssh.SessionBudget(2);
+    expect(two.take('channel')).toBe(true);
+    expect(two.check('channel')).toBe('limit');
+    expect(two.take('direct')).toBe(true);
+    const one = new ssh.SessionBudget(1);
+    expect(one.take('channel')).toBe(true);
+    expect(one.check('direct')).toBe('wait');
   });
   test('releasing what was never taken does nothing', () => {
     const b = new ssh.SessionBudget();

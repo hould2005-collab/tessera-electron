@@ -63,6 +63,8 @@ export interface TestHost {
 export interface HostOptions {
   /** sshd's MaxSessions, for the limits test. */
   maxSessions?: number;
+  /** sshd refuses TCP forwarding, as some hosts do. */
+  noForwarding?: boolean;
   /** Lines added to the alias's block in the ssh config (to check that the app overrides them). */
   sshConfig?: string[];
 }
@@ -76,7 +78,8 @@ export async function startHost(kind: HostKind, o: HostOptions = {}): Promise<Te
   const name = `tessera-test-${kind}-${String(process.pid)}-${String(Date.now() % 100000)}`;
   docker('run', '-d', '--rm', '--name', name, '--label', label, '-p', '127.0.0.1::22',
     '-e', `ZM_KEY=${readFileSync(`${key}.pub`, 'utf8').trim()}`,
-    ...(o.maxSessions === undefined ? [] : ['-e', `ZM_MAX_SESSIONS=${String(o.maxSessions)}`]), image(kind));
+    ...(o.maxSessions === undefined ? [] : ['-e', `ZM_MAX_SESSIONS=${String(o.maxSessions)}`]),
+    ...(o.noForwarding === true ? ['-e', 'ZM_NO_FORWARDING=1'] : []), image(kind));
   const port = /:(\d+)\s*$/.exec(docker('port', name, '22/tcp').split('\n')[0] ?? '')?.[1];
   if (port === undefined) throw new Error(`no port for ${name}`);
   const alias = `zm-test-${kind}`;

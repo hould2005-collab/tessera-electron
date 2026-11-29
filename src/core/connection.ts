@@ -98,24 +98,30 @@ export function afterWake(s: HostState): 'check' | 'connect' | 'nothing' {
 }
 
 /**
- * The session poll's health: every 4 s a list, every 4th poll also the web server. Two misses
- * in a row reconnect.
+ * The session poll's health: every 4 s a list, every 4th poll also the web server. Two lists
+ * missed in a row, or two web checks, reconnect. After a web check misses, the next poll checks
+ * again rather than waiting three more.
+ *
+ * 0.2 kept one count for both, and every poll that didn't ask the web server counted as fine,
+ * so a web server that stopped while zellij still listed its sessions was never noticed.
  */
 export class PollHealth {
   static readonly everyMs = 4000;
   static readonly webEvery = 4;
-  private misses = 0;
+  private listMisses = 0;
+  private webMisses = 0;
   private tick = 0;
 
   /** Whether this poll also asks the web server. */
   next(): { checkWeb: boolean } {
     this.tick += 1;
-    return { checkWeb: this.tick % PollHealth.webEvery === 0 };
+    return { checkWeb: this.webMisses > 0 || this.tick % PollHealth.webEvery === 0 };
   }
 
-  /** Records a poll. True when the host should reconnect. */
-  record(ok: boolean): boolean {
-    this.misses = ok ? 0 : this.misses + 1;
-    return this.misses >= 2;
+  /** Records a poll: the list, and the web check when it asked (else null). True: reconnect. */
+  record(listed: boolean, web: boolean | null): boolean {
+    this.listMisses = listed ? 0 : this.listMisses + 1;
+    if (web !== null) this.webMisses = web ? 0 : this.webMisses + 1;
+    return this.listMisses >= 2 || this.webMisses >= 2;
   }
 }

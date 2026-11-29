@@ -15,6 +15,8 @@ const logLimit = 4000;
 export class SSHMaster {
   private child: ChildProcess | null = null;
   private stopping = false;
+  /** It answered `-O check`: only then is its exit a dropped connection. */
+  private up = false;
   private text = '';
   /** How much the master has written in all, so a caller can read what came after a mark. */
   private written = 0;
@@ -32,7 +34,7 @@ export class SSHMaster {
     return n <= 0 ? '' : this.text.slice(-Math.min(n, this.text.length));
   }
 
-  /** Hears the master exit when nobody stopped it: the connection dropped. */
+  /** Hears the master exit, once it was up, when nobody stopped it: the connection dropped. */
   onExit(f: (log: string) => void): void { this.exitListeners.push(f); }
 
   /** Runs ssh for something on this master: `-O` controls, scripts. */
@@ -47,6 +49,7 @@ export class SSHMaster {
     mkdirSync(dirname(path), { recursive: true, mode: 0o700 });
     rmSync(path, { force: true });
     this.stopping = false;
+    this.up = false;
     this.text = '';
     let child: ChildProcess;
     try {
@@ -64,12 +67,13 @@ export class SSHMaster {
     child.on('exit', () => {
       if (this.child !== child) return;
       this.child = null;
-      if (this.stopping) return;
+      // A master that never came up is `start`'s failure to explain, not a dropped connection.
+      if (this.stopping || !this.up) return;
       for (const f of this.exitListeners) f(this.text);
     });
     for (let i = 0; i < 80 && this.running && this.child === child; i++) {
       const check = await this.ssh({ kind: 'control', op: 'check' }, { timeoutMs: 3000 });
-      if (check.status === 0) return null;
+      if (check.status === 0) { this.up = true; return null; }
       await new Promise((r) => setTimeout(r, 250));
     }
     this.stopping = true;

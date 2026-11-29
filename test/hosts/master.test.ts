@@ -86,13 +86,14 @@ describe("sshd's session limit", () => {
   beforeAll(async () => { h = await startHost('debian', { maxSessions: 4 }); });
   afterAll(() => { h.stop(); });
 
-  test('one session too many is refused, and the connection stays up', async () => {
+  test('one session too many is refused, nothing runs, and the connection stays up', async () => {
     const m = new SSHMaster(h.setup(controlPath(h)), h.env);
     expect(await m.start()).toBeNull();
     const held = Array.from({ length: 4 }, () => m.ssh({ kind: 'script', script: 'sleep 4' }, { timeoutMs: 20_000 }));
     await new Promise((r) => setTimeout(r, 1500));
     const extra = await m.ssh({ kind: 'script', script: 'echo hi' }, { timeoutMs: 10_000 });
-    expect([extra.status, extra.sessionRefused]).toEqual([null, true]);
+    // Without ProxyCommand=/usr/bin/false ssh would run it over a new connection of its own.
+    expect([extra.status, extra.sessionRefused, extra.stdout]).toEqual([null, true, '']);
     expect(await m.check()).toBe(true);
     for (const r of await Promise.all(held)) expect(r.status).toBe(0);
     await m.stop();

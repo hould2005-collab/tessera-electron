@@ -40,6 +40,7 @@ Object.assign(scripts, {
   paneSend: cli.paneSend(z, s, 2, 'a\nb', true), paneRead: cli.paneRead(z, s, 2, true), paneFocus: cli.paneFocus(z, s, 2),
   keys: pk.keysScript(z, s, 2, ['Ctrl c', 'Enter']), typeChars: pk.typeScript(z, s, 2, 'x'), write: pk.writeScript(z, s, 2, Uint8Array.of(27, 255)),
   watch: pw.watchScript(z, s, 2, true),
+  hostZellijEnvironment: hs.hostZellijEnvironment(devProfile('/h', '/tmp')) + hs.listSessions(z),
 });
 
 // SC2163: `export "$kv"` (login-proxy.sh) exports the NAME=value a login shell printed, on purpose.

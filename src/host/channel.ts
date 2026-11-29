@@ -15,8 +15,11 @@ import { stopGroup } from './process';
 
 export type ChannelOutcome =
   | { kind: 'answer'; result: CommandResult }
-  /** The channel can't answer. `mayHaveRun`: the request had been written to the host. */
-  | { kind: 'lost'; mayHaveRun: boolean };
+  /**
+   * The channel can't answer. `mayHaveRun`: the request had been written to the host.
+   * `timedOut`: it ran past its time, which is why the channel ended.
+   */
+  | { kind: 'lost'; mayHaveRun: boolean; timedOut: boolean };
 
 interface Request { script: string; timeoutMs: number; resolve: (o: ChannelOutcome) => void }
 
@@ -40,7 +43,7 @@ export class ShellChannel {
   get pending(): number { return this.queue.length + (this.current ? 1 : 0); }
 
   run(script: string, timeoutMs: number): Promise<ChannelOutcome> {
-    if (this.dead) return Promise.resolve({ kind: 'lost', mayHaveRun: false });
+    if (this.dead) return Promise.resolve({ kind: 'lost', mayHaveRun: false, timedOut: false });
     return new Promise((resolve) => {
       this.queue.push({ script, timeoutMs, resolve });
       this.next();
@@ -48,7 +51,7 @@ export class ShellChannel {
   }
 
   /** Ends the channel. The request written may have run; the queued ones haven't. */
-  close(): void {
+  close(timedOut = false): void {
     if (this.dead) return;
     this.dead = true;
     if (this.timer) clearTimeout(this.timer);
@@ -62,9 +65,9 @@ export class ShellChannel {
       this.child.once('exit', () => { clearTimeout(t); });
     }
     // Before the loop said it was ready, nothing it was sent can have run.
-    this.current?.resolve({ kind: 'lost', mayHaveRun: this.parser.isReady });
+    this.current?.resolve({ kind: 'lost', mayHaveRun: this.parser.isReady, timedOut });
     this.current = null;
-    for (const r of this.queue.splice(0)) r.resolve({ kind: 'lost', mayHaveRun: false });
+    for (const r of this.queue.splice(0)) r.resolve({ kind: 'lost', mayHaveRun: false, timedOut: false });
   }
 
   private next(): void {
@@ -73,7 +76,7 @@ export class ShellChannel {
     if (!r) return;
     this.current = r;
     // Past its time the channel can't be trusted to stay in step: it ends.
-    this.timer = setTimeout(() => { this.close(); }, r.timeoutMs);
+    this.timer = setTimeout(() => { this.close(true); }, r.timeoutMs);
     this.child.stdin.write(channelRequest(r.script), (e) => { if (e) this.close(); });
   }
 

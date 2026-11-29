@@ -12,6 +12,9 @@ Versions before 1.0 were built in Swift. Their changes are in that repository's 
 ### Changed
 - Tessera is built with Electron and TypeScript instead of Swift. It is not yet at parity with
   0.2 and is not for daily use.
+- Tessera's ssh never forwards your ssh agent or X11 to a host, whatever ~/.ssh/config says.
+- Tessera makes one ssh connection to a host and nothing else: when the host allows fewer ssh
+  sessions on it, ssh no longer logs in again by itself.
 
 ### Fixed
 - Esc reaches the program in the terminal: in vim or less it did nothing.
@@ -20,3 +23,13 @@ Versions before 1.0 were built in Swift. Their changes are in that repository's 
 - The hover preview of a file with Windows line endings (`\r\n`) shows its lines. 0.2 showed it
   as one long line.
 - A `javascript:` link in a Markdown file shows as text, not as a link.
+- A paste or a new tab can't happen twice when a connection drops while it is being sent.
+- A host whose zellij web server stopped while its sessions kept running reconnects. 0.2 never
+  noticed.
+- After This Mac reconnects, its open sessions load again with the new sign-in.
+- When the Mac wakes, a host that had failed tries again at once, and This Mac is checked too.
+- A host that allows fewer ssh sessions than Tessera uses: the request that found none free
+  fails alone, and the next ones wait. 0.2 reconnected and reloaded every page.
+- Connecting no longer fails when another program takes the tunnel's port at the same moment.
+- A host that doesn't allow ssh port forwarding says so, and what to change there.
+- A session list on This Mac that timed out no longer shows it with no sessions.

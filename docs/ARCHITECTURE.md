@@ -9,7 +9,7 @@ How Tessera 1.0 is built. 0.2's behaviour, which 1.0 matches, is in
 |---|---|---|
 | M0 | Scaffold, `npm run check`, two spikes (zellij isolation; zellij's page in Electron) | done: results in [TESTING.md](TESTING.md) |
 | M1 | `src/core`: ZMCore and the app layer's decisions, with every zm-check case | ZMCore done, the shims included. The app layer's decisions come over with the code that uses them, in M2 and M3 |
-| M2 | `src/host` and `src/app`: connections, polling, transfers, the store, and `tessera`'s isolation and pane verbs | in progress on `feat/m2`: step 0's checks are in TESTING.md; processes, shell channels and the ssh master are built (step 2) |
+| M2 | `src/host` and `src/app`: connections, polling, transfers, the store, and `tessera`'s isolation and pane verbs | in progress on `feat/m2`: step 0's checks are in TESTING.md; processes, shell channels, the ssh master and a host's connect flow are built (steps 2 and 3) |
 | M3 | The Electron app at parity | not started |
 | M4 | Switch: the standard profile, install and rollback, checks by hand | not started |
 | M5 | Codex and agy GUI | not started |
@@ -81,8 +81,9 @@ zellij shares some things between socket folders (Spike A):
 - **Login tokens.** These are shared too, and zellij picks their names. So each profile revokes
   only the tokens it made, by name.
 
-**On a host (M2).** The dev profile must set the host's `ZELLIJ_SOCKET_DIR` to a folder of its
-own before `ensureWebServer` runs. That script stops a web server that isn't the app's with
+**On a host.** The dev and test profiles set the host's `ZELLIJ_SOCKET_DIR` to a folder of
+their own, `/tmp/zm-dev-<uid>` or `/tmp/zm-test-<uid>`, in front of every script
+(`hostZellijEnvironment`). `ensureWebServer` stops a web server that isn't the app's with
 `web --stop`, which stops every web server in the socket folder, the user's 0.2 one included.
 
 **The socket folder is short.** `web --stop` silently does nothing once
@@ -134,7 +135,7 @@ first), 98 for `web_server_bus`. Test roots are under `/tmp/zmT.*` for this reas
   - Its key presses reach the page but not `before-input-event` or the menu, so tests click menu items by id and call the key handlers directly.
   - A picture of the window is each view's `capturePage`, drawn at the view's bounds.
 
-## Hosts *(M2: the decisions are in `src/core`; processes, channels and the master in `src/host`; the connect flow comes next)*
+## Hosts *(M2: the decisions are in `src/core`; processes, channels, the master and the connect flow in `src/host`; sessions and agents come next)*
 
 - **A host's connection** is a state machine (`src/core/connection.ts`): idle, connecting (with
   its step), ready, failed (with why).
@@ -171,9 +172,11 @@ first), 98 for `web_server_bus`. Test roots are under `/tmp/zmT.*` for this reas
   for that host goes through. It is ready once `-O check` answers. If it exits when nobody
   stopped it, the host's connection is lost. What it last wrote on stderr is kept, for
   `explainSSHFailure` and for a refused forward.
-- **A refused session exits 0.** When sshd won't open one more session, OpenSSH's mux client
-  prints "Session open refused by peer" and exits 0, though nothing ran. So a run over ssh is
-  checked for that line, and then has no status and `sessionRefused` (TESTING.md).
+- **A run on the master never connects by itself.** When the master is gone, or sshd won't
+  open one more session on its connection, ssh quietly logs in again and runs the command over
+  a connection of its own (TESTING.md). So every run on the master gets
+  `ProxyCommand=/usr/bin/false`: it fails instead, with nothing run. A refused session is read
+  from stderr ("Session open refused by peer"): no status, and `sessionRefused`.
 - **Shell channels** (`src/host/channel.ts`) keep a shell open on the host, so a small command
   costs one round trip instead of a new ssh session.
   - One request is written at a time, and the next only once the answer is in. When a channel
@@ -185,6 +188,36 @@ first), 98 for `web_server_bus`. Test roots are under `/tmp/zmT.*` for this reas
     pending again, so a paste or a new tab could happen twice.
   - A request that runs past its time closes its channel, which can't be trusted to stay in
     step.
+- **A host** (`src/host/host.ts`, one per entry) talks to the store only through `HostDeps`
+  (the profile, the environment, its cookie jar, fetch, a free port, the clock, the log) and
+  `HostEvents` (changed, listed, config changed, reload the pages), so tests run it against This
+  Mac and the Docker hosts with stand-ins for the store.
+  - The connect flow: the master (not on This Mac), the probe, the web server, the tunnel,
+    signing in, then the sessions are listed, and only then is the host ready.
+  - Signing in: a login token made on the host and kept in memory, exchanged at
+    `/command/login` for the `session_token` cookie, which goes into the host's jar
+    (HttpOnly, SameSite=Strict, Path=/). The token is made again when there is none, or when the
+    login answers 401 (revoked elsewhere). The old one, named in the entry, is revoked first.
+  - Pages load again when a connect changes the tunnel's port or the cookie
+    (`pagesNeedReload`). 0.2 looked at the port only, so This Mac's pages kept a cookie that no
+    longer worked after it reconnected.
+  - The tunnel's port is tried again once with another: something else can take it between
+    looking and binding. 0.2 failed.
+  - A host that refuses forwarding still answers `-O forward`; the login then gets no answer,
+    and the master's stderr says "administratively prohibited". Then the host's message says to
+    set `AllowTcpForwarding yes`.
+  - The poll counts lists and web checks apart: two of either missed in a row reconnect, and
+    after a web check misses the next poll asks again. 0.2 kept one count, and the polls between
+    web checks reset it, so a web server that stopped while zellij still listed was never
+    noticed.
+  - A host whose sshd allows fewer than 10 sessions refuses one: that request fails with "the
+    host allows no more ssh sessions", the host's limit is lowered to what was open, and the
+    next requests wait for a free session. Channels hold their sessions while idle, so on such
+    a host they leave one for everything else, and an idle one closes when a run needs its
+    session.
+  - On an ssh host, the dev and test profiles run zellij with a socket folder of their own,
+    `/tmp/zm-dev-<uid>` or `/tmp/zm-test-<uid>`: every script there starts with
+    `hostZellijEnvironment`. The standard profile uses zellij's own, as 0.2 does.
 - **Which tab a session shows** (`src/core/tabs.ts`), for which agents count as looked at. When
   the app switches a session's terminal to a tab itself, that tab counts at once, and a poll
   that began before the switch, or while it waits for the terminal, isn't taken for that

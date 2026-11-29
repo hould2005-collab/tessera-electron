@@ -75,11 +75,32 @@ describe('the session poll', () => {
     const p = new PollHealth();
     expect(Array.from({ length: 8 }, () => p.next().checkWeb)).toEqual([false, false, false, true, false, false, false, true]);
   });
-  test('two misses in a row reconnect; one is forgiven', () => {
+  test('two lists missed in a row reconnect; one is forgiven', () => {
     const p = new PollHealth();
-    expect(p.record(false)).toBe(false);
-    expect(p.record(true)).toBe(false);
-    expect(p.record(false)).toBe(false);
-    expect(p.record(false)).toBe(true);
+    expect(p.record(false, null)).toBe(false);
+    expect(p.record(true, null)).toBe(false);
+    expect(p.record(false, null)).toBe(false);
+    expect(p.record(false, null)).toBe(true);
+  });
+
+  // 0.2 counted the polls that didn't ask the web server as fine, so it never noticed one that stopped.
+  test('two web checks missed reconnect, though the lists between them were fine', () => {
+    const p = new PollHealth();
+    const polls: string[] = [];
+    for (let i = 0; i < 6; i++) {
+      const { checkWeb } = p.next();
+      polls.push(checkWeb ? 'web' : 'list');
+      if (p.record(true, checkWeb ? false : null)) { polls.push('reconnect'); break; }
+    }
+    // After the first miss the next poll asks again.
+    expect(polls).toEqual(['list', 'list', 'list', 'web', 'web', 'reconnect']);
+  });
+
+  test('a web check that answers again is forgiven', () => {
+    const p = new PollHealth();
+    for (let i = 0; i < 3; i++) p.next();
+    expect([p.next().checkWeb, p.record(true, false)]).toEqual([true, false]);
+    expect([p.next().checkWeb, p.record(true, true)]).toEqual([true, false]);
+    expect(p.next().checkWeb).toBe(false);
   });
 });

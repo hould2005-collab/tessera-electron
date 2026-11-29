@@ -50,6 +50,12 @@ ported, their checks move here.
 checks that the probe finds this Mac's zellij under that HOME, that none of the user's sessions
 are listed, and that a session started there is the test's alone. Afterwards the test's
 sessions and web server are stopped, its port and 8082 are checked, and its root is removed.
+- **This Mac as a host** (`connect.test.ts`, a `Host` with stand-ins for the store from
+  `test/support/host-kit.ts`): the connect flow's steps, sign-in and the cookie, a session
+  started elsewhere showing up in the poll, the web server stopping (noticed, started again,
+  and the pages reload for the new cookie though the port is the same), a token revoked
+  elsewhere (a new one), a wake (a ready host is only checked; a failed one tries again at
+  once), two connects at once, and stopping (the token is revoked).
 
 `npm run check:hosts` (`test/hosts`, Docker through OrbStack, one file at a time):
 - **The ssh master** (`master.test.ts`), on Debian and Alpine: it comes up and runs scripts; a
@@ -58,7 +64,14 @@ sessions and web server are stopped, its port and 8082 are checked, and its root
 - **No agent:** with `ForwardAgent yes` in the test's ssh config and a throwaway ssh-agent
   running, panes and scripts on the host have no `SSH_AUTH_SOCK`.
 - **The session limit:** on a host with `MaxSessions 4`, four sessions are held and the fifth
-  is refused; that run says so (`sessionRefused`), and the master stays up.
+  is refused; that run says so (`sessionRefused`), nothing of it ran, and the master stays up.
+- **A Host** (`connect.test.ts`), on Debian and Alpine: the connect flow through the master and
+  a tunnel, sign-in, zellij in the test profile's own socket folder there (not zellij's), the
+  poll, the connection dropping (it reconnects and the pages reload), the web server stopping
+  there, a token revoked there, and stopping (token revoked, master gone). Also: a tunnel port
+  that something else took (another is tried), a host that refuses forwarding (it says what to
+  change), and a host with `MaxSessions 2` (the request refused fails alone, the next ones
+  wait, nothing reconnects).
 - **shellcheck** (`shellcheck.test.ts`, from its own image, as `sh`) on every complete script
   the app runs on a host, about 60 of them. One finding is known and allowed:
   installZellijFromInput sets `v` and doesn't use it, in text that stays byte-identical to 0.2.
@@ -250,15 +263,23 @@ result changed the M2 plan where it says so.
   the ssh master's (OpenSSH binds 17 bytes past it first), 98 for `web_server_bus`. Every
   profile fits, with a 48-byte `$TMPDIR` and a long user name. Test roots are under
   `/tmp/zmT.*`: under `os.tmpdir()`, `web_server_bus` would be 99 bytes.
-- **Found in step 2: a refused session exits 0.** With `MaxSessions 4`, the fifth session
-  through a master prints "mux_client_request_session: session request failed: Session open
-  refused by peer", and ssh exits 0; the master logs "open failed". So the status can't tell a
-  refused session from one that ran, and `run` reads stderr for it (ARCHITECTURE.md).
+- **Found in steps 2 and 3: a refused session runs anyway, over a connection of its own.**
+  With `MaxSessions 4`, the fifth session through a master prints "mux_client_request_session:
+  session request failed: Session open refused by peer", and then ssh logs in again by itself
+  and runs the command there, so it exits with the command's own status. 0.2 never knew: on a
+  host that asks for more than a key, that login fails as if the host were down. Every run on
+  the master now has `ProxyCommand=/usr/bin/false`, so it can't connect by itself: a refused
+  session fails with nothing run, which `run` reads from stderr (ARCHITECTURE.md).
 - **Not yet: node-pty as an automated check.** It was checked once by hand (above). The hidden
   client's tests (M2 step 4) load it under Vitest; Electron's main process gets a check with
   the app in M3.
 
 ## Not yet checked by hand
+
+From M2 step 3: a host's pages loading again after a reconnect is checked only as the event the
+store gets (`reloadPages`); the windows come in M3. Waking the Mac and a network change are
+checked by calling `wake`, not by sleeping a real Mac.
+
 
 Everything in the app; it has no features yet. Also, from the key input, with real keys:
 - Squirrel's text, punctuation and candidates, in Chromium. The e2e stands in for it with

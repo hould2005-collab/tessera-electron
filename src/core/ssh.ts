@@ -46,6 +46,18 @@ function own(s: SSHSetup): string[] {
   return ['-F', i.config, '-o', `UserKnownHostsFile=${i.knownHosts}`, '-o', 'IdentitiesOnly=yes', '-i', i.identity, '-o', 'IdentityAgent=none'];
 }
 
+/**
+ * A run on the master never makes a connection of its own.
+ * - ControlMaster=no: with `ControlMaster auto` in the user's config, a run that found no master
+ *   would become one itself, and outlive the app's.
+ * - ProxyCommand=/usr/bin/false: when the master is gone, or sshd refuses one more session on
+ *   its connection (MaxSessions), ssh quietly opens a new connection and runs the command there
+ *   (TESTING.md). That would log in again behind the user's back, and on a host that asks for
+ *   more than a key it fails as if the host were down. With no way to connect, the run fails
+ *   instead, and nothing ran.
+ */
+const onlyViaMaster = ['-o', 'ControlMaster=no', '-o', 'ProxyCommand=/usr/bin/false'];
+
 /** The arguments for `/usr/bin/ssh`. */
 export function sshArgs(s: SSHSetup, r: SSHRun): string[] {
   const base = [...own(s), ...common];
@@ -58,12 +70,10 @@ export function sshArgs(s: SSHSetup, r: SSHRun): string[] {
       return [...viaMaster, '-O', r.op, s.target];
     case 'forward':
       return [...viaMaster, '-O', r.op, `-${r.direction}`, r.spec, s.target];
-    // ControlMaster=no: with `ControlMaster auto` in the user's config, a run that finds no
-    // master would become one itself, and outlive the app's.
     case 'script':
-      return [...viaMaster, '-o', 'ControlMaster=no', '-T', s.target, `sh -c ${shq(r.script)}`];
+      return [...viaMaster, ...onlyViaMaster, '-T', s.target, `sh -c ${shq(r.script)}`];
     case 'client':
-      return [...viaMaster, '-o', 'ControlMaster=no', '-tt', s.target, r.command];
+      return [...viaMaster, ...onlyViaMaster, '-tt', s.target, r.command];
   }
 }
 
@@ -126,7 +136,17 @@ export type SessionUse = 'channel' | 'direct' | 'transfer' | 'client' | 'watch';
 /** The sessions one master carries, counted as they open and close. */
 export class SessionBudget {
   private readonly open = new Map<SessionUse, number>();
-  constructor(private readonly total: number = sessionLimits.total) {}
+  constructor(private total: number = sessionLimits.total) {}
+
+  get limit(): number { return this.total; }
+
+  /**
+   * sshd refused a session while `inUse` were open, the refused one among them: the host's
+   * MaxSessions is lower than 10. From now on the rest wait for a free one instead.
+   */
+  refusedAt(inUse: number): void {
+    this.total = Math.max(1, Math.min(this.total, inUse - 1));
+  }
 
   inUse(use?: SessionUse): number {
     if (use) return this.open.get(use) ?? 0;
@@ -141,7 +161,8 @@ export class SessionBudget {
    */
   check(use: SessionUse): 'ok' | 'wait' | 'limit' {
     if (use === 'watch' && this.inUse('watch') >= sessionLimits.watches) return 'limit';
-    if (use === 'channel' && this.inUse('channel') >= sessionLimits.channels) return 'limit';
+    // Channels keep their sessions while idle, so on a host with few they leave one for the rest.
+    if (use === 'channel' && this.inUse('channel') >= Math.min(sessionLimits.channels, Math.max(1, this.total - 1))) return 'limit';
     return this.inUse() < this.total ? 'ok' : 'wait';
   }
 
