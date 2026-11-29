@@ -9,7 +9,7 @@ How Tessera 1.0 is built. 0.2's behaviour, which 1.0 matches, is in
 |---|---|---|
 | M0 | Scaffold, `npm run check`, two spikes (zellij isolation; zellij's page in Electron) | done: results in [TESTING.md](TESTING.md) |
 | M1 | `src/core`: ZMCore and the app layer's decisions, with every zm-check case | ZMCore done, the shims included. The app layer's decisions come over with the code that uses them, in M2 and M3 |
-| M2 | `src/host` and `src/app`: connections, polling, transfers, the store | not started |
+| M2 | `src/host` and `src/app`: connections, polling, transfers, the store, and `tessera`'s isolation and pane verbs | in progress on `feat/m2`: step 0's checks are in TESTING.md |
 | M3 | The Electron app at parity | not started |
 | M4 | Switch: the standard profile, install and rollback, checks by hand | not started |
 | M5 | Codex and agy GUI | not started |
@@ -89,6 +89,15 @@ own before `ensureWebServer` runs. That script stops a web server that isn't the
 `<folder>/contract_version_1/web_server_bus` is longer than 98 bytes (TESTING.md), so a profile's
 folder is at most 64 bytes, on this Mac and on hosts. After a stop, the app checks that the port
 is free before starting a server.
+
+**Every socket path has a budget** (`src/core/socket-paths.ts`, checked for each profile):
+103 bytes for a unix socket on macOS, 86 for the ssh master's (OpenSSH binds 17 bytes past it
+first), 98 for `web_server_bus`. Test roots are under `/tmp/zmT.*` for this reason.
+- The ssh master's socket is `<temp>/ssh/<via>`, in the profile's temp folder. 0.2 kept its
+  own in `$TMPDIR/zm`, so the two apps never share a master. *(planned: M2)*
+- A host's `tessera` reaches this Mac through a socket of its own,
+  `sockets/hosts/<via>.sock`, so the app knows the caller by the socket. The Mac's own
+  `tessera` looks only in `sockets/`. *(planned: M2)*
 
 ## zellij's page inside Electron *(Spike B checked it; built in M3)*
 

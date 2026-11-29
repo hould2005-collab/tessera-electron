@@ -176,6 +176,49 @@ Results:
   - The spike's window picture showed icons as boxes only because the spike's sessions used
     zellij's default font; the bridge shim sets the font.
 
+## Checks before M2 (step 0)
+
+Run on 2026-11-29 with zellij 0.46.1, on this Mac and in Docker (OrbStack, aarch64). Each
+result changed the M2 plan where it says so.
+
+- **Changed: `zellij action send-keys` doesn't know the kitty keyboard protocol.** Checked with
+  `reader.py`. It writes what a legacy program expects, and follows application cursor mode
+  (`SS3 A` for Up), but a program that asked for the kitty protocol gets the legacy bytes too:
+  Shift+Enter arrives as Enter, Esc as a lone `ESC`. So `tessera keys` goes through send-keys
+  and its help says so (BACKLOG.md).
+- **Changed: `zellij subscribe` follows rendering.** It sends a pane's screen only while a
+  client is attached; with none it sent nothing after the first screen. It isn't counted in
+  `list-clients`, needs no tty, and exits 0 after a `pane_closed` event. A client kept attached
+  just to make it render would be one more client for zellij to switch tabs in. So `tessera
+  watch` and `wait --quiet` / `--match` poll `dump-screen` every 0.5 s instead, which works the
+  same with no client.
+- **Passed: a temp HOME keeps a test's zellij apart.** zellij's cache folder and its data
+  folder, where `tokens.db` lives, move with HOME; a web server, `--create-token` and the login
+  work under it. `npm run test:host` gives every command a HOME under `/tmp/zmT.*`.
+- **Passed: the Docker hosts.** `test/hosts` has two images, Debian (dash, GNU tar) and Alpine
+  (busybox), each with sshd and a user who isn't root. They run zellij 0.46.1's aarch64 musl
+  build, whose SHA-256 is in `test/hosts/zellij.sha256`, put in `test/hosts/.cache/x/` before
+  building. Until `npm run check:hosts` (M2 step 2) builds them, they are built by hand:
+  `docker build -f test/hosts/debian/Dockerfile -t tessera-test-debian:0.46.1 test/hosts`.
+  - The musl build has the web server.
+  - Through a master, `-O forward -R` to a unix socket works, and `-O cancel` ends it (the
+    next request gets curl's exit 7).
+  - With `ForwardAgent=no` and a forward, a pane has no ssh agent.
+- **Changed: a host can refuse forwarding, and ssh doesn't say so.** Alpine's own
+  `sshd_config` has `AllowTcpForwarding no`, and real hosts may too. Then `-O forward -L`
+  still exits 0. The refusal is only in the master's stderr ("administratively prohibited:
+  open failed"), and the first request through the tunnel fails (curl exit 56). So the connect
+  flow reads the master's stderr for it and says what to change on the host. The test images
+  turn forwarding on.
+- **Socket paths** (`test/core/socket-paths.test.ts`). `src/core/socket-paths.ts` lists the
+  sockets each profile uses on this Mac and their limits: 103 bytes for a unix socket, 86 for
+  the ssh master's (OpenSSH binds 17 bytes past it first), 98 for `web_server_bus`. Every
+  profile fits, with a 48-byte `$TMPDIR` and a long user name. Test roots are under
+  `/tmp/zmT.*`: under `os.tmpdir()`, `web_server_bus` would be 99 bytes.
+- **Not yet: node-pty as an automated check.** It was checked once by hand (above). The hidden
+  client's tests (M2 step 4) load it under Vitest; Electron's main process gets a check with
+  the app in M3.
+
 ## Not yet checked by hand
 
 Everything in the app; it has no features yet. Also, from the key input, with real keys:

@@ -5,6 +5,13 @@ Known problems and work not started, most useful first. Take an item off when it
 [docs/TESTING.md](docs/TESTING.md). The port itself is planned in
 [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
 
+## Found in 1.0
+
+- `tessera keys` goes through `zellij action send-keys`, which writes a program the legacy
+  forms even when it asked for the kitty keyboard protocol (zellij 0.46.1): in Claude Code,
+  Shift+Enter arrives as Enter. zellij doesn't say which protocol a pane's program asked for,
+  so the app can't encode the keys itself yet.
+
 ## Carried over from 0.2
 
 These hold for 1.0 too, since 1.0 does what 0.2 does.
@@ -12,7 +19,8 @@ These hold for 1.0 too, since 1.0 does what 0.2 does.
 ### Agents using Tessera
 
 Decided: agents get an interface of their own, the `tessera` command, which speaks the
-palette's language. They aren't restricted; what they do is logged. No agent is built into the
+palette's language. An agent on a host reaches only that host unless the user gives it full
+access (1.0); what they do is logged. No agent is built into the
 app. Next:
 
 - An instruction file for agents: what `tessera` does and when to use it, to add to their own
