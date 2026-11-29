@@ -17,8 +17,11 @@ export const watchExit = { sessionGone: 4, paneGone: 5 } as const;
 
 /**
  * Runs on the host until the pane or session goes, or its ssh session closes. Each changed
- * screen goes as "ZMS <bytes>\n" and the screen. A pane that doesn't exist dumps as a single
- * line break; a blank one as one per row (checked with zellij 0.46.1).
+ * screen goes as "ZMS <bytes>\n" and the screen. zellij 0.46.1 writes no file for a pane that
+ * isn't there, and an empty one for an empty screen.
+ *
+ * "ZMT" goes out each round: over ssh with no tty, a loop whose caller has gone learns it only
+ * when a write fails, and on a still screen nothing else would be written.
  */
 export function watchScript(z: string, session: string, pane: number, ansi: boolean): string {
   const dump = `${shq(z)} --session ${shq(session)} action dump-screen --pane-id terminal_${String(pane)}${ansi ? ' --ansi' : ''}`;
@@ -26,10 +29,11 @@ export function watchScript(z: string, session: string, pane: number, ansi: bool
 trap 'rm -rf "$d"' EXIT
 trap 'exit 1' HUP INT TERM PIPE
 while :; do
+  printf 'ZMT\\n' || exit 1
   rm -f "$d/n"
   ${dump} --path "$d/n" 2>"$d/e" || { cat "$d/e" >&2; exit ${String(watchExit.sessionGone)}; }
+  [ -e "$d/n" ] || exit ${String(watchExit.paneGone)}
   n=$(wc -c <"$d/n" | tr -d ' ')
-  [ "$n" -gt 1 ] || exit ${String(watchExit.paneGone)}
   if ! cmp -s "$d/n" "$d/o"; then
     printf 'ZMS %s\\n' "$n"
     cat "$d/n"

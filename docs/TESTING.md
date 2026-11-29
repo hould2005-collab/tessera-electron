@@ -34,11 +34,20 @@ ported, their checks move here.
     session budget (`ssh`), which tab a session shows (`tabs`), what a `tessera` caller may see
     and name (`scope`), and the pane verbs (`pane-watch`).
     - The watch loop runs for real under sh and dash, against a stand-in for zellij that
-      dumps a file: a screen is sent when it changes, and the loop ends when the pane or the
-      session goes.
+      dumps a file as zellij does (no file for a pane that isn't there): a screen is sent when
+      it changes, an empty screen is a screen, the loop ends when the pane or the session goes,
+      and it ends within a round once nobody reads its output, on a still screen (it fails
+      with the loop's `ZMT` line taken out: checked).
+    - stdin as bytes (`formBytes`), the streamed answer's framing, and `read --ansi`'s script
+      (`cli.test.ts`).
     - The oracle leaves out `helpText` for the command list, read and wait, and read and wait's
       usage errors, which name 1.0's new options (`fixedIn10`). Its `parseCLI` cases compare
       read and wait in 0.2's shape.
+    - The `tessera` script streams in 1.0, so `cliScript` and the scripts that carry it,
+      `writeCLI` and `ensureWebServer`, are `fixedIn10`. A check of their own takes each of
+      0.2's answers, puts 1.0's script where 0.2's was, and expects 1.0's answer byte for
+      byte: they differ by the script alone. 0.2 and 1.0 each write their own script on every
+      connect, so which one a host has follows the app that last connected (M4).
   - **`tessera`'s sockets** (`test/host/command-server.test.ts`), with handlers of the test's
     own, driven by the real script and by raw connections: the socket a request came in on and
     its fields; the folder 0700 and socket 0600; a stale socket taken over and a closed one
@@ -46,6 +55,14 @@ ported, their checks move here.
     the read timeout; more at once than the cap are turned away while the rest answer; a caller
     that leaves is noticed; closing a socket tells requests under way, which still answer; a
     failing handler answers 409; the Mac's script never finds a host's socket.
+    - Streamed answers, each under sh and dash: a problem found first is a normal answer with
+      its exit code (1, 2, 124, and 0 for an empty 200); lines are printed as they come, also
+      ones that look like the script's own (`ZMEND 0 …`, `ZMRC 7`, `ZMTICK`), then the end's
+      message on stderr; Tessera quitting midway is exit 1; a handler failing midway still
+      ends the stream, and a connection cut with no end is "lost the connection", exit 1;
+      Ctrl-C ends it and the server sees the caller go; `| head -1` ends at the next screen,
+      and the server sees the caller go within a tick; stdin arrives byte for byte (NUL, `%`,
+      `+`, `&`, `=`, bytes that aren't UTF-8).
   - **`tessera` through the store** (`test/app/cli-runner.test.ts`): the real script on the
     store's own sockets, with two ssh hosts it can't reach (their remembered folders show as
     offline rows), each host's socket reached through a link as ssh's forward would. This
@@ -120,6 +137,16 @@ sessions and web server are stopped, its port and 8082 are checked, and its root
   folder, under `~` and absolute; files, a folder and bytes sent into a folder (a taken name
   gets -2) and to the temporary place; a file and a folder fetched back. Over ssh, a fetch of
   `/dev/zero` cancelled midway leaves nothing on this Mac and nothing running on the host.
+- **`tessera`'s pane verbs** (`panes.test.ts`, the suite in `test/support/pane-suite.ts`,
+  which `check:hosts` runs on Debian too), through the store and the real script on real
+  ptys: `type` types without Return and `keys Enter` presses it (the tty's echo, then cat's
+  line); `read --full` has the scrollback and `--ansi` the colour; `write` sends bytes that
+  aren't UTF-8 and an escape sequence as they are, and `keys Esc a Enter` sends 1b 61 0d (read
+  back by `od` in a pane in raw mode); `wait --match` prints the line, already there or to
+  come, and gives up with 124; `wait --quiet` ends once the screen stopped changing; `watch |
+  head -1` ends at the next change; `watch` prints each screen and ends with exit 0 when the
+  pane closes, and commands.log says so; a fourth watch while three waits run is refused, and
+  the places free up as they end; no watch loop is left on the host.
 - Afterwards the harness waits for every process whose arguments or environment name the
   test's root: zellij writes `desktop_integration.json` into HOME as it exits, which once left
   a root behind.
@@ -149,7 +176,8 @@ sessions and web server are stopped, its port and 8082 are checked, and its root
   host's socket with `via=mac` is still scoped, and commands.log names its socket; a pane in a
   session Tessera started has no ssh agent though the config forwards one; with full access a
   host sees the other, and a `wait` it started on the other host's agent ends within a second
-  when full access is taken away; a removed host's sockets go on both sides while the other
+  when full access is taken away, and so does a `watch`; a removed host's sockets go on both
+  sides while the other
   host works on; at quit the remote socket and mac.sock are removed.
 - **shellcheck** (`shellcheck.test.ts`, from its own image, as `sh`) on every complete script
   the app runs on a host, about 60 of them. One finding is known and allowed:
@@ -157,6 +185,8 @@ sessions and web server are stopped, its port and 8082 are checked, and its root
 - **Sessions and agents** (`sessions.test.ts`): the same suite as This Mac's, on both hosts,
   with the hidden client over `ssh -tt`.
 - **Files and transfers** (`files.test.ts`): the same suite as This Mac's, on both hosts.
+- **`tessera`'s pane verbs** (`panes.test.ts`): the same suite as This Mac's, on Debian, with
+  `tessera` run there through its forwarded socket.
 - **Installs** (`installs.test.ts`), on Debian and Alpine with no zellij and github.com sent
   nowhere (`--add-host`): connecting says zellij isn't there; with nothing in the relay folder
   and this Mac's fetch failing, the message says where to put the release's files; with them
@@ -377,10 +407,23 @@ result changed the M2 plan where it says so.
     script no longer passes `--`.
   - busybox's `mktemp` wants six X's; the temporary paste folder's template had four, so pastes
     into an agent failed there. Both are `fixedIn10` in the oracle; 0.2 still has them.
+- **Found in step 9, zellij 0.46.1's `dump-screen --path`:** for a pane that isn't there it
+  writes no file and exits 0; for an empty screen it writes an empty file (3 bytes with
+  `--ansi`). The watch loop first took an empty screen for a closed pane. With `--ansi`, a
+  colour is followed by resets of other styles before the text.
+- **Found in step 9: a watch loop over ssh outlived its watch.** With no tty, a remote command
+  isn't told when the ssh client goes; it learns only when a write fails, and on a still screen
+  the loop wrote nothing. It now writes a line each round (`ZMT`), and the Debian suite checks
+  that no loop is left.
 - **node-pty under Vitest:** the hidden client's tests load it (step 4). Electron's main process
   gets a check with the app in M3.
 
 ## Not yet checked by hand
+
+From M2 step 9: the pane verbs are checked on stand-in programs (cat, od, seq), not on a real
+agent's screen. `keys` is checked for the bytes zellij sends, not in a kitty program (where
+Shift+Enter is Enter, BACKLOG.md). `watch` is checked with `docker exec` and a pipe, not in a
+terminal of a real ssh host, where Ctrl-C comes from the tty.
 
 From M2 step 8: full access is set through the store; its place in the host's menu comes in
 M3. `tessera` from a real ssh host, and from a pane of a real agent, is checked only against

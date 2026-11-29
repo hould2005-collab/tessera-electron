@@ -24,7 +24,7 @@ import { ShownTabs } from '../core/tabs';
 import { createdToken, keyValues, portInStatus, sessions, type ListedSession } from '../core/parsing';
 import type { HostSide, Profile } from '../core/profile';
 import { controlPath } from '../core/socket-paths';
-import { forwardRefused, forwardRefusedMessage, SessionBudget, sshArgs, zellijProblem, type SessionUse, type SSHSetup } from '../core/ssh';
+import { forwardRefused, forwardRefusedMessage, SessionBudget, sessionLimits, sshArgs, zellijProblem, type SessionUse, type SSHSetup } from '../core/ssh';
 import { fillSetupPrompt } from '../core/setup-prompt';
 import { shq } from '../core/shell';
 import { catScript, channelLoop, placeScript, sizeInBytes, sizeScript, tarScript, type Place } from '../core/transfer';
@@ -36,7 +36,10 @@ import { installZellij, runOnce } from './installs';
 import type { LogFile } from './logs';
 import type { Relay } from './relay';
 import { fetchInto, sendItems, type PasteItem, type Progress, type Spawn, type TransferJob } from './transfers';
-import { defaultTimeoutMs, run, start } from './process';
+import { defaultTimeoutMs, run, start, stopGroup } from './process';
+import type { ChildProcess } from 'node:child_process';
+import { keysScript, writeScript } from '../core/pane-keys';
+import { ScreenFrames, watchExit, watchScript } from '../core/pane-watch';
 import { SSHMaster, sshPath } from './ssh-master';
 import { login, webAnswers, type Fetch } from './web-sign-in';
 
@@ -77,6 +80,14 @@ export interface HostDeps {
   commandSocket?: () => Promise<string | null>;
   /** A line for commands.log. */
   note?: (line: string) => void;
+}
+
+/** How a watch on a pane ended. */
+export type WatchEnd = 'paneGone' | 'sessionGone' | 'stopped' | 'lost';
+
+export interface PaneWatch {
+  stop(): void;
+  readonly done: Promise<WatchEnd>;
 }
 
 /** What a host tells the store. */
@@ -148,6 +159,7 @@ export class Host {
   private readonly spotCache = new Map<string, { at: number; spots: PaneSpot[] }>();
   /** The host's end of `tessera`'s socket while it is forwarded. */
   private forwarded: string | null = null;
+  private readonly watchers = new Set<ChildProcess>();
 
   constructor(config: HostConfig, private readonly deps: HostDeps, private readonly events: HostEvents) {
     this.cfg = config;
@@ -219,6 +231,7 @@ export class Host {
     // Rule 5: the socket is there only while connected. sshd leaves the file when the forward ends.
     if (this.forwarded !== null) await this.run(`rm -f ${shq(this.forwarded)}`, { timeoutMs: 3000 });
     this.forwarded = null;
+    for (const w of this.watchers) stopGroup(w);
     this.token = null;
     this.closeChannels();
     await this.master?.stop();
@@ -573,10 +586,64 @@ export class Host {
     return succeeded(r) ? null : `Couldn't type into pane ${String(pane)} of ${session}: ${summary(r)}`;
   }
 
-  /** What a pane shows, with its scrollback when `full`. */
-  async screen(pane: number, session: string, full: boolean): Promise<Result<string>> {
-    const r = await this.runDirect(paneRead(this.zellijPath, session, pane, full), { timeoutMs: 20_000, rerun: true });
+  /** What a pane shows, with its scrollback when `full`, its colours and styles when `ansi`. */
+  async screen(pane: number, session: string, full: boolean, ansi = false): Promise<Result<string>> {
+    const r = await this.runDirect(paneRead(this.zellijPath, session, pane, full, ansi), { timeoutMs: 20_000, rerun: true });
     return succeeded(r) ? { ok: true, value: r.stdout } : { ok: false, message: `Couldn't read pane ${String(pane)} of ${session}: ${summary(r)}` };
+  }
+
+  /** Presses keys (zellij's names, from `zellijKey`) in a pane. */
+  async keys(pane: number, session: string, keys: readonly string[]): Promise<string | null> {
+    const r = await this.run(keysScript(this.zellijPath, session, pane, keys), { timeoutMs: 15_000 });
+    return succeeded(r) ? null : `Couldn't press keys in pane ${String(pane)} of ${session}: ${summary(r)}`;
+  }
+
+  /** Types text into a pane, character by character, with no Return. */
+  async typeText(pane: number, session: string, text: string): Promise<string | null> {
+    const r = await this.run(typeScript(this.zellijPath, session, pane, text), { timeoutMs: 15_000 });
+    return succeeded(r) ? null : `Couldn't type into pane ${String(pane)} of ${session}: ${summary(r)}`;
+  }
+
+  /** Writes bytes to a pane as they are. */
+  async writeBytes(pane: number, session: string, bytes: Uint8Array): Promise<string | null> {
+    const r = await this.runDirect(writeScript(this.zellijPath, session, pane, bytes), { timeoutMs: 30_000 });
+    return succeeded(r) ? null : `Couldn't write to pane ${String(pane)} of ${session}: ${summary(r)}`;
+  }
+
+  /**
+   * A pane's screen each time it changes, until the pane or its session goes or `stop`. It
+   * holds an ssh session of its own (a process of its own on This Mac); at most 3 a host.
+   */
+  watch(session: string, pane: number, ansi: boolean, onScreen: (dump: string) => void): Result<PaneWatch> {
+    switch (this.budget.check('watch')) {
+      case 'limit': return { ok: false, message: `${this.name} has ${String(sessionLimits.watches)} watches or waits on screens going; one must end first.` };
+      case 'wait': return { ok: false, message: `No ssh session is free on ${this.name} for a watch now; try again in a moment.` };
+      case 'ok': break;
+    }
+    this.budget.take('watch');
+    const script = watchScript(this.zellijPath, session, pane, ansi);
+    const child = this.master === null
+      ? start('/bin/sh', ['-c', script], this.deps.env)
+      : start(sshPath, sshArgs(this.setup, { kind: 'script', script: this.prelude + script }), this.deps.env);
+    this.watchers.add(child);
+    child.stdin.end();
+    const frames = new ScreenFrames();
+    child.stdout.on('data', (b: Buffer) => { for (const f of frames.push(new Uint8Array(b))) onScreen(f); });
+    child.stderr.resume();
+    let stopped = false;
+    const done = new Promise<WatchEnd>((resolve) => {
+      let over = false;
+      const finish = (code: number | null) => {
+        if (over) return;
+        over = true;
+        this.watchers.delete(child);
+        this.releaseSession('watch');
+        resolve(stopped ? 'stopped' : code === watchExit.paneGone ? 'paneGone' : code === watchExit.sessionGone ? 'sessionGone' : 'lost');
+      };
+      child.on('exit', (code) => { finish(code); });
+      child.on('error', () => { finish(null); });
+    });
+    return { ok: true, value: { done, stop: () => { if (stopped) return; stopped = true; stopGroup(child); } } };
   }
 
   async focusPane(pane: number, session: string): Promise<void> {

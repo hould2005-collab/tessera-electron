@@ -32,6 +32,8 @@ export interface CLIRequest {
   cwd: string;
   /** What it read from stdin, when an argument was "-". */
   stdin: string | null;
+  /** The same as it came, byte for byte, for `write` (the server sets it: `formBytes`). */
+  stdinBytes?: Uint8Array | null;
 }
 
 export function requestFromForm(form: readonly (readonly [string, string])[]): CLIRequest {
@@ -53,6 +55,27 @@ export function decodeForm(body: string): [string, string][] {
     const eq = indexOfCharacter(pair, '=');
     return eq < 0 ? [unescapeForm(pair), ''] : [unescapeForm(pair.slice(0, eq)), unescapeForm(pair.slice(eq + 1))];
   });
+}
+
+/**
+ * The last value of `key` in a form, percent-decoded to bytes: curl sends a file's bytes as they
+ * are, and text that isn't UTF-8 would not survive `decodeForm`. null when there is none.
+ */
+export function formBytes(body: string, key: string): Uint8Array | null {
+  let raw: string | null = null;
+  for (const pair of body.split('&')) {
+    const eq = pair.indexOf('=');
+    if (eq >= 0 && unescapeForm(pair.slice(0, eq)) === key) raw = pair.slice(eq + 1);
+  }
+  if (raw === null) return null;
+  const out: number[] = [];
+  const text = utf8Encode(raw.replaceAll('+', ' '));
+  for (let i = 0; i < text.length; i++) {
+    const c = text[i] ?? 0;
+    const hex = c === 37 && i + 2 < text.length ? String.fromCharCode(text[i + 1] ?? 0, text[i + 2] ?? 0) : '';
+    if (/^[0-9A-Fa-f]{2}$/.test(hex)) { out.push(parseInt(hex, 16)); i += 2; } else out.push(c);
+  }
+  return Uint8Array.from(out);
 }
 
 function unescapeForm(s: string): string {
@@ -124,7 +147,7 @@ export const replyTimedOut = (message: string): CLIReply => reply(504, message);
 /** A caller reaching past its host (src/core/scope.ts). The script exits 1, as for other failures. */
 export const replyRefused = (message: string): CLIReply => reply(403, message);
 
-const reasons: Readonly<Record<number, string>> = { 200: 'OK', 400: 'Bad Request', 404: 'Not Found', 409: 'Conflict', 504: 'Gateway Timeout' };
+const reasons: Readonly<Record<number, string>> = { 200: 'OK', 400: 'Bad Request', 403: 'Forbidden', 404: 'Not Found', 409: 'Conflict', 504: 'Gateway Timeout' };
 
 export function httpResponse(r: CLIReply): Uint8Array {
   const body = utf8Encode(r.body);
@@ -134,6 +157,26 @@ export function httpResponse(r: CLIReply): Uint8Array {
   out.set(head);
   out.set(body, head.length);
   return out;
+}
+
+/**
+ * A streamed answer (`watch`), which the script prints as it comes. It is always 200: a
+ * problem found first is answered as usual instead. Its body begins with "ZMSTREAM"; each
+ * line of it starts with "|", so nothing on a screen can pass for the end; `streamTick` now and
+ * then lets curl notice a pipe that closed; `streamEnd` says how it ended (the script's exit
+ * status and a line for stderr). With no end (Tessera went away), the script exits 1.
+ */
+export const streamHead: Uint8Array = utf8Encode('HTTP/1.1 200 OK\r\nContent-Type: text/plain; charset=utf-8\r\nConnection: close\r\n\r\nZMSTREAM\n');
+export const streamTick = 'ZMTICK\n';
+export const streamTickMs = 1000;
+
+export function streamLines(text: string): string {
+  const t = text.endsWith('\n') ? text.slice(0, -1) : text;
+  return t.split('\n').map((l) => `|${l}\n`).join('');
+}
+
+export function streamEnd(status: number, message: string): string {
+  return `ZMEND ${String(status)}${message === '' ? '' : ` ${message.split('\n').join(' ')}`}\n`;
 }
 
 // MARK: Commands
@@ -218,7 +261,9 @@ const specs: readonly Spec[] = [
   }),
   spec('watch', 'TARGET', "Print a pane's screen each time it changes", {
     flags: [flag('ansi', 'With its colours and styles, as escape sequences')],
-    detail: 'Until the pane closes or you stop it. Each screen starts with a line: "=== ID HH:MM:SS".',
+    detail: 'Until the pane closes or you stop it. Each screen starts with a line: "=== ID HH:MM:SS". '
+      + 'Into a program that stops reading (head, grep -m1), it ends at the next change; '
+      + 'to wait for text, use wait --match.',
   }),
   spec('wait', 'TARGET', 'Wait until an agent finishes, fails or needs you, or for its screen', {
     flags: [flag('timeout', 'Give up after this long (default 3600)', 'SECONDS'),
@@ -806,8 +851,8 @@ export function paneSend(z: string, session: string, pane: number, text: string,
   return lines.length === 0 ? 'true' : lines.join('\n');
 }
 
-export function paneRead(z: string, session: string, pane: number, full: boolean): string {
-  return `${shq(z)} --session ${shq(session)} action dump-screen --pane-id terminal_${String(pane)}${full ? ' --full' : ''}`;
+export function paneRead(z: string, session: string, pane: number, full: boolean, ansi = false): string {
+  return `${shq(z)} --session ${shq(session)} action dump-screen --pane-id terminal_${String(pane)}${full ? ' --full' : ''}${ansi ? ' --ansi' : ''}`;
 }
 
 /** Shows a pane (and its tab) to the session's terminal, once one is attached. */

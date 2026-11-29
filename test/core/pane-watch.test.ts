@@ -1,5 +1,5 @@
 import { spawn } from 'node:child_process';
-import { chmodSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { chmodSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { afterAll, describe, expect, test } from 'vitest';
 import * as pk from '../../src/core/pane-keys';
@@ -37,7 +37,7 @@ describe('the watch loop', () => {
 
   test('frames: whole screens, however the bytes come', () => {
     const f = new pw.ScreenFrames();
-    const bytes = Buffer.from('ZMS 6\nhé\nx\nZMS 2\nab\n', 'utf8');
+    const bytes = Buffer.from('ZMT\nZMS 6\nhé\nx\nZMT\nZMT\nZMS 2\nab\nZMT\n', 'utf8');
     const got: string[] = [];
     for (const b of bytes) got.push(...f.push(Uint8Array.of(b)));
     expect(got).toEqual(['hé\nx\n', 'ab']);
@@ -51,11 +51,15 @@ describe('the watch loop', () => {
 d=${dir}
 [ -e "$d/nosession" ] && { echo 'There is no active session!' >&2; exit 1; }
 while [ $# -gt 1 ]; do [ "$1" = --path ] && out=$2; shift; done
-if [ -e "$d/gone" ]; then printf '\\n' >"$out"; else cat "$d/screen" >"$out"; fi
+# As zellij 0.46.1 does: no file at all for a pane that isn't there, an empty one for an empty screen.
+[ -e "$d/gone" ] || cat "$d/screen" >"$out"
 `);
   chmodSync(fake, 0o755);
   const set = (name: string, text = '') => { writeFileSync(join(dir, name), text); };
-  const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
+  // Each screen is waited for, not a fixed time: under load a round can take over a second.
+  const until = async (f: () => boolean) => {
+    for (let i = 0; i < 150 && !f(); i++) await new Promise((r) => setTimeout(r, 50));
+  };
 
   for (const shell of ['/bin/sh', '/bin/dash']) {
     test(`sends a screen when it changes, and stops when the pane goes (${shell})`, async () => {
@@ -66,12 +70,46 @@ if [ -e "$d/gone" ]; then printf '\\n' >"$out"; else cat "$d/screen" >"$out"; fi
       const screens: string[] = [];
       p.stdout.on('data', (b: Buffer) => { screens.push(...frames.push(b)); });
       const exited = new Promise<number | null>((r) => p.on('exit', r));
-      await sleep(1200);
+      await until(() => screens.length === 1);
       set('screen', '$ ls\na b\n\n');
-      await sleep(1200);
+      await until(() => screens.length === 2);
       set('gone');
       expect(await exited).toBe(pw.watchExit.paneGone);
       expect(screens).toEqual(['$ ls\n\n\n', '$ ls\na b\n\n']);
+    }, 10_000);
+  }
+
+  test('an empty screen is a screen, not a closed pane', async () => {
+    rmSync(join(dir, 'gone'), { force: true });
+    set('screen', '');
+    const p = spawn('/bin/sh', ['-c', pw.watchScript(fake, 's', 0, false)], { env: { PATH: '/usr/bin:/bin', TMPDIR: dir } });
+    const frames = new pw.ScreenFrames();
+    const screens: string[] = [];
+    p.stdout.on('data', (b: Buffer) => { screens.push(...frames.push(b)); });
+    const exited = new Promise<number | null>((r) => p.on('exit', r));
+    await until(() => screens.length === 1);
+    set('screen', 'x\n');
+    await until(() => screens.length === 2);
+    set('gone');
+    expect(await exited).toBe(pw.watchExit.paneGone);
+    expect(screens).toEqual(['', 'x\n']);
+  }, 10_000);
+
+  for (const shell of ['/bin/sh', '/bin/dash']) {
+    test(`ends within a round once nobody reads it, on a still screen (${shell})`, async () => {
+      rmSync(join(dir, 'gone'), { force: true });
+      set('screen', 'still\n');
+      const p = spawn(shell, ['-c', pw.watchScript(fake, 's', 0, false)], { env: { PATH: '/usr/bin:/bin', TMPDIR: dir } });
+      const exited = new Promise<number | null>((r) => p.on('exit', r));
+      await new Promise((r) => p.stdout.once('data', r));
+      const loops = () => readdirSync(dir).filter((f) => f.startsWith('zm-watch.'));
+      expect(loops()).toHaveLength(1);
+      // As when ssh's session closes: the loop's stdout has no reader any more.
+      p.stdout.destroy();
+      const started = Date.now();
+      expect(await exited).toBe(1);
+      expect(Date.now() - started).toBeLessThan(1500);
+      expect(loops()).toEqual([]);
     }, 10_000);
   }
 

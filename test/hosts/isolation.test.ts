@@ -30,6 +30,8 @@ const idleAgent = `mkdir -p "$HOME/bin" && printf '#!/bin/sh\\nsleep 600\\n' > "
 
 let deb: TestHost, alp: TestHost, store: Store;
 let agent: { pid: number; sock: string };
+/** alp's agent pane, once the full access test has found it. */
+let alpAgent = '';
 
 /** This Mac's `tessera`, through mac.sock. */
 const onMac = (args: string[]) => new Promise<{ status: number | null; out: string; err: string }>((resolve, reject) => {
@@ -146,6 +148,7 @@ describe('full access', () => {
       id = rows.find((r) => r.id.startsWith('alp:'))?.id ?? '';
       return id !== '';
     }, 30_000, "alp's agent");
+    alpAgent = id;
     await store.dispatch({ kind: 'setFullAccess', host: DEB, on: true });
     expect((await on(deb, 'sessions')).stdout).toContain('alp:zm-iso');
     const waiting = on(deb, `wait '${id}' --timeout 60`);
@@ -154,6 +157,19 @@ describe('full access', () => {
     const started = Date.now();
     const r = await waiting;
     expect([r.status, r.stderr]).toEqual([1, no]);
+    expect(Date.now() - started).toBeLessThan(5000);
+  });
+
+  test('taking it away ends a watch on another host', async () => {
+    expect(alpAgent).not.toBe('');
+    await store.dispatch({ kind: 'setFullAccess', host: DEB, on: true });
+    const watching = on(deb, `watch '${alpAgent}'`);
+    await new Promise((r) => setTimeout(r, 2000));
+    await store.dispatch({ kind: 'setFullAccess', host: DEB, on: false });
+    const started = Date.now();
+    const r = await watching;
+    expect([r.status, r.stderr]).toEqual([1, no]);
+    expect(r.stdout).toMatch(new RegExp(`^=== ${alpAgent.replace(/[#.~]/g, '\\$&')} \\d\\d:\\d\\d:\\d\\d\\n`));
     expect(Date.now() - started).toBeLessThan(5000);
   });
 });

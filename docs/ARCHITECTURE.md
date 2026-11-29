@@ -9,7 +9,7 @@ How Tessera 1.0 is built. 0.2's behaviour, which 1.0 matches, is in
 |---|---|---|
 | M0 | Scaffold, `npm run check`, two spikes (zellij isolation; zellij's page in Electron) | done: results in [TESTING.md](TESTING.md) |
 | M1 | `src/core`: ZMCore and the app layer's decisions, with every zm-check case | ZMCore done, the shims included. The app layer's decisions come over with the code that uses them, in M2 and M3 |
-| M2 | `src/host` and `src/app`: connections, polling, transfers, the store, and `tessera`'s isolation and pane verbs | in progress on `feat/m2`: step 0's checks are in TESTING.md; processes, shell channels, the ssh master, a host's connect flow, its sessions and agents, files, transfers and installs are built (steps 2–5), the store's rules, attention and `state.json` (step 6), the store with Electron's pieces as interfaces (step 7), and `tessera`'s sockets, scope and 0.2's verbs (step 8) |
+| M2 | `src/host` and `src/app`: connections, polling, transfers, the store, and `tessera`'s isolation and pane verbs | built on `feat/m2`, not yet merged: step 0's checks are in TESTING.md; processes, shell channels, the ssh master, a host's connect flow, its sessions and agents, files, transfers and installs (steps 2–5), the store's rules, attention and `state.json` (step 6), the store with Electron's pieces as interfaces (step 7), `tessera`'s sockets, scope and 0.2's verbs (step 8), and its pane verbs with streamed answers (step 9) |
 | M3 | The Electron app at parity | not started |
 | M4 | Switch: the standard profile, install and rollback, checks by hand | not started |
 | M5 | Codex and agy GUI | not started |
@@ -100,8 +100,7 @@ is free before starting a server.
 103 bytes for a unix socket on macOS, 86 for the ssh master's (OpenSSH binds 17 bytes past it
 first), 98 for `web_server_bus`. Test roots are under `/tmp/zmT.*` for this reason.
 - The ssh master's socket is `<temp>/ssh/<via>`, in the profile's temp folder. 0.2 kept its
-  own in `$TMPDIR/zm`, so the two apps never share a master. *(planned: M2, with the connect
-  flow)*
+  own in `$TMPDIR/zm`, so the two apps never share a master.
 - A host's `tessera` reaches this Mac through a socket of its own,
   `sockets/hosts/<via>.sock`, so the app knows the caller by the socket. The Mac's own
   `tessera` looks only in `sockets/`.
@@ -308,7 +307,7 @@ first), 98 for `web_server_bus`. Test roots are under `/tmp/zmT.*` for this reas
   failing; a quiet one nobody saw goes without a word). Also where a paste goes and what it,
   a copy or a download says, and sizes as `ByteCountFormatter` writes them.
 
-## `tessera` *(M2: sockets, scope and 0.2's verbs built; the new pane verbs are next)*
+## `tessera` *(M2: built, but for the GUI tab verbs, which come with M5)*
 
 - **The command server** (`src/host/command-server.ts`): HTTP over unix sockets, one request a
   connection, in just enough HTTP for curl. One listener per caller: `sockets/mac.sock` for
@@ -342,7 +341,8 @@ first), 98 for `web_server_bus`. Test roots are under `/tmp/zmT.*` for this reas
     hand-edited `state.json`).
   - Every argument is checked before anything runs (`checkScope`), and lists (`sessions`,
     `agents`, `seen` with no target) cover only the hosts the caller may see. A `wait` checks
-    again every half second, so taking full access away or removing the host ends it.
+    again every half second, and a `watch` before each screen, so taking full access away or
+    removing the host ends them.
   - Every ssh Tessera runs has `ForwardAgent=no`: with `ForwardAgent yes` in the user's ssh
     config, a program in a pane could use this Mac's keys to reach other machines.
   - A host's caller is given only its own host and sessions, so a match, an "any of" list or an
@@ -352,18 +352,37 @@ first), 98 for `web_server_bus`. Test roots are under `/tmp/zmT.*` for this reas
     other hosts."). A line and column (`notes.md:12`) isn't a host.
   - `namedBy` lists every argument of every command that names a session, pane or file, and the
     switch over commands is exhaustive, so a new command can't skip the check.
-- **Pane verbs on the pty itself** (`src/core/pane-keys.ts`, `pane-watch.ts`), each on
-  zellij's own actions with the pane's id, so they work with no client attached:
+- **Pane verbs on the pty itself** (`src/core/pane-keys.ts`, `pane-watch.ts`, `Host.keys`,
+  `typeText`, `writeBytes`, `watch`), each on zellij's own actions with the pane's id, so they
+  work with no client attached:
   - `keys`: named keys through `send-keys`, checked against what zellij 0.46.1 takes. zellij
     writes them as a legacy program reads them, also to a kitty one (BACKLOG.md).
   - `type`: characters through `write-chars`, not pasted, no Return.
-  - `write`: bytes through `write`, in pieces of 4096.
-  - `read --ansi`, and `watch`: a loop on the host polls `dump-screen` every 0.5 s and sends a
-    screen only when it changed, framed as `ZMS <bytes>`. It ends when the pane goes (a missing
-    pane dumps as a single line break) or the session does. zellij's `subscribe` pushes changes
-    only while a client is drawing (TESTING.md).
-  - `wait --quiet N` and `--match TEXT` read the same loop. TEXT is plain text, and a line
-    already on screen counts.
+  - `write`: bytes through `write`, in pieces of 4096. The script posts stdin as a form field
+    like any other, and the server percent-decodes it a second time as bytes (`formBytes`),
+    since the text decoding would mangle what isn't UTF-8.
+  - `read --full --ansi`: `dump-screen` with the same flags.
+  - `watch`: a loop on the host (`watchScript`) polls `dump-screen` every 0.5 s and sends a
+    screen only when it changed, framed as `ZMS <bytes>`. It runs in an ssh session of its own
+    (a process of its own on This Mac) and counts in the host's session budget, at most 3 a
+    host. It ends when the pane goes (zellij then writes no file at all; an empty screen is an
+    empty file) or the session does. It writes `ZMT` each round, so over ssh it learns within
+    half a second that its watch was stopped: a command with no tty is told only when a write
+    fails. zellij's `subscribe` pushes changes only while a client is drawing (TESTING.md).
+  - `wait --quiet N` and `--match TEXT` read the same loop and count against the same 3. TEXT
+    is plain text, and a line already on screen counts.
+- **Streamed answers** (`watch`). A request is checked, and its watch started, before anything
+  streams, so a problem is answered as any other: on stderr, exit 1, 2 or 124. Then:
+  - The answer is a 200 with no length. Its body starts with `ZMSTREAM`, each line of it starts
+    with `|`, so no screen can pass for the end, and it ends with `ZMEND <status> <message>`.
+    `ZMTICK` comes every second, only when nothing waits to be sent.
+  - The script runs `curl -N` into a `stream` function that prints the lines as they come and
+    exits with the end's status. No end means the connection broke: exit 1. It needs nothing
+    newer than the curl and sh it used before (no `pipefail`).
+  - Ctrl-C ends curl, and the server sees the caller go. Only a write can find that a pipe's
+    reader has gone, and a tick can't be printed, so `watch … | head -1` ends at the pane's next
+    change; curl then notices at the next tick. The help says so, and points to `wait --match`.
+  - commands.log writes the line as the stream ends: `→ 200, then exit 0: <message>`.
 
 ## Milestones after M0
 

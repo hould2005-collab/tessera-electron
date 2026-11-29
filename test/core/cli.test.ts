@@ -308,3 +308,32 @@ describe('the pane scripts parse as sh and dash', () => {
     ['focus', C.paneFocus('/z', "a'b", 3)],
   ])('%s', async (_l, s) => { const { shSyntaxError } = await import('./sh-syntax'); expect(shSyntaxError(s)).toBeNull(); });
 });
+
+describe('stdin as bytes, for write', () => {
+  test('percent-decoded byte for byte, whatever the bytes are', () => {
+    expect(C.formBytes('arg=write&stdin=%FF%FEa%1B%5B1m+%E4%B8%AD', 'stdin')).toEqual(Uint8Array.from([0xff, 0xfe, 0x61, 0x1b, 0x5b, 0x31, 0x6d, 0x20, 0xe4, 0xb8, 0xad]));
+    expect(C.formBytes('arg=x', 'stdin')).toBeNull();
+    expect(C.formBytes('stdin=a&stdin=%00b', 'stdin')).toEqual(Uint8Array.from([0, 0x62]));
+    // A % that isn't one is kept, as decodeForm keeps it.
+    expect(C.formBytes('stdin=100%', 'stdin')).toEqual(Uint8Array.from([0x31, 0x30, 0x30, 0x25]));
+  });
+});
+
+describe('a streamed answer', () => {
+  test('starts with its own line, after a head with no length', () => {
+    expect(utf8Decode(C.streamHead)).toBe('HTTP/1.1 200 OK\r\nContent-Type: text/plain; charset=utf-8\r\nConnection: close\r\n\r\nZMSTREAM\n');
+  });
+  test('each line starts with "|", so a screen can never end it', () => {
+    expect(C.streamLines('=== a\nZMEND 0 fake\n\n x')).toBe('|=== a\n|ZMEND 0 fake\n|\n| x\n');
+    expect(C.streamLines('one\n')).toBe('|one\n');
+  });
+  test('its end says the exit status and one line for stderr', () => {
+    expect(C.streamEnd(0, 'gpu:~/x#3 closed.')).toBe('ZMEND 0 gpu:~/x#3 closed.\n');
+    expect(C.streamEnd(1, 'two\nlines')).toBe('ZMEND 1 two lines\n');
+    expect(C.streamEnd(1, '')).toBe('ZMEND 1\n');
+  });
+  test('read --ansi asks dump-screen for its escape sequences', () => {
+    expect(C.paneRead('/z', 's', 3, true, true)).toBe("'/z' --session 's' action dump-screen --pane-id terminal_3 --full --ansi");
+    expect(C.paneRead('/z', 's', 3, false)).toBe("'/z' --session 's' action dump-screen --pane-id terminal_3");
+  });
+});

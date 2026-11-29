@@ -12,6 +12,12 @@ Known problems and work not started, most useful first. Take an item off when it
   Shift+Enter arrives as Enter. zellij doesn't say which protocol a pane's program asked for,
   so the app can't encode the keys itself yet.
 
+- **`tessera watch` into a program that stops reading (`| head -1`) runs on until the pane
+  next changes.** Only a write finds that a pipe's reader has gone, and the script can't write
+  anything that wouldn't show. On a still pane it holds one of the host's 3 watch places until
+  the pane changes or closes. `wait --match` covers the usual case; a way for the script to
+  notice without writing would fix the rest.
+
 - **An action sent the moment a session is created can be dropped.** zellij 0.46.1 ignored a
   `new-pane` sent right after `attach --create-background` (found in M2's tests; a second
   later it works). 0.2 is the same. Anything the app or `tessera` does to a session it has just

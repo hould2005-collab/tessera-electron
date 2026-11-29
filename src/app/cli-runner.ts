@@ -11,21 +11,31 @@ import type { AgentPane } from '../core/agents';
 import * as C from '../core/cli';
 import { isReady } from '../core/connection';
 import { commandNote } from '../core/logs';
+import { ScreenWait, watchedScreen, type ScreenUntil } from '../core/pane-watch';
+import { utf8Encode } from '../core/utf8';
 import { callerFor, checkScope, mayReach, pathFor, refusal, removedHost, resolveFor, visibleHosts, type Caller, type ScopeHost } from '../core/scope';
 import { displayPathForName, nameForDisplayPath } from '../core/session-name';
 import type { SessionItem, SessionRef } from '../core/store-rules';
-import type { Asked } from '../host/command-server';
-import type { Host } from '../host/host';
+import { isStream, type Answer, type Asked, type CLIStream } from '../host/command-server';
+import type { Host, WatchEnd } from '../host/host';
 import type { Store } from './store';
 
-export async function runCLI(store: Store, a: Asked): Promise<C.CLIReply> {
+export async function runCLI(store: Store, a: Asked): Promise<Answer> {
   const caller = callerFor(a.socket, scopeHosts(store.hosts));
   const reply = caller === null ? C.replyRefused(removedHost) : await answer(new Context(store, a, caller));
-  store.note(commandNote(placeName(store, a.socket, caller), a.request.via === a.socket ? null : a.request.via, a.request.args, reply.status, reply.body));
-  return reply;
+  const note = (status: number, body: string) => commandNote(placeName(store, a.socket, caller), a.request.via === a.socket ? null : a.request.via, a.request.args, status, body);
+  if (!isStream(reply)) { store.note(note(reply.status, reply.body)); return reply; }
+  // A stream is logged as it ends, with how.
+  return {
+    stream: async (out) => {
+      const end = await reply.stream(out);
+      store.note(`${note(200, '')}, then exit ${String(end.status)}${end.message === '' ? '' : `: ${end.message}`}`);
+      return end;
+    },
+  };
 }
 
-async function answer(c: Context): Promise<C.CLIReply> {
+async function answer(c: Context): Promise<Answer> {
   const parsed = C.parseCLI(c.request.args);
   if (!parsed.ok) return C.replyUsage(parsed.message);
   const no = checkScope(c.caller, parsed.value.command, c.cliHosts);
@@ -151,9 +161,7 @@ class Context {
   }
 }
 
-const notYet = C.replyFailed('Not in this build yet.');
-
-async function run(inv: C.CLIInvocation, c: Context): Promise<C.CLIReply> {
+async function run(inv: C.CLIInvocation, c: Context): Promise<Answer> {
   const m = c.store;
   const json = inv.json;
   const cmd = inv.command;
@@ -254,20 +262,40 @@ async function run(inv: C.CLIInvocation, c: Context): Promise<C.CLIReply> {
 
     case 'read': {
       const { ref, h, pane } = c.pane(cmd.target);
-      if (cmd.ansi) return notYet;
-      const r = await h.screen(pane, ref.name, cmd.full);
+      const r = await h.screen(pane, ref.name, cmd.full, cmd.ansi);
       return r.ok ? C.replyOK(C.screen(r.value, cmd.lines)) : C.replyFailed(r.message);
     }
 
     case 'wait': {
       const { ref, h, pane } = c.pane(cmd.target);
-      if (cmd.until.kind !== 'agent') return notYet;
-      return waitForAgent(c, h, ref, pane, cmd.timeout);
+      const until = cmd.until;
+      if (until.kind === 'agent') return waitForAgent(c, h, ref, pane, cmd.timeout);
+      return waitForScreen(c, h, ref, pane, until, cmd.timeout);
     }
 
-    case 'keys': case 'type': case 'write': case 'watch':
-      c.pane(cmd.target);
-      return notYet;
+    case 'keys': {
+      const { ref, h, pane } = c.pane(cmd.target);
+      const problem = await h.keys(pane, ref.name, cmd.keys);
+      return problem === null ? C.replyOK() : C.replyFailed(problem);
+    }
+
+    case 'type': {
+      const { ref, h, pane } = c.pane(cmd.target);
+      const problem = await h.typeText(pane, ref.name, c.text(cmd.text));
+      return problem === null ? C.replyOK() : C.replyFailed(problem);
+    }
+
+    case 'write': {
+      const { ref, h, pane } = c.pane(cmd.target);
+      const bytes = cmd.data === '-' ? (c.request.stdinBytes ?? utf8Encode(c.request.stdin ?? '')) : utf8Encode(cmd.data);
+      const problem = await h.writeBytes(pane, ref.name, bytes);
+      return problem === null ? C.replyOK() : C.replyFailed(problem);
+    }
+
+    case 'watch': {
+      const { ref, h, pane } = c.pane(cmd.target);
+      return watchPane(c, h, ref, pane, cmd.ansi);
+    }
 
     case 'seen': {
       if (cmd.target === null) { m.markAllSeen(c.hosts.filter((h) => c.visible(h))); return C.replyOK(); }
@@ -326,5 +354,87 @@ async function waitForAgent(c: Context, h: Host, ref: SessionRef, pane: number, 
     if (c.asked.gone()) return C.replyFailed('Nobody is waiting any more.');
     if (c.asked.closing()) return C.replyFailed('Tessera is quitting.');
     await sleep(500);
+  }
+}
+
+/** Why a watch on a pane ended, in the words `watch` and `wait` use. */
+function watchEnded(end: WatchEnd, id: string, session: string, h: Host): string {
+  switch (end) {
+    case 'paneGone': return `${id} closed.`;
+    case 'sessionGone': return `${session} ended.`;
+    case 'stopped': return 'Stopped.';
+    case 'lost': return `Lost the connection to ${h.name}.`;
+  }
+}
+
+/**
+ * `watch`: each screen as it changes, until the pane goes, the caller stops, or it may no
+ * longer reach the host. The watch starts before anything streams, so a host with too many
+ * watches is answered as any other problem.
+ */
+function watchPane(c: Context, h: Host, ref: SessionRef, pane: number, ansi: boolean): C.CLIReply | CLIStream {
+  const m = c.store;
+  const id = c.id(ref, pane);
+  const screens: string[] = [];
+  const w = h.watch(ref.name, pane, ansi, (dump) => { screens.push(dump); });
+  if (!w.ok) return C.replyFailed(w.message);
+  const watch: { ended: WatchEnd | null } = { ended: null };
+  void w.value.done.then((e) => { watch.ended = e; });
+  return {
+    stream: async (out) => {
+      try {
+        for (;;) {
+          for (const dump of screens.splice(0)) await out.write(watchedScreen(id, dump, m.now()));
+          if (c.asked.gone()) return { status: 1, message: 'Nobody is watching any more.' };
+          if (c.asked.closing()) return { status: 1, message: 'Tessera is quitting.' };
+          const no = c.stillAllowed(h);
+          if (no !== null) return { status: 1, message: no };
+          const ended = watch.ended;
+          if (ended !== null && screens.length === 0) return { status: ended === 'lost' ? 1 : 0, message: watchEnded(ended, id, c.id(ref), h) };
+          await sleep(100);
+        }
+      } finally {
+        w.value.stop();
+      }
+    },
+  };
+}
+
+/** `wait --quiet` and `--match`: on the same watch loop. */
+async function waitForScreen(c: Context, h: Host, ref: SessionRef, pane: number, until: ScreenUntil, timeout: number): Promise<C.CLIReply> {
+  const m = c.store;
+  const id = c.id(ref, pane);
+  const screens: string[] = [];
+  const w = h.watch(ref.name, pane, false, (dump) => { screens.push(dump); });
+  if (!w.ok) return C.replyFailed(w.message);
+  const watch: { ended: WatchEnd | null } = { ended: null };
+  void w.value.done.then((e) => { watch.ended = e; });
+  const start = m.now();
+  const wait = new ScreenWait(until, start);
+  let seen = false;
+  try {
+    for (;;) {
+      for (const dump of screens.splice(0)) {
+        seen = true;
+        const line = wait.screen(dump, m.now());
+        if (line !== null) return C.replyOK(line);
+      }
+      // Quiet counts only once the first screen has come: before it, nothing is known.
+      if (seen && wait.quiet(m.now())) return C.replyOK(id);
+      const ended = watch.ended;
+      if (ended !== null && screens.length === 0) return C.replyFailed(watchEnded(ended, id, c.id(ref), h));
+      const no = c.stillAllowed(h);
+      if (no !== null) return C.replyRefused(no);
+      if (m.now() - start >= timeout * 1000) {
+        return C.replyTimedOut(until.kind === 'quiet'
+          ? `${id} was still changing after ${String(timeout)}s.`
+          : `No line of ${id} had “${until.text}” after ${String(timeout)}s.`);
+      }
+      if (c.asked.gone()) return C.replyFailed('Nobody is waiting any more.');
+      if (c.asked.closing()) return C.replyFailed('Tessera is quitting.');
+      await sleep(100);
+    }
+  } finally {
+    w.value.stop();
   }
 }

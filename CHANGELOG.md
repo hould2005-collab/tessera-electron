@@ -9,6 +9,14 @@ Versions before 1.0 were built in Swift. Their changes are in that repository's 
 
 ## Unreleased
 
+### Added
+- `tessera keys` presses keys in a pane (`Esc`, `Up`, `"Ctrl c"`), `tessera type` types text
+  without pressing Return, and `tessera write` writes bytes as they are, from stdin.
+- `tessera read --full` adds the scrollback, and `--ansi` the colours and styles.
+- `tessera watch` prints a pane's screen each time it changes, until the pane closes.
+- `tessera wait --quiet N` waits until a pane's screen has stopped changing for N seconds, and
+  `--match TEXT` until a line on it has TEXT. Both work on any pane, not only an agent's.
+
 ### Changed
 - Tessera is built with Electron and TypeScript instead of Swift. It is not yet at parity with
   0.2 and is not for daily use.
