@@ -52,3 +52,10 @@ export function standardizingPath(path: string): string {
   if (parts.length === 0 && all.length > 0 && all.every((p) => same(p, '.'))) return '/.';
   return absolute ? `/${parts.join('/')}` : parts.join('/');
 }
+
+/** `appendingPathComponent`: one "/" between, none at the end ("/" stays "/"). */
+export function appendingPathComponent(folder: string, name: string): string {
+  if (folder === '') return name;
+  const base = folder.replace(/\/+$/, '');
+  return `${base}/${name}`.replace(/\/+$/, '') || '/';
+}

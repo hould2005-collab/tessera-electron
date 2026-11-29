@@ -1,6 +1,7 @@
 import { describe, expect, test } from 'vitest';
 import * as P from '../../src/core/paths-on-screen';
 import type { PaneSpot } from '../../src/core/viewer';
+import { appendingPathComponent } from '../../src/core/ns-path';
 
 const spot = (x: number, cwd: string | null, focused = false): PaneSpot => ({ x, y: 1, width: 100, height: 40, cwd, focused, floating: false });
 const spots = [spot(0, '/h/a'), spot(100, '/h/b', true)];
@@ -34,7 +35,7 @@ describe('the paths to check for the words on screen', () => {
     expect(t.parsed.has(1)).toBe(true);
   });
   test('appending a name as NSString does', () => {
-    expect([P.appendingPathComponent('/', 'a'), P.appendingPathComponent('/h/', 'a'), P.appendingPathComponent('', 'a')]).toEqual(['/a', '/h/a', 'a']);
+    expect([appendingPathComponent('/', 'a'), appendingPathComponent('/h/', 'a'), appendingPathComponent('', 'a')]).toEqual(['/a', '/h/a', 'a']);
   });
 });
 

@@ -9,7 +9,7 @@ How Tessera 1.0 is built. 0.2's behaviour, which 1.0 matches, is in
 |---|---|---|
 | M0 | Scaffold, `npm run check`, two spikes (zellij isolation; zellij's page in Electron) | done: results in [TESTING.md](TESTING.md) |
 | M1 | `src/core`: ZMCore and the app layer's decisions, with every zm-check case | ZMCore done, the shims included. The app layer's decisions come over with the code that uses them, in M2 and M3 |
-| M2 | `src/host` and `src/app`: connections, polling, transfers, the store, and `tessera`'s isolation and pane verbs | in progress on `feat/m2`: step 0's checks are in TESTING.md; processes, shell channels, the ssh master, a host's connect flow, its sessions and agents, files, transfers and installs are built (steps 2–5) |
+| M2 | `src/host` and `src/app`: connections, polling, transfers, the store, and `tessera`'s isolation and pane verbs | in progress on `feat/m2`: step 0's checks are in TESTING.md; processes, shell channels, the ssh master, a host's connect flow, its sessions and agents, files, transfers and installs are built (steps 2–5), and the store's rules, attention and `state.json` (step 6) |
 | M3 | The Electron app at parity | not started |
 | M4 | Switch: the standard profile, install and rollback, checks by hand | not started |
 | M5 | Codex and agy GUI | not started |
@@ -49,6 +49,11 @@ how Swift and Foundation behave where JavaScript differs:
 
 Where 1.0 fixes a 0.2 bug on purpose, the oracle leaves those cases out (`fixedIn10`) and
 CHANGELOG.md says so.
+
+Some checks ask Swift while they run, where swiftc and the Swift repository are
+(`test/support/swift-oracle.ts`, built once and kept in the temp folder): 0.2's own
+`Persistence.swift` reads every `state.json` 1.0 writes, and Foundation's `ByteCountFormatter`
+writes the sizes `byteCount` writes.
 
 **Host texts.** `config.kdl` and the fixed sh scripts are files in `assets/host`, copied from
 0.2 unchanged. `src/core` imports them with `?raw`. The scripts with values in them are
@@ -262,6 +267,32 @@ first), 98 for `web_server_bus`. Test roots are under `/tmp/zmT.*` for this reas
   the app switches a session's terminal to a tab itself, that tab counts at once, and a poll
   that began before the switch, or while it waits for the terminal, isn't taken for that
   session. 0.2 kept this in HostRuntime.
+
+## The app's state *(M2: the rules are in `src/core`; the store comes in step 7)*
+
+- **`state.json`** (`src/core/state-file.ts`): the hosts and each one's remembered folders,
+  read with zod and written as 0.2's `JSONEncoder` writes it: sorted keys, `"key" : value`,
+  `\/`, whole-second dates, uppercase ids, no newline at the end. 0.2 reads it and writes it
+  back byte for byte, so a rollback finds every host.
+  - 0.2 loads no hosts at all from a file with a key missing or an id that isn't a UUID, so 1.0
+    always writes both keys. A file 1.0 can't read parses as null, and the store (step 7) is
+    to keep it aside rather than write over it.
+  - A host's full access for `tessera` is 1.0's own key, written only when it is on. 0.2
+    ignores it, and drops it when it saves after a rollback: that host is then isolated again.
+- **Attention** (`src/core/attention.ts`): 0.2's bookkeeping of what is news, told what is on
+  screen and the time. A poll's answer goes in; out come the notifications to post and take
+  back, and the panes zellij should mark seen (once per state). The badge, the state shown, and
+  since when, are asked of it. A notification's key is its id, so a newer one replaces it, and
+  it carries the pane to jump to.
+- **The store's rules** (`src/core/store-rules.ts`): the sidebar's rows and order,
+  RecentSessions, the restore at launch, following a switch, neighbours, the Host menu's host,
+  the palette's `host:` prefix, which file to open, going to an agent (its tab marked before
+  the selection changes), ⌘T's agent and why one can't start, the settings' keys and ranges,
+  and the setup prompt's file and messages.
+- **The transfers panel and pastes** (`src/core/transfer-list.ts`): the list is told the time
+  and says when it next changes (shown after 400 ms; gone 6 s after finishing, 15 s after
+  failing; a quiet one nobody saw goes without a word). Also where a paste goes and what it,
+  a copy or a download says, and sizes as `ByteCountFormatter` writes them.
 
 ## `tessera` *(M2: being built)*
 

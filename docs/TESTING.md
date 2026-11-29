@@ -53,6 +53,16 @@ ported, their checks move here.
     archive that doesn't match, a checksum file that holds none. A log past 1 MB starts again.
   - **The page-loading script** (`viewer.test.ts`) run by sh with a `realpath` that behaves as
     busybox's, and with the system's.
+  - **The app's state** (`test/core`): `state.json` (`state-file`), attention (`attention`), the
+    store's rules (`store-rules`) and the transfers panel (`transfer-list`), each against what
+    0.2's AppModel, Attention, Transfers and Clipboard do. Where swiftc and the Swift repository
+    are, two checks ask Swift as they run (`test/support/swift-oracle.ts`):
+    - 0.2's own `Persistence.swift` decodes 62 states 1.0 wrote (names with `/`, control
+      characters, U+2028, emoji; dates with and without milliseconds) and encodes each back
+      byte for byte as 1.0 wrote it without full access; 1.0 reads that back as the same state.
+      It also refuses a file without `folders` and an id that isn't a UUID, as 1.0 expects.
+    - Foundation's `ByteCountFormatter` writes 440 sizes (the edges where rounding moves a unit,
+      and random ones up to 10^15.5 bytes) as `byteCount` does.
 
 `npm run test:host` (`test/thismac`) runs zellij on this Mac in a test's own namespace
 (`harness.ts`): a HOME under `/tmp/zmT.*`, its own `ZELLIJ_SOCKET_DIR` and a free port. It
@@ -328,6 +338,9 @@ result changed the M2 plan where it says so.
   gets a check with the app in M3.
 
 ## Not yet checked by hand
+
+From M2 step 6: the rules have no store or windows yet. Notifications, the badge, ⌘J and the
+transfers panel are checked as values, not on screen (M3).
 
 From M2 step 5: installing zellij from GitHub and the real agents' installers (the tests use
 the relay and a fake installer, and download nothing); the relay through Electron's

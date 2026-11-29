@@ -7,7 +7,7 @@
 
 import { abbreviate, expand } from './session-name';
 import { hasPrefix, same } from './text';
-import { standardizingPath } from './ns-path';
+import { appendingPathComponent, standardizingPath } from './ns-path';
 import { foldersAt, pathToken, type PaneSpot, type PathToken } from './viewer';
 
 export interface ScreenToken { text: string; column: number }
@@ -54,13 +54,6 @@ function candidates(p: string, column: number, row: number, spots: readonly Pane
   if (folders.length === 0) folders.push(home);
   const rel = hasPrefix(p, './') ? p.slice(2) : p;
   return folders.slice(0, foldersPerPath).map((f) => appendingPathComponent(f, rel));
-}
-
-/** NSString's `appendingPathComponent`, for the cases above. */
-export function appendingPathComponent(folder: string, name: string): string {
-  if (folder === '') return name;
-  const base = folder.replace(/\/+$/, '');
-  return `${base}/${name}`.replace(/\/+$/, '') || '/';
 }
 
 /** A word that is a path on the host. */
