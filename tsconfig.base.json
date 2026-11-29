@@ -16,5 +16,6 @@
     "forceConsistentCasingInFileNames": true,
     "skipLibCheck": true,
     "noEmit": true
-  }
+  },
+  "files": ["src/core/raw.d.ts"]
 }

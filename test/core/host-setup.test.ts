@@ -1,0 +1,140 @@
+import { spawnSync } from 'node:child_process';
+import { existsSync, mkdtempSync, readFileSync, rmSync, statSync } from 'node:fs';
+import { homedir, tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { afterAll, describe, expect, test } from 'vitest';
+import { localEnvironment } from '../../src/core/environment';
+import * as hs from '../../src/core/host-scripts';
+import * as setup from '../../src/core/host-setup';
+import { devProfile, hostSide, macSocket, standardProfile, testProfile, type HostSide, type Profile } from '../../src/core/profile';
+import { shSyntaxError } from './sh-syntax';
+
+const std = hostSide(standardProfile('/Users/me', '/tmp/'), 'Tessera 1.0.0 (build 1)');
+const dev = hostSide(devProfile('/Users/me', '/tmp/'), 'Tessera 1.0.0-dev');
+
+describe('profiles', () => {
+  const home = '/Users/me', tmp = '/var/folders/xy/abcdefghij0123456789abcdefgh/T/';
+  const s = standardProfile(home, tmp), d = devProfile(home, tmp);
+  test("standard is 0.2's", () => {
+    expect([s.bundleId, s.folders.support, s.folders.logs, s.folders.caches, s.hostFolder, s.webPort, s.zellijSocketDir, macSocket(s, home)])
+      .toEqual(['local.zellij-manager', '/Users/me/Library/Application Support/ZellijManager', '/Users/me/Library/Logs/ZellijManager',
+        '/Users/me/Library/Caches/ZellijManager', '.config/zellij-manager', null, null, '/Users/me/.config/zellij-manager/sockets/mac.sock']);
+  });
+  test('dev shares nothing outside with standard', () => {
+    const outside = (p: Profile) => [p.bundleId, ...Object.values(p.folders), p.hostFolder, p.webPort ?? 8082, p.zellijSocketDir, macSocket(p, home)];
+    const a = outside(s), b = outside(d);
+    expect(b.filter((x) => a.includes(x))).toEqual([]);
+  });
+  test("dev's socket folder is in the temp folder", () => { expect(d.zellijSocketDir).toBe(`${tmp}zm-dev`); });
+  test('a session socket in it is no longer than in zellij\'s own', () => {
+    // zellij's own on macOS: $TMPDIR/zellij-<uid>/
+    expect(`${d.zellijSocketDir ?? ''}/`.length).toBeLessThanOrEqual(`${tmp}zellij-501/`.length);
+  });
+  test('dev and test show only the ended sessions they started', () => {
+    expect([s.endedSessions, d.endedSessions, testProfile('/t', 9).endedSessions]).toEqual(['all', 'own', 'own']);
+  });
+  test('test puts everything under its folder', () => {
+    const t = testProfile('/tmp/zm-t1/', 18300);
+    expect(Object.values(t.folders).every((f) => f.startsWith('/tmp/zm-t1/'))).toBe(true);
+    expect(t.zellijSocketDir).toBe('/tmp/zm-t1/zellij');
+  });
+  test("a host folder the scripts would have to quote isn't taken", () => {
+    expect(() => hostSide({ ...s, hostFolder: '.config/a "b"' }, 'x')).toThrow();
+  });
+});
+
+describe('host setup: the parts that need no host', () => {
+  test.each([
+    ['Linux x86_64', 'x86_64-unknown-linux-musl'],
+    ['Darwin arm64', 'aarch64-apple-darwin'],
+    ['FreeBSD amd64', null],
+  ])('zellij build for %s', (system, want) => { expect(setup.zellijTarget(system)).toBe(want); });
+  const found = setup.parseTools('file_claude=/h/.local/bin/claude\nfile_codex=\nfile_agy=\nclaude=\ncodex=codex\nagy=\n');
+  test('agent on disk but not on PATH', () => { expect(found.claude).toEqual({ kind: 'offPath', path: '/h/.local/bin/claude' }); });
+  test('agent the shell finds (a function counts)', () => { expect(found.codex).toEqual({ kind: 'onPath' }); });
+  test('agent not installed', () => { expect(found.agy).toEqual({ kind: 'missing' }); });
+  test('⌘T: the last agent, when the host has it', () => { expect(setup.agentForNewTab('codex', found)).toBe('codex'); });
+  test("⌘T: one the host has, when the last isn't on PATH", () => { expect(setup.agentForNewTab('claude', found)).toBe('codex'); });
+  test("⌘T: one the host has, when the last isn't installed", () => { expect(setup.agentForNewTab('agy', found)).toBe('codex'); });
+  test('⌘T: the last agent, before the host is checked', () => { expect(setup.agentForNewTab('claude', {})).toBe('claude'); });
+  test('⌘T: nothing, when the host has no agent on PATH', () => {
+    expect(setup.agentForNewTab('claude', { claude: { kind: 'missing' }, codex: { kind: 'offPath', path: '/x' }, agy: { kind: 'missing' } })).toBeNull();
+  });
+  test('host socket path', () => {
+    expect(setup.socketPath(std, '/home/me', '1a2b3c4d')).toBe('/home/me/.config/zellij-manager/sockets/1a2b3c4d.sock');
+  });
+  test('socket path fits a sockaddr', () => {
+    for (const h of [std, dev]) expect(Buffer.byteLength(setup.socketPath(h, '/home/a-rather-long-user-name', '1a2b3c4d'))).toBeLessThan(104);
+  });
+  test("dev's tessera command looks in dev's sockets", () => {
+    expect(setup.cliScript(dev)).toContain('d="$HOME/.config/zellij-manager-dev/sockets"');
+    expect(setup.cliScript(dev)).not.toContain('{{');
+  });
+  test("dev's terminals find dev's tessera first", () => {
+    expect(setup.terminalEnvironment(dev)).toContain('export PATH="$HOME/.config/zellij-manager-dev/bin:$PATH"');
+  });
+});
+
+const scripts = (h: HostSide, label: string): [string, string][] => ([
+  ['probe', hs.probe],
+  ['web', hs.ensureWebServer(h, '/z z')],
+  ['token', hs.freshToken('/z', "n'm")],
+  ['token-first', hs.freshToken('/z', null)],
+  ['create', hs.createSession(h, '/z', "~∕a'b", "/h/a'b")],
+  ['folders', hs.listFolders('/tmp')],
+  ['share', hs.shareSession('/z z', "n'm $x")],
+  ['wait', hs.waitForClient('/z', "a'b")],
+  ['tessera', setup.cliScript(h)],
+  ['write-tessera', setup.writeCLI(h)],
+  ['prepare-socket', setup.prepareSocket('/h/a b/.config/zellij-manager/sockets/1a2b3c4d.sock')],
+  ['config', setup.preferredShell + setup.writeConfig(h)],
+  ['install-zellij', setup.installZellij],
+  ['install-zellij-input', setup.installZellijFromInput('x86_64-unknown-linux-musl', '0'.repeat(64))],
+  ...setup.agents.map((a): [string, string] => [`install-${a.command}`, setup.installAgent(h, a)]),
+  ['tools', setup.tools(h)],
+] satisfies [string, string][]).map(([n, s]): [string, string] => [`${label} ${n}`, s]);
+
+describe('the host scripts parse as sh and dash', () => {
+  test.each([...scripts(std, 'standard'), ...scripts(dev, 'dev')])('%s', (_label, s) => { expect(shSyntaxError(s)).toBeNull(); });
+});
+
+// The config: written as is, zsh added, rewritten only when it changes, and valid for the local
+// zellij (when there is one).
+describe.each([['standard', std], ['dev', dev]] as const)('the %s config, written', (_name, h) => {
+  const home = mkdtempSync(join(tmpdir(), 'zm-home-'));
+  afterAll(() => { rmSync(home, { recursive: true, force: true }); });
+  const file = join(home, setup.configFile(h));
+  const write = (side: HostSide, shell = '/bin/zsh') =>
+    spawnSync('/bin/sh', ['-c', setup.preferredShell + setup.writeConfig(side)], { env: { HOME: home, PATH: '/usr/bin:/bin', SHELL: shell } }).status;
+
+  test('written', () => { expect(write(h)).toBe(0); });
+  test('as is', () => { expect(readFileSync(file, 'utf8').startsWith(`${setup.configText(h)}\n`)).toBe(true); });
+  test('starts zsh', () => { expect(readFileSync(file, 'utf8').endsWith('default_shell "/bin/zsh"\n')).toBe(true); });
+  test('says which build wrote it', () => { expect(readFileSync(file, 'utf8')).toContain(`\n// Written by ${h.writtenBy}.\n`); });
+  test('sessions start locked', () => { expect(readFileSync(file, 'utf8')).toContain('\ndefault_mode "locked"\n'); });
+  test('a locked client has a way out', () => {
+    expect(readFileSync(file, 'utf8')).toContain('    locked {\n        bind "Ctrl Shift g" { SwitchToMode "normal"; }');
+  });
+  test('its web port', () => {
+    const text = readFileSync(file, 'utf8');
+    if (h.webPort === null) expect(text).not.toContain('web_server_port');
+    else expect(text).toContain(`\nweb_server_port ${String(h.webPort)}\n`);
+  });
+  test('an odd build stamp is written literally', () => {
+    expect(write({ ...h, writtenBy: "Tessera 9.9 (build 1, it's $(odd) `here`)" })).toBe(0);
+    expect(readFileSync(file, 'utf8')).toContain("// Written by Tessera 9.9 (build 1, it's $(odd) `here`).\n");
+  });
+  test('not rewritten when unchanged', async () => {
+    write(h);
+    const before = statSync(file).mtimeMs;
+    await new Promise((r) => setTimeout(r, 1100));
+    write(h);
+    expect(statSync(file).mtimeMs).toBe(before);
+  });
+  const zellij = ['/opt/homebrew/bin/zellij', '/usr/local/bin/zellij', `${homedir()}/.local/bin/zellij`].find((z) => existsSync(z));
+  test.skipIf(zellij === undefined)('zellij accepts it', () => {
+    write(h);
+    const r = spawnSync(zellij ?? 'zellij', ['--config', file, 'setup', '--check'], { env: localEnvironment(process.env, homedir()), encoding: 'utf8' });
+    expect(`${r.stdout}${r.stderr}`).toContain('Well defined');
+  });
+});

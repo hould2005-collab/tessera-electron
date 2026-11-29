@@ -1,0 +1,233 @@
+// Tessera's zellij config. Its web server and the sessions it starts use this
+// file on every host, so they all look and work the same.
+//
+// The app writes this file each time it connects, so changes made here are replaced.
+// zellij started by hand reads ~/.config/zellij/config.kdl instead, unless
+// ZELLIJ_CONFIG_FILE points here.
+
+theme "dracula-velvet"
+
+// Every client starts locked, so programs in the pane (Codex, Claude Code, vim) get every
+// key; the app's ⌘ keys and palette do what zellij's would. Ctrl+Shift+G unlocks zellij's
+// keys for a while, leaving Ctrl+G to the program (Codex's external editor). A session
+// keeps the bindings it started with: one started before these unlocks as its bar says.
+default_mode "locked"
+keybinds {
+    unbind "Ctrl g"
+    shared_except "locked" {
+        bind "Ctrl Shift g" { SwitchToMode "locked"; }
+    }
+    locked {
+        bind "Ctrl Shift g" { SwitchToMode "normal"; }
+    }
+}
+
+// Sessions accept the app's web client.
+web_sharing "on"
+
+web_client {
+    font "monospace"
+}
+
+// The app's sidebar already shows the session (its folder) and the other sessions, so
+// the tab bar leaves them out and keeps its room for the tabs.
+ui {
+    pane_frames {
+        rounded_corners true
+        hide_session_name true
+    }
+}
+session_indicator false
+
+// No tip or release notes floating over a new session (they also take the keyboard).
+show_startup_tips false
+show_release_notes false
+
+plugins {
+    about location="zellij:about"
+    compact-bar location="zellij:bars" {
+        role "compact-bar"
+    }
+    configuration location="zellij:configuration"
+    context-menu location="zellij:context-menu"
+    filepicker location="zellij:strider" {
+        cwd "/"
+    }
+    plugin-manager location="zellij:plugin-manager"
+    prompt location="zellij:prompt"
+    session-manager location="zellij:session-manager"
+    status-bar location="zellij:bars" {
+        role "status-bar"
+    }
+    strider location="zellij:strider"
+    tab-bar location="zellij:bars" {
+        role "tab-bar"
+    }
+    welcome-screen location="zellij:session-manager" {
+        welcome_screen true
+    }
+}
+
+load_plugins {
+    zellij:bars {
+        role "link"
+    }
+}
+
+// Dracula Velvet: Dracula colours for a Dracula terminal and Powerlevel10k. Purple marks
+// where you are (active tab, focused pane, current mode), orange that the keyboard is doing
+// something, lines use Dracula's comment colour. terminal_colors are Ghostty's Dracula.
+themes {
+    dracula-velvet {
+        text_unselected {
+            base "#f8f8f2"
+            background "#282a36"
+            emphasis_0 "#ffb86c"
+            emphasis_1 "#8be9fd"
+            emphasis_2 "#bd93f9"
+            emphasis_3 "#ff79c6"
+        }
+        text_selected {
+            base "#f8f8f2"
+            background "#44475a"
+            emphasis_0 "#ffb86c"
+            emphasis_1 "#8be9fd"
+            emphasis_2 "#bd93f9"
+            emphasis_3 "#ff79c6"
+        }
+        ribbon_unselected {
+            base "#c5c8dc"
+            background "#44475a"
+            emphasis_0 "#ffb86c"
+            emphasis_1 "#8be9fd"
+            emphasis_2 "#bd93f9"
+            emphasis_3 "#ff79c6"
+        }
+        ribbon_selected {
+            base "#282a36"
+            background "#bd93f9"
+            emphasis_0 "#6b1f4f"
+            emphasis_1 "#1d4757"
+            emphasis_2 "#1c4d2c"
+            emphasis_3 "#8b1a3a"
+        }
+        ribbon_hover {
+            base "#f8f8f2"
+            background "#565a73"
+            emphasis_0 "#ffb86c"
+            emphasis_1 "#8be9fd"
+            emphasis_2 "#bd93f9"
+            emphasis_3 "#ff79c6"
+        }
+        table_title {
+            base "#bd93f9"
+            background "#282a36"
+            emphasis_0 "#ffb86c"
+            emphasis_1 "#8be9fd"
+            emphasis_2 "#bd93f9"
+            emphasis_3 "#ff79c6"
+        }
+        table_cell_unselected {
+            base "#f8f8f2"
+            background "#282a36"
+            emphasis_0 "#ffb86c"
+            emphasis_1 "#8be9fd"
+            emphasis_2 "#bd93f9"
+            emphasis_3 "#ff79c6"
+        }
+        table_cell_selected {
+            base "#f8f8f2"
+            background "#44475a"
+            emphasis_0 "#ffb86c"
+            emphasis_1 "#8be9fd"
+            emphasis_2 "#bd93f9"
+            emphasis_3 "#ff79c6"
+        }
+        list_unselected {
+            base "#f8f8f2"
+            background "#282a36"
+            emphasis_0 "#ffb86c"
+            emphasis_1 "#8be9fd"
+            emphasis_2 "#bd93f9"
+            emphasis_3 "#ff79c6"
+        }
+        list_selected {
+            base "#f8f8f2"
+            background "#44475a"
+            emphasis_0 "#ffb86c"
+            emphasis_1 "#8be9fd"
+            emphasis_2 "#bd93f9"
+            emphasis_3 "#ff79c6"
+        }
+        frame_unselected {
+            base "#6272a4"
+            background "#282a36"
+            emphasis_0 "#ffb86c"
+            emphasis_1 "#8be9fd"
+            emphasis_2 "#50fa7b"
+            emphasis_3 "#ff79c6"
+        }
+        frame_selected {
+            base "#bd93f9"
+            background "#282a36"
+            emphasis_0 "#ffb86c"
+            emphasis_1 "#8be9fd"
+            emphasis_2 "#50fa7b"
+            emphasis_3 "#ff79c6"
+        }
+        frame_highlight {
+            base "#ffb86c"
+            background "#282a36"
+            emphasis_0 "#8be9fd"
+            emphasis_1 "#ff79c6"
+            emphasis_2 "#ffb86c"
+            emphasis_3 "#ffb86c"
+        }
+        exit_code_success {
+            base "#50fa7b"
+            background "#282a36"
+            emphasis_0 "#8be9fd"
+            emphasis_1 "#21222c"
+            emphasis_2 "#ff79c6"
+            emphasis_3 "#6272a4"
+        }
+        exit_code_error {
+            base "#ff5555"
+            background "#282a36"
+            emphasis_0 "#f1fa8c"
+            emphasis_1 "#ffb86c"
+            emphasis_2 "#ff79c6"
+            emphasis_3 "#8be9fd"
+        }
+        multiplayer_user_colors {
+            player_1 "#ff79c6"
+            player_2 "#8be9fd"
+            player_3 "#50fa7b"
+            player_4 "#f1fa8c"
+            player_5 "#ffb86c"
+            player_6 "#bd93f9"
+            player_7 "#ff5555"
+            player_8 "#d6acff"
+            player_9 "#a4ffff"
+            player_10 "#ff92df"
+        }
+        terminal_colors {
+            black "#21222c"
+            red "#ff5555"
+            green "#50fa7b"
+            yellow "#f1fa8c"
+            blue "#bd93f9"
+            magenta "#ff79c6"
+            cyan "#8be9fd"
+            white "#f8f8f2"
+            bright_black "#6272a4"
+            bright_red "#ff6e6e"
+            bright_green "#69ff94"
+            bright_yellow "#ffffa5"
+            bright_blue "#d6acff"
+            bright_magenta "#ff92df"
+            bright_cyan "#a4ffff"
+            bright_white "#ffffff"
+        }
+    }
+}

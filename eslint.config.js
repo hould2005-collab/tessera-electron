@@ -6,15 +6,19 @@ import tseslint from 'typescript-eslint';
 // Which folder may import what. tsconfig already keeps Node, DOM and Electron types out of
 // the folders that shouldn't have them; these rules also stop imports across folders.
 const folders = ['core', 'host', 'app', 'main', 'preload', 'shims', 'renderer'];
-function boundary(folder, { allow, modules = [] }) {
+function boundary(folder, { allow, modules = [], types = [] }) {
   const banned = folders.filter((f) => f !== folder && !allow.includes(f));
   return {
     files: [`src/${folder}/**/*.{ts,tsx}`],
     rules: {
-      'no-restricted-imports': ['error', {
+      'no-restricted-imports': 'off',
+      '@typescript-eslint/no-restricted-imports': ['error', {
         patterns: [
-          ...banned.map((f) => ({ group: [`**/${f}/*`, `**/${f}`], message: `src/${folder} may not import src/${f}.` })),
-          ...modules.map((m) => ({ group: [m], message: `src/${folder} may not import ${m}.` })),
+          // Relative paths into src/<f>, so assets/host and the like stay allowed.
+          ...banned.map((f) => ({ regex: `^(\\.\\./)+(src/)?${f}(/|$)`, message: `src/${folder} may not import src/${f}.` })),
+          ...modules.map((m) => ({ group: [m, ...types.map((t) => `!${t}`)], message: `src/${folder} may not import ${m}.` })),
+          // Types only: they're gone once compiled.
+          ...types.map((t) => ({ group: [t], allowTypeImports: true, message: `src/${folder} may import only types from ${t}.` })),
         ],
       }],
     },
@@ -40,12 +44,26 @@ export default defineConfig(
     extends: [tseslint.configs.disableTypeChecked],
     languageOptions: { globals: { process: 'readonly', console: 'readonly' } },
   },
+  {
+    // The spike's and the e2e tests' Electron files: plain JS for main, a sandboxed preload
+    // and the page.
+    files: ['test/spikes/electron/**', 'test/e2e/**/*.mjs'],
+    languageOptions: {
+      globals: Object.fromEntries(['window', 'document', 'WebSocket', 'Response', 'location', 'require', 'Buffer',
+        'fetch', 'setTimeout', 'performance'].map((g) => [g, 'readonly'])),
+    },
+  },
+  {
+    // The viewer pages' inline script: a classic script in a page.
+    files: ['assets/viewer/**/*.js'],
+    languageOptions: { sourceType: 'script', globals: { document: 'readonly', window: 'readonly' } },
+  },
   { files: ['src/renderer/**/*.tsx', 'src/renderer/**/*.ts'], extends: [reactHooks.configs.flat.recommended] },
   boundary('core', { allow: [], modules: ['node:*', 'electron', 'react', 'react-dom', 'react-dom/*'] }),
   boundary('host', { allow: ['core'], modules: ['electron', 'react', 'react-dom'] }),
   boundary('app', { allow: ['core', 'host'], modules: ['electron', 'react', 'react-dom'] }),
   boundary('main', { allow: ['core', 'host', 'app'], modules: ['react', 'react-dom'] }),
   boundary('preload', { allow: ['core', 'shims'], modules: ['react', 'react-dom'] }),
-  boundary('shims', { allow: [], modules: ['*'] }),
+  boundary('shims', { allow: [], modules: ['*'], types: ['./page'] }),
   boundary('renderer', { allow: ['core'], modules: ['node:*', 'electron'] }),
 );

@@ -1,0 +1,222 @@
+// The port against 0.2 itself: test/oracle/cases.json holds generated inputs and what 0.2's
+// ZMCore answered for them (test/oracle/generate.mjs). Every function here must answer the same.
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { describe, expect, test } from 'vitest';
+import * as FC from '../../src/core/folder-completion';
+import * as nav from '../../src/core/navigation';
+import * as parsing from '../../src/core/parsing';
+import * as preview from '../../src/core/path-preview';
+import * as prompt from '../../src/core/setup-prompt';
+import * as names from '../../src/core/session-name';
+import * as agents from '../../src/core/agents';
+import * as cli from '../../src/core/cli';
+import * as hs from '../../src/core/host-scripts';
+import * as setup from '../../src/core/host-setup';
+import * as tr from '../../src/core/transfer';
+import * as vw from '../../src/core/viewer';
+import type { AgentState } from '../../src/core/agents';
+import { hostSide, standardProfile } from '../../src/core/profile';
+import { shq } from '../../src/core/shell';
+import { same } from '../../src/core/text';
+
+// 0.2's host side: the standard profile. Its default stamp, for the scripts that don't set one.
+const std = (writtenBy = 'Tessera (development build)') => hostSide(standardProfile('/Users/me', '/tmp'), writtenBy);
+
+type Fn = (...args: never[]) => unknown;
+const ported: Record<string, Fn> = {
+  shq,
+  sessions: parsing.sessions,
+  createdToken: parsing.createdToken,
+  portInStatus: parsing.portInStatus,
+  version: parsing.version,
+  keyValues: parsing.keyValues,
+  nameForDisplayPath: names.nameForDisplayPath,
+  displayPathForName: names.displayPathForName,
+  abbreviate: names.abbreviate,
+  expand: names.expand,
+  normalize: names.normalize,
+  problemWithDisplayPath: names.problemWithDisplayPath,
+  urlPathComponent: names.urlPathComponent,
+  fuzzyScore: nav.fuzzyScore,
+  fuzzyTerms: nav.fuzzyTerms,
+  ghostText: nav.ghostText,
+  parsePaletteInput: nav.parsePaletteInput,
+  splitTyped: FC.splitTyped,
+  listed: FC.listed,
+  matches: FC.matches,
+  tab: FC.tab,
+  target: FC.target,
+  mayHoldSecrets: preview.mayHoldSecrets,
+  previewWindow: preview.previewWindow,
+  linesScript: (path: string, from: number, to: number) => preview.linesScript(path, [from, to]),
+  previewLines: preview.previewLines,
+  previewEntries: (list: [string, boolean][], limit: number) =>
+    preview.previewEntries(list.map(([name, isDirectory]) => ({ name, isDirectory })), limit),
+  modeScript: preview.modeScript,
+  sshCommand: prompt.sshCommand,
+  fillSetupPrompt: (template: string | null, host: string, ssh: string | null, system: string, zsh: string) =>
+    prompt.fillSetupPrompt(template ?? prompt.defaultTemplate, { host, ssh, system, zsh }),
+  writeConfig: (stamp: string) => setup.preferredShell + setup.writeConfig(std(stamp)),
+  cliScript: () => setup.cliScript(std()),
+  writeCLI: () => setup.writeCLI(std()),
+  socketPath: (home: string, via: string) => setup.socketPath(std(), home, via),
+  prepareSocket: setup.prepareSocket,
+  zellijTarget: setup.zellijTarget,
+  installZellij: () => setup.installZellij,
+  installZellijFromInput: setup.installZellijFromInput,
+  installAgent: (i: number) => {
+    const a = setup.agents[i];
+    if (a === undefined) throw new Error(`no agent ${String(i)}`);
+    return setup.installAgent(std(), a);
+  },
+  tools: () => setup.tools(std()),
+  parseTools: setup.parseTools,
+  agentForNewTab: setup.agentForNewTab,
+  probe: () => hs.probe,
+  ensureWebServer: (z: string, stamp: string) => hs.ensureWebServer(std(stamp), z),
+  freshToken: hs.freshToken,
+  revokeToken: hs.revokeToken,
+  listSessions: hs.listSessions,
+  resolveFolder: hs.resolveFolder,
+  createSession: (z: string, name: string, folder: string, stamp: string) => hs.createSession(std(stamp), z, name, folder),
+  terminalEnvironment: () => setup.terminalEnvironment(std()),
+  shareSession: hs.shareSession,
+  waitForClient: hs.waitForClient,
+  killSession: hs.killSession,
+  deleteSession: hs.deleteSession,
+  listFolders: hs.listFolders,
+  agentTitle: agents.agentTitle,
+  agentIn: agents.agentIn,
+  agentInCommand: agents.agentInCommand,
+  agentInTitle: agents.agentInTitle,
+  topicInTitle: agents.topicInTitle,
+  tabLabel: agents.tabLabel,
+  labeled: (list: [string, string, string | null][]) => agents.labeled(list.map(([agent, tabName, topic], i) => ({
+    session: 's', paneID: i, tabID: 0, tabPosition: 0, tabName, agent, state: 'idle', message: '', kind: null, seen: false,
+    focused: false, cwd: null, changedAt: null, attentionNews: false, topic, label: topic ?? tabName,
+  }))).map((p) => p.label),
+  listPanesScript: agents.listPanesScript,
+  splitSessions: agents.splitSessions,
+  watchedTabs: (json: string) => { const t = agents.watchedTabs(json); return t === null ? null : [...t].sort((a, b) => a - b); },
+  // Swift's Date keeps seconds since 2001, so its seconds since 1970 go through that.
+  parsePanes: (session: string, json: string) => agents.parsePanes(session, json)?.map((p) => ({
+    ...p, changedAt: p.changedAt === null ? null : p.changedAt / 1000 - 978307200 + 978307200,
+  })) ?? null,
+  focusScript: agents.focusScript,
+  markSeenScript: agents.markSeenScript,
+  newTabScript: agents.newTabScript,
+  newestShellPane: agents.newestShellPane,
+  typeScript: agents.typeScript,
+  decodeForm: cli.decodeForm,
+  requestFromForm: cli.requestFromForm,
+  parseHTTP: (bytes: number[]) => {
+    const r = cli.parseHTTP(Uint8Array.from(bytes));
+    return r.kind === 'request' ? { kind: r.kind, request: { ...r.request, body: [...r.request.body] } } : r;
+  },
+  httpResponse: (status: number, body: string) => [...cli.httpResponse(cli.reply(status, body))],
+  reply: (body: string) => cli.reply(200, body).body,
+  parseCLI: cli.parseCLI,
+  helpText: cli.helpText,
+  handle: cli.handle,
+  via: cli.via,
+  targetID: (host: string, session: string, pane: number | null) => cli.targetID({ name: host, home: '/' }, session, pane),
+  splitHost: (text: string, hosts: [string, string][]) => cli.splitHost(text, hosts.map(([name, home]) => ({ name, home }))),
+  absolutePath: cli.absolutePath,
+  standardize: cli.standardize,
+  resolveTarget: (input: string, hosts: [string, string][], sessions: [number, string][], here: [number | null, string | null, string | null]) =>
+    cli.resolveTarget(input, hosts.map(([name, home]) => ({ name, home })), sessions.map(([host, name]) => ({ host, name })), cli.place(...here)),
+  ago: (date: number | null, now: number) => cli.ago(date === null ? null : date * 1000, now * 1000),
+  table: cli.table,
+  agentsJSON: (rows: Row[]) => cli.prettyJSON(rows.map(agentRow)),
+  sessionsJSON: (rows: SRow[]) => cli.prettyJSON(rows.map(sessionRow)),
+  contextJSON: (c: (string | null)[]) => cli.prettyJSON(context(c)),
+  contextText: (c: (string | null)[]) => cli.contextText(context(c)),
+  iso: (date: number | null) => cli.iso(date === null ? null : date * 1000),
+  agentsText: (rows: Row[], now: number) => cli.agentsText(rows.map(agentRow), now * 1000),
+  sessionsText: (rows: SRow[]) => cli.sessionsText(rows.map(sessionRow)),
+  screen: cli.screen,
+  waitLine: cli.waitLine,
+  startLine: cli.startLine,
+  agentWait: (start: number, initial: AgentState | null, steps: [AgentState | null, number | null, number][]) => {
+    const w = new cli.AgentWait(start * 1000, initial);
+    return steps.map(([st, changed, now]) => w.step(st, changed === null ? null : changed * 1000, now * 1000));
+  },
+  paneSend: cli.paneSend,
+  paneRead: cli.paneRead,
+  paneFocus: cli.paneFocus,
+  channelLoop: () => tr.channelLoop,
+  channelRequest: (script: string) => [...tr.channelRequest(script)],
+  channelParse: (chunks: number[][]) => {
+    const p = new tr.ChannelParser();
+    return chunks.map((c) => ({
+      answers: p.feed(Uint8Array.from(c)).map((a) => ({ status: a.status, out: [...a.out], err: [...a.err] })),
+      ready: p.isReady,
+    }));
+  },
+  placeScript: (folder: string | null) => tr.placeScript(folder === null ? { kind: 'temporary' } : { kind: 'folder', path: folder }),
+  catScript: tr.catScript,
+  tarScript: tr.tarScript,
+  sizeScript: tr.sizeScript,
+  freeName: (name: string, taken: string[]) => tr.freeName(name, (n) => taken.some((t) => same(t, n))),
+  focusedPaneScript: tr.focusedPaneScript,
+  parseFocusedPane: (output: string, session: string, cursor: [number, number] | null) =>
+    tr.parseFocusedPane(output, session, cursor === null ? null : { x: cursor[0], y: cursor[1] }),
+  placeFor: (kind: tr.FocusedPane['kind'] | null, cwd: string | null) => {
+    const p = tr.placeFor(kind === null ? null : { id: 1, kind, cwd, command: null });
+    return p.kind === 'folder' ? p.path : 'temporary';
+  },
+  escapedPath: tr.escapedPath,
+  typedPaths: tr.typedPaths,
+  fileKind: (path: string) => { const k = vw.fileKind(path); return [k.kind === 'code' ? `code:${k.lang}` : k.kind, vw.isText(k)]; },
+  pathToken: vw.pathToken,
+  escapeHTML: vw.escapeHTML,
+  escapeAttribute: vw.escapeAttribute,
+  statScript: vw.statScript,
+  readScript: vw.readScript,
+  readWithinScript: vw.readWithinScript,
+  isWithin: vw.isWithin,
+  listScript: vw.listScript,
+  existScript: vw.existScript,
+  editScript: vw.editScript,
+  parsePaneSpots: vw.parsePaneSpots,
+  foldersAt: (column: number, row: number, json: string) => vw.foldersAt(column, row, vw.parsePaneSpots(json)),
+};
+
+type Row = [string, string, string, boolean, string | null, string, string];
+type SRow = [string, string, string | null, string, [number, string, string][]];
+const agentRow = ([id, agent, state, waiting, since, label, message]: Row): cli.AgentRow => ({ id, agent, state, waiting, since, label, message });
+const sessionRow = ([id, host, folder, status, list]: SRow): cli.SessionRow =>
+  ({ id, host, folder, status, agents: list.map(([pane, agent, state]) => ({ pane, agent, state })) });
+const context = (c: (string | null)[]): cli.Context => ({ host: c[0] ?? null, session: c[1] ?? null, pane: c[2] ?? null, cwd: c[3] ?? null, app: c[4] ?? '' });
+
+interface Case { fn: string; args: unknown[]; want: unknown }
+
+// Where 1.0 deliberately answers differently from 0.2: the cases left out, and why.
+const fixedIn10: Record<string, { why: string; skip: (args: unknown[]) => boolean }> = {
+  previewLines: {
+    why: '0.2 showed a file with \\r\\n line endings as one line (path-preview.test.ts)',
+    skip: (args) => String(args[0]).includes('\r\n'),
+  },
+};
+const { from, cases } = JSON.parse(readFileSync(join(import.meta.dirname, '../oracle/cases.json'), 'utf8')) as { from: string; cases: Case[] };
+
+describe(`the port answers as 0.2 does (${from})`, () => {
+  const byFn = Map.groupBy(cases, (c) => c.fn);
+  for (const [fn, list] of byFn) {
+    test(`${fn} (${list.length} cases)`, () => {
+      const f = ported[fn];
+      if (f === undefined) throw new Error(`not ported: ${fn}`);
+      const wrong = list.filter((c) => fixedIn10[fn]?.skip(c.args) !== true).flatMap((c) => {
+        const got = (f as (...a: unknown[]) => unknown)(...c.args);
+        return JSON.stringify(got) === JSON.stringify(c.want) || equalish(got, c.want) ? [] : [{ args: c.args, got, want: c.want }];
+      });
+      expect(wrong).toEqual([]);
+    });
+  }
+});
+
+// Objects compare without regard to key order.
+function equalish(a: unknown, b: unknown): boolean {
+  try { expect(a).toEqual(b); return true; } catch { return false; }
+}

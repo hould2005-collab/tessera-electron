@@ -11,8 +11,67 @@ ported, their checks move here.
 - **lint:** typescript-eslint, strict and type-aware, plus the import boundaries between
   folders.
 - **Vitest (`test/`):**
-  - `shq` and `localEnvironment`;
-  - `sh -n` and `dash -n` on host scripts (`test/core/sh-syntax.ts`).
+  - **zm-check's cases.** Each ported ZMCore file has its own test file in `test/core`, holding
+    the cases zm-check has for it. That includes the `tessera` script run end to end against a
+    socket that answers like the app.
+  - **The oracle** (`test/core/oracle.test.ts`). `test/oracle/cases.json` holds generated
+    inputs and 0.2's answers to them, 5884 cases over 127 functions. Each answer comes from
+    0.2's own ZMCore, compiled with `test/oracle/main.swift`. The port must give the same
+    answer, except where 1.0 fixes a 0.2 bug on purpose: the `fixedIn10` table lists those, and
+    each fix has a test of its own. `node test/oracle/generate.mjs` makes the cases again. It
+    needs swiftc and the Swift repository.
+  - **Host scripts.** `sh -n` and `dash -n` run on every host script (`test/core/sh-syntax.ts`).
+    The written `config.kdl` passes `zellij setup --check`.
+  - **The shims, as they ship** (`test/shims`). The terminal preload is built into a temp folder
+    and run with a stand-in for electron:
+    - it requires only electron, and runs the shims in 0.2's order with the current values;
+    - each shim compiles on its own, and TypeScript's checker finds no name in it from outside
+      itself (a bundler helper or a module-level name would break it in the page);
+    - 0.2's behaviour checks for the resize gate, run in node.
+  - **Keys** (`test/core/keys.test.ts`): the bytes each key press sends.
+
+`npm run e2e` builds the app, then runs Playwright on `test/e2e`:
+- **The terminal page** (`terminal-page.spec.ts`). The built terminal preload in zellij's real
+  page, against a throwaway zellij (`throwaway-zellij.ts`: its own socket folder, web server and
+  free port). It checks:
+  - the bridge gives the terminal the look's font, colours and size, and View ▸ Bigger /
+    Smaller's steps;
+  - diagnostics report the sockets and the cell size;
+  - a path on screen is listed for Open File, and a Shift-click opens it through main;
+  - copies and `window.open` go to main; the page can't read the clipboard;
+  - Shift+Enter reaches a program that asks for the kitty keyboard protocol as `ESC[13;2u`;
+  - the shims log no errors. zellij's client logs one of its own as it starts, with no preload
+    too ("Still in CONNECTING state"); that one is left out.
+- **The key input** (`key-input.spec.ts`), in the same page, against a throwaway zellij with
+  the app's config. A program in a pane (`terminal-page/reader.py`) asks for a mode and writes
+  down every byte it reads. It checks:
+  - each key in a table reaches a program as it asked: one that asked for nothing, one that
+    asked for the kitty keyboard protocol, one in application cursor mode (below);
+  - typed text and an input method's text (Chromium's own, through CDP) arrive once, and what
+    is being composed not at all; Esc while composing is the input method's;
+  - text committed ahead of its key, while another key is down (what Squirrel does, and what
+    0.2 lost), arrives once;
+  - a paste is bracketed when the program asked;
+  - focus stays with the key input, and xterm.js's cursor follows it.
+
+What zellij 0.46.1's web server writes a program for what the key input sends (checked with
+the reader; a kitty program gets the CSI u forms as sent):
+
+| Sent | Legacy program | Application cursor mode |
+|---|---|---|
+| `CSI 27 u` (Esc) | `ESC` | |
+| `CSI 99;5 u` (Ctrl+C) | `^C` | |
+| `CSI 91;5 u` (Ctrl+[) | `ESC` | |
+| `CSI 97;6 u` (Ctrl+Shift+A) | `^A` | |
+| `CSI 13;2 u` (Shift+Enter) | `CR` | |
+| `CSI 9;2 u` (Shift+Tab) | `CSI Z` | |
+| `CSI 127;3 u` (⌥⌫) | `ESC DEL` | |
+| `CSI A`, `CSI H` | as sent | `SS3 A`, `SS3 H` |
+| `ESC b` (⌥←), `ESC >` (⌥⇧.) | as sent; a kitty program gets `CSI 98;3 u`, `CSI 62;3 u` | |
+
+Two that don't work, and so aren't sent: a lone `ESC` (dropped, and the key after it read
+wrong), and `CSI 46;4 u` for ⌥⇧. (a legacy program gets `ESC .`). With zellij's default
+config, not the app's, zellij keeps ⌥ and the arrows for moving between panes.
 
 Also checked once, by hand: node-pty spawns a pty of a given size under both the system Node (26)
 and Electron's (24). Its npm tarball drops `spawn-helper`'s exec bit, which
@@ -20,8 +79,114 @@ and Electron's (24). Its npm tarball drops `spawn-helper`'s exec bit, which
 
 ## Spikes (M0)
 
-Not run yet.
+Run on 2026-11-28 with zellij 0.46.1 and Electron 45. Each spike runs on its own and doesn't
+touch the user's sessions or web server.
+
+### Spike A: a zellij of its own
+
+`sh test/spikes/zellij-isolation.sh`: 0 failures. It uses two socket folders of its own and
+ports 8191 and 8192. Results:
+
+- **Passed: web servers.** Two web servers run side by side, one per socket folder.
+  - `web --stop` stops the servers whose sockets are in `$ZELLIJ_SOCKET_DIR`, whatever port the
+    config names.
+  - The user's server on 8082 stayed online throughout.
+- **Passed: sessions.** A live session is listed only in its own socket folder.
+  - `zellij action` with another folder's session name can't reach that session.
+  - With no session named, `zellij action` acts on the folder's only session. So the app names
+    the session every time, and the dev profile's own folder keeps it away from the user's.
+- **Changed: ended sessions are shared.** zellij keeps them in its cache folder, and every socket
+  folder shares it.
+  - A fresh folder lists other folders' ended sessions, by id.
+  - Deleting an ended session in its own folder removes it everywhere.
+  - So the dev profile lists only the ended sessions it started (`endedSessions: 'own'`).
+- **Changed: login tokens are shared.** A token made in one folder is listed by the user's
+  zellij. zellij 0.46.1 picks token names itself. So the dev profile revokes only the tokens it
+  made, by name.
+- **Passed: the user's session list** is the same at the end as at the start.
+- **Changed, found later: `web --stop` needs a short socket folder.** It prints "Stopped web
+  server." and does nothing when `$ZELLIJ_SOCKET_DIR/contract_version_1/web_server_bus` is
+  longer than 98 bytes: the server keeps running and keeps its port, so a new one can't start
+  ("Address already in use"). Measured on this Mac: 95–98 bytes stop it, 99 and 103–104 don't,
+  under `/var` and `/private/var` alike.
+  - Spike A's and Spike B's folders were short enough, so their stops worked.
+  - zellij's own folder (`$TMPDIR/zellij-501`) gives 93 bytes, so 0.2 is unaffected.
+  - The e2e tests' zellij (`test/e2e/throwaway-zellij.ts`) uses `/tmp/zmE.*`, and checks that
+    the port is free after the stop.
+
+### Spike B: zellij's page in Electron
+
+`SPIKE_LONG=1 npx playwright test -c test/spikes/playwright.config.ts`. It takes about 11
+minutes; without `SPIKE_LONG` it skips the 10-minute wait. The window holds three sessions in
+`WebContentsView`s, each with the terminal preload, all on a dev web server on port 8193.
+Results:
+
+- **Passed: the login cookie.** It is set with `cookies.set` in the host's partition, and the
+  page signs in with it.
+- **Passed: the shims run before zellij's `app.js`.**
+  - `executeInMainWorld` runs while the page is still loading, with no scripts in it yet.
+  - The `window.term` setter and `WebSocket` are wrapped, and the arguments arrive.
+  - zellij's CSP blocks a `<script>` tag, as expected, and doesn't stop the shims.
+- **Passed: the reply handler.** A handler with a reply answers through main.
+- **Passed after a fix: the sessions take the web client.** A session started without the app's
+  config (`web_sharing "on"`) refuses the web client. The page then loads again every 2.5 s or
+  so, and its console shows only `0` (zellij's LogError, printed by index).
+  - The first runs started the spike's sessions that way.
+  - Their 10-minute check passed falsely: it counted recent messages, and each reload brings
+    fresh ones.
+  - Now the sessions start with the config, as the app starts them. The check also requires the
+    same page load throughout (`performance.timeOrigin`), no main-frame requests, and open
+    sockets.
+- **Passed: a session asked for by name** is started by the web server in its own socket folder,
+  not the user's.
+- **Passed: reloads are caught.** A reload the page starts itself goes through
+  `webRequest.onBeforeRequest`, and the callback can wait (300 ms in the test) before allowing
+  it.
+  - After the web server restarts, zellij's own reloads of every view are caught too, and every
+    view receives again.
+- **Passed: a picture of the window.** Each view's `capturePage` is drawn at its bounds over the
+  window's own page.
+- **Passed: Playwright lists every view as a page,** so tests can read and drive each one.
+- **Changed: keys from Playwright.** `page.keyboard` (CDP) reaches the page, but not
+  `before-input-event` and not the menu.
+  - So tests click menu items by id and call the key handlers directly.
+  - Real keys are checked by hand: ⌘ shortcuts, ⌃⇥, and whether ⌘ held alone fires
+    `before-input-event` ("Not yet checked by hand").
+- **Partly: the overlay view.** It takes typed keys. Whether focus goes back to the terminal
+  after it closes couldn't be seen: a window Playwright starts isn't focused, so `isFocused()`
+  is false for every view. This is checked in M3.
+- **Passed: a hidden view stays connected for 10 minutes.** Over the whole wait it kept the same
+  page load, its sockets stayed open, and there were no main-frame requests.
+  - Output kept arriving while hidden: a `date` every 5 s gave 229 messages over the 10 minutes,
+    the last one at most 5 s before each look.
+  - The page reports `visibilityState` `visible` while hidden, because of
+    `backgroundThrottling: false`.
+- **Passed: a view created hidden** gets its full size (100×37 at 700×528) before it is shown,
+  and receives output hidden, shown and hidden again.
+- **Changed: typing into a session with no client attached.** `zellij action write-chars`
+  without `--pane-id` is dropped when no client is attached, so the spike's output didn't
+  arrive at first. With `--pane-id terminal_0` it works. M2's code that types into a session
+  names the pane.
+- **Passed: the installed font, by name.** Chromium in Electron finds "JetBrainsMono Nerd Font
+  Mono" in `~/Library/Fonts`, unlike WebKit, so 1.0 names it in the look and drops 0.2's
+  `zmfont` handler. `test/spikes/electron/font-check.mjs` checks it (run with `npx electron`):
+  - 10 characters at 13 px are 78.00 px wide, JetBrains Mono's 0.6 em each; Menlo gives 78.27.
+  - Its icons are drawn from the font: U+F07C (folder) and U+E0B0 (powerline) have ink, and
+    differ from what an unknown font falls back to.
+  - The spike's window picture showed icons as boxes only because the spike's sessions used
+    zellij's default font; the bridge shim sets the font.
 
 ## Not yet checked by hand
 
-Everything in the app; it has no features yet.
+Everything in the app; it has no features yet. Also, from the key input, with real keys:
+- Squirrel's text, punctuation and candidates, in Chromium. The e2e stands in for it with
+  Chromium's own input method events and Squirrel's order as 0.2 saw it;
+- where the candidate window comes up (on the cursor);
+- ⌥ with a dead key (⌥E, ⌥U): whether Chromium gives its keydown to the key input or to the
+  input method (keyCode 229, and then it starts é);
+- vim, less and Claude Code with real keys.
+
+From Spike B, with real keys:
+- ⌘ shortcuts reach the menu from a terminal view;
+- ⌃⇥, ⌘= and ⌘ held alone reach `before-input-event`;
+- focus goes back to the terminal when an overlay closes.

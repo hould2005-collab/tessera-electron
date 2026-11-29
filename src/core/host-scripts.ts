@@ -1,0 +1,144 @@
+// The sh scripts the app runs on a host, locally or over ssh. Every value that comes from the
+// user or the host goes through `shq`.
+import probeSh from '../../assets/host/probe.sh?raw';
+import { preferredShell, terminalEnvironment, writeCLI, writeConfig } from './host-setup';
+import type { HostSide } from './profile';
+import { shq } from './shell';
+
+/**
+ * Finds zellij and reports home, system, version, web support and zsh as key=value lines. Of
+ * the zellij builds in PATH and the usual install folders, the newest wins (so one the app
+ * installed in ~/.local/bin beats an older system one); an interactive login shell is asked
+ * only when there is none (so a PATH set only in .zshrc is still found).
+ */
+export const probe: string = preferredShell + probeSh;
+
+/**
+ * Makes sure zellij's web server runs with the app's config, and prints its status (with its
+ * URL). Writes the config first. A web server already running with another config, or from
+ * another zellij version (after an update), is stopped and started again: one web server per
+ * host, always the app's. Sessions keep running; only web clients reconnect.
+ *
+ * `web --stop` stops every web server in $ZELLIJ_SOCKET_DIR, whatever its port (Spike A), so a
+ * profile with a socket folder of its own must have it set before this runs.
+ */
+export function ensureWebServer(h: HostSide, z: string): string {
+  return `${terminalEnvironment(h)}${preferredShell}${writeConfig(h)}${writeCLI(h)}Z=${shq(z)}
+want=$("$Z" --version 2>/dev/null | sed -n 's/^zellij //p')
+status() { "$Z" --config "$C" web --status --timeout "$1" 2>&1; }
+s=$(status 3)
+case "$s" in *offline*|*rror*|*ailed*|"") up=no ;; *) up=yes ;; esac
+if [ $up = yes ]; then
+  # Read the process list first: a grep in the same pipe would find its own pattern.
+  procs=$(ps -A -ww -o args= 2>/dev/null || ps w 2>/dev/null)
+  ours=no
+  case "$procs" in *"--config $C web"*) ours=yes ;; esac
+  case "$s" in *"version: $want."*|*"version: $want "*) ;; *) ours=no ;; esac
+  if [ $ours = no ]; then
+    "$Z" web --stop >/dev/null 2>&1
+    i=0
+    while [ $i -lt 20 ]; do
+      sleep 0.25
+      case "$(status 1)" in *offline*|*rror*|*ailed*|"") break ;; esac
+      i=$((i+1))
+    done
+    up=no
+  fi
+fi
+if [ $up = no ]; then
+  "$Z" --config "$C" web --daemonize </dev/null >/dev/null 2>&1
+  i=0
+  while [ $i -lt 20 ]; do
+    sleep 0.25
+    s=$(status 2)
+    case "$s" in *offline*|*rror*|*ailed*|"") ;; *) break ;; esac
+    i=$((i+1))
+  done
+fi
+printf '%s\\n' "$s"`;
+}
+
+/** Revokes the previous login token this app made (if any) and prints the new one as "NAME: TOKEN". */
+export function freshToken(z: string, old: string | null): string {
+  let script = `Z=${shq(z)}\n`;
+  if (old !== null && old !== '') script += `"$Z" web --revoke-token ${shq(old)} >/dev/null 2>&1\n`;
+  return `${script}"$Z" web --create-token 2>&1\n`;
+}
+
+export function revokeToken(z: string, name: string): string {
+  return `${shq(z)} web --revoke-token ${shq(name)} >/dev/null 2>&1; true`;
+}
+
+export function listSessions(z: string): string {
+  return `${shq(z)} list-sessions --no-formatting 2>&1; true`;
+}
+
+/** Prints the canonical absolute path of a folder, or nothing if it is not a folder. */
+export function resolveFolder(absolute: string): string {
+  return `cd -- ${shq(absolute)} 2>/dev/null && pwd`;
+}
+
+/**
+ * Starts a detached session in `folder` that the web client may attach to, with the app's
+ * config (written first), so its panes run zsh where there is one.
+ *
+ * zellij 0.46 ignores `options --web-sharing on` when it creates a session in the background;
+ * a session's sharing comes from the config file it starts with, and the standard config has
+ * `web_sharing "on"`. Exit 3: no such folder.
+ */
+export function createSession(h: HostSide, z: string, name: string, absolute: string): string {
+  return `${terminalEnvironment(h)}${preferredShell}cd -- ${shq(absolute)} || exit 3
+${writeConfig(h)}${shq(z)} --config "$C" attach --create-background ${shq(name)} options --default-cwd ${shq(absolute)} 2>&1`;
+}
+
+/**
+ * Turns web sharing on for a running session that has a client attached. zellij lets only a
+ * plugin do that, and its share plugin does it on Space: so the plugin is opened floating,
+ * gets a Space in its own pane (never any other pane), and is closed again.
+ * Exit 7: the plugin didn't open; 8: the key couldn't be sent to it.
+ */
+export function shareSession(z: string, name: string): string {
+  return `Z=${shq(z)}; N=${shq(name)}
+id=$("$Z" --session "$N" action launch-plugin --floating zellij:share 2>&1 | tail -n 1)
+case "$id" in plugin_*) ;; *) echo "zellij's share plugin didn't open: $id" >&2; exit 7 ;; esac
+# It reads the session's sharing state when it loads; a key before that is ignored.
+sleep 1.5
+if ! "$Z" --session "$N" action write --pane-id "$id" 32; then
+  "$Z" --session "$N" action close-pane --pane-id "$id" 2>/dev/null
+  echo "couldn't reach zellij's share plugin" >&2; exit 8
+fi
+sleep 0.5
+"$Z" --session "$N" action close-pane --pane-id "$id"
+echo "$id"`;
+}
+
+/**
+ * Waits up to 10 seconds for a terminal to be attached to the session. zellij switches tabs
+ * and panes for one client (the last that typed, else the first attached) and drops the
+ * switch when none is attached: the app's terminal may still be connecting (a session just
+ * opened, or after the app or the host restarted), and once it joins, it shows the tab the
+ * session showed last. Doesn't wait when the clients can't be listed.
+ */
+export function waitForClient(z: string, session: string): string {
+  return `i=0
+while [ $i -lt 40 ]; do
+  c=$(${shq(z)} --session ${shq(session)} action list-clients 2>/dev/null) || break
+  # A header line, then one line per client.
+  [ -n "$(printf '%s\\n' "$c" | sed -n 2p)" ] && break
+  sleep 0.25; i=$((i+1))
+done
+`;
+}
+
+export function killSession(z: string, name: string): string {
+  return `${shq(z)} kill-session ${shq(name)} 2>&1`;
+}
+
+export function deleteSession(z: string, name: string): string {
+  return `${shq(z)} delete-session --force ${shq(name)} 2>&1`;
+}
+
+/** Folder names under a directory, for path completion. */
+export function listFolders(absolute: string): string {
+  return `cd -- ${shq(absolute)} 2>/dev/null && for d in * .[!.]*; do [ -d "$d" ] && printf '%s\\n' "$d"; done; true`;
+}
