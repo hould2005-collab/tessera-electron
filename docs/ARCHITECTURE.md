@@ -9,7 +9,7 @@ How Tessera 1.0 is built. 0.2's behaviour, which 1.0 matches, is in
 |---|---|---|
 | M0 | Scaffold, `npm run check`, two spikes (zellij isolation; zellij's page in Electron) | done: results in [TESTING.md](TESTING.md) |
 | M1 | `src/core`: ZMCore and the app layer's decisions, with every zm-check case | ZMCore done, the shims included. The app layer's decisions come over with the code that uses them, in M2 and M3 |
-| M2 | `src/host` and `src/app`: connections, polling, transfers, the store, and `tessera`'s isolation and pane verbs | in progress on `feat/m2`: step 0's checks are in TESTING.md; processes, shell channels, the ssh master, a host's connect flow, its sessions and agents, files, transfers and installs are built (steps 2–5), and the store's rules, attention and `state.json` (step 6) |
+| M2 | `src/host` and `src/app`: connections, polling, transfers, the store, and `tessera`'s isolation and pane verbs | in progress on `feat/m2`: step 0's checks are in TESTING.md; processes, shell channels, the ssh master, a host's connect flow, its sessions and agents, files, transfers and installs are built (steps 2–5), the store's rules, attention and `state.json` (step 6), and the store with Electron's pieces as interfaces (step 7) |
 | M3 | The Electron app at parity | not started |
 | M4 | Switch: the standard profile, install and rollback, checks by hand | not started |
 | M5 | Codex and agy GUI | not started |
@@ -268,15 +268,16 @@ first), 98 for `web_server_bus`. Test roots are under `/tmp/zmT.*` for this reas
   that began before the switch, or while it waits for the terminal, isn't taken for that
   session. 0.2 kept this in HostRuntime.
 
-## The app's state *(M2: the rules are in `src/core`; the store comes in step 7)*
+## The app's state *(M2: the rules are in `src/core`, the store in `src/app`)*
 
 - **`state.json`** (`src/core/state-file.ts`): the hosts and each one's remembered folders,
   read with zod and written as 0.2's `JSONEncoder` writes it: sorted keys, `"key" : value`,
   `\/`, whole-second dates, uppercase ids, no newline at the end. 0.2 reads it and writes it
   back byte for byte, so a rollback finds every host.
   - 0.2 loads no hosts at all from a file with a key missing or an id that isn't a UUID, so 1.0
-    always writes both keys. A file 1.0 can't read parses as null, and the store (step 7) is
-    to keep it aside rather than write over it.
+    always writes both keys. A file 1.0 can't read is renamed aside ("state <date> unreadable.json")
+    and the app says so; 0.2 started empty and wrote over it at the next save.
+  - It is written whole: a new file renamed over the old, one write after another.
   - A host's full access for `tessera` is 1.0's own key, written only when it is on. 0.2
     ignores it, and drops it when it saves after a rollback: that host is then isolated again.
 - **Attention** (`src/core/attention.ts`): 0.2's bookkeeping of what is news, told what is on
@@ -289,6 +290,19 @@ first), 98 for `web_server_bus`. Test roots are under `/tmp/zmT.*` for this reas
   the palette's `host:` prefix, which file to open, going to an agent (its tab marked before
   the selection changes), ⌘T's agent and why one can't start, the settings' keys and ranges,
   and the setup prompt's file and messages.
+- **The store** (`src/app/store.ts`): 0.2's AppModel. It holds the hosts (a `Host` each, in
+  the saved order), the selection and history, the sessions being quit, refused or shared, the
+  alert, the install waiting for an OK, the transfers, and the view settings, and carries out
+  the intents of `src/core/api.ts`. Whatever shows it subscribes to snapshots (at most one a
+  tick). The settings are 0.2's UserDefaults keys (`settingsDefaults`).
+  - Electron's pieces come in as `Platform` (`src/app/platform.ts`): each host's cookie jar,
+    the terminal views (drop, reload, the look), notifications and the badge, the viewer, beep,
+    opening a file, the clipboard, the settings, the clock, fetch, a free port, and whether the
+    app is in front with a window shown. The terminals' events come back as methods:
+    `terminalSwitched`, `terminalEnded`, `terminalRefused`, `mayReload` (a page reloading
+    itself, allowed only while its session runs), `focusChanged`, `woke` and `networkChanged`
+    (each host is checked, and a failed one tries again).
+  - Add Host's check of a new entry comes with its sheet in M3.
 - **The transfers panel and pastes** (`src/core/transfer-list.ts`): the list is told the time
   and says when it next changes (shown after 400 ms; gone 6 s after finishing, 15 s after
   failing; a quiet one nobody saw goes without a word). Also where a paste goes and what it,

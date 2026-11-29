@@ -15,6 +15,11 @@ import { pathToken } from './viewer';
 export interface SessionRef { host: string; name: string }
 
 export const refKey = (r: SessionRef): string => `${r.host}\t${r.name}`;
+/** Back from `refKey`: host ids have no tab in them. */
+export function refFromKey(k: string): SessionRef {
+  const tab = k.indexOf('\t');
+  return { host: k.slice(0, tab), name: k.slice(tab + 1) };
+}
 export const sameRef = (a: SessionRef | null, b: SessionRef | null): boolean =>
   a === b || (a !== null && b !== null && a.host === b.host && a.name === b.name);
 

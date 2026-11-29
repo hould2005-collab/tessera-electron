@@ -63,6 +63,12 @@ ported, their checks move here.
       It also refuses a file without `folders` and an id that isn't a UUID, as 1.0 expects.
     - Foundation's `ByteCountFormatter` writes 440 sizes (the edges where rounding moves a unit,
       and random ones up to 10^15.5 bytes) as `byteCount` does.
+  - **The store** (`test/app/store.test.ts`), with the stand-ins for Electron's pieces in
+    `test/app/fakes.ts` and hosts it can't reach (ssh to a closed port): state.json written as
+    0.2 writes it, one it can't read kept aside, full access, the order and a removed host
+    saved; remembered folders as closed rows; neighbours, ⌘N, Back, Forward, ⌃⇥ and
+    RecentSessions; forgetting a folder; the settings' keys and ranges; the setup prompt copied
+    and edited; the transfers panel's timing.
 
 `npm run test:host` (`test/thismac`) runs zellij on this Mac in a test's own namespace
 (`harness.ts`): a HOME under `/tmp/zmT.*`, its own `ZELLIJ_SOCKET_DIR` and a free port. It
@@ -82,6 +88,15 @@ sessions and web server are stopped, its port and 8082 are checked, and its root
   sharing turned on for a session started without it. The agent is a stand-in that zellij
   takes for Claude Code by its command's name, and whose desktop notification (OSC 9) makes it
   need you.
+- **The store end to end** (`store.test.ts`, the suite in `test/support/store-suite.ts`, which
+  `check:hosts` runs on Debian too): the host connects from state.json; a new session for a
+  folder is started, selected and remembered, and the token's name saved; an agent seen idle,
+  then needing you, is posted ("Claude needs you", with a sound) and counted on the badge; ⌘J
+  goes to it, takes its notification back, and once zellij marks it seen it no longer waits;
+  quitting keeps the folder's row; a store started again from its state.json and settings
+  shows the session last looked at.
+  - An agent first seen already needing you is no news, as in 0.2: it waits, but nothing is
+    posted.
 - **Files and transfers** (`files.test.ts`, the suite in `test/support/files-suite.ts`, which
   `check:hosts` runs on Debian and Alpine too): a file and a folder (stat, the start of a file,
   the entries, `du`); what an HTML page may load (inside its folder, a link inside followed, a
@@ -339,8 +354,9 @@ result changed the M2 plan where it says so.
 
 ## Not yet checked by hand
 
-From M2 step 6: the rules have no store or windows yet. Notifications, the badge, ⌘J and the
-transfers panel are checked as values, not on screen (M3).
+From M2 steps 6 and 7: the store runs with stand-ins for Electron's pieces. Notifications, the
+badge, ⌘J, the transfers panel and the settings are checked as what the store asks of them, not
+on screen (M3).
 
 From M2 step 5: installing zellij from GitHub and the real agents' installers (the tests use
 the relay and a fake installer, and download nothing); the relay through Electron's

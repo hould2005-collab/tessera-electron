@@ -25,6 +25,7 @@ import { createdToken, keyValues, portInStatus, sessions, type ListedSession } f
 import type { HostSide, Profile } from '../core/profile';
 import { controlPath } from '../core/socket-paths';
 import { forwardRefused, forwardRefusedMessage, SessionBudget, sshArgs, zellijProblem, type SessionUse, type SSHSetup } from '../core/ssh';
+import { fillSetupPrompt } from '../core/setup-prompt';
 import { shq } from '../core/shell';
 import { catScript, channelLoop, placeScript, sizeInBytes, sizeScript, tarScript, type Place } from '../core/transfer';
 import { editScript, existScript, isWithin, listScript, parsePaneSpots, parseList, parseStat, readScript, readWithinScript, statScript, type FileInfo, type PaneSpot } from '../core/viewer';
@@ -154,6 +155,18 @@ export class Host {
   get target(): string { return this.setup.target; }
   get state(): HostState { return this.connection.state; }
   get baseURL(): string { return `http://127.0.0.1:${String(this.localPort)}`; }
+
+  /** Full access for `tessera` on this host: the person turns it on or off. */
+  setFullAccess(on: boolean): void {
+    if (this.cfg.fullAccess === on) return;
+    this.cfg = { ...this.cfg, fullAccess: on };
+    this.events.configChanged(this);
+  }
+
+  /** The shell setup prompt for this host, from a template. */
+  setupPrompt(template: string): string {
+    return fillSetupPrompt(template, { host: this.name, ssh: this.isLocal ? null : this.target, system: this.system, zsh: this.zsh }, `${this.deps.profile.hostFolder}/config.kdl`);
+  }
 
   // MARK: Connecting
 

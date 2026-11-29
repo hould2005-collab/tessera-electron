@@ -38,4 +38,6 @@ Versions before 1.0 were built in Swift. Their changes are in that repository's 
 - On a host with busybox (Alpine), an HTML file in the viewer loads its pictures and styles.
   0.2 couldn't load any there.
 - On a host with busybox, files pasted into an agent arrive. 0.2 failed to make their folder.
+- A list of hosts (state.json) that Tessera can't read is kept aside, and Tessera says so. 0.2
+  started with no hosts and wrote over it.
 - Pasting a file that was moved or deleted meanwhile says so. 0.2 sent a link to nothing.
