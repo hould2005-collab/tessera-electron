@@ -17,7 +17,9 @@
     "lint": "eslint --max-warnings 0 .",
     "test": "vitest run",
     "check": "npm run typecheck && npm run lint && npm run test",
-    "e2e": "electron-vite build && playwright test"
+    "e2e": "electron-vite build && playwright test",
+    "test:host": "vitest run -c vitest.thismac.config.ts",
+    "check:hosts": "vitest run -c vitest.hosts.config.ts"
   },
   "dependencies": {
     "markdown-it": "15.0.3",

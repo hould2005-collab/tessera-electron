@@ -39,6 +39,32 @@ ported, their checks move here.
     - The oracle leaves out `helpText` for the command list, read and wait, and read and wait's
       usage errors, which name 1.0's new options (`fixedIn10`). Its `parseCLI` cases compare
       read and wait in 0.2's shape.
+  - **Processes and shell channels** (`test/host`), against a local sh: output, status and
+    stdin; bytes that aren't UTF-8; a timeout ending the process and what it started; a daemon
+    holding the pipes; one request written at a time; a channel that times out or dies (the
+    request written may have run, the queued ones haven't); a loop that never got ready; its
+    folder removed when it closes.
+
+`npm run test:host` (`test/thismac`) runs zellij on this Mac in a test's own namespace
+(`harness.ts`): a HOME under `/tmp/zmT.*`, its own `ZELLIJ_SOCKET_DIR` and a free port. It
+checks that the probe finds this Mac's zellij under that HOME, that none of the user's sessions
+are listed, and that a session started there is the test's alone. Afterwards the test's
+sessions and web server are stopped, its port and 8082 are checked, and its root is removed.
+
+`npm run check:hosts` (`test/hosts`, Docker through OrbStack, one file at a time):
+- **The ssh master** (`master.test.ts`), on Debian and Alpine: it comes up and runs scripts; a
+  shell channel through it runs in the host's own sh (dash, busybox); a dropped connection is
+  heard; a key the host doesn't know is explained.
+- **No agent:** with `ForwardAgent yes` in the test's ssh config and a throwaway ssh-agent
+  running, panes and scripts on the host have no `SSH_AUTH_SOCK`.
+- **The session limit:** on a host with `MaxSessions 4`, four sessions are held and the fifth
+  is refused; that run says so (`sessionRefused`), and the master stays up.
+- **shellcheck** (`shellcheck.test.ts`, from its own image, as `sh`) on every complete script
+  the app runs on a host, about 60 of them. One finding is known and allowed:
+  installZellijFromInput sets `v` and doesn't use it, in text that stays byte-identical to 0.2.
+- No container labelled `tessera-test` is left. The images are built on first use from
+  `test/hosts`, with zellij's release build fetched into `test/hosts/.cache` and checked against
+  `test/hosts/zellij.sha256`.
 
 `npm run e2e` builds the app, then runs Playwright on `test/e2e`:
 - **The terminal page** (`terminal-page.spec.ts`). The built terminal preload in zellij's real
@@ -208,8 +234,7 @@ result changed the M2 plan where it says so.
 - **Passed: the Docker hosts.** `test/hosts` has two images, Debian (dash, GNU tar) and Alpine
   (busybox), each with sshd and a user who isn't root. They run zellij 0.46.1's aarch64 musl
   build, whose SHA-256 is in `test/hosts/zellij.sha256`, put in `test/hosts/.cache/x/` before
-  building. Until `npm run check:hosts` (M2 step 2) builds them, they are built by hand:
-  `docker build -f test/hosts/debian/Dockerfile -t tessera-test-debian:0.46.1 test/hosts`.
+  building. `npm run check:hosts` builds them.
   - The musl build has the web server.
   - Through a master, `-O forward -R` to a unix socket works, and `-O cancel` ends it (the
     next request gets curl's exit 7).
@@ -225,6 +250,10 @@ result changed the M2 plan where it says so.
   the ssh master's (OpenSSH binds 17 bytes past it first), 98 for `web_server_bus`. Every
   profile fits, with a 48-byte `$TMPDIR` and a long user name. Test roots are under
   `/tmp/zmT.*`: under `os.tmpdir()`, `web_server_bus` would be 99 bytes.
+- **Found in step 2: a refused session exits 0.** With `MaxSessions 4`, the fifth session
+  through a master prints "mux_client_request_session: session request failed: Session open
+  refused by peer", and ssh exits 0; the master logs "open failed". So the status can't tell a
+  refused session from one that ran, and `run` reads stderr for it (ARCHITECTURE.md).
 - **Not yet: node-pty as an automated check.** It was checked once by hand (above). The hidden
   client's tests (M2 step 4) load it under Vitest; Electron's main process gets a check with
   the app in M3.

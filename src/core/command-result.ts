@@ -7,7 +7,10 @@
 import { lines, trimWhitespace } from './text';
 
 export interface CommandResult {
-  /** The exit status, or null when the command didn't exit by itself (killed, or never started). */
+  /**
+   * The exit status, or null when the command didn't exit by itself: killed, never started, or
+   * its ssh session refused (ssh exits 0 then, though nothing ran).
+   */
   status: number | null;
   /** The signal that ended it ("SIGTERM"), or null. */
   signal: string | null;
@@ -40,8 +43,9 @@ export const succeeded = (r: CommandResult): boolean => r.status === 0 && !r.tim
  * only that request failed.
  */
 export function transportFailed(r: CommandResult): boolean {
+  if (r.sessionRefused) return false;
   if (r.couldNotStart || r.timedOut) return true;
-  return r.overSSH && r.status === 255 && !r.sessionRefused;
+  return r.overSSH && r.status === 255;
 }
 
 /** What the mux client prints when the master's connection won't take another session. */
@@ -58,4 +62,17 @@ export function summary(r: CommandResult): string {
   if (last !== undefined) return last;
   if (r.status !== null) return `exit status ${String(r.status)}`;
   return r.signal === null ? 'it did not run' : `it was stopped (${r.signal})`;
+}
+
+/**
+ * A request on a shell channel that was lost (the channel died or timed out) is sent again
+ * unless it may have run and isn't safe to run twice. Reads and polls are (`rerun`); a paste,
+ * a new tab, a kill aren't. 0.2 ran them all again, so a paste could happen twice.
+ */
+export function sendAgain(mayHaveRun: boolean, rerun: boolean): boolean {
+  return !mayHaveRun || rerun;
+}
+
+export function mayHaveRunMessage(place: string): string {
+  return `Lost the connection to ${place}; it may have run.`;
 }

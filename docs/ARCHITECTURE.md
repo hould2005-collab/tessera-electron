@@ -9,7 +9,7 @@ How Tessera 1.0 is built. 0.2's behaviour, which 1.0 matches, is in
 |---|---|---|
 | M0 | Scaffold, `npm run check`, two spikes (zellij isolation; zellij's page in Electron) | done: results in [TESTING.md](TESTING.md) |
 | M1 | `src/core`: ZMCore and the app layer's decisions, with every zm-check case | ZMCore done, the shims included. The app layer's decisions come over with the code that uses them, in M2 and M3 |
-| M2 | `src/host` and `src/app`: connections, polling, transfers, the store, and `tessera`'s isolation and pane verbs | in progress on `feat/m2`: step 0's checks are in TESTING.md |
+| M2 | `src/host` and `src/app`: connections, polling, transfers, the store, and `tessera`'s isolation and pane verbs | in progress on `feat/m2`: step 0's checks are in TESTING.md; processes, shell channels and the ssh master are built (step 2) |
 | M3 | The Electron app at parity | not started |
 | M4 | Switch: the standard profile, install and rollback, checks by hand | not started |
 | M5 | Codex and agy GUI | not started |
@@ -94,7 +94,8 @@ is free before starting a server.
 103 bytes for a unix socket on macOS, 86 for the ssh master's (OpenSSH binds 17 bytes past it
 first), 98 for `web_server_bus`. Test roots are under `/tmp/zmT.*` for this reason.
 - The ssh master's socket is `<temp>/ssh/<via>`, in the profile's temp folder. 0.2 kept its
-  own in `$TMPDIR/zm`, so the two apps never share a master. *(planned: M2)*
+  own in `$TMPDIR/zm`, so the two apps never share a master. *(planned: M2, with the connect
+  flow)*
 - A host's `tessera` reaches this Mac through a socket of its own,
   `sockets/hosts/<via>.sock`, so the app knows the caller by the socket. The Mac's own
   `tessera` looks only in `sockets/`. *(planned: M2)*
@@ -133,7 +134,7 @@ first), 98 for `web_server_bus`. Test roots are under `/tmp/zmT.*` for this reas
   - Its key presses reach the page but not `before-input-event` or the menu, so tests click menu items by id and call the key handlers directly.
   - A picture of the window is each view's `capturePage`, drawn at the view's bounds.
 
-## Hosts *(M2: the decisions are in `src/core`; the code that runs them comes next)*
+## Hosts *(M2: the decisions are in `src/core`; processes, channels and the master in `src/host`; the connect flow comes next)*
 
 - **A host's connection** is a state machine (`src/core/connection.ts`): idle, connecting (with
   its step), ready, failed (with why).
@@ -162,6 +163,28 @@ first), 98 for `web_server_bus`. Test roots are under `/tmp/zmT.*` for this reas
   app under it: at most 3 channels and 3 watches, and anything else waits for a free session. A
   session sshd still refuses (a host with a lower limit) fails only that request; it doesn't
   count as a lost connection. 0.2 reconnected, and reloaded every page.
+- **Every command runs in a process group of its own** (`src/host/process.ts`). Past its time
+  the group gets TERM, then KILL 2 s later. Once the command exits, its pipes get 2 s more and
+  no longer: a daemon it started (`attach --create-background`, `web --daemonize`) keeps them
+  open.
+- **One ssh master per host** (`src/host/ssh-master.ts`, `ssh -M -N`), which every other ssh
+  for that host goes through. It is ready once `-O check` answers. If it exits when nobody
+  stopped it, the host's connection is lost. What it last wrote on stderr is kept, for
+  `explainSSHFailure` and for a refused forward.
+- **A refused session exits 0.** When sshd won't open one more session, OpenSSH's mux client
+  prints "Session open refused by peer" and exits 0, though nothing ran. So a run over ssh is
+  checked for that line, and then has no status and `sessionRefused` (TESTING.md).
+- **Shell channels** (`src/host/channel.ts`) keep a shell open on the host, so a small command
+  costs one round trip instead of a new ssh session.
+  - One request is written at a time, and the next only once the answer is in. When a channel
+    dies or a request runs past its time, only the request written can have run; the ones
+    queued behind it never left this Mac.
+  - A lost request is sent again (`sendAgain`) unless it may have run and isn't safe to run
+    twice: reads and polls are, a paste, a new tab or a kill aren't. Those fail with "Lost the
+    connection to gpu; it may have run." 0.2 wrote every request at once and ran everything
+    pending again, so a paste or a new tab could happen twice.
+  - A request that runs past its time closes its channel, which can't be trusted to stay in
+    step.
 - **Which tab a session shows** (`src/core/tabs.ts`), for which agents count as looked at. When
   the app switches a session's terminal to a tab itself, that tab counts at once, and a poll
   that began before the switch, or while it waits for the terminal, isn't taken for that
