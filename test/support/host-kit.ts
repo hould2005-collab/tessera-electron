@@ -9,6 +9,7 @@ import { hostSide, type Profile } from '../../src/core/profile';
 import type { SSHSetup } from '../../src/core/ssh';
 import type { WebCookie } from '../../src/core/web-sign-in';
 import { Host, type HostDeps } from '../../src/host/host';
+import { LogFile } from '../../src/host/logs';
 import type { Fetch } from '../../src/host/web-sign-in';
 import { freePort } from '../thismac/harness';
 
@@ -32,6 +33,7 @@ export interface Kit {
   until(f: () => boolean, ms?: number): Promise<void>;
   /** The cookie in the jar now. */
   cookie(): WebCookie | null;
+  installLog: LogFile;
 }
 
 export interface KitOptions {
@@ -44,11 +46,16 @@ export interface KitOptions {
   freePort?: () => Promise<number>;
   fetch?: Fetch;
   tokenName?: string | null;
+  /** The relay's fetch; by default every download fails, so no test downloads from GitHub. */
+  downloads?: Fetch;
 }
+
+const noDownloads: Fetch = () => Promise.reject(new Error('no downloads in tests'));
 
 export function hostKit(o: KitOptions): Kit {
   const rec: Recorded = { states: [], listed: 0, configs: [], reloads: 0, agents: [], quietPolls: 0, cookies: [], log: [] };
   let jar: WebCookie | null = null;
+  const installLog = new LogFile(`${o.profile.folders.logs}/install.log`, 'install.log');
   const deps: HostDeps = {
     profile: o.profile,
     side: hostSide(o.profile, 'Tessera test'),
@@ -62,6 +69,8 @@ export function hostKit(o: KitOptions): Kit {
     freePort: o.freePort ?? freePort,
     now: () => Date.now(),
     log: (l) => { rec.log.push(l); },
+    installLog,
+    downloads: o.downloads ?? noDownloads,
     timing: { pollMs: o.pollMs ?? 4000 },
   };
   const config: HostConfig = {
@@ -86,7 +95,7 @@ export function hostKit(o: KitOptions): Kit {
       await new Promise((r) => setTimeout(r, 50));
     }
   };
-  return { host, rec, until, cookie: () => jar };
+  return { host, rec, until, cookie: () => jar, installLog };
 }
 
 export const isState = (h: Host, kind: HostState['kind']): boolean => h.state.kind === kind;

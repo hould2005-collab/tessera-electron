@@ -214,6 +214,14 @@ const fixedIn10: Record<string, { why: string; skip: (args: unknown[]) => boolea
       return (w === 'read' || w === 'wait') && !cli.parseCLI(args).ok;
     },
   },
+  readWithinScript: {
+    why: "0.2's never let an HTML page load anything on a busybox host (viewer.test.ts, files-suite.ts)",
+    skip: () => true,
+  },
+  placeScript: {
+    why: "0.2's mktemp template had four X's, which busybox refuses: pastes to the temporary place failed there",
+    skip: ([folder]) => folder === null,
+  },
   helpText: {
     why: "1.0's tessera has keys, type, write and watch, and more options for read and wait (cli.test.ts)",
     skip: ([c]) => c === null || ['nope', 'x', '-h', 'read', 'wait'].includes(c as string),

@@ -35,3 +35,7 @@ Versions before 1.0 were built in Swift. Their changes are in that repository's 
 - A session list on This Mac that timed out no longer shows it with no sessions.
 - Tessera keeps looking for agents on a host after a few slow or empty answers. 0.2 stopped for
   good until the host reconnected.
+- On a host with busybox (Alpine), an HTML file in the viewer loads its pictures and styles.
+  0.2 couldn't load any there.
+- On a host with busybox, files pasted into an agent arrive. 0.2 failed to make their folder.
+- Pasting a file that was moved or deleted meanwhile says so. 0.2 sent a link to nothing.

@@ -146,6 +146,12 @@ export function sizeScript(path: string): string {
   return `du -sk -- ${shq(path)} 2>/dev/null`;
 }
 
+/** `sizeScript`'s answer in bytes, or null. */
+export function sizeInBytes(output: string): number | null {
+  const first = output.trim().split(/\s+/)[0] ?? '';
+  return /^\d+$/.test(first) ? Number(first) * 1024 : null;
+}
+
 /**
  * A name for `name` in a folder where `taken` says which are used: "name 2.ext", "name 3.ext"…,
  * as Finder does. A leading dot doesn't start an extension (".env 2").

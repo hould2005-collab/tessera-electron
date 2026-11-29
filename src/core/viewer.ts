@@ -138,6 +138,18 @@ elif [ -f "$p" ]; then echo "f $(stat -c '%s %Y' -- "$p" 2>/dev/null || stat -f 
 else echo none; fi`;
 }
 
+export interface FileInfo { isDirectory: boolean; size: number; stamp: string }
+
+/** What `statScript` printed: a folder, a file with its size and stamp, or nothing there. */
+export function parseStat(output: string): FileInfo | null {
+  const parts = output.split(/\s+/).filter((p) => p !== '');
+  switch (parts[0]) {
+    case 'd': return { isDirectory: true, size: 0, stamp: '' };
+    case 'f': return { isDirectory: false, size: Number.parseInt(parts[1] ?? '', 10) || 0, stamp: parts.slice(1).join(' ') };
+    default: return null;
+  }
+}
+
 /** The first `limit` bytes of a file, as is. */
 export function readScript(path: string, limit: number): string {
   return `head -c ${String(limit)} -- ${shq(path)}`;
@@ -146,9 +158,17 @@ export function readScript(path: string, limit: number): string {
 /**
  * Like `readScript`, but only for a file inside `root` once symlinks are followed, and not a
  * hidden one (no ".ssh", ".env"): what an HTML page may load.
+ *
+ * busybox's realpath takes `--` for a file: it prints the path, fails, and 0.2's fallback then
+ * printed it a second time, so nothing was ever inside. Paths here are absolute, and one that
+ * starts with "-" is made safe without `--`.
  */
 export function readWithinScript(path: string, root: string, limit: number): string {
-  return `real() { realpath -- "$1" 2>/dev/null || readlink -f -- "$1" 2>/dev/null; }
+  return `real() {
+  case "$1" in -*) set -- "./$1" ;; esac
+  x=$(realpath "$1" 2>/dev/null) || x=$(readlink -f "$1" 2>/dev/null) || return 1
+  [ -n "$x" ] && printf '%s\\n' "$x"
+}
 r=$(real ${shq(root)}) && p=$(real ${shq(path)}) || exit 3
 case "$p" in "$r"/*) ;; *) exit 4 ;; esac
 case "\${p#"$r"/}" in .*|*/.*) exit 4 ;; esac
@@ -172,6 +192,14 @@ for f in * .[!.]* ..?*; do
   [ -e "$f" ] || [ -L "$f" ] || continue
   if [ -d "$f" ]; then printf 'd\\t%s\\n' "$f"; else printf 'f\\t%s\\n' "$f"; fi
 done`;
+}
+
+/** `listScript`'s lines, as entries. */
+export function parseList(output: string): { name: string; isDirectory: boolean }[] {
+  return output.split('\n').flatMap((line) => {
+    const tab = line.indexOf('\t');
+    return tab < 0 ? [] : [{ name: line.slice(tab + 1), isDirectory: line.slice(0, tab) === 'd' }];
+  });
 }
 
 /** For each path that exists, a line "INDEX d" or "INDEX f". */

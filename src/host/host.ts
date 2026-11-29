@@ -11,8 +11,14 @@ import { paneFocus, paneRead, paneSend, startLine, type Result } from '../core/c
 import { commandResult, mayHaveRunMessage, sendAgain, succeeded, summary, transportFailed, type CommandResult } from '../core/command-result';
 import { afterWake, Connection, isReady, PollHealth, type HostState } from '../core/connection';
 import { isLocal, sshTarget, type HostConfig } from '../core/host-config';
+import { cp, open, realpath } from 'node:fs/promises';
 import { createSession, deleteSession, ensureWebServer, freshToken, hostZellijEnvironment, killSession, listFolders, listSessions, probe, resolveFolder, revokeToken, shareSession } from '../core/host-scripts';
 import { agentPoll, agentPollSupported, agentsDue, attachCommand, clientCount, hiddenClientCommand } from '../core/host-sessions';
+import { agentInstalled, relayFolder, zellijOutdated } from '../core/installs';
+import { installAgent, parseTools, tools, zellijTarget, zellijVersion, type Agent, type ToolState } from '../core/host-setup';
+import { installEntry } from '../core/logs';
+import { lastPathComponent, standardizingPath } from '../core/ns-path';
+import { pathHits, pathTries, type PathHit, type ScreenRow } from '../core/paths-on-screen';
 import { abbreviate, displayPathForName, expand, nameForDisplayPath, problemWithDisplayPath } from '../core/session-name';
 import { ShownTabs } from '../core/tabs';
 import { createdToken, keyValues, portInStatus, sessions, type ListedSession } from '../core/parsing';
@@ -20,10 +26,15 @@ import type { HostSide, Profile } from '../core/profile';
 import { controlPath } from '../core/socket-paths';
 import { forwardRefused, forwardRefusedMessage, SessionBudget, sshArgs, zellijProblem, type SessionUse, type SSHSetup } from '../core/ssh';
 import { shq } from '../core/shell';
-import { channelLoop } from '../core/transfer';
-import { pagesNeedReload, type WebCookie } from '../core/web-sign-in';
+import { catScript, channelLoop, placeScript, sizeInBytes, sizeScript, tarScript, type Place } from '../core/transfer';
+import { editScript, existScript, isWithin, listScript, parsePaneSpots, parseList, parseStat, readScript, readWithinScript, statScript, type FileInfo, type PaneSpot } from '../core/viewer';
+import { fetchProblem, pagesNeedReload, type WebCookie } from '../core/web-sign-in';
 import { ShellChannel } from './channel';
 import { HiddenClient } from './hidden-client';
+import { installZellij, runOnce } from './installs';
+import type { LogFile } from './logs';
+import type { Relay } from './relay';
+import { fetchInto, sendItems, type PasteItem, type Progress, type Spawn, type TransferJob } from './transfers';
 import { defaultTimeoutMs, run, start } from './process';
 import { SSHMaster, sshPath } from './ssh-master';
 import { login, webAnswers, type Fetch } from './web-sign-in';
@@ -54,6 +65,9 @@ export interface HostDeps {
   freePort(): Promise<number>;
   now(): number;
   log(line: string): void;
+  installLog: LogFile;
+  /** For the zellij release (the relay): in the app Electron's `net.fetch`, so the system proxy holds. */
+  downloads: Fetch;
   timing?: Partial<HostTiming>;
 }
 
@@ -101,6 +115,10 @@ export class Host {
   agents: ReadonlyMap<string, readonly AgentPane[]> = new Map();
   /** Which tabs each session's clients show. */
   readonly shown = new ShownTabs();
+  /** Which agents the host's shell finds. Empty until checked. */
+  tools: Readonly<Record<string, ToolState>> = {};
+  /** What the app is installing there now ("zellij 0.46.1 (sending it from this Mac)"). */
+  installing: string | null = null;
 
   private cfg: HostConfig;
   private readonly connection = new Connection();
@@ -119,6 +137,7 @@ export class Host {
   private agentTimer: NodeJS.Timeout | null = null;
   private readonly timers = new Set<NodeJS.Timeout>();
   private stopped = false;
+  private readonly spotCache = new Map<string, { at: number; spots: PaneSpot[] }>();
 
   constructor(config: HostConfig, private readonly deps: HostDeps, private readonly events: HostEvents) {
     this.cfg = config;
@@ -243,6 +262,7 @@ export class Host {
     this.events.changed(this);
     this.startPolling(flow);
     this.startWatchingAgents(flow);
+    await this.refreshTools();
   }
 
   /**
@@ -575,6 +595,172 @@ export class Host {
     }, session);
   }
 
+  // MARK: Files (the viewer, previews, paths on screen)
+
+  async fileInfo(path: string): Promise<FileInfo | null> {
+    const r = await this.run(statScript(path), { timeoutMs: 10_000, rerun: true });
+    return succeeded(r) ? parseStat(r.stdout) : null;
+  }
+
+  /** The first `limit` bytes of a file. */
+  async readFile(path: string, limit: number): Promise<Uint8Array | null> {
+    if (this.master === null) return readLocal(path, limit);
+    const r = await this.runDirect(readScript(path, limit), { timeoutMs: 300_000, rerun: true });
+    return succeeded(r) ? r.data : null;
+  }
+
+  /**
+   * A file an HTML page loads: only from inside the page's folder (symlinks followed), never a
+   * hidden file, so a page can't read keys or settings elsewhere on the host.
+   */
+  async readFileWithin(path: string, limit: number, root: string): Promise<Uint8Array | null> {
+    if (!isWithin(path, root)) return null;
+    if (this.master === null) {
+      const real = await realpath(path).catch(() => null), realRoot = await realpath(root).catch(() => null);
+      if (real === null || realRoot === null || !isWithin(real, realRoot)) return null;
+      return readLocal(real, limit);
+    }
+    const r = await this.runDirect(readWithinScript(path, root, limit), { timeoutMs: 300_000, rerun: true });
+    return succeeded(r) ? r.data : null;
+  }
+
+  async listFolder(path: string): Promise<{ name: string; isDirectory: boolean }[] | null> {
+    const r = await this.run(listScript(path), { timeoutMs: 15_000, rerun: true });
+    return succeeded(r) ? parseList(r.stdout) : null;
+  }
+
+  /** Where the panes of a session are, and their folders; kept for 3 s. */
+  async paneSpots(session: string): Promise<PaneSpot[]> {
+    const kept = this.spotCache.get(session);
+    if (kept !== undefined && this.deps.now() - kept.at < 3000) return kept.spots;
+    const r = await this.run(`${shq(this.zellijPath)} --session ${shq(session)} action list-panes --json --all 2>/dev/null`, { timeoutMs: 10_000, rerun: true });
+    const spots = parsePaneSpots(r.stdout);
+    this.spotCache.set(session, { at: this.deps.now(), spots });
+    return spots;
+  }
+
+  /** Which words of these rows of a session's terminal are paths that exist on this host. */
+  async resolvePaths(session: string, rows: readonly ScreenRow[], limit = 600): Promise<PathHit[]> {
+    if (this.home === '') return [];
+    const spots = await this.paneSpots(session);
+    const shown = displayPathForName(session);
+    const t = pathTries(rows, spots, shown === null ? null : expand(shown, this.home), this.home, limit);
+    if (t.tries.length === 0) return [];
+    const r = await this.run(existScript(t.tries.map((x) => x.path)), { timeoutMs: 10_000, rerun: true });
+    return pathHits(r.stdout, t, rows, this.home);
+  }
+
+  /** Opens a file in the user's editor in a floating pane of a session. */
+  async edit(path: string, line: number | null, session: string): Promise<string | null> {
+    const r = await this.run(editScript(this.zellijPath, session, path, line), { timeoutMs: 10_000 });
+    return succeeded(r) ? null : `Could not open an editor in ${session}: ${summary(r)}`;
+  }
+
+  // MARK: Transfers
+
+  /** Sends items of this Mac to a place on this host as one tar stream; gives where they landed. */
+  async sendFiles(items: readonly PasteItem[], place: Place, job: TransferJob, progress: Progress): Promise<Result<string[]>> {
+    return this.transfer(job, () => sendItems(items, this.scriptSpawn(placeScript(place)), job, progress,
+      { temp: this.deps.profile.folders.temp, env: this.deps.env }));
+  }
+
+  /** Copies a file or folder of this host to `destination` on this Mac, which must not exist. */
+  async fetchFile(path: string, isDirectory: boolean, destination: string, job: TransferJob, progress: Progress): Promise<string | null> {
+    if (this.master === null) {
+      try {
+        await cp(path, destination, { recursive: isDirectory, errorOnExist: true, force: false, verbatimSymlinks: true });
+        return null;
+      } catch (e) {
+        return fetchProblem(e);
+      }
+    }
+    const name = lastPathComponent(standardizingPath(path));
+    const source = this.scriptSpawn(isDirectory ? tarScript(path) : catScript(path));
+    return this.transfer(job, () => fetchInto(source, isDirectory, name, destination, job, progress, this.deps.env));
+  }
+
+  /** Size in bytes of a file or folder on this host (`du`), or null. */
+  async diskSize(path: string): Promise<number | null> {
+    return sizeInBytes((await this.run(sizeScript(path), { timeoutMs: 30_000, rerun: true })).stdout);
+  }
+
+  /** A process running a script on the host, whose stdin and stdout a transfer connects. */
+  private scriptSpawn(script: string): Spawn {
+    return this.master === null
+      ? { file: '/bin/sh', args: ['-c', script], env: this.deps.env }
+      : { file: sshPath, args: sshArgs(this.setup, { kind: 'script', script: this.prelude + script }), env: this.deps.env };
+  }
+
+  /** A transfer holds an ssh session of the connection while it runs. */
+  private async transfer<T>(job: TransferJob, body: () => Promise<T>): Promise<T> {
+    const release = this.master === null ? null : await this.session('transfer');
+    try {
+      return await body();
+    } finally {
+      if (job.refused) this.refused();
+      release?.();
+    }
+  }
+
+  // MARK: Installing (only when the user asks)
+
+  /** Whether zellij has a ready-made build for this host's system. */
+  get canInstallZellij(): boolean { return zellijTarget(this.system) !== null; }
+  /** Whether the zellij in use is older than the one the app installs. */
+  get zellijOutdated(): boolean { return zellijOutdated(this.version); }
+
+  /** Installs zellij's own build into ~/.local/bin and connects again. Returns a problem. */
+  async installZellij(): Promise<string | null> {
+    if (this.installing !== null) return null;
+    const what = `zellij ${zellijVersion}`;
+    this.setInstalling(what);
+    try {
+      const out = await installZellij({ setup: this.onceSetup, env: this.deps.env, system: this.system, place: this.name },
+        this.relay, this.deps.installLog, () => new Date(this.deps.now()), (step) => { this.setInstalling(`${what} (${step})`); });
+      if (out.kind === 'failed') return out.message;
+      this.connect();
+      return null;
+    } finally {
+      this.setInstalling(null);
+    }
+  }
+
+  /** Runs an agent's own installer on the host. Returns what to tell the user. */
+  async installAgent(a: Agent): Promise<string> {
+    if (this.installing !== null) return `${this.name} is still installing ${this.installing}.`;
+    this.setInstalling(a.title);
+    try {
+      const r = await runOnce(this.onceSetup, this.deps.env, installAgent(this.deps.side, a), { timeoutMs: 900_000 });
+      await this.deps.installLog.write(installEntry(new Date(this.deps.now()), this.name, a.title, r));
+      await this.refreshTools();
+      return agentInstalled(a, this.name, r, this.tools[a.command], this.home, this.deps.installLog.displayPath);
+    } finally {
+      this.setInstalling(null);
+    }
+  }
+
+  /** Looks again which agents the host's shell finds. */
+  async refreshTools(): Promise<void> {
+    const r = await this.run(tools(this.deps.side), { timeoutMs: 30_000, rerun: true });
+    if (transportFailed(r) || r.sessionRefused) return;
+    const found = parseTools(r.stdout);
+    if (JSON.stringify(found) === JSON.stringify(this.tools)) return;
+    this.tools = found;
+    this.events.changed(this);
+  }
+
+  private get onceSetup(): SSHSetup | null { return this.master === null ? null : this.setup; }
+
+  private get relay(): Relay {
+    const folder = relayFolder(this.deps.profile.folders.caches);
+    return { folder, displayFolder: abbreviate(folder, this.deps.env.HOME ?? ''), fetch: this.deps.downloads, env: this.deps.env, temp: this.deps.profile.folders.temp };
+  }
+
+  private setInstalling(what: string | null): void {
+    this.installing = what;
+    this.events.changed(this);
+  }
+
   // MARK: Running commands on the host
 
   /**
@@ -605,15 +791,18 @@ export class Host {
     const release = await this.session('direct');
     try {
       const r = await this.master.ssh({ kind: 'script', script: this.prelude + script }, { timeoutMs, input: o.input });
-      if (r.sessionRefused) {
-        this.dropDeadChannels();
-        this.budget.refusedAt(this.budget.inUse());
-        this.deps.log(`${this.name}: the host allows ${String(this.budget.limit)} ssh sessions; the rest wait`);
-      }
+      if (r.sessionRefused) this.refused();
       return r;
     } finally {
       release();
     }
+  }
+
+  /** sshd turned a session away: the connection allows fewer than were in use. */
+  private refused(): void {
+    this.dropDeadChannels();
+    this.budget.refusedAt(this.budget.inUse());
+    this.deps.log(`${this.name}: the host allows ${String(this.budget.limit)} ssh sessions; the rest wait`);
   }
 
   /**
@@ -697,4 +886,25 @@ function sameAgents(a: ReadonlyMap<string, readonly AgentPane[]>, b: ReadonlyMap
     if (panes.some((p, i) => JSON.stringify(p) !== JSON.stringify(other[i]))) return false;
   }
   return true;
+}
+
+/** The first `limit` bytes of a file of this Mac, or null. */
+async function readLocal(path: string, limit: number): Promise<Uint8Array | null> {
+  let h: Awaited<ReturnType<typeof open>> | null = null;
+  try {
+    h = await open(path, 'r');
+    const chunks: Buffer[] = [];
+    let got = 0;
+    while (got < limit) {
+      const { bytesRead, buffer } = await h.read(Buffer.alloc(Math.min(1 << 20, limit - got)), 0, Math.min(1 << 20, limit - got), null);
+      if (bytesRead === 0) break;
+      chunks.push(buffer.subarray(0, bytesRead));
+      got += bytesRead;
+    }
+    return new Uint8Array(Buffer.concat(chunks));
+  } catch {
+    return null;
+  } finally {
+    await h?.close();
+  }
 }

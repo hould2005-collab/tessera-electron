@@ -9,7 +9,7 @@ How Tessera 1.0 is built. 0.2's behaviour, which 1.0 matches, is in
 |---|---|---|
 | M0 | Scaffold, `npm run check`, two spikes (zellij isolation; zellij's page in Electron) | done: results in [TESTING.md](TESTING.md) |
 | M1 | `src/core`: ZMCore and the app layer's decisions, with every zm-check case | ZMCore done, the shims included. The app layer's decisions come over with the code that uses them, in M2 and M3 |
-| M2 | `src/host` and `src/app`: connections, polling, transfers, the store, and `tessera`'s isolation and pane verbs | in progress on `feat/m2`: step 0's checks are in TESTING.md; processes, shell channels, the ssh master, a host's connect flow, its sessions and agents are built (steps 2–4) |
+| M2 | `src/host` and `src/app`: connections, polling, transfers, the store, and `tessera`'s isolation and pane verbs | in progress on `feat/m2`: step 0's checks are in TESTING.md; processes, shell channels, the ssh master, a host's connect flow, its sessions and agents, files, transfers and installs are built (steps 2–5) |
 | M3 | The Electron app at parity | not started |
 | M4 | Switch: the standard profile, install and rollback, checks by hand | not started |
 | M5 | Codex and agy GUI | not started |
@@ -135,7 +135,7 @@ first), 98 for `web_server_bus`. Test roots are under `/tmp/zmT.*` for this reas
   - Its key presses reach the page but not `before-input-event` or the menu, so tests click menu items by id and call the key handlers directly.
   - A picture of the window is each view's `capturePage`, drawn at the view's bounds.
 
-## Hosts *(M2: the decisions are in `src/core`; processes, channels, the master, the connect flow, sessions and agents in `src/host`; files and transfers come next)*
+## Hosts *(M2: the decisions are in `src/core`; processes, channels, the master, the connect flow, sessions, agents, files, transfers and installs in `src/host`)*
 
 - **A host's connection** is a state machine (`src/core/connection.ts`): idle, connecting (with
   its step), ready, failed (with why).
@@ -189,7 +189,8 @@ first), 98 for `web_server_bus`. Test roots are under `/tmp/zmT.*` for this reas
   - A request that runs past its time closes its channel, which can't be trusted to stay in
     step.
 - **A host** (`src/host/host.ts`, one per entry) talks to the store only through `HostDeps`
-  (the profile, the environment, its cookie jar, fetch, a free port, the clock, the log) and
+  (the profile, the environment, its cookie jar, fetch, a free port, the clock, the log,
+  install.log and the relay's fetch) and
   `HostEvents` (changed, listed, config changed, reload the pages), so tests run it against This
   Mac and the Docker hosts with stand-ins for the store.
   - The connect flow: the master (not on This Mac), the probe, the web server, the tunnel,
@@ -234,6 +235,29 @@ first), 98 for `web_server_bus`. Test roots are under `/tmp/zmT.*` for this reas
     since ssh hands it to the user's login shell, which may be fish.
   - "Open in Terminal" types `attachCommand`'s line; the `.command` file is written in the
     profile's temp folder (`src/host/attach-terminal.ts`).
+- **Files** (`Host`, scripts in `src/core/viewer.ts`): what a path is (`stat`), the start of a
+  file, a folder's entries, and a file an HTML page loads. That one must be inside the page's
+  folder once links are followed, and not hidden. Reads go in an ssh session of their own, so a
+  big file doesn't hold up a channel; on This Mac they read the file directly.
+  - **Paths on screen** (`src/core/paths-on-screen.ts`): the page sends the words of some rows;
+    a relative one is tried in the panes at its spot, the session's folder, then the other
+    panes' folders (six at most), all in one round trip, and no more than 600 paths.
+- **Transfers** (`src/host/transfers.ts`): a paste is one tar stream of the items, staged as
+  links in the profile's temp folder, into `placeScript` on the host, which prints where each
+  landed; a fetch is `cat` for a file or `tar` for a folder back. A `TransferJob` streams one
+  process into a file or another process, with backpressure and progress at most every
+  100 ms, and its cancel ends both. On an ssh host a transfer is one of the connection's
+  sessions; on This Mac a fetch is a copy.
+  - An item that is gone fails before anything is sent; 0.2 sent a link to nothing.
+- **Installs** (`src/host/installs.ts`, decisions in `src/core/installs.ts`) run over an ssh
+  connection of their own, so a reconnect meanwhile doesn't cut them off. zellij: the host
+  downloads the release itself; when it can't (exit 7), this Mac gets it into the relay folder
+  in the profile's caches (`src/host/relay.ts`, through the fetch it is given: Electron's
+  `net.fetch` in the app, for the system proxy), checks the zellij in it against the release's
+  SHA-256, and sends the archive, which the host checks again. An agent runs its vendor's
+  installer. Every run's output goes to install.log.
+- **Logs** (`src/core/logs.ts`, `src/host/logs.ts`): web.log, commands.log and install.log in the
+  profile's Logs folder, in 0.2's formats, each started again when it passes 1 MB.
 - **Which tab a session shows** (`src/core/tabs.ts`), for which agents count as looked at. When
   the app switches a session's terminal to a tab itself, that tab counts at once, and a poll
   that began before the switch, or while it waits for the terminal, isn't taken for that

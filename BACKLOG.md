@@ -23,6 +23,10 @@ Known problems and work not started, most useful first. Take an item off when it
   get the port. Stopping it again inside that wait would fix it; the script is kept as 0.2's
   for now.
 
+- **0.2's scripts fail on busybox hosts** in two places 1.0 fixed (docs/TESTING.md, step 5):
+  an HTML file in the viewer can't load its pictures or styles, and a paste into an agent
+  fails. The Swift app still has both.
+
 ## Carried over from 0.2
 
 These hold for 1.0 too, since 1.0 does what 0.2 does.

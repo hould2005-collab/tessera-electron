@@ -67,6 +67,10 @@ export interface HostOptions {
   noForwarding?: boolean;
   /** Lines added to the alias's block in the ssh config (to check that the app overrides them). */
   sshConfig?: string[];
+  /** No zellij installed (the install tests). */
+  noZellij?: boolean;
+  /** github.com goes nowhere, as on a cluster without internet. */
+  offline?: boolean;
 }
 
 export async function startHost(kind: HostKind, o: HostOptions = {}): Promise<TestHost> {
@@ -79,7 +83,9 @@ export async function startHost(kind: HostKind, o: HostOptions = {}): Promise<Te
   docker('run', '-d', '--rm', '--name', name, '--label', label, '-p', '127.0.0.1::22',
     '-e', `ZM_KEY=${readFileSync(`${key}.pub`, 'utf8').trim()}`,
     ...(o.maxSessions === undefined ? [] : ['-e', `ZM_MAX_SESSIONS=${String(o.maxSessions)}`]),
-    ...(o.noForwarding === true ? ['-e', 'ZM_NO_FORWARDING=1'] : []), image(kind));
+    ...(o.noForwarding === true ? ['-e', 'ZM_NO_FORWARDING=1'] : []),
+    ...(o.noZellij === true ? ['-e', 'ZM_NO_ZELLIJ=1'] : []),
+    ...(o.offline === true ? ['--add-host', 'github.com:127.0.0.1'] : []), image(kind));
   const port = /:(\d+)\s*$/.exec(docker('port', name, '22/tcp').split('\n')[0] ?? '')?.[1];
   if (port === undefined) throw new Error(`no port for ${name}`);
   const alias = `zm-test-${kind}`;
@@ -111,6 +117,14 @@ export async function startHost(kind: HostKind, o: HostOptions = {}): Promise<Te
   }
   host.stop();
   throw new Error(`${name}: sshd didn't answer`);
+}
+
+/** The zellij release as GitHub has it, for the relay folder: its archive and `.sha256sum`. */
+export function zellijRelease(): { target: string; archive: string; sum: string } {
+  const arch = process.arch === 'arm64' ? 'aarch64' : 'x86_64';
+  const target = `${arch}-unknown-linux-musl`;
+  const want = readFileSync(join(here, 'zellij.sha256'), 'utf8').split('\n').map((l) => l.trim().split(/\s+/)).find((p) => p[1] === target)?.[0] ?? '';
+  return { target, archive: join(here, '.cache', `zellij-${target}.tar.gz`), sum: `${want}  zellij\n` };
 }
 
 /** Test containers still there (there should be none after a suite). */

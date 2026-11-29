@@ -44,6 +44,15 @@ ported, their checks move here.
     holding the pipes; one request written at a time; a channel that times out or dies (the
     request written may have run, the queued ones haven't); a loop that never got ready; its
     folder removed when it closes.
+  - **Transfers, the relay and logs** (`test/host`), against a local sh: files, a folder and
+    bytes sent into `placeScript` (a taken name gets -2; links inside a folder stay links; an
+    item that is gone fails first); a file and a folder fetched; never over a file that is
+    there; progress at most every 100 ms; a cancel midway leaves nothing and ends the source.
+    The relay with a fetch serving a made-up release: the checksum first, then the archive,
+    kept for the next host; files put there by hand; GitHub unreachable or answering 404; an
+    archive that doesn't match, a checksum file that holds none. A log past 1 MB starts again.
+  - **The page-loading script** (`viewer.test.ts`) run by sh with a `realpath` that behaves as
+    busybox's, and with the system's.
 
 `npm run test:host` (`test/thismac`) runs zellij on this Mac in a test's own namespace
 (`harness.ts`): a HOME under `/tmp/zmT.*`, its own `ZELLIJ_SOCKET_DIR` and a free port. It
@@ -63,6 +72,13 @@ sessions and web server are stopped, its port and 8082 are checked, and its root
   sharing turned on for a session started without it. The agent is a stand-in that zellij
   takes for Claude Code by its command's name, and whose desktop notification (OSC 9) makes it
   need you.
+- **Files and transfers** (`files.test.ts`, the suite in `test/support/files-suite.ts`, which
+  `check:hosts` runs on Debian and Alpine too): a file and a folder (stat, the start of a file,
+  the entries, `du`); what an HTML page may load (inside its folder, a link inside followed, a
+  link out, hidden files and `..` refused); the paths among a row's words, in the session's
+  folder, under `~` and absolute; files, a folder and bytes sent into a folder (a taken name
+  gets -2) and to the temporary place; a file and a folder fetched back. Over ssh, a fetch of
+  `/dev/zero` cancelled midway leaves nothing on this Mac and nothing running on the host.
 - Afterwards the harness waits for every process whose arguments or environment name the
   test's root: zellij writes `desktop_integration.json` into HOME as it exits, which once left
   a root behind.
@@ -87,6 +103,14 @@ sessions and web server are stopped, its port and 8082 are checked, and its root
   installZellijFromInput sets `v` and doesn't use it, in text that stays byte-identical to 0.2.
 - **Sessions and agents** (`sessions.test.ts`): the same suite as This Mac's, on both hosts,
   with the hidden client over `ssh -tt`.
+- **Files and transfers** (`files.test.ts`): the same suite as This Mac's, on both hosts.
+- **Installs** (`installs.test.ts`), on Debian and Alpine with no zellij and github.com sent
+  nowhere (`--add-host`): connecting says zellij isn't there; with nothing in the relay folder
+  and this Mac's fetch failing, the message says where to put the release's files; with them
+  put there (from `test/hosts/.cache`), zellij is sent from this Mac, checked on the host, and
+  the host connects. An agent's installer (a fake one, a script in the container reached by a
+  `file://` URL) runs in the home folder, is logged, and the message says its shell doesn't
+  find `~/.local/bin`. No test downloads anything: the kit's relay fetch always fails.
 - No container labelled `tessera-test` is left. The images are built on first use from
   `test/hosts`, with zellij's release build fetched into `test/hosts/.cache` and checked against
   `test/hosts/zellij.sha256`.
@@ -294,10 +318,20 @@ result changed the M2 plan where it says so.
   - `zellij web --stop` once left the server answering for 5 s on This Mac, in the test
     profile's socket folder. The test stops it again when that happens. `ensureWebServer`
     stops a web server that isn't the app's the same way (BACKLOG.md).
+- **Found in step 5, two of 0.2's scripts fail on busybox (Alpine):**
+  - busybox's `realpath` takes `--` for a file name: it prints the path and fails, and the
+    fallback printed it again, so no file was ever inside an HTML page's folder there. The
+    script no longer passes `--`.
+  - busybox's `mktemp` wants six X's; the temporary paste folder's template had four, so pastes
+    into an agent failed there. Both are `fixedIn10` in the oracle; 0.2 still has them.
 - **node-pty under Vitest:** the hidden client's tests load it (step 4). Electron's main process
   gets a check with the app in M3.
 
 ## Not yet checked by hand
+
+From M2 step 5: installing zellij from GitHub and the real agents' installers (the tests use
+the relay and a fake installer, and download nothing); the relay through Electron's
+`net.fetch` and the system proxy (M3).
 
 From M2 step 3: a host's pages loading again after a reconnect is checked only as the event the
 store gets (`reloadPages`); the windows come in M3. Waking the Mac and a network change are
