@@ -12,6 +12,7 @@ import { nameForDisplayPath } from '../../src/core/session-name';
 import { parseState, stateText } from '../../src/core/state-file';
 import { fakePlatform, type FakePlatform } from './fakes';
 
+// Under /tmp: the store's sockets go in its folder, and a socket path must fit in 104 bytes.
 const root = mkdtempSync('/tmp/zmS.');
 afterAll(() => { rmSync(root, { recursive: true, force: true }); });
 const ssh = join(root, 'ssh');
@@ -36,7 +37,7 @@ async function store(o: { state?: string; settings?: Record<string, unknown>; di
   mkdirSync(profile.folders.support, { recursive: true });
   if (o.state !== undefined) writeFileSync(join(profile.folders.support, 'state.json'), o.state);
   const p = o.platform ?? fakePlatform({ settings: o.settings });
-  const s = await Store.start({ profile, platform: p, env: localEnvironment(process.env, process.env.HOME ?? '/'), isolated, writtenBy: 'Tessera test', home: '/Users/me', timing: { wakeMs: 0, networkMs: 0 } });
+  const s = await Store.start({ profile, platform: p, env: localEnvironment(process.env, process.env.HOME ?? '/'), isolated, writtenBy: 'Tessera test', home: join(dir, 'home'), timing: { wakeMs: 0, networkMs: 0 } });
   open.push(s);
   const state = () => readFileSync(join(profile.folders.support, 'state.json'), 'utf8');
   return { s, p, dir, profile, state };

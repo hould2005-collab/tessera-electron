@@ -39,6 +39,22 @@ ported, their checks move here.
     - The oracle leaves out `helpText` for the command list, read and wait, and read and wait's
       usage errors, which name 1.0's new options (`fixedIn10`). Its `parseCLI` cases compare
       read and wait in 0.2's shape.
+  - **`tessera`'s sockets** (`test/host/command-server.test.ts`), with handlers of the test's
+    own, driven by the real script and by raw connections: the socket a request came in on and
+    its fields; the folder 0700 and socket 0600; a stale socket taken over and a closed one
+    removed; what isn't HTTP gets a 400; a request that never arrives whole is dropped after
+    the read timeout; more at once than the cap are turned away while the rest answer; a caller
+    that leaves is noticed; closing a socket tells requests under way, which still answer; a
+    failing handler answers 409; the Mac's script never finds a host's socket.
+  - **`tessera` through the store** (`test/app/cli-runner.test.ts`): the real script on the
+    store's own sockets, with two ssh hosts it can't reach (their remembered folders show as
+    offline rows), each host's socket reached through a link as ssh's forward would. This
+    Mac's `tessera` is written at start and sees every host; a host's sees only itself and says
+    so in `context`; every command naming another host, `thismac:` or a host that doesn't
+    exist is refused with the same words; another host's session isn't found by name or
+    absolute path, and isn't named; a forged `via=mac` changes nothing and is noted in
+    commands.log; full access lifts the scope and taking it away brings it back; a removed
+    host's socket is gone. commands.log's lines are `test/core/logs.test.ts`.
   - **Processes and shell channels** (`test/host`), against a local sh: output, status and
     stdin; bytes that aren't UTF-8; a timeout ending the process and what it started; a daemon
     holding the pipes; one request written at a time; a channel that times out or dies (the
@@ -113,7 +129,10 @@ sessions and web server are stopped, its port and 8082 are checked, and its root
   shell channel through it runs in the host's own sh (dash, busybox); a dropped connection is
   heard; a key the host doesn't know is explained.
 - **No agent:** with `ForwardAgent yes` in the test's ssh config and a throwaway ssh-agent
-  running, panes and scripts on the host have no `SSH_AUTH_SOCK`.
+  running, panes and scripts on the host have no `SSH_AUTH_SOCK`. Until step 8 this check
+  proved nothing: the test profile's `IdentityAgent=none` turns the agent off by itself, even
+  for an explicit `ForwardAgent <path>`. The test now gives the app's ssh that agent as its
+  `IdentityAgent` (`isolated.agent`), and fails with `ForwardAgent=no` taken out (checked).
 - **The session limit:** on a host with `MaxSessions 4`, four sessions are held and the fifth
   is refused; that run says so (`sessionRefused`), nothing of it ran, and the master stays up.
 - **A Host** (`connect.test.ts`), on Debian and Alpine: the connect flow through the master and
@@ -123,6 +142,15 @@ sessions and web server are stopped, its port and 8082 are checked, and its root
   that something else took (another is tried), a host that refuses forwarding (it says what to
   change), and a host with `MaxSessions 2` (the request refused fails alone, the next ones
   wait, nothing reconnects).
+- **Isolation** (`isolation.test.ts`), with Debian and Alpine connected at once: each host's
+  socket is forwarded over ssh to its own socket on the Mac, and `tessera` there (run with
+  `docker exec`) lists only its own host while This Mac's lists both; another host's prefix,
+  `thismac:` and a made-up host are refused, naming no other host; a request posted to the
+  host's socket with `via=mac` is still scoped, and commands.log names its socket; a pane in a
+  session Tessera started has no ssh agent though the config forwards one; with full access a
+  host sees the other, and a `wait` it started on the other host's agent ends within a second
+  when full access is taken away; a removed host's sockets go on both sides while the other
+  host works on; at quit the remote socket and mac.sock are removed.
 - **shellcheck** (`shellcheck.test.ts`, from its own image, as `sh`) on every complete script
   the app runs on a host, about 60 of them. One finding is known and allowed:
   installZellijFromInput sets `v` and doesn't use it, in text that stays byte-identical to 0.2.
@@ -353,6 +381,10 @@ result changed the M2 plan where it says so.
   gets a check with the app in M3.
 
 ## Not yet checked by hand
+
+From M2 step 8: full access is set through the store; its place in the host's menu comes in
+M3. `tessera` from a real ssh host, and from a pane of a real agent, is checked only against
+the Docker hosts.
 
 From M2 steps 6 and 7: the store runs with stand-ins for Electron's pieces. Notifications, the
 badge, ⌘J, the transfers panel and the settings are checked as what the store asks of them, not

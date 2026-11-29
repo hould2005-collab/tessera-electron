@@ -7,7 +7,7 @@
 // that the flow is still the newest (`Connection`), so a flow that was replaced stops there.
 
 import { listPanesScript, focusScript, markSeenScript, newestShellPane, newTabScript, parsePanes, splitSessions, typeScript, type AgentPane } from '../core/agents';
-import { paneFocus, paneRead, paneSend, startLine, type Result } from '../core/cli';
+import { paneFocus, paneRead, paneSend, startLine, via, type Result } from '../core/cli';
 import { commandResult, mayHaveRunMessage, sendAgain, succeeded, summary, transportFailed, type CommandResult } from '../core/command-result';
 import { afterWake, Connection, isReady, PollHealth, type HostState } from '../core/connection';
 import { isLocal, sshTarget, type HostConfig } from '../core/host-config';
@@ -15,7 +15,7 @@ import { cp, open, realpath } from 'node:fs/promises';
 import { createSession, deleteSession, ensureWebServer, freshToken, hostZellijEnvironment, killSession, listFolders, listSessions, probe, resolveFolder, revokeToken, shareSession } from '../core/host-scripts';
 import { agentPoll, agentPollSupported, agentsDue, attachCommand, clientCount, hiddenClientCommand } from '../core/host-sessions';
 import { agentInstalled, relayFolder, zellijOutdated } from '../core/installs';
-import { installAgent, parseTools, tools, zellijTarget, zellijVersion, type Agent, type ToolState } from '../core/host-setup';
+import { installAgent, parseTools, prepareSocket, socketPath, tools, zellijTarget, zellijVersion, type Agent, type ToolState } from '../core/host-setup';
 import { installEntry } from '../core/logs';
 import { lastPathComponent, standardizingPath } from '../core/ns-path';
 import { pathHits, pathTries, type PathHit, type ScreenRow } from '../core/paths-on-screen';
@@ -70,6 +70,13 @@ export interface HostDeps {
   /** For the zellij release (the relay): in the app Electron's `net.fetch`, so the system proxy holds. */
   downloads: Fetch;
   timing?: Partial<HostTiming>;
+  /**
+   * The socket on this Mac this host's `tessera` reaches, once the app listens there; null when
+   * it can't. ssh hosts only: the host's own socket is forwarded to it.
+   */
+  commandSocket?: () => Promise<string | null>;
+  /** A line for commands.log. */
+  note?: (line: string) => void;
 }
 
 /** What a host tells the store. */
@@ -139,6 +146,8 @@ export class Host {
   private readonly timers = new Set<NodeJS.Timeout>();
   private stopped = false;
   private readonly spotCache = new Map<string, { at: number; spots: PaneSpot[] }>();
+  /** The host's end of `tessera`'s socket while it is forwarded. */
+  private forwarded: string | null = null;
 
   constructor(config: HostConfig, private readonly deps: HostDeps, private readonly events: HostEvents) {
     this.cfg = config;
@@ -207,6 +216,9 @@ export class Host {
       await this.run(revokeToken(z, tokenName), { timeoutMs: 3000 });
       this.setTokenName(null);
     }
+    // Rule 5: the socket is there only while connected. sshd leaves the file when the forward ends.
+    if (this.forwarded !== null) await this.run(`rm -f ${shq(this.forwarded)}`, { timeoutMs: 3000 });
+    this.forwarded = null;
     this.token = null;
     this.closeChannels();
     await this.master?.stop();
@@ -275,7 +287,29 @@ export class Host {
     this.events.changed(this);
     this.startPolling(flow);
     this.startWatchingAgents(flow);
+    await this.openCommandForward(live);
     await this.refreshTools();
+  }
+
+  /**
+   * Lets `tessera` on the host reach the app: a socket there, forwarded over the master to this
+   * host's own socket on the Mac, so the app knows who asks. Every flow starts a new master, so
+   * there is no earlier forward to cancel. The host works without it, so a failure is only logged.
+   */
+  private async openCommandForward(live: () => boolean): Promise<void> {
+    const master = this.master;
+    this.forwarded = null;
+    if (master === null || this.home === '' || this.deps.commandSocket === undefined) return;
+    const local = await this.deps.commandSocket();
+    if (local === null || !live()) return;
+    const remote = socketPath(this.deps.side, this.home, via(this.id));
+    const note = this.deps.note ?? (() => undefined);
+    const prep = await this.run(prepareSocket(remote), { timeoutMs: 10_000, rerun: true });
+    if (!live()) return;
+    if (!succeeded(prep)) { note(`${this.name}: couldn't ready ${remote}: ${summary(prep)}`); return; }
+    const fwd = await master.ssh({ kind: 'forward', op: 'forward', direction: 'R', spec: `${remote}:${local}` }, { timeoutMs: 10_000 });
+    if (!succeeded(fwd)) { note(`${this.name}: couldn't forward ${remote}: ${summary(fwd)}`); return; }
+    if (live()) this.forwarded = remote;
   }
 
   /**

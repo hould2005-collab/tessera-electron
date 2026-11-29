@@ -52,6 +52,12 @@ describe('ssh arguments', () => {
     }
     expect(ssh.sshArgs(user, { kind: 'master' })).not.toContain('-F');
   });
+  test("the isolation test's own agent stands in for none", () => {
+    const i = tests.isolated;
+    const a = opts(ssh.sshArgs({ ...tests, isolated: i === null ? null : { ...i, agent: '/r/agent.sock' } }, { kind: 'master' }));
+    expect(a).toEqual(expect.arrayContaining(['IdentityAgent=/r/agent.sock', 'ForwardAgent=no']));
+    expect(a).not.toContain('IdentityAgent=none');
+  });
 });
 
 describe("explaining ssh's failures", () => {

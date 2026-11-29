@@ -9,7 +9,7 @@ How Tessera 1.0 is built. 0.2's behaviour, which 1.0 matches, is in
 |---|---|---|
 | M0 | Scaffold, `npm run check`, two spikes (zellij isolation; zellij's page in Electron) | done: results in [TESTING.md](TESTING.md) |
 | M1 | `src/core`: ZMCore and the app layer's decisions, with every zm-check case | ZMCore done, the shims included. The app layer's decisions come over with the code that uses them, in M2 and M3 |
-| M2 | `src/host` and `src/app`: connections, polling, transfers, the store, and `tessera`'s isolation and pane verbs | in progress on `feat/m2`: step 0's checks are in TESTING.md; processes, shell channels, the ssh master, a host's connect flow, its sessions and agents, files, transfers and installs are built (steps 2–5), the store's rules, attention and `state.json` (step 6), and the store with Electron's pieces as interfaces (step 7) |
+| M2 | `src/host` and `src/app`: connections, polling, transfers, the store, and `tessera`'s isolation and pane verbs | in progress on `feat/m2`: step 0's checks are in TESTING.md; processes, shell channels, the ssh master, a host's connect flow, its sessions and agents, files, transfers and installs are built (steps 2–5), the store's rules, attention and `state.json` (step 6), the store with Electron's pieces as interfaces (step 7), and `tessera`'s sockets, scope and 0.2's verbs (step 8) |
 | M3 | The Electron app at parity | not started |
 | M4 | Switch: the standard profile, install and rollback, checks by hand | not started |
 | M5 | Codex and agy GUI | not started |
@@ -104,7 +104,7 @@ first), 98 for `web_server_bus`. Test roots are under `/tmp/zmT.*` for this reas
   flow)*
 - A host's `tessera` reaches this Mac through a socket of its own,
   `sockets/hosts/<via>.sock`, so the app knows the caller by the socket. The Mac's own
-  `tessera` looks only in `sockets/`. *(planned: M2)*
+  `tessera` looks only in `sockets/`.
 
 ## zellij's page inside Electron *(Spike B checked it; built in M3)*
 
@@ -308,12 +308,43 @@ first), 98 for `web_server_bus`. Test roots are under `/tmp/zmT.*` for this reas
   failing; a quiet one nobody saw goes without a word). Also where a paste goes and what it,
   a copy or a download says, and sizes as `ByteCountFormatter` writes them.
 
-## `tessera` *(M2: being built)*
+## `tessera` *(M2: sockets, scope and 0.2's verbs built; the new pane verbs are next)*
 
+- **The command server** (`src/host/command-server.ts`): HTTP over unix sockets, one request a
+  connection, in just enough HTTP for curl. One listener per caller: `sockets/mac.sock` for
+  This Mac's `tessera`, and `sockets/hosts/<via>.sock` for each ssh host (folders 0700, sockets
+  0600; a stale socket is taken over).
+  - The store listens on mac.sock and every host's socket before any host connects, and writes
+    This Mac's `bin/tessera` at start, even with no This Mac in the hosts. A host added later
+    gets its listener when it is added; its forward waits for it.
+  - A request must arrive whole within 15 s. At most 8 are answered at once per socket; more
+    are turned away ("Too many tessera commands at once from here").
+  - It notices a caller that leaves (Ctrl-C during `wait`). When a socket closes (the host is
+    removed, or the app quits), requests under way are told and get 2 s to answer, so quitting
+    never waits on a `wait`.
+- **The forward.** Once a host is ready, its socket on the host (`sockets/<via>.sock`, readied
+  with `prepareSocket`, since sshd won't bind over a stale one) is forwarded over the master to
+  its socket on the Mac (`-O forward -R`). Every connect starts a new master, so there is no old
+  forward to cancel. A failure is only logged in commands.log: the host works without it.
+  Removing a host closes its Mac socket first, then its master, which ends the forward. sshd
+  leaves the socket file behind, so the host removes it as it stops, at removal and at quit
+  (AGENTS.md rule 5).
+- **CLIRunner** (`src/app/cli-runner.ts`): 0.2's, with the scope. Problems are answered, not
+  shown; only `go`, `open` and `--go` change what is on screen. `tessera context` now says
+  which hosts this `tessera` reaches (`access`).
+- **commands.log** has a line per command, as 0.2 writes it (`commandNote`), naming the caller
+  by its socket. When the request posted another via, that is added, quoted, since a program
+  on a host can post anything.
 - **Each host's `tessera` reaches only that host** unless the user gives it full access
   (`src/core/scope.ts`). This Mac's reaches every host.
   - The caller is known by the socket the request came in on (`callerFor`), never by what it
-    says. A socket that is no host's is refused.
+    says. A socket that is no host's is refused, and so is one two hosts' ids would share (a
+    hand-edited `state.json`).
+  - Every argument is checked before anything runs (`checkScope`), and lists (`sessions`,
+    `agents`, `seen` with no target) cover only the hosts the caller may see. A `wait` checks
+    again every half second, so taking full access away or removing the host ends it.
+  - Every ssh Tessera runs has `ForwardAgent=no`: with `ForwardAgent yes` in the user's ssh
+    config, a program in a pane could use this Mac's keys to reach other machines.
   - A host's caller is given only its own host and sessions, so a match, an "any of" list or an
     absolute path never involves another host, and `open` and `new` never fall back to one.
   - A `word:` in front that isn't the caller's own host is refused with the same words whether

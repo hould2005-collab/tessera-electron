@@ -36,6 +36,15 @@ describe('who is asking', () => {
     expect(sc.callerFor('9999dddd', entries)).toBeNull();
     expect(sc.callerFor('0000aaaa', entries)).toBeNull();
   });
+  test('two hosts whose ids start alike: the socket could be either, so it is no one\'s', () => {
+    const twin = { id: '1111BBBB-9999-0000-0000-000000000000', local: false, fullAccess: true };
+    expect(sc.callerFor('1111bbbb', [...entries, twin])).toBeNull();
+  });
+  test('who may reach which host', () => {
+    expect([0, 1, 2].map((i) => sc.mayReach(gpu, i))).toEqual([false, true, false]);
+    expect([0, 1, 2].map((i) => sc.mayReach(lab, i))).toEqual([true, true, true]);
+    expect(sc.mayReach({ host: null, full: false }, 0)).toBe(false);
+  });
 });
 
 describe('a host without full access', () => {

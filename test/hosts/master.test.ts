@@ -68,15 +68,17 @@ describe("the Mac's ssh agent never reaches a host", () => {
   afterAll(() => { if (agent.pid) process.kill(Number(agent.pid)); h.stop(); });
 
   test('panes and scripts have no SSH_AUTH_SOCK', async () => {
-    const env = { ...h.env, SSH_AUTH_SOCK: agent.sock };
-    const m = new SSHMaster(h.setup(controlPath(h)), env);
+    // The test profile's IdentityAgent=none would keep the agent away by itself, so the app's
+    // ssh is given this one: only its ForwardAgent=no is left to stop it.
+    const setup = h.setup(controlPath(h));
+    const m = new SSHMaster({ ...setup, isolated: setup.isolated === null ? null : { ...setup.isolated, agent: agent.sock } }, h.env);
     expect(await m.start()).toBeNull();
     const r = await m.ssh({ kind: 'script', script: 'echo "agent=${SSH_AUTH_SOCK-}"' });
     expect(r.stdout).toBe('agent=\n');
     await m.stop();
-    // Without the app's options, this config would forward it: the check can see one.
+    // The same files and agent without the app's options: this config forwards it.
     const raw = spawnSync('ssh', ['-F', h.isolated.config, '-o', `UserKnownHostsFile=${h.isolated.knownHosts}`, '-i', h.isolated.identity,
-      '-o', 'IdentitiesOnly=yes', '-o', 'BatchMode=yes', h.alias, 'echo "agent=${SSH_AUTH_SOCK-}"'], { env, encoding: 'utf8' });
+      '-o', 'IdentitiesOnly=yes', '-o', 'BatchMode=yes', '-o', `IdentityAgent=${agent.sock}`, h.alias, 'echo "agent=${SSH_AUTH_SOCK-}"'], { env: h.env, encoding: 'utf8' });
     expect(raw.stdout).toMatch(/^agent=\/tmp\//);
   });
 });

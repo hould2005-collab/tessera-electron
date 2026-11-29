@@ -3,7 +3,7 @@
 // the test's own. Its aliases don't resolve without that config, and the user's ~/.ssh is
 // never read. Only containers labelled `tessera-test` are ever stopped or removed.
 
-import { execFileSync, spawnSync } from 'node:child_process';
+import { execFileSync, spawn, spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
@@ -57,6 +57,8 @@ export interface TestHost {
   setup(controlPath: string): SSHSetup;
   /** Runs a command in the container as the test user. */
   exec(script: string): { status: number | null; stdout: string; stderr: string };
+  /** The same without blocking: for a command that reaches the app in this process (`tessera`). */
+  execAsync(script: string): Promise<{ status: number | null; stdout: string; stderr: string }>;
   stop(): void;
 }
 
@@ -103,6 +105,14 @@ export async function startHost(kind: HostKind, o: HostOptions = {}): Promise<Te
       const r = spawnSync('docker', ['exec', '-u', 'zm', '-w', '/home/zm', name, 'sh', '-c', script], { encoding: 'utf8' });
       return { status: r.status, stdout: r.stdout, stderr: r.stderr };
     },
+    execAsync: (script) => new Promise((resolve, reject) => {
+      const p = spawn('docker', ['exec', '-u', 'zm', '-w', '/home/zm', name, 'sh', '-c', script], { stdio: ['ignore', 'pipe', 'pipe'] });
+      let stdout = '', stderr = '';
+      p.stdout.setEncoding('utf8').on('data', (d: string) => { stdout += d; });
+      p.stderr.setEncoding('utf8').on('data', (d: string) => { stderr += d; });
+      p.on('error', reject);
+      p.on('close', (status) => { resolve({ status, stdout, stderr }); });
+    }),
     stop: () => {
       spawnSync('docker', ['rm', '-f', name], { stdio: 'ignore' });
       rmSync(root, { recursive: true, force: true });

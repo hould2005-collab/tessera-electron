@@ -121,6 +121,8 @@ export const replyUsage = (message: string): CLIReply => reply(400, message);
 export const replyNotFound = (message: string): CLIReply => reply(404, message);
 export const replyFailed = (message: string): CLIReply => reply(409, message);
 export const replyTimedOut = (message: string): CLIReply => reply(504, message);
+/** A caller reaching past its host (src/core/scope.ts). The script exits 1, as for other failures. */
+export const replyRefused = (message: string): CLIReply => reply(403, message);
 
 const reasons: Readonly<Record<number, string>> = { 200: 'OK', 400: 'Bad Request', 404: 'Not Found', 409: 'Conflict', 504: 'Gateway Timeout' };
 
@@ -688,10 +690,17 @@ export function sessionsText(rows: readonly SessionRow[]): string {
     [r.id, r.status, r.agents.map((a) => `${a.agent}#${String(a.pane)} ${a.state}`).join(', ')])]);
 }
 
-export interface Context { host: string | null; session: string | null; pane: string | null; cwd: string | null; app: string }
+export interface Context {
+  host: string | null; session: string | null; pane: string | null; cwd: string | null; app: string;
+  /** Which hosts this `tessera` reaches (new in 1.0; 0.2 had no such line). */
+  access?: 'all hosts' | 'this host';
+}
 
 export function contextText(c: Context): string {
-  return table([['host', c.host ?? '-'], ['session', c.session ?? '-'], ['pane', c.pane ?? '-'], ['cwd', c.cwd ?? '-'], ['app', c.app]]);
+  return table([
+    ['host', c.host ?? '-'], ['session', c.session ?? '-'], ['pane', c.pane ?? '-'], ['cwd', c.cwd ?? '-'],
+    ...(c.access === undefined ? [] : [['access', c.access]]), ['app', c.app],
+  ]);
 }
 
 /**

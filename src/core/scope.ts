@@ -25,16 +25,23 @@ export interface ScopeHost { id: string; local: boolean; fullAccess: boolean }
 
 /**
  * Who sent a request, from the socket it came in on: "mac" or a host's via. null when the
- * socket is no host's (the host was removed): such a request is refused.
+ * socket is no host's (the host was removed), or two hosts' ids start alike so it could be
+ * either's (a hand-edited state.json): such a request is refused.
  */
 export function callerFor(socket: string, hosts: readonly ScopeHost[]): Caller | null {
   if (socket === 'mac') {
     const local = hosts.findIndex((h) => h.local);
     return { host: local < 0 ? null : local, full: true };
   }
-  const i = hosts.findIndex((h) => !h.local && via(h.id) === socket);
-  const h = hosts[i];
-  return h ? { host: i, full: h.fullAccess } : null;
+  const matches = hosts.flatMap((h, i) => (!h.local && via(h.id) === socket ? [i] : []));
+  const i = matches[0];
+  const h = i === undefined ? undefined : hosts[i];
+  return h === undefined || i === undefined || matches.length > 1 ? null : { host: i, full: h.fullAccess };
+}
+
+/** Whether a caller may reach the host at `index` (for `wait`, asked again as it goes). */
+export function mayReach(c: Caller, index: number): boolean {
+  return c.full || c.host === index;
 }
 
 export const removedHost = 'This host is no longer in Tessera.';

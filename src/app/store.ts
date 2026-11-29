@@ -3,13 +3,14 @@
 // src/core/store-rules.ts and attention.ts; Electron's pieces come in through `Platform`.
 
 import { randomUUID } from 'node:crypto';
-import { mkdir, readFile, rename, writeFile } from 'node:fs/promises';
-import type { AgentPane } from '../core/agents';
+import { chmod, mkdir, readFile, rename, writeFile } from 'node:fs/promises';
+import type { AgentPane, AgentState } from '../core/agents';
 import { agentTitle } from '../core/agents';
 import type { AgentRow, HostRow, Intent, SessionRow, Snapshot } from '../core/api';
 import { Attention, merge, nextJump, onScreen, waitingOrder, attentionKey, type AttentionOut, type HostAgents } from '../core/attention';
-import type { HostConfig } from '../core/host-config';
-import { agents as installable } from '../core/host-setup';
+import { via } from '../core/cli';
+import { isLocal, type HostConfig } from '../core/host-config';
+import { agents as installable, binFolder, cliScript, socketFolder } from '../core/host-setup';
 import { previewModes, type PreviewMode } from '../core/path-preview';
 import { hostSide, type Profile } from '../core/profile';
 import { defaultTemplate } from '../core/setup-prompt';
@@ -17,12 +18,15 @@ import type { SSHSetup } from '../core/ssh';
 import { emptyState, parseState, stateText, type SavedState } from '../core/state-file';
 import * as R from '../core/store-rules';
 import { TransferList } from '../core/transfer-list';
-import { isoSeconds, webLogLine } from '../core/logs';
+import { isoSeconds, noteLine, webLogLine } from '../core/logs';
 import { NavHistory } from '../core/navigation';
 import { displayPathForName, nameForDisplayPath } from '../core/session-name';
+import { callerSocket } from '../core/socket-paths';
+import { CommandServer } from '../host/command-server';
 import { Host, type HostDeps, type HostEvents, type HostTiming } from '../host/host';
 import { appLogs, type Logs } from '../host/logs';
 import type { TransferJob } from '../host/transfers';
+import { runCLI } from './cli-runner';
 import type { Platform } from './platform';
 
 export interface StoreOptions {
@@ -31,8 +35,9 @@ export interface StoreOptions {
   /** The environment for every command on this Mac. */
   env: Record<string, string>;
   isolated: SSHSetup['isolated'];
-  /** The "Written by" stamp in hosts' config.kdl. */
+  /** The "Written by" stamp in hosts' config.kdl; `tessera context` shows it as the app. */
   writtenBy: string;
+  /** This Mac's home: mac.sock, the hosts' sockets and the Mac's `tessera` go under it. */
   home: string;
   timing?: Partial<HostTiming & { wakeMs: number; networkMs: number }>;
 }
@@ -73,6 +78,9 @@ export class Store {
   private stopped = false;
   readonly logs: Logs;
   private readonly p: Platform;
+  private readonly server: CommandServer;
+  /** Each ssh host's socket on this Mac, by host id: its path once listening, else null. */
+  private readonly sockets = new Map<string, Promise<string | null>>();
 
   private constructor(private readonly o: StoreOptions) {
     this.p = o.platform;
@@ -88,6 +96,7 @@ export class Store {
     const recent = s.get('RecentSessions');
     this.history = new NavHistory(R.parseRecent(Array.isArray(recent) ? recent : []).map(key));
     this.logs = appLogs(o.profile.folders.logs, o.home);
+    this.server = new CommandServer((a) => runCLI(this, a), { log: (l) => { this.note(l); } });
   }
 
   /** Reads state.json and the settings, and connects every host. */
@@ -95,9 +104,52 @@ export class Store {
     const store = new Store(o);
     store.saved = await store.load();
     store.p.terminals.look({ fontDelta: store.fontDelta, previewMode: store.previewMode });
+    // Listening before any host connects, so `tessera` works as soon as a host is ready.
+    await store.server.listen('mac', `${store.macSockets}/mac.sock`);
+    await store.writeMacScript();
     store.hostList = store.saved.hosts.map((c) => store.makeHost(c));
+    await Promise.all(store.sockets.values());
     for (const h of store.hostList) h.connect();
     return store;
+  }
+
+  private get macSockets(): string { return `${this.o.home}/${socketFolder(hostSide(this.o.profile, this.o.writtenBy))}`; }
+
+  /**
+   * This Mac's `tessera`, even with no This Mac in the hosts (hosts get theirs as they connect).
+   * Rewritten only when it differs.
+   */
+  private async writeMacScript(): Promise<void> {
+    const side = hostSide(this.o.profile, this.o.writtenBy);
+    const dir = `${this.o.home}/${binFolder(side)}`, file = `${dir}/tessera`, text = `${cliScript(side)}\n`;
+    if (await readFile(file, 'utf8').catch(() => null) === text) return;
+    try {
+      await mkdir(dir, { recursive: true });
+      await writeFile(`${file}.part`, text, { mode: 0o755 });
+      await chmod(`${file}.part`, 0o755);
+      await rename(`${file}.part`, file);
+    } catch (e) {
+      this.note(`couldn't write ${file}: ${e instanceof Error ? e.message : String(e)}`);
+    }
+  }
+
+  /** A line in commands.log. */
+  note(line: string): void { void this.logs.commands.write(noteLine(new Date(this.p.now()), line)); }
+
+  now(): number { return this.p.now(); }
+
+  /** What `tessera context` calls the app. */
+  get appName(): string { return this.o.writtenBy; }
+
+  /** The socket on this Mac a host's `tessera` reaches, listening from the moment the host is added. */
+  private hostSocket(c: HostConfig): Promise<string | null> {
+    let p = this.sockets.get(c.id);
+    if (p === undefined) {
+      const path = callerSocket(this.o.profile, this.o.home, c.id);
+      p = this.server.listen(via(c.id), path).then((problem) => (problem === null ? path : null));
+      this.sockets.set(c.id, p);
+    }
+    return p;
   }
 
   // MARK: Snapshots
@@ -181,7 +233,7 @@ export class Store {
       case 'turnOnSharing': await this.turnOnSharing(i.ref, i.cols, i.rows); break;
       case 'focusAgent': this.jump(i.host, i.session, i.paneID); break;
       case 'nextWaiting': this.focusNextWaiting(); break;
-      case 'markAllSeen': this.apply(this.attention.markAllSeen(this.hostAgents())); break;
+      case 'markAllSeen': this.markAllSeen(); break;
       case 'newAgentTab': await this.newAgentTab(i.ref, i.command, true); break;
       case 'newTabWithLastAgent': await this.newTabWithLastAgent(); break;
       case 'addHost': this.addHost({ id: randomUUID().toUpperCase(), name: i.name, kind: i.kindOf, target: i.target, tokenName: null, fullAccess: false }); break;
@@ -225,7 +277,12 @@ export class Store {
       cookies: this.p.cookies(c.id), fetch: this.p.fetch, freePort: () => this.p.freePort(), now: () => this.p.now(),
       log: (line) => { void this.logs.web.write(webLogLine(new Date(this.p.now()), line)); },
       installLog: this.logs.install, downloads: this.p.downloads, timing: this.o.timing,
+      note: (line) => { this.note(line); },
     };
+    if (!isLocal(c)) {
+      const socket = this.hostSocket(c);
+      deps.commandSocket = () => socket;
+    }
     const events: HostEvents = {
       changed: () => { this.changed(); },
       listed: (h) => { this.hostListed(h); this.changed(); },
@@ -260,6 +317,8 @@ export class Store {
     this.attached.delete(id);
     this.save();
     this.changed();
+    // Its socket goes first: a request from it now has no host, and is refused anyway.
+    if (this.sockets.delete(id)) await this.server.close(via(id));
     await h.stop();
   }
 
@@ -567,6 +626,28 @@ export class Store {
     this.focus(next[0], next[1]);
   }
 
+  /** Every agent of the running sessions, in the sidebar's order, with its host. */
+  allAgents(): [AgentPane, Host][] {
+    return this.hostList.flatMap((h) => this.items(h).filter((it) => it.status === 'running')
+      .flatMap((it) => (h.agents.get(it.name) ?? []).map((a): [AgentPane, Host] => [a, h])));
+  }
+
+  /** How the app shows an agent: its state, whether it waits on the person, and since when. */
+  agentView(h: Host, a: AgentPane): { state: AgentState; waiting: boolean; since: number | null } {
+    return { state: this.attention.shownState(h.id, a), waiting: this.attention.isWaiting(h.id, a), since: this.attention.since(h.id, a) };
+  }
+
+  markAgentSeen(h: Host, a: AgentPane): void { this.apply(this.attention.markSeen(h.id, a)); }
+
+  /** Marks every agent of these hosts seen (all of them: the menu's Mark All Seen). */
+  markAllSeen(hosts: readonly Host[] = this.hostList): void {
+    const ids = new Set(hosts.map((h) => h.id));
+    this.apply(this.attention.markAllSeen(this.hostAgents().filter((x) => ids.has(x.id))));
+  }
+
+  /** The agent a new tab in a session of `h` starts: the one last started if `h` has it. */
+  agentForTab(h: Host): string | null { return R.tabAgent(this.lastAgent, h.tools); }
+
   /** What ⌘T starts in the selected session. */
   tabAgent(): string | null {
     const h = this.selection === null ? undefined : this.host(this.selection.host);
@@ -609,6 +690,20 @@ export class Store {
       if (p !== null) return { ok: false, message: p };
     }
     return h.newAgentTab(ref.name, command, o.prompt ?? null);
+  }
+
+  // MARK: Files
+
+  /**
+   * Opens a file of a host in the viewer: "~/x", "/x", or relative to the absolute folder
+   * `base` (else home). `session` is the one its Edit opens an editor in. Answers a problem.
+   */
+  async openFile(input: string, h: Host, base: string | null, session: string | null): Promise<string | null> {
+    const f = R.fileToOpen(input, h.home, base);
+    if ('problem' in f) return f.problem;
+    if (await h.fileInfo(f.path) === null) return R.notOnHost(f.path, h.home, h.name);
+    this.p.openInViewer(h.id, f.path, f.line, session);
+    return null;
   }
 
   // MARK: Installs and the setup prompt
@@ -740,6 +835,8 @@ export class Store {
     this.timers.clear();
     if (this.transferTimer !== null) clearTimeout(this.transferTimer);
     for (const j of this.jobs.values()) j.cancel();
+    await this.server.closeAll();
+    this.sockets.clear();
     await Promise.all(this.hostList.map((h) => h.stop()));
     await this.saving;
   }

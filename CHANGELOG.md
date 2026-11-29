@@ -15,6 +15,12 @@ Versions before 1.0 were built in Swift. Their changes are in that repository's 
 - Tessera's ssh never forwards your ssh agent or X11 to a host, whatever ~/.ssh/config says.
 - Tessera makes one ssh connection to a host and nothing else: when the host allows fewer ssh
   sessions on it, ssh no longer logs in again by itself.
+- `tessera` on a host reaches only that host's sessions, unless you give the host full access
+  in Tessera. This Mac's reaches every host. `tessera context` says which.
+- Full access is saved under a key 0.2 doesn't know. After a rollback, 0.2 drops it the next
+  time it saves, and the host is limited to itself again.
+- commands.log names who ran a command by the socket it came in on, and notes it when the
+  command claimed to come from somewhere else.
 
 ### Fixed
 - Esc reaches the program in the terminal: in vim or less it did nothing.

@@ -19,7 +19,14 @@ export interface SSHSetup {
    * The test profile's own ssh files, so a test never reads the user's ~/.ssh (OpenSSH finds
    * it from the password database, not $HOME). null in the other profiles.
    */
-  isolated: { config: string; knownHosts: string; identity: string } | null;
+  isolated: {
+    config: string; knownHosts: string; identity: string;
+    /**
+     * An ssh agent of the test's own, used in place of none: the isolation test gives one to a
+     * config that forwards it, to show the app's ForwardAgent=no is what stops it.
+     */
+    agent?: string;
+  } | null;
 }
 
 export type SSHRun =
@@ -43,7 +50,7 @@ const common = [
 function own(s: SSHSetup): string[] {
   const i = s.isolated;
   if (i === null) return [];
-  return ['-F', i.config, '-o', `UserKnownHostsFile=${i.knownHosts}`, '-o', 'IdentitiesOnly=yes', '-i', i.identity, '-o', 'IdentityAgent=none'];
+  return ['-F', i.config, '-o', `UserKnownHostsFile=${i.knownHosts}`, '-o', 'IdentitiesOnly=yes', '-i', i.identity, '-o', `IdentityAgent=${i.agent ?? 'none'}`];
 }
 
 /**
