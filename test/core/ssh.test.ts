@@ -1,0 +1,102 @@
+import { describe, expect, test } from 'vitest';
+import * as ssh from '../../src/core/ssh';
+
+const user: ssh.SSHSetup = { target: 'server', controlPath: '/t/ZellijManager/ssh/1a2b3c4d', isolated: null };
+const tests: ssh.SSHSetup = { ...user, isolated: { config: '/r/ssh/config', knownHosts: '/r/ssh/known', identity: '/r/ssh/key' } };
+const opts = (args: string[]) => args.flatMap((a, i) => (args[i - 1] === '-o' ? [a] : []));
+
+describe('ssh arguments', () => {
+  const runs: ssh.SSHRun[] = [
+    { kind: 'master' }, { kind: 'control', op: 'check' },
+    { kind: 'forward', op: 'forward', direction: 'R', spec: '/h/s.sock:/m/s.sock' },
+    { kind: 'script', script: 'echo hi' }, { kind: 'client', command: 'exec zellij attach x' }, { kind: 'once', script: 'true' },
+  ];
+  test.each(runs)('agent and X11 forwarding are off: $kind', (run) => {
+    const o = opts(ssh.sshArgs(user, run));
+    expect(o).toContain('ForwardAgent=no');
+    expect(o).toContain('ForwardX11=no');
+    expect(o).toContain('BatchMode=yes');
+  });
+  test('the master', () => {
+    expect(ssh.sshArgs(user, { kind: 'master' }).slice(-9)).toEqual([
+      '-S', '/t/ZellijManager/ssh/1a2b3c4d', '-N', '-M', '-o', 'ControlPersist=no', '-o', 'ExitOnForwardFailure=yes', 'server',
+    ]);
+  });
+  test('a forward and its cancel go through the master', () => {
+    expect(ssh.sshArgs(user, { kind: 'forward', op: 'cancel', direction: 'R', spec: '/h/s.sock:/m/s.sock' }).slice(-7))
+      .toEqual(['-S', '/t/ZellijManager/ssh/1a2b3c4d', '-O', 'cancel', '-R', '/h/s.sock:/m/s.sock', 'server']);
+  });
+  test("a script: quoted for the host's shell, and never a master itself", () => {
+    const a = ssh.sshArgs(user, { kind: 'script', script: "echo 'hi'" });
+    expect(a.slice(-3)).toEqual(['-T', 'server', "sh -c 'echo '\\''hi'\\'''"]);
+    expect(opts(a)).toContain('ControlMaster=no');
+  });
+  test('the hidden client gets a tty', () => {
+    expect(ssh.sshArgs(user, { kind: 'client', command: 'exec z attach x' }).slice(-3)).toEqual(['-tt', 'server', 'exec z attach x']);
+  });
+  test('once: no master', () => { expect(ssh.sshArgs(user, { kind: 'once', script: 'true' })).not.toContain('-S'); });
+  test("the test profile never reads the user's ssh files", () => {
+    for (const run of runs) {
+      const a = ssh.sshArgs(tests, run);
+      expect(a.slice(0, 2)).toEqual(['-F', '/r/ssh/config']);
+      expect(opts(a)).toEqual(expect.arrayContaining(['UserKnownHostsFile=/r/ssh/known', 'IdentitiesOnly=yes', 'IdentityAgent=none']));
+      expect(a[a.indexOf('-i') + 1]).toBe('/r/ssh/key');
+    }
+    expect(ssh.sshArgs(user, { kind: 'master' })).not.toContain('-F');
+  });
+});
+
+describe("explaining ssh's failures", () => {
+  test.each([
+    ['Host key verification failed.\n', 'The host key of server is not trusted yet. Run `ssh server` once in a terminal to accept it.'],
+    ['zm@server: Permission denied (publickey).\n', 'server refused key-based login. This app signs in with your ssh keys or agent only.'],
+    ['ssh: Could not resolve hostname server: nodename nor servname provided\n', 'Unknown host server. Use an alias from ~/.ssh/config or user@host.'],
+    ['ssh: connect to host 10.0.0.1 port 22: Connection refused\n', 'Cannot reach server: ssh: connect to host 10.0.0.1 port 22: Connection refused'],
+    ['', 'ssh could not connect to server.'],
+    ['Warning: x\nsomething else\n', 'ssh: something else'],
+  ])('%j', (log, want) => { expect(ssh.explainSSHFailure(log, 'server')).toBe(want); });
+
+  test("a refused forward is in the master's stderr only (Alpine's sshd, step 0)", () => {
+    expect(ssh.forwardRefused('channel 1: open failed: administratively prohibited: open failed\n')).toBe(true);
+    expect(ssh.forwardRefused("Warning: Permanently added '[127.0.0.1]:32773' (ED25519) to the list of known hosts.\n")).toBe(false);
+    expect(ssh.forwardRefusedMessage('server')).toContain('AllowTcpForwarding yes');
+  });
+});
+
+describe("the host's zellij", () => {
+  test.each([
+    [{}, "zellij isn't installed on server."],
+    [{ zellij: '/usr/bin/zellij', version: 'zellij 0.42.2', web: 'yes' }, 'zellij 0.42.2 on server is too old for the web client; it needs 0.43 or newer.'],
+    [{ zellij: '/usr/bin/zellij', version: 'weird', web: 'yes' }, 'The zellij on server is too old for the web client; it needs 0.43 or newer.'],
+    [{ zellij: '/usr/bin/zellij', version: 'zellij 0.46.1', web: 'no' }, 'The zellij on server was built without web server support.'],
+    [{ zellij: '/usr/bin/zellij', version: 'zellij 0.46.1', web: 'yes' }, null],
+    [{ zellij: '/usr/bin/zellij', version: 'zellij 1.0.0', web: 'yes' }, null],
+  ])('%j', (kv, want) => { expect(ssh.zellijProblem(kv, 'server')).toBe(want); });
+});
+
+describe("the master's sessions", () => {
+  test('ten in all, three channels and three watches at most; others wait', () => {
+    const b = new ssh.SessionBudget();
+    for (let i = 0; i < 3; i++) expect(b.take('channel')).toBe(true);
+    expect(b.check('channel')).toBe('limit');
+    for (let i = 0; i < 3; i++) expect(b.take('watch')).toBe(true);
+    expect(b.check('watch')).toBe('limit');
+    for (let i = 0; i < 4; i++) expect(b.take('transfer')).toBe(true);
+    expect(b.inUse()).toBe(10);
+    expect(b.check('direct')).toBe('wait');
+    expect(b.take('client')).toBe(false);
+    b.release('transfer');
+    expect(b.take('client')).toBe(true);
+  });
+  test('a host with a lower MaxSessions', () => {
+    const b = new ssh.SessionBudget(4);
+    for (let i = 0; i < 3; i++) b.take('channel');
+    expect(b.take('direct')).toBe(true);
+    expect(b.check('watch')).toBe('wait');
+  });
+  test('releasing what was never taken does nothing', () => {
+    const b = new ssh.SessionBudget();
+    b.release('watch');
+    expect(b.inUse()).toBe(0);
+  });
+});

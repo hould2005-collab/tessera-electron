@@ -29,6 +29,16 @@ ported, their checks move here.
       itself (a bundler helper or a module-level name would break it in the page);
     - 0.2's behaviour checks for the resize gate, run in node.
   - **Keys** (`test/core/keys.test.ts`): the bytes each key press sends.
+  - **Hosts and `tessera`, M2's decisions** (`test/core`): the connection's states and
+    backoff (`connection`), command results (`command-result`), every ssh's arguments and the
+    session budget (`ssh`), which tab a session shows (`tabs`), what a `tessera` caller may see
+    and name (`scope`), and the pane verbs (`pane-watch`).
+    - The watch loop runs for real under sh and dash, against a stand-in for zellij that
+      dumps a file: a screen is sent when it changes, and the loop ends when the pane or the
+      session goes.
+    - The oracle leaves out `helpText` for the command list, read and wait, and read and wait's
+      usage errors, which name 1.0's new options (`fixedIn10`). Its `parseCLI` cases compare
+      read and wait in 0.2's shape.
 
 `npm run e2e` builds the app, then runs Playwright on `test/e2e`:
 - **The terminal page** (`terminal-page.spec.ts`). The built terminal preload in zellij's real

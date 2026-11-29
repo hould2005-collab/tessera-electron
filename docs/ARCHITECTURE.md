@@ -133,6 +133,66 @@ first), 98 for `web_server_bus`. Test roots are under `/tmp/zmT.*` for this reas
   - Its key presses reach the page but not `before-input-event` or the menu, so tests click menu items by id and call the key handlers directly.
   - A picture of the window is each view's `capturePage`, drawn at the view's bounds.
 
+## Hosts *(M2: the decisions are in `src/core`; the code that runs them comes next)*
+
+- **A host's connection** is a state machine (`src/core/connection.ts`): idle, connecting (with
+  its step), ready, failed (with why).
+  - Each connect flow has a generation number, and only the newest may change the state. In 0.2
+    a flow that had been replaced could still fail the host, or make it ready with a dead tunnel.
+  - After a failure the next try waits 1 s, doubling to 30 s, and back to 1 s once ready.
+  - After a wake, a ready host is checked and a failed one connects at once. 0.2 checked only
+    ready ssh hosts.
+  - The session poll runs every 4 s and asks the web server every 4th time; two misses in a row
+    reconnect.
+- **A command's result** (`src/core/command-result.ts`) says how it failed: its status, a
+  signal, a timeout, that it couldn't start, or that sshd refused one more session. A host
+  counts as not reached only when ssh itself failed (255), the command couldn't start, or it
+  timed out. 0.2 read that from the status alone (255 or −1), so a local command that timed out
+  looked like one that ran.
+- **Every ssh** is built by `sshArgs` (`src/core/ssh.ts`): the master, its `-O` controls, the
+  shell channels, direct runs, transfers, watches, the hidden client, and runs with no master.
+  - All of them get `ForwardAgent=no` and `ForwardX11=no`, so a program in a pane can't use this
+    Mac's keys to reach other machines.
+  - Runs on the master get `ControlMaster=no`: with `ControlMaster auto` in the user's config, a
+    run that found no master would become one, and outlive the app's.
+  - The test profile adds its own `-F` config, known hosts and key, and no agent: OpenSSH finds
+    `~/.ssh` from the password database, not `$HOME`.
+- **sshd's session limit.** sshd allows 10 sessions per connection (MaxSessions), and each
+  channel, direct run, transfer, hidden client and watch takes one. `SessionBudget` keeps the
+  app under it: at most 3 channels and 3 watches, and anything else waits for a free session. A
+  session sshd still refuses (a host with a lower limit) fails only that request; it doesn't
+  count as a lost connection. 0.2 reconnected, and reloaded every page.
+- **Which tab a session shows** (`src/core/tabs.ts`), for which agents count as looked at. When
+  the app switches a session's terminal to a tab itself, that tab counts at once, and a poll
+  that began before the switch, or while it waits for the terminal, isn't taken for that
+  session. 0.2 kept this in HostRuntime.
+
+## `tessera` *(M2: being built)*
+
+- **Each host's `tessera` reaches only that host** unless the user gives it full access
+  (`src/core/scope.ts`). This Mac's reaches every host.
+  - The caller is known by the socket the request came in on (`callerFor`), never by what it
+    says. A socket that is no host's is refused.
+  - A host's caller is given only its own host and sessions, so a match, an "any of" list or an
+    absolute path never involves another host, and `open` and `new` never fall back to one.
+  - A `word:` in front that isn't the caller's own host is refused with the same words whether
+    or not such a host exists ("Not allowed from gpu. Give it full access in Tessera to reach
+    other hosts."). A line and column (`notes.md:12`) isn't a host.
+  - `namedBy` lists every argument of every command that names a session, pane or file, and the
+    switch over commands is exhaustive, so a new command can't skip the check.
+- **Pane verbs on the pty itself** (`src/core/pane-keys.ts`, `pane-watch.ts`), each on
+  zellij's own actions with the pane's id, so they work with no client attached:
+  - `keys`: named keys through `send-keys`, checked against what zellij 0.46.1 takes. zellij
+    writes them as a legacy program reads them, also to a kitty one (BACKLOG.md).
+  - `type`: characters through `write-chars`, not pasted, no Return.
+  - `write`: bytes through `write`, in pieces of 4096.
+  - `read --ansi`, and `watch`: a loop on the host polls `dump-screen` every 0.5 s and sends a
+    screen only when it changed, framed as `ZMS <bytes>`. It ends when the pane goes (a missing
+    pane dumps as a single line break) or the session does. zellij's `subscribe` pushes changes
+    only while a client is drawing (TESTING.md).
+  - `wait --quiet N` and `--match TEXT` read the same loop. TEXT is plain text, and a line
+    already on screen counts.
+
 ## Milestones after M0
 
 Their plans are written when they're reached. The outline:

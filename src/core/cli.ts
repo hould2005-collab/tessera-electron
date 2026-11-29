@@ -9,6 +9,7 @@
 import { launchable, type AgentState } from './agents';
 import { waitForClient } from './host-scripts';
 import { fuzzyTerms } from './navigation';
+import { zellijKey } from './pane-keys';
 import { abbreviate, displayPathForName, expand, normalize } from './session-name';
 import { shq } from './shell';
 import { count, graphemes, hasPrefix, indexOfCharacter, lastIndexOfCharacter, lowercased, same, splitWhere, trimWhitespace, trimWhitespaceAndNewlines } from './text';
@@ -146,11 +147,18 @@ export type CLICommand =
   /** `agent` null: the one ⌘T would start. `in` null: this terminal's session. */
   | { kind: 'tab'; agent: string | null; in: string | null; prompt: string | null; go: boolean }
   | { kind: 'send'; target: string; text: string; enter: boolean }
-  | { kind: 'read'; target: string; lines: number | null; full: boolean }
-  | { kind: 'wait'; target: string; timeout: number }
+  | { kind: 'read'; target: string; lines: number | null; full: boolean; ansi: boolean }
+  | { kind: 'wait'; target: string; timeout: number; until: WaitUntil }
+  | { kind: 'keys'; target: string; keys: string[] }
+  | { kind: 'type'; target: string; text: string }
+  | { kind: 'write'; target: string; data: string }
+  | { kind: 'watch'; target: string; ansi: boolean }
   | { kind: 'seen'; target: string | null }
   | { kind: 'quit'; session: string }
   | { kind: 'delete'; session: string };
+
+/** What `wait` waits for: the agent's state (0.2's), or the screen (any pane). */
+export type WaitUntil = { kind: 'agent' } | { kind: 'quiet'; seconds: number } | { kind: 'match'; text: string };
 
 export interface CLIInvocation { command: CLICommand; json: boolean }
 const invocation = (command: CLICommand, json = false): CLIInvocation => ({ command, json });
@@ -191,12 +199,31 @@ const specs: readonly Spec[] = [
     flags: [flag('no-enter', "Don't press Return")],
     detail: 'TEXT "-" is read from stdin. The text is pasted, so line breaks don\'t send it early.',
   }),
-  spec('read', 'TARGET', 'Print what a pane shows', {
-    flags: [flag('lines', 'Only the last N lines', 'N'), flag('full', 'With its scrollback')],
+  spec('keys', 'TARGET KEY...', 'Press keys in a pane', {
+    detail: 'KEY is a character or a key\'s name, after any modifiers: Enter, Esc, Tab, Up, F5, a, "Ctrl c", '
+      + '"Alt Shift b". A program that asked for the kitty keyboard protocol gets them as any other does, '
+      + 'so Shift+Enter is Enter there.',
   }),
-  spec('wait', 'TARGET', 'Wait until an agent finishes, fails or needs you', {
-    flags: [flag('timeout', 'Give up after this long (default 3600)', 'SECONDS')],
-    detail: "Prints the agent's id and state. Exit status 124 when it timed out.",
+  spec('type', 'TARGET TEXT', 'Type text into a pane, without pressing Return', {
+    detail: 'TEXT "-" is read from stdin. Unlike send, it isn\'t pasted: each character is typed.',
+  }),
+  spec('write', 'TARGET DATA', 'Write bytes to a pane as they are', {
+    detail: 'DATA "-" is read from stdin byte for byte: escape sequences, control characters, text that isn\'t UTF-8.',
+  }),
+  spec('read', 'TARGET', 'Print what a pane shows', {
+    flags: [flag('lines', 'Only the last N lines', 'N'), flag('full', 'With its scrollback'),
+      flag('ansi', 'With its colours and styles, as escape sequences')],
+  }),
+  spec('watch', 'TARGET', "Print a pane's screen each time it changes", {
+    flags: [flag('ansi', 'With its colours and styles, as escape sequences')],
+    detail: 'Until the pane closes or you stop it. Each screen starts with a line: "=== ID HH:MM:SS".',
+  }),
+  spec('wait', 'TARGET', 'Wait until an agent finishes, fails or needs you, or for its screen', {
+    flags: [flag('timeout', 'Give up after this long (default 3600)', 'SECONDS'),
+      flag('quiet', "Until the screen hasn't changed for this long", 'SECONDS'),
+      flag('match', 'Until a line on screen contains TEXT (already there counts)', 'TEXT')],
+    detail: "Prints the agent's id and state; with --quiet, the pane's id; with --match, the line. "
+      + 'With --quiet or --match, TARGET is any pane. Exit status 124 when it timed out.',
   }),
   spec('seen', '[TARGET]', 'Count finished and failed agents as looked at', { detail: 'Without TARGET, all of them.' }),
   spec('quit', 'SESSION', "End a session's programs; its folder stays"),
@@ -309,13 +336,38 @@ export function parseCLI(args: readonly string[]): Result<CLIInvocation> {
     case 'read': {
       if (p.length !== 1) return usage(p.length === 0 ? 'which pane?' : 'one pane at a time.');
       const n = number('lines', 1);
-      return n.ok ? ok(invocation({ kind: 'read', target: first, lines: n.value, full: values.has('full') })) : n;
+      return n.ok ? ok(invocation({ kind: 'read', target: first, lines: n.value, full: values.has('full'), ansi: values.has('ansi') })) : n;
     }
     case 'wait': {
       if (p.length !== 1) return usage(p.length === 0 ? 'which agent?' : 'one agent at a time.');
       const n = number('timeout', 1);
-      return n.ok ? ok(invocation({ kind: 'wait', target: first, timeout: n.value ?? 3600 })) : n;
+      if (!n.ok) return n;
+      const q = number('quiet', 1);
+      if (!q.ok) return q;
+      const match = values.get('match');
+      if (q.value !== null && match !== undefined) return usage('--quiet or --match, not both.');
+      if (match === '') return usage('--match needs some text.');
+      const until: WaitUntil = q.value !== null ? { kind: 'quiet', seconds: q.value }
+        : match !== undefined ? { kind: 'match', text: match } : { kind: 'agent' };
+      return ok(invocation({ kind: 'wait', target: first, timeout: n.value ?? 3600, until }));
     }
+    case 'keys': {
+      if (p.length < 2) return usage(p.length === 0 ? 'which pane, and which keys?' : 'which keys?');
+      const keys: string[] = [];
+      for (const k of p.slice(1)) {
+        const z = zellijKey(k);
+        if (!z.ok) return usage(z.message);
+        keys.push(z.value);
+      }
+      return ok(invocation({ kind: 'keys', target: first, keys }));
+    }
+    case 'type': case 'write':
+      if (p.length < 2) return usage(p.length === 0 ? 'which pane, and what?' : 'what?');
+      return ok(invocation(name === 'type' ? { kind: 'type', target: first, text: p.slice(1).join(' ') }
+        : { kind: 'write', target: first, data: p.slice(1).join(' ') }));
+    case 'watch':
+      if (p.length !== 1) return usage(p.length === 0 ? 'which pane?' : 'one pane at a time.');
+      return ok(invocation({ kind: 'watch', target: first, ansi: values.has('ansi') }));
     case 'seen':
       if (p.length > 1) return usage('one at a time.');
       return ok(invocation({ kind: 'seen', target: p[0] ?? null }));
