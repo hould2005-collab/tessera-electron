@@ -12,6 +12,17 @@ Known problems and work not started, most useful first. Take an item off when it
   Shift+Enter arrives as Enter. zellij doesn't say which protocol a pane's program asked for,
   so the app can't encode the keys itself yet.
 
+- **An action sent the moment a session is created can be dropped.** zellij 0.46.1 ignored a
+  `new-pane` sent right after `attach --create-background` (found in M2's tests; a second
+  later it works). 0.2 is the same. Anything the app or `tessera` does to a session it has just
+  started (a new agent tab) should first wait until the session answers.
+
+- **`zellij web --stop` can leave the server running.** Once in M2's tests it was still
+  answering 5 s later; a second stop ended it. `ensureWebServer` (0.2's script) stops a web
+  server that isn't the app's once, waits up to 5 s, then starts its own, which then can't
+  get the port. Stopping it again inside that wait would fix it; the script is kept as 0.2's
+  for now.
+
 ## Carried over from 0.2
 
 These hold for 1.0 too, since 1.0 does what 0.2 does.

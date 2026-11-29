@@ -41,7 +41,17 @@ test('a session started elsewhere is listed by the poll', async () => {
 
 test("the web server stopping is noticed, and it comes back with a new cookie: pages reload, though the port didn't change", async () => {
   const before = k.cookie()?.value;
-  mac.zellij('web', '--stop');
+  const answers = async () => (await fetch(`${k.host.baseURL}/info/version`).then((r) => r.status, () => 0)) === 200;
+  // `web --stop` now and then leaves the server answering (step 4); a second one ends it.
+  let down = false;
+  for (let stop = 0; stop < 3 && !down; stop++) {
+    expect(mac.zellij('web', '--stop').ok).toBe(true);
+    for (let i = 0; i < 12 && !down; i++) {
+      down = !(await answers());
+      if (!down) await new Promise((r) => setTimeout(r, 250));
+    }
+  }
+  expect(down).toBe(true);
   await k.until(() => isState(k.host, 'connecting'), 10_000);
   await k.until(() => isState(k.host, 'ready'));
   expect(k.cookie()?.value).not.toBe(before);

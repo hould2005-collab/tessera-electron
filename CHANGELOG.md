@@ -33,3 +33,5 @@ Versions before 1.0 were built in Swift. Their changes are in that repository's 
 - Connecting no longer fails when another program takes the tunnel's port at the same moment.
 - A host that doesn't allow ssh port forwarding says so, and what to change there.
 - A session list on This Mac that timed out no longer shows it with no sessions.
+- Tessera keeps looking for agents on a host after a few slow or empty answers. 0.2 stopped for
+  good until the host reconnected.

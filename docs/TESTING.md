@@ -56,6 +56,16 @@ sessions and web server are stopped, its port and 8082 are checked, and its root
   and the pages reload for the new cookie though the port is the same), a token revoked
   elsewhere (a new one), a wake (a ready host is only checked; a failed one tries again at
   once), two connects at once, and stopping (the token is revoked).
+- **Sessions and agents** (`sessions.test.ts`, the suite in `test/support/sessions-suite.ts`
+  that `check:hosts` runs on Debian and Alpine too): a folder found and listed, a session for
+  it started, quit and deleted; an agent found by the poll and needing you, then marked seen;
+  a new agent tab in a session nobody is attached to (a hidden client opens it, then goes);
+  sharing turned on for a session started without it. The agent is a stand-in that zellij
+  takes for Claude Code by its command's name, and whose desktop notification (OSC 9) makes it
+  need you.
+- Afterwards the harness waits for every process whose arguments or environment name the
+  test's root: zellij writes `desktop_integration.json` into HOME as it exits, which once left
+  a root behind.
 
 `npm run check:hosts` (`test/hosts`, Docker through OrbStack, one file at a time):
 - **The ssh master** (`master.test.ts`), on Debian and Alpine: it comes up and runs scripts; a
@@ -75,6 +85,8 @@ sessions and web server are stopped, its port and 8082 are checked, and its root
 - **shellcheck** (`shellcheck.test.ts`, from its own image, as `sh`) on every complete script
   the app runs on a host, about 60 of them. One finding is known and allowed:
   installZellijFromInput sets `v` and doesn't use it, in text that stays byte-identical to 0.2.
+- **Sessions and agents** (`sessions.test.ts`): the same suite as This Mac's, on both hosts,
+  with the hidden client over `ssh -tt`.
 - No container labelled `tessera-test` is left. The images are built on first use from
   `test/hosts`, with zellij's release build fetched into `test/hosts/.cache` and checked against
   `test/hosts/zellij.sha256`.
@@ -270,9 +282,20 @@ result changed the M2 plan where it says so.
   host that asks for more than a key, that login fails as if the host were down. Every run on
   the master now has `ProxyCommand=/usr/bin/false`, so it can't connect by itself: a refused
   session fails with nothing run, which `run` reads from stderr (ARCHITECTURE.md).
-- **Not yet: node-pty as an automated check.** It was checked once by hand (above). The hidden
-  client's tests (M2 step 4) load it under Vitest; Electron's main process gets a check with
-  the app in M3.
+- **Found in step 4, zellij 0.46.1:**
+  - `mark-pane-seen` takes a pane that needs you back to idle; its attention's `seen` stays
+    false.
+  - An action sent the moment a session is created (`new-pane` right after `attach
+    --create-background`) is dropped; a second later it works (BACKLOG.md).
+  - A session killed before zellij saved it isn't listed as ended: it is gone.
+  - The OSC 7501 forms tried (`state=working;app=claude`, `working`, JSON) changed nothing in
+    `list-panes`; the tests use a notification instead. Which form agents send is still to
+    find out.
+  - `zellij web --stop` once left the server answering for 5 s on This Mac, in the test
+    profile's socket folder. The test stops it again when that happens. `ensureWebServer`
+    stops a web server that isn't the app's the same way (BACKLOG.md).
+- **node-pty under Vitest:** the hidden client's tests load it (step 4). Electron's main process
+  gets a check with the app in M3.
 
 ## Not yet checked by hand
 

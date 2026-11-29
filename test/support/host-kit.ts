@@ -2,6 +2,7 @@
 // Used by the This Mac and Docker suites alike.
 
 import { randomUUID } from 'node:crypto';
+import type { AgentPane } from '../../src/core/agents';
 import type { HostState } from '../../src/core/connection';
 import type { HostConfig } from '../../src/core/host-config';
 import { hostSide, type Profile } from '../../src/core/profile';
@@ -16,6 +17,10 @@ export interface Recorded {
   listed: number;
   configs: HostConfig[];
   reloads: number;
+  /** Each time the agents changed, what they became. */
+  agents: ReadonlyMap<string, readonly AgentPane[]>[];
+  /** Polls that brought nothing new. */
+  quietPolls: number;
   cookies: WebCookie[];
   log: string[];
 }
@@ -42,7 +47,7 @@ export interface KitOptions {
 }
 
 export function hostKit(o: KitOptions): Kit {
-  const rec: Recorded = { states: [], listed: 0, configs: [], reloads: 0, cookies: [], log: [] };
+  const rec: Recorded = { states: [], listed: 0, configs: [], reloads: 0, agents: [], quietPolls: 0, cookies: [], log: [] };
   let jar: WebCookie | null = null;
   const deps: HostDeps = {
     profile: o.profile,
@@ -71,6 +76,8 @@ export function hostKit(o: KitOptions): Kit {
     listed: () => { rec.listed += 1; },
     configChanged: (h) => { rec.configs.push(h.config); },
     reloadPages: () => { rec.reloads += 1; },
+    agentsChanged: (h) => { rec.agents.push(h.agents); },
+    agentsPolled: () => { rec.quietPolls += 1; },
   });
   const until = async (f: () => boolean, ms = 30_000) => {
     const end = Date.now() + ms;

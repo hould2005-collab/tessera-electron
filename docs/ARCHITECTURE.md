@@ -9,7 +9,7 @@ How Tessera 1.0 is built. 0.2's behaviour, which 1.0 matches, is in
 |---|---|---|
 | M0 | Scaffold, `npm run check`, two spikes (zellij isolation; zellij's page in Electron) | done: results in [TESTING.md](TESTING.md) |
 | M1 | `src/core`: ZMCore and the app layer's decisions, with every zm-check case | ZMCore done, the shims included. The app layer's decisions come over with the code that uses them, in M2 and M3 |
-| M2 | `src/host` and `src/app`: connections, polling, transfers, the store, and `tessera`'s isolation and pane verbs | in progress on `feat/m2`: step 0's checks are in TESTING.md; processes, shell channels, the ssh master and a host's connect flow are built (steps 2 and 3) |
+| M2 | `src/host` and `src/app`: connections, polling, transfers, the store, and `tessera`'s isolation and pane verbs | in progress on `feat/m2`: step 0's checks are in TESTING.md; processes, shell channels, the ssh master, a host's connect flow, its sessions and agents are built (steps 2–4) |
 | M3 | The Electron app at parity | not started |
 | M4 | Switch: the standard profile, install and rollback, checks by hand | not started |
 | M5 | Codex and agy GUI | not started |
@@ -135,7 +135,7 @@ first), 98 for `web_server_bus`. Test roots are under `/tmp/zmT.*` for this reas
   - Its key presses reach the page but not `before-input-event` or the menu, so tests click menu items by id and call the key handlers directly.
   - A picture of the window is each view's `capturePage`, drawn at the view's bounds.
 
-## Hosts *(M2: the decisions are in `src/core`; processes, channels, the master and the connect flow in `src/host`; sessions and agents come next)*
+## Hosts *(M2: the decisions are in `src/core`; processes, channels, the master, the connect flow, sessions and agents in `src/host`; files and transfers come next)*
 
 - **A host's connection** is a state machine (`src/core/connection.ts`): idle, connecting (with
   its step), ready, failed (with why).
@@ -218,6 +218,22 @@ first), 98 for `web_server_bus`. Test roots are under `/tmp/zmT.*` for this reas
   - On an ssh host, the dev and test profiles run zellij with a socket folder of their own,
     `/tmp/zm-dev-<uid>` or `/tmp/zm-test-<uid>`: every script there starts with
     `hostZellijEnvironment`. The standard profile uses zellij's own, as 0.2 does.
+- **Sessions and agents** (`Host`, with the decisions in `src/core/host-sessions.ts`):
+  - A folder typed by the user is made canonical by the host's own `cd && pwd`, and a session
+    for it starts with the app's config. Quitting and deleting list the sessions again.
+  - The agent poll asks `list-panes --json --all` and `list-tabs --json --state`: sessions with
+    an agent every 2 s, the others every 10. It runs only on zellij 0.46 or newer, and never
+    stops. 0.2 asked any zellij and stopped for good after three answers it couldn't read.
+  - Marking an agent seen (`mark-pane-seen`) takes its pane back to idle in zellij; the pane's
+    own `seen` stays false (TESTING.md).
+  - **The hidden client** (`src/host/hidden-client.ts`): zellij makes a new tab or runs the share
+    plugin only for a session with a client attached, so when none is, `zellij attach` (over
+    ssh, `ssh -tt`) runs in a node-pty of the app's terminal size for as long as that takes.
+    It is never written to, and what it draws is thrown away. On an ssh host it is one of the
+    connection's sessions. With a socket folder of the profile's own it goes through `sh -c`,
+    since ssh hands it to the user's login shell, which may be fish.
+  - "Open in Terminal" types `attachCommand`'s line; the `.command` file is written in the
+    profile's temp folder (`src/host/attach-terminal.ts`).
 - **Which tab a session shows** (`src/core/tabs.ts`), for which agents count as looked at. When
   the app switches a session's terminal to a tab itself, that tab counts at once, and a poll
   that began before the switch, or while it waits for the terminal, isn't taken for that

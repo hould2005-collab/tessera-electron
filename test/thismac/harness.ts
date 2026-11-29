@@ -56,6 +56,15 @@ export async function thisMac(): Promise<ThisMac> {
     for (let i = 0; i < 15 && listeners(port) !== ''; i++) spawnSync('sleep', ['0.2']);
     if (listeners(port) !== '') problems.push(`the test web server on ${String(port)} is still running`);
     if (listeners(8082) !== userServer) problems.push(`the web server on 8082 changed (was ${userServer || 'none'}, is ${listeners(8082) || 'none'})`);
+    // zellij writes into HOME as it exits (desktop_integration.json): wait for the test's
+    // servers to go, then remove the root, and once more in case one wrote after.
+    // A process is the test's when its arguments or its environment (HOME) name the root.
+    const ours = () => spawnSync('ps', ['-axwwE', '-o', 'pid=,command='], { encoding: 'utf8' }).stdout.split('\n')
+      .filter((l) => l.includes(root) && !l.includes('ps -axwwE'));
+    for (let i = 0; i < 50 && ours().length > 0; i++) spawnSync('sleep', ['0.2']);
+    if (ours().length > 0) problems.push(`processes of the test are still running: ${ours().map((l) => l.trim().split(' ')[0]).join(', ')}`);
+    rmSync(root, { recursive: true, force: true });
+    spawnSync('sleep', ['0.5']);
     rmSync(root, { recursive: true, force: true });
     if (problems.length > 0) throw new Error(problems.join('; '));
   };
