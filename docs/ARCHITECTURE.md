@@ -390,5 +390,23 @@ Their plans are written when they're reached. The outline:
 - **M1:** port ZMCore file by file, every zm-check case becoming a Vitest case. Scripts and `config.kdl` match 0.2's byte for byte.
 - **M2:** port the host runtime and the store. Test them against this Mac (test profile) and Docker hosts (Debian with dash, Alpine with busybox).
 - **M3:** the app at parity, driven end to end by Playwright.
+  Also in M3, asked for on 2026-11-30 and 2026-12-01 (not in 0.2; each gets a CHANGELOG line):
+  - **Sessions:** favourites, and an order of your own by dragging. Both are kept in
+    `state.json` in a form 0.2 ignores, so a rollback (M4) keeps working.
+  - **Files:** Copy as Plain Text, which copies the file's text as it is on disk; Open in
+    $EDITOR, in a new tab of the session.
+  - **The viewer:**
+    - Its Edit opens $EDITOR in a new tab too, not in a floating pane as 0.2 does.
+    - It can fill the window.
+    - A file opened from the terminal replaces the preview tab, as in VS Code, until that tab is
+      pinned. 0.2 keeps one tab per file and never closes any.
+  - **LazyVim:**
+    - Installed on a host from the app, as the agents are.
+    - nvim becomes `EDITOR` in Tessera's sessions through `config.kdl`'s `env`, not the
+      shell's rc files.
+    - Over ssh, nvim's copies reach the Mac clipboard (OSC 52, which the page already passes
+      on), and ⌘V pastes from it.
+    - Still to decide: whether nvim's `p` may read the Mac clipboard. Today no program on a host
+      can, since any program there could then read it.
 - **M4:** the standard profile, reading 0.2's `state.json` and settings, with install and rollback.
 - **M5:** Codex through `codex app-server` (its daemon, over ssh) and agy through `agy acp`.
