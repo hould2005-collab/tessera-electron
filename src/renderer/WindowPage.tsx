@@ -3,12 +3,13 @@
 // top, at the same `layout()`.
 
 import { useRef, useState } from 'react';
-import type { Snapshot } from '../core/api';
-import { detailState, windowTitle, type DetailState } from '../core/detail';
+import { detailState, windowTitle } from '../core/detail';
 import { layout, type Rect } from '../core/layout';
 import { clamp, sidebarWidths } from '../core/store-rules';
 import { useWindowSize, type Page } from './bridge';
-import { Folder, Panes, Resume, SidebarLeft, SidebarRight } from './icons';
+import { Detail } from './Detail';
+import { Plus, SidebarLeft, SidebarRight } from './icons';
+import { SidebarBody } from './Sidebar';
 
 const at = (r: Rect): React.CSSProperties => ({ left: r.x, top: r.y, width: r.width, height: r.height });
 
@@ -40,8 +41,12 @@ export function WindowPage({ page }: { page: Page }): React.JSX.Element {
               </button>
             )}
             <button type="button" className="strip-button" title="Hide the sidebar (⌃⌘S)" onClick={toggleSidebar}><SidebarLeft /></button>
+            <button type="button" className="strip-button" title="New session (⌘N), add host (⇧⌘N)" aria-label="New"
+              onClick={(e) => { const r = e.currentTarget.getBoundingClientRect(); page.request({ kind: 'menu', menu: { kind: 'add' }, at: { x: r.left, y: r.bottom + 2 } }); }}>
+              <Plus size={12} />
+            </button>
           </div>
-          <div className="sidebar-body" />
+          <SidebarBody s={s} page={page} />
         </aside>
       )}
       {l.sidebarHandle !== null && (
@@ -96,52 +101,4 @@ function SidebarHandle({ rect, width, page, onDrag }: {
         onPointerCancel={end} />
     </div>
   );
-}
-
-function Detail({ state, page }: { state: DetailState; page: Page }): React.JSX.Element | null {
-  switch (state.kind) {
-    case 'placeholder':
-      return (
-        <div className="panel">
-          <Panes className="panel-icon" />
-          <div className="panel-title">{state.title}</div>
-          <div className="panel-detail">{state.detail}</div>
-        </div>
-      );
-    case 'ending':
-      return <div className="panel"><div className="spinner" /><div className="panel-detail">{state.doing}</div></div>;
-    case 'terminal':
-      // The terminal's view is drawn here by main.
-      return null;
-    case 'start': {
-      const ref = { host: state.host.id, name: state.name };
-      return (
-        <div className="panel">
-          {state.exited ? <Resume className="panel-icon" /> : <Folder className="panel-icon" />}
-          <div className="panel-path">{state.path}</div>
-          <div className="panel-detail">
-            {state.exited ? 'This session ended. Resuming brings back its tabs and panes.' : `No session is running in this folder on ${state.host.name}.`}
-          </div>
-          <button type="button" className="primary" disabled={state.host.state.kind !== 'ready'}
-            onClick={() => { page.send({ kind: 'start', ref }); }}>
-            {state.exited ? 'Resume Session' : 'Start Session'}
-          </button>
-        </div>
-      );
-    }
-    // Drawn in full in M3 step 4.
-    case 'host':
-      return <div className="panel"><div className="panel-title">{state.host.name}</div><div className="panel-detail">{hostLine(state.host.state)}</div></div>;
-    case 'refused':
-      return <div className="panel"><div className="panel-detail">{`${state.session.item.displayPath ?? state.session.item.name} turned the app away.`}</div></div>;
-  }
-}
-
-function hostLine(st: Snapshot['hosts'][number]['state']): string {
-  switch (st.kind) {
-    case 'idle': return 'Not connected.';
-    case 'connecting': return st.step;
-    case 'ready': return 'Ready.';
-    case 'failed': return st.message;
-  }
 }

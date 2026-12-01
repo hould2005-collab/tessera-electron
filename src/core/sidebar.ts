@@ -3,6 +3,7 @@
 // ones never placed, in 0.2's order. ⌘1–9, ⌥⌘↑↓, the palette and `tessera` follow this order.
 
 import type { AgentState } from './agents';
+import type { Snapshot } from './api';
 import { expand } from './session-name';
 import { parseRecent, refKey, sameRef, type SessionItem, type SessionRef, type SessionStatus } from './store-rules';
 
@@ -155,4 +156,9 @@ export function parseRefLines(lines: unknown): SessionRef[] {
     seen.add(k);
     return true;
   }).slice(0, refListLimit);
+}
+
+/** A snapshot's rows in the sidebar's order (the store's `allRefs`): ⌘1–9's hints go by it. */
+export function snapshotOrder(s: Pick<Snapshot, 'favourites' | 'hosts'>): SessionRef[] {
+  return [...s.favourites, ...s.hosts.flatMap((h) => h.sessions.filter((r) => !r.favourite).map((r) => r.ref))];
 }

@@ -1,6 +1,7 @@
 import { describe, expect, test } from 'vitest';
 import * as S from '../../src/core/sidebar';
 import type { SessionItem } from '../../src/core/store-rules';
+import { GPU, MAC, host, session, snapshot } from './snapshot-fixture';
 
 const A = 'A0B1C2D3-E4F5-4677-8899-AABBCCDDEEFF';
 const B = '6F1C2D3E-0A1B-4C5D-8E9F-001122334455';
@@ -98,4 +99,13 @@ describe('favourites', () => {
     expect(S.parseRefLines('x')).toEqual([]);
     expect(S.parseRefLines(Array.from({ length: 600 }, (_, i) => `${A}\t${String(i)}`))).toHaveLength(S.refListLimit);
   });
+});
+
+test("a snapshot's order: favourites, then each host's others (⌘1–9's hints)", () => {
+  const fav = { ...session(GPU, 'b'), favourite: true };
+  const s = snapshot({
+    favourites: [fav.ref],
+    hosts: [host(MAC, 'This Mac', [session(MAC, 'a'), session(MAC, 'c')]), host(GPU, 'gpu', [session(GPU, 'a'), fav])],
+  });
+  expect(S.snapshotOrder(s).map((r) => `${r.host === MAC ? 'mac' : 'gpu'}:${r.name}`)).toEqual(['gpu:b', 'mac:a', 'mac:c', 'gpu:a']);
 });

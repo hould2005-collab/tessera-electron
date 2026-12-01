@@ -89,6 +89,9 @@ export class AppWindow {
     wc.once('destroyed', () => { if (this.lastView === wc) this.lastView = null; });
   }
 
+  /** What has focus in the window (the app may be in the background). */
+  get focused(): WebContents { return this.focusOwner.isDestroyed() ? this.win.webContents : this.focusOwner; }
+
   /** After a click in the sidebar: focus goes back to the view that had it. */
   restoreFocus(): void {
     const wc = this.lastView;

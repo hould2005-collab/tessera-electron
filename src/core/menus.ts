@@ -5,6 +5,7 @@
 
 import { agentTitle, launchable } from './agents';
 import type { AgentRow, FileAction, FileRef, HostRow, Intent, SessionRow, Snapshot } from './api';
+import type { ContextMenu } from './app-page';
 import { isReady } from './connection';
 import { openInTitle } from './editor-tab';
 import { agents as installable, zellijVersion } from './host-setup';
@@ -347,4 +348,17 @@ export function viewerTabMenu(s: Snapshot, tabID: string): MenuEntry[] {
     item(`${p}.close`, 'Close', { intent: { kind: 'viewerTab', id: tabID, action: 'close' } }),
     item(`${p}.closeAll`, 'Close All', { intent: { kind: 'viewer', action: 'closeAll' } }),
   ];
+}
+
+/** The menu a page asked for. */
+export function contextMenu(s: Snapshot, m: ContextMenu): MenuEntry[] {
+  switch (m.kind) {
+    case 'session': return sessionMenu(s, m.ref);
+    case 'host': return hostMenu(s, m.host);
+    case 'agent': return agentMenu(s, m.host, m.session, m.paneID, m.where);
+    case 'add': return addMenu(s);
+    case 'agentTab': return rowOf(s, m.ref)?.item.status === 'running' ? agentTabMenu(m.ref) : [];
+    case 'viewer': return viewerMenu(s, m.tab);
+    case 'viewerTab': return viewerTabMenu(s, m.tab);
+  }
 }

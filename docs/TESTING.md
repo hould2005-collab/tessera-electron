@@ -553,3 +553,8 @@ From M3 step 3: a real drag from Finder onto a terminal (the e2e uses CDP's drag
 from the menu (the menu comes in step 4; the e2e calls the pool); a live resize of the window
 holding zellij's resizes; a page that crashes; a host whose pages reload after a reconnect,
 in the app's windows.
+
+From M3 step 4 (committed as work in progress): the sidebar, the panels and the menus are
+checked only by `menus.test.ts`, `sidebar.test.ts` and pictures of the demo page. No e2e test
+yet clicks a context menu, the menu bar, Install or Turn On Sharing; none of it was tried in the
+app by hand.

@@ -18,13 +18,13 @@ export function session(host: string, path: string, status: SessionStatus = 'run
   const item: SessionItem = { name, displayPath: name === path ? null : path, status, lastOpened: null };
   return {
     ref: { host, name }, item, agents: [], refused: false, ending: null, sharing: false, shareTried: false, attached: false,
-    favourite: false, ...o,
+    favourite: false, attach: null, ...o,
   };
 }
 
 export function host(id: string, name: string, sessions: SessionRow[], o: Partial<HostRow> = {}): HostRow {
   return {
-    id, name, kind: id === MAC ? 'local' : 'ssh', state: { kind: 'ready' }, hasHome: true, editor: 'nvim', fullAccess: false,
+    id, name, kind: id === MAC ? 'local' : 'ssh', state: { kind: 'ready' }, hasHome: true, system: 'Linux x86_64', editor: 'nvim', fullAccess: false,
     installing: null, zellijProblem: null, canInstallZellij: true, zellijOutdated: false,
     tools: { claude: { kind: 'onPath' }, codex: { kind: 'onPath' }, agy: { kind: 'missing' } }, sessions, ...o,
   };

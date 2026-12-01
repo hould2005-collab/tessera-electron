@@ -5,9 +5,14 @@ import { ipcMain } from 'electron';
 import type { Store } from '../app/store';
 import type { Intent } from '../core/api';
 import { appChannels, isMessage, type Hello, type PageRequest } from '../core/app-page';
+import type { Menus } from './menu';
+import type { TerminalPool } from './terminals';
 import type { AppWindow } from './window';
 
-export function connectPages(store: Store, w: AppWindow, log: (line: string) => void): void {
+export interface PagesDeps { menus: Menus; terminals: TerminalPool; log: (line: string) => void }
+
+export function connectPages(store: Store, w: AppWindow, d: PagesDeps): void {
+  const { log } = d;
   let seq = 0;
   ipcMain.handle(appChannels.hello, (e): Hello => {
     const page = w.pages.get(e.sender);
@@ -20,19 +25,29 @@ export function connectPages(store: Store, w: AppWindow, log: (line: string) => 
   });
   ipcMain.on(appChannels.request, (e, r: unknown) => {
     if (!w.pages.has(e.sender) || !isMessage(r)) return;
-    request(w, r as PageRequest);
+    try { request(store, w, d, r as PageRequest); } catch (err) { log(`request ${r.kind} failed: ${String(err)}`); }
   });
   w.update(store.snapshot());
+  d.menus.update(store.snapshot());
   store.subscribe((s) => {
     seq += 1;
     w.update(s);
+    d.menus.update(s);
     for (const wc of w.pages.keys()) if (!wc.isDestroyed()) wc.send(appChannels.snapshot, s, seq);
   });
 }
 
-function request(w: AppWindow, r: PageRequest): void {
+function request(store: Store, w: AppWindow, d: PagesDeps, r: PageRequest): void {
   switch (r.kind) {
     case 'restoreFocus': w.restoreFocus(); break;
     case 'holdResizes': w.holdResizes(r.on); break;
+    case 'menu': d.menus.showContext(r.menu, r.at); break;
+    case 'turnOnSharing': {
+      // The size the session's terminal will have, where the refused panel is now.
+      const l = w.layout();
+      const { cols, rows } = d.terminals.sharingGrid(l.terminal ?? l.detail);
+      store.dispatch({ kind: 'turnOnSharing', ref: r.ref, cols, rows }).catch((err: unknown) => { d.log(`turn on sharing: ${String(err)}`); });
+      break;
+    }
   }
 }

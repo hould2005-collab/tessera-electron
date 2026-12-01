@@ -19,13 +19,13 @@ function row(host: string, path: string, status: SessionStatus, agents: AgentRow
   const name = path.startsWith('~') || path.startsWith('/') ? nameForDisplayPath(path) : path;
   return {
     ref: { host, name }, item: { name, displayPath: name === path ? null : path, status, lastOpened: null }, agents,
-    refused: false, ending: null, sharing: false, shareTried: false, attached: false, favourite: false,
+    refused: false, ending: null, sharing: false, shareTried: false, attached: false, favourite: false, attach: null,
   };
 }
 
 function hostRow(id: string, name: string, kind: HostRow['kind'], sessions: SessionRow[], o: Partial<HostRow> = {}): HostRow {
   return {
-    id, name, kind, state: { kind: 'ready' }, hasHome: true, editor: 'nvim', fullAccess: false, installing: null,
+    id, name, kind, state: { kind: 'ready' }, hasHome: true, system: 'Linux x86_64', editor: 'nvim', fullAccess: false, installing: null,
     zellijProblem: null, canInstallZellij: true, zellijOutdated: false,
     tools: { claude: { kind: 'onPath' }, codex: { kind: 'onPath' }, agy: { kind: 'onPath' } }, sessions, ...o,
   };

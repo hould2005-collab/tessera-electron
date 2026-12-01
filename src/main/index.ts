@@ -10,6 +10,7 @@ import { localEnvironment } from '../core/environment';
 import { chooseProfile, type Launch } from '../core/profile';
 import { connectPages } from './ipc';
 import { watchKeys } from './keys';
+import { Menus } from './menu';
 import { electronPlatform, type MainPlatform } from './platform';
 import { TerminalPool } from './terminals';
 import { AppWindow } from './window';
@@ -62,6 +63,7 @@ const platform: MainPlatform = electronPlatform({
 
 async function start(): Promise<void> {
   const env = { ...localEnvironment(process.env, launch.home, profile.zellijSocketDir ?? undefined), HOME: launch.home };
+  app.setAboutPanelOptions({ applicationName: 'Tessera', applicationVersion: app.getVersion(), version: `${profile.name} profile` });
   try {
     store = await Store.start({
       profile, platform, env, isolated: launch.ssh, home: launch.home,
@@ -75,17 +77,20 @@ async function start(): Promise<void> {
   window = new AppWindow(settings);
   terminals.attach(s, window);
   watchKeys(window, s, log);
-  connectPages(s, window, log);
-  watchMac(s);
+  const menus = new Menus({ store: s, window, terminals, record: profile.name === 'test', log });
+  connectPages(s, window, { menus, terminals, log });
+  watchMac(s, window);
   if (profile.name === 'test') {
     // What Playwright reads and drives through `electronApp.evaluate`.
-    Object.assign(globalThis, { tesseraTest: { store: s, window, terminals, recorded: platform.recorded, settings } });
+    Object.assign(globalThis, { tesseraTest: { store: s, window, terminals, menus, recorded: platform.recorded, settings } });
   }
 }
 
-/** Sleep and the network, which 0.2 heard from NSWorkspace and NWPathMonitor. */
-function watchMac(s: Store): void {
+/** Sleep, the network, and the app coming to the front, which 0.2 heard from NSWorkspace and NWPathMonitor. */
+function watchMac(s: Store, w: AppWindow): void {
   powerMonitor.on('resume', () => { s.woke(); });
+  // Attention's sweep, and a refused session's terminals counted again.
+  for (const e of ['focus', 'blur', 'show', 'hide', 'minimize', 'restore'] as const) w.win.on(e as 'focus', () => { s.focusChanged(); });
   let online = net.isOnline();
   const timer = setInterval(() => {
     const now = net.isOnline();

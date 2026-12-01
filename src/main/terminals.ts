@@ -102,7 +102,13 @@ export class TerminalPool implements Terminals {
     if (l.terminal !== null) this.rect = l.terminal;
     const d = s === null ? null : detailState(s);
     const want = d?.kind === 'terminal' && l.terminal !== null ? viewKey(d.host.id, d.name) : null;
-    if (d?.kind === 'terminal' && want !== null && !this.views.has(want)) this.make(d.host.id, d.name);
+    if (d?.kind === 'terminal') {
+      // As 0.2's terminal appearing: a running session shown is opened (kept attached, its
+      // folder remembered). After this snapshot's turn, since opening sends another.
+      const ref = { host: d.host.id, name: d.name };
+      if (d.host.sessions.find((r) => r.item.name === d.name)?.attached !== true) queueMicrotask(() => { this.store?.open(ref); });
+      if (want !== null && !this.views.has(want)) this.make(d.host.id, d.name);
+    }
     for (const v of this.views.values()) {
       this.fit(v);
       if (v.port === 0) this.load(v);
@@ -348,8 +354,8 @@ export class TerminalPool implements Terminals {
   /** Whether this is a terminal's page (the menu's paste goes to the pool for it). */
   isTerminal(wc: WebContents): boolean { return this.byContents.has(wc.id); }
 
-  /** The columns and rows a session started now would get (Turn On Sharing). */
-  sharingGrid(): { cols: number; rows: number } { return terminalGrid(this.rect, this.cell); }
+  /** The columns and rows a session's terminal gets in this area (Turn On Sharing). */
+  sharingGrid(area: Rect): { cols: number; rows: number } { return terminalGrid(area, this.cell); }
 
   private hold(who: 'window' | 'page', on: boolean): void {
     const before = this.holds.size > 0;

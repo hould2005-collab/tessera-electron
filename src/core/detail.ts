@@ -45,3 +45,28 @@ export function windowTitle(s: Snapshot): string {
   if (ref === null || host === undefined) return 'Tessera';
   return `${displayPathForName(ref.name) ?? ref.name} — ${host.name}`;
 }
+
+/** What installing zellij does, for its panel and the confirmations (0.2's ZellijInstallNote). */
+export function zellijInstallNote(updating: boolean): string {
+  return 'Downloads zellij\'s own build from GitHub (about 35 MB), checks it against the release\'s checksum and puts it in ~/.local/bin/zellij. A host without internet gets it from this Mac over ssh. No sudo; nothing else changes.'
+    + (updating ? ' Sessions already running keep the old zellij until they\'re quit.' : '');
+}
+
+/** The host panel's words (0.2's HostStatusView and ZellijMissingView). */
+export const hostPanelTexts = {
+  cantReach: (host: string): string => `Can’t reach ${host}`,
+  retrying: 'Retrying automatically.',
+  needsZellij: (host: string): string => `${host} needs zellij`,
+  noBuild: (system: string): string => `zellij has no ready-made build for ${system === '' ? 'this system' : system}. Install it there by hand, then Retry.`,
+} as const;
+
+/** The refused panel's words (0.2's RefusedPanel): `clients` is how many terminals are attached, null until known. */
+export const refusedTexts = {
+  why: 'This session was started outside Tessera, with web sharing off, so it can\'t be shown here yet.',
+  stillOff: 'Sharing is still off. Try again, or turn it on by hand below.',
+  how: (clients: number | null): string => (clients === 0
+    ? 'Tessera attaches to it for a moment, opens zellij\'s share plugin and presses Space there. Nothing is typed into your panes.'
+    : 'Tessera opens zellij\'s share plugin in it for a moment and presses Space there. Nothing is typed into your panes.'),
+  openIt: (clients: number | null): string => `Open it in a terminal${clients === 0 ? ' (none is attached now):' : ':'}`,
+  config: (host: string): string => `Sessions started elsewhere open here directly if config.kdl on ${host} has web_sharing "on".`,
+} as const;

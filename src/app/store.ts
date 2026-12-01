@@ -67,6 +67,8 @@ export class Store {
   private readonly ending = new Map<string, string>();
   private readonly sharing = new Set<string>();
   private readonly shareTried = new Set<string>();
+  /** Terminals attached to each refused session, for its panel's steps (null until counted). */
+  private readonly clients = new Map<string, number | null>();
   /** Sessions with a terminal in the app, by host. */
   private readonly attached = new Map<string, Set<string>>();
   private alert: string | null = null;
@@ -198,7 +200,7 @@ export class Store {
     const now = this.p.now();
     return {
       hosts: this.hostList.map((h): HostRow => ({
-        id: h.id, name: h.name, kind: h.config.kind, state: h.state, hasHome: h.home !== '', editor: null,
+        id: h.id, name: h.name, kind: h.config.kind, state: h.state, hasHome: h.home !== '', system: h.system, editor: null,
         fullAccess: h.config.fullAccess, installing: h.installing,
         zellijProblem: h.zellijProblem, canInstallZellij: h.canInstallZellij, zellijOutdated: h.zellijOutdated, tools: h.tools,
         sessions: this.items(h).map((item): SessionRow => {
@@ -208,6 +210,7 @@ export class Store {
             refused: this.refused.has(key(ref)), ending: this.ending.get(key(ref)) ?? null, sharing: this.sharing.has(key(ref)),
             shareTried: this.shareTried.has(key(ref)), attached: this.attached.get(h.id)?.has(item.name) ?? false,
             favourite: S.isFavourite(this.favourites, ref),
+            attach: this.refused.has(key(ref)) ? { command: h.attachCommand(item.name), clients: this.clients.get(key(ref)) ?? null } : null,
           };
         }),
       })),
@@ -286,6 +289,7 @@ export class Store {
       case 'setFullAccess': this.host(i.host)?.setFullAccess(i.on); break;
       case 'askInstall': this.confirmInstall = { host: i.host, agent: i.agent }; this.changed(); break;
       case 'confirmInstall': await this.install(i.yes); break;
+      case 'install': this.confirmInstall = { host: i.host, agent: i.agent }; await this.install(true); break;
       case 'copySetupPrompt': await this.copySetupPrompt(i.host); break;
       case 'editSetupPrompt': await this.editSetupPrompt(); break;
       case 'fontStep': this.setFontDelta(this.fontDelta + i.by); break;
@@ -323,7 +327,7 @@ export class Store {
         if (h !== undefined) this.p.writeClipboard(h.attachCommand(i.ref.name));
         break;
       }
-      case 'tryAgain': this.refused.delete(key(i.ref)); this.open(i.ref); break;
+      case 'tryAgain': this.refused.delete(key(i.ref)); this.clients.delete(key(i.ref)); this.open(i.ref); break;
       case 'file': case 'viewer': case 'viewerTab': case 'viewerWidth':
         // The viewer and the file actions come with the viewer (M3, step 6).
         break;
@@ -767,6 +771,7 @@ export class Store {
   /** The session turned the web client away (sharing off): a note, not retried. */
   terminalRefused(host: string, name: string): void {
     this.refused.add(key({ host, name }));
+    void this.countClients({ host, name });
     this.p.terminals.drop(host, name);
     this.detach(host, name);
     this.changed();
@@ -785,7 +790,18 @@ export class Store {
   }
 
   /** The app came to the front, a window was shown, or hidden. */
-  focusChanged(): void { this.sweep(); }
+  focusChanged(): void {
+    this.sweep();
+    // Back from a terminal: one may be attached to a refused session now.
+    if (this.selection !== null && this.refused.has(key(this.selection))) void this.countClients(this.selection);
+  }
+
+  private async countClients(ref: Ref): Promise<void> {
+    const n = await this.host(ref.host)?.clientCount(ref.name) ?? null;
+    if (!this.refused.has(key(ref))) return;
+    this.clients.set(key(ref), n);
+    this.changed();
+  }
 
   // MARK: Agents and attention
 

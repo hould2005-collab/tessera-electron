@@ -47,6 +47,11 @@ export interface SessionRow {
   attached: boolean;
   /** It is in Favourites: shown there, not in its host's list. */
   favourite: boolean;
+  /**
+   * For a refused session: the command that attaches to it in a terminal, and how many
+   * terminals are attached now (null until known), for the refused panel's steps.
+   */
+  attach: { command: string; clients: number | null } | null;
 }
 
 export interface HostRow {
@@ -56,6 +61,8 @@ export interface HostRow {
   state: HostState;
   /** Its home folder is known (it has connected once). */
   hasHome: boolean;
+  /** `uname -sm` there ("Linux x86_64"), once known. */
+  system: string;
   /** What Open in Editor runs there ("nvim"), once known. */
   editor: string | null;
   fullAccess: boolean;
@@ -168,6 +175,8 @@ export type Intent =
   | { kind: 'setFullAccess'; host: string; on: boolean }
   | { kind: 'askInstall'; host: string; agent: string | null }
   | { kind: 'confirmInstall'; yes: boolean }
+  /** Installs at once: the zellij panel's button, which says what it does beside it. */
+  | { kind: 'install'; host: string; agent: string | null }
   | { kind: 'copySetupPrompt'; host: string } | { kind: 'editSetupPrompt' }
   | { kind: 'fontStep'; by: number } | { kind: 'fontReset' }
   | { kind: 'previewMode'; mode: PreviewMode }

@@ -28,3 +28,39 @@ export const Folder = ({ size = 34, className }: IconProps): React.JSX.Element =
 
 export const Resume = ({ size = 34, className }: IconProps): React.JSX.Element =>
   svg(size, className, <><circle cx="8" cy="8" r="6.5" /><path d="M10.8 6.2A3.2 3.2 0 1 0 11 9" /><path d="M11 4.5v1.9H9.1" /></>);
+
+export const Ellipsis = ({ size = 14, className }: IconProps): React.JSX.Element =>
+  svg(size, className, <><circle cx="3.5" cy="8" r="0.6" fill="currentColor" /><circle cx="8" cy="8" r="0.6" fill="currentColor" /><circle cx="12.5" cy="8" r="0.6" fill="currentColor" /></>);
+
+export const Lock = ({ size = 10, className }: IconProps): React.JSX.Element =>
+  svg(size, className, <><rect x="3" y="7" width="10" height="7" rx="1.5" fill="currentColor" stroke="none" /><path d="M5.2 7V5a2.8 2.8 0 0 1 5.6 0v2" strokeWidth={1.6} /></>);
+
+export const Warning = ({ size = 11, className }: IconProps): React.JSX.Element =>
+  svg(size, className, <><path d="M8 1.8 15 14H1z" fill="currentColor" stroke="none" /><path d="M8 6v4" stroke="var(--sidebar)" strokeWidth={1.6} /><circle cx="8" cy="12" r="0.5" fill="var(--sidebar)" stroke="var(--sidebar)" /></>);
+
+export const WarningOutline = ({ size = 30, className }: IconProps): React.JSX.Element =>
+  svg(size, className, <><path d="M8 1.8 15 14H1z" /><path d="M8 6v4" /><circle cx="8" cy="12" r="0.3" /></>);
+
+export const Server = ({ size = 28, className }: IconProps): React.JSX.Element =>
+  svg(size, className, <><rect x="2" y="2" width="12" height="5" rx="1" /><rect x="2" y="9" width="12" height="5" rx="1" /><path d="M4.5 4.5h.01M4.5 11.5h.01" /></>);
+
+export const Box = ({ size = 30, className }: IconProps): React.JSX.Element =>
+  svg(size, className, <><path d="M8 1.5 14.5 4.5v7L8 14.5 1.5 11.5v-7z" /><path d="M1.5 4.5 8 7.5l6.5-3M8 7.5v7" /></>);
+
+export const LockScreen = ({ size = 34, className }: IconProps): React.JSX.Element =>
+  svg(size, className, <><rect x="1.5" y="2" width="13" height="9" rx="1.5" /><path d="M5.5 14h5M8 11v3" /><rect x="6" y="6" width="4" height="3" rx="0.6" /><path d="M6.8 6V5a1.2 1.2 0 0 1 2.4 0v1" /></>);
+
+export const Terminal = ({ size = 12, className }: IconProps): React.JSX.Element =>
+  svg(size, className, <><rect x="1.5" y="2.5" width="13" height="11" rx="2" /><path d="m4.5 6 2 2-2 2M8 10h3" /></>);
+
+export const Copy = ({ size = 12, className }: IconProps): React.JSX.Element =>
+  svg(size, className, <><rect x="5" y="5" width="9" height="9" rx="1.5" /><path d="M11 5V3.5A1.5 1.5 0 0 0 9.5 2h-6A1.5 1.5 0 0 0 2 3.5v6A1.5 1.5 0 0 0 3.5 11H5" /></>);
+
+export const Check = ({ size = 12, className }: IconProps): React.JSX.Element =>
+  svg(size, className, <path d="m3 8.5 3 3 7-7" />);
+
+export const Chevron = ({ size = 10, className }: IconProps): React.JSX.Element =>
+  svg(size, className, <path d="m6 3.5 4.5 4.5L6 12.5" />);
+
+export const Close = ({ size = 9, className }: IconProps): React.JSX.Element =>
+  svg(size, className, <path d="M4 4l8 8M12 4l-8 8" strokeWidth={2} />);

@@ -179,3 +179,19 @@ describe('context menus', () => {
     expect(M.displayName('/')).toBe('Root');
   });
 });
+
+describe('a menu a page asks for', () => {
+  const s = world();
+  test('each kind is the same menu as its own function gives', () => {
+    const r = ref(MAC, '~/life-ops');
+    expect(M.contextMenu(s, { kind: 'session', ref: r })).toEqual(M.sessionMenu(s, r));
+    expect(M.contextMenu(s, { kind: 'host', host: MAC })).toEqual(M.hostMenu(s, MAC));
+    expect(M.contextMenu(s, { kind: 'agent', host: MAC, session: r.name, paneID: 2, where: 'inbox' })).toEqual(M.agentMenu(s, MAC, r.name, 2, 'inbox'));
+    expect(M.contextMenu(s, { kind: 'add' })).toEqual(M.addMenu(s));
+    expect(M.contextMenu(s, { kind: 'agentTab', ref: r })).toEqual(M.agentTabMenu(r));
+  });
+  test("a session that isn't running has no + menu", () => {
+    expect(M.contextMenu(s, { kind: 'agentTab', ref: ref(GPU, '~/code/api') })).toEqual([]);
+    expect(M.contextMenu(s, { kind: 'viewer', tab: 'nope' })).toEqual([]);
+  });
+});

@@ -4,6 +4,7 @@
 // expose them, and main answers only its own pages (by `event.sender`).
 
 import type { Intent, Snapshot } from './api';
+import type { SessionRef } from './store-rules';
 
 export const appChannels = {
   /** invoke, a page's first call: which page it is, and the snapshot as it stands. */
@@ -22,6 +23,18 @@ export type PageKind = 'window' | 'overlay' | 'corner';
 /** `seq` counts snapshots, so a page keeps the newest of hello's and those sent meanwhile. */
 export interface Hello { page: PageKind; seq: number; snapshot: Snapshot }
 
+/** A context menu a page asks for; main works it out from the snapshot (`contextMenu`). */
+export type ContextMenu =
+  | { kind: 'session'; ref: SessionRef }
+  | { kind: 'host'; host: string }
+  | { kind: 'agent'; host: string; session: string; paneID: number; where: 'inbox' | 'line' }
+  /** The strip's +. */
+  | { kind: 'add' }
+  /** A session's +: a new agent tab. */
+  | { kind: 'agentTab'; ref: SessionRef }
+  | { kind: 'viewer'; tab: string }
+  | { kind: 'viewerTab'; tab: string };
+
 /** What a page asks of the window, beside the store's intents. */
 export type PageRequest =
   /** Focus goes back to the view that had it (the terminal), after a click in the sidebar. */
@@ -30,7 +43,11 @@ export type PageRequest =
    * A divider is being dragged: the terminals hold their size until it is let go, so zellij
    * redraws once (0.2's `holdResizes`).
    */
-  | { kind: 'holdResizes'; on: boolean };
+  | { kind: 'holdResizes'; on: boolean }
+  /** A menu, at a point of the page (a button's corner), or at the pointer when there is none. */
+  | { kind: 'menu'; menu: ContextMenu; at?: { x: number; y: number } }
+  /** Turn On Sharing, at the size the session's terminal will have: main knows the cell size. */
+  | { kind: 'turnOnSharing'; ref: SessionRef };
 
 /** What the preload gives the app's pages as `window.tessera`. */
 export interface AppBridge {
