@@ -6,7 +6,7 @@ import { afterAll, describe, expect, test } from 'vitest';
 import { localEnvironment } from '../../src/core/environment';
 import * as hs from '../../src/core/host-scripts';
 import * as setup from '../../src/core/host-setup';
-import { devProfile, hostSide, macSocket, standardProfile, testProfile, type HostSide, type Profile } from '../../src/core/profile';
+import { chooseProfile, devProfile, hostSide, macSocket, standardProfile, testProfile, type HostSide, type Profile } from '../../src/core/profile';
 import { shSyntaxError } from './sh-syntax';
 
 const std = hostSide(standardProfile('/Users/me', '/tmp/'), 'Tessera 1.0.0 (build 1)');
@@ -32,6 +32,24 @@ describe('profiles', () => {
   });
   test('dev and test show only the ended sessions they started', () => {
     expect([s.endedSessions, d.endedSessions, testProfile('/t', 9).endedSessions]).toEqual(['all', 'own', 'own']);
+  });
+  test('the profile at launch: dev unless packaged; test needs its folder and port', () => {
+    const o = { home, tmp, packaged: false };
+    const name = (env: Record<string, string>, packaged = false) => {
+      const l = chooseProfile(env, { ...o, packaged });
+      return typeof l === 'string' ? l : l.profile.name;
+    };
+    expect([name({}), name({}, true), name({ TESSERA_PROFILE: 'dev' }, true)]).toEqual(['dev', 'standard', 'dev']);
+    expect(name({ TESSERA_PROFILE: 'prod' })).toBe('TESSERA_PROFILE is prod: it can be dev or test.');
+    expect(name({ TESSERA_PROFILE: 'test', TESSERA_TEST_PORT: '9000' })).toBe('TESSERA_TEST_ROOT must be an absolute folder.');
+    expect(name({ TESSERA_PROFILE: 'test', TESSERA_TEST_ROOT: '/tmp/zmT.1', TESSERA_TEST_PORT: '80' })).toBe('TESSERA_TEST_PORT must be a port above 1023.');
+    const t = chooseProfile({ TESSERA_PROFILE: 'test', TESSERA_TEST_ROOT: '/tmp/zmT.1/', TESSERA_TEST_PORT: '9000', TESSERA_TEST_SSH: '/tmp/zmT.1/ssh' }, o);
+    expect(t).toMatchObject({
+      profile: { name: 'test', webPort: 9000, zellijSocketDir: '/tmp/zmT.1/zellij' }, home: '/tmp/zmT.1/home',
+      ssh: { config: '/tmp/zmT.1/ssh/config', knownHosts: '/tmp/zmT.1/ssh/known_hosts', identity: '/tmp/zmT.1/ssh/id' },
+    });
+    expect(chooseProfile({ TESSERA_PROFILE: 'test', TESSERA_TEST_ROOT: '/r', TESSERA_TEST_PORT: '9000', TESSERA_TEST_HOME: '/h' }, o)).toMatchObject({ home: '/h', ssh: null });
+    expect(chooseProfile({}, o)).toMatchObject({ home, ssh: null });
   });
   test('test puts everything under its folder', () => {
     const t = testProfile('/tmp/zm-t1/', 18300);

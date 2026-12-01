@@ -37,3 +37,9 @@ export function terminalValues(raw: unknown): TerminalValues {
     previewMode: previewModes.find((m) => m === previewMode) ?? defaultTerminalValues.previewMode,
   };
 }
+
+/**
+ * A host's partition: in memory, one per host, since every host's web server is on 127.0.0.1
+ * and cookies ignore ports.
+ */
+export const hostPartition = (hostID: string): string => `host-${hostID.toLowerCase()}`;

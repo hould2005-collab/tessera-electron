@@ -1,0 +1,47 @@
+// What passes between main and the app's own pages: the window's (the sidebar and the chrome),
+// and the overlay's and the corner's. Snapshots go out; intents and a page's requests of the
+// window come in. Terminal and viewer pages never reach these channels: their preloads don't
+// expose them, and main answers only its own pages (by `event.sender`).
+
+import type { Intent, Snapshot } from './api';
+
+export const appChannels = {
+  /** invoke, a page's first call: which page it is, and the snapshot as it stands. */
+  hello: 'zm-app:hello',
+  /** main → page: every snapshot after that. */
+  snapshot: 'zm-app:snapshot',
+  /** send: an `Intent` for the store. */
+  intent: 'zm-app:intent',
+  /** send: a `PageRequest` for the window. */
+  request: 'zm-app:request',
+} as const;
+
+/** The window's own page, the full-window overlay, and the transfer panel's corner. */
+export type PageKind = 'window' | 'overlay' | 'corner';
+
+/** `seq` counts snapshots, so a page keeps the newest of hello's and those sent meanwhile. */
+export interface Hello { page: PageKind; seq: number; snapshot: Snapshot }
+
+/** What a page asks of the window, beside the store's intents. */
+export type PageRequest =
+  /** Focus goes back to the view that had it (the terminal), after a click in the sidebar. */
+  | { kind: 'restoreFocus' }
+  /**
+   * A divider is being dragged: the terminals hold their size until it is let go, so zellij
+   * redraws once (0.2's `holdResizes`).
+   */
+  | { kind: 'holdResizes'; on: boolean };
+
+/** What the preload gives the app's pages as `window.tessera`. */
+export interface AppBridge {
+  hello(): Promise<Hello>;
+  /** Called with each snapshot sent; returns a function that stops it. */
+  onSnapshot(f: (s: Snapshot, seq: number) => void): () => void;
+  send(i: Intent): void;
+  request(r: PageRequest): void;
+}
+
+/** An intent or request from a page, checked for its shape before main acts on it. */
+export function isMessage(x: unknown): x is { kind: string } {
+  return typeof x === 'object' && x !== null && typeof (x as { kind?: unknown }).kind === 'string';
+}

@@ -1,20 +1,119 @@
-import { join } from 'node:path';
-import { app, BrowserWindow } from 'electron';
+// The app's entry: the profile, the store with Electron's pieces, the window, and quitting.
 
-function createWindow(): void {
-  const win = new BrowserWindow({
-    width: 1100,
-    height: 720,
-    title: 'Tessera',
-    backgroundColor: '#282a36',
-    webPreferences: { preload: join(import.meta.dirname, '../preload/app.cjs'), sandbox: true, contextIsolation: true },
-  });
-  const dev = process.env.ELECTRON_RENDERER_URL;
-  if (dev !== undefined) void win.loadURL(dev);
-  else void win.loadFile(join(import.meta.dirname, '../renderer/index.html'));
+import { mkdirSync } from 'node:fs';
+import { homedir, tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { app, dialog, net, powerMonitor } from 'electron';
+import { FileSettings } from '../app/file-settings';
+import type { Terminals } from '../app/platform';
+import { Store } from '../app/store';
+import { localEnvironment } from '../core/environment';
+import { chooseProfile, type Launch } from '../core/profile';
+import { connectPages } from './ipc';
+import { electronPlatform, type MainPlatform } from './platform';
+import { AppWindow } from './window';
+
+/** How long quitting waits for the hosts to let go (tokens revoked, tunnels closed). */
+const quitWaitMs = 4000;
+/** How often the network is looked at: Electron has no event for it. */
+const networkEveryMs = 5000;
+
+function fail(message: string): never {
+  // Before `ready` there is no dialog to show: stderr only.
+  if (app.isReady()) dialog.showErrorBox('Tessera', message);
+  else process.stderr.write(`Tessera: ${message}\n`);
+  app.exit(1);
+  throw new Error(message);
 }
 
-void app.whenReady().then(createWindow);
+const chosen = chooseProfile(process.env, { home: homedir(), tmp: tmpdir(), packaged: app.isPackaged });
+const launch: Launch = typeof chosen === 'string' ? fail(chosen) : chosen;
+const { profile } = launch;
+// The standard profile reads 0.2's state and settings, which comes in M4. Until then a build
+// never runs as it, so it can't meet the user's sessions or 0.2's web server.
+if (profile.name === 'standard') fail('This build runs with the dev or test profile only (TESSERA_PROFILE).');
+
+// setPath needs folders that exist.
+for (const f of Object.values(profile.folders)) mkdirSync(f, { recursive: true });
+app.setPath('userData', profile.folders.chromium);
+app.setPath('logs', profile.folders.logs);
+app.setPath('temp', profile.folders.temp);
+if (!app.requestSingleInstanceLock()) {
+  // The profile's app is already running: it shows its window (`second-instance`).
+  app.exit(0);
+}
+
+const settings = new FileSettings(join(profile.folders.support, 'settings.json'));
+let store: Store | null = null;
+let window: AppWindow | null = null;
+const log = (line: string): void => { if (store !== null) store.note(line); else process.stderr.write(`${line}\n`); };
+
+// Until step 3 brings the terminal views.
+const terminals: Terminals = { drop: () => undefined, dropAll: () => undefined, reload: () => undefined, look: () => undefined };
+
+const platform: MainPlatform = electronPlatform({
+  settings, terminals, record: profile.name === 'test',
+  window: () => window?.win ?? null,
+  openInViewer: () => undefined,
+  dispatch: (i) => { void store?.dispatch(i); },
+  log,
+});
+
+async function start(): Promise<void> {
+  const env = { ...localEnvironment(process.env, launch.home, profile.zellijSocketDir ?? undefined), HOME: launch.home };
+  try {
+    store = await Store.start({
+      profile, platform, env, isolated: launch.ssh, home: launch.home,
+      writtenBy: `Tessera ${app.getVersion()} (${profile.name})`,
+    });
+  } catch (e) {
+    fail(`Tessera couldn't start: ${e instanceof Error ? e.message : String(e)}`);
+  }
+  if (settings.problem !== null) log(settings.problem);
+  const s = store;
+  window = new AppWindow(settings);
+  connectPages(s, window, log);
+  watchMac(s);
+  if (profile.name === 'test') {
+    // What Playwright reads and drives through `electronApp.evaluate`.
+    Object.assign(globalThis, { tesseraTest: { store: s, window, recorded: platform.recorded, settings } });
+  }
+}
+
+/** Sleep and the network, which 0.2 heard from NSWorkspace and NWPathMonitor. */
+function watchMac(s: Store): void {
+  powerMonitor.on('resume', () => { s.woke(); });
+  let online = net.isOnline();
+  const timer = setInterval(() => {
+    const now = net.isOnline();
+    // As 0.2: only coming back counts, not going away.
+    if (now && !online) s.networkChanged();
+    online = now;
+  }, networkEveryMs);
+  app.once('will-quit', () => { clearInterval(timer); });
+}
+
+app.on('second-instance', () => { window?.show(); });
+// The Dock icon, or opening the app again, shows the window ⌘W hid.
+app.on('activate', () => { window?.show(); });
 // Sessions stay connected with no window open, as in 0.2.
 app.on('window-all-closed', () => { /* keep running */ });
-app.on('activate', () => { if (BrowserWindow.getAllWindows().length === 0) createWindow(); });
+
+let quitting = false, quitDone = false;
+app.on('before-quit', (e) => {
+  if (quitDone) return;
+  e.preventDefault();
+  if (quitting) return;
+  quitting = true;
+  if (window !== null) window.quitting = true;
+  const stop = store?.shutdown() ?? Promise.resolve();
+  void Promise.race([stop, new Promise((r) => setTimeout(r, quitWaitMs))])
+    .catch((err: unknown) => { log(`shutdown failed: ${String(err)}`); })
+    .finally(() => {
+      settings.flush();
+      quitDone = true;
+      app.quit();
+    });
+});
+
+void app.whenReady().then(start);

@@ -10,7 +10,7 @@ How Tessera 1.0 is built. 0.2's behaviour, which 1.0 matches, is in
 | M0 | Scaffold, `npm run check`, two spikes (zellij isolation; zellij's page in Electron) | done: results in [TESTING.md](TESTING.md) |
 | M1 | `src/core`: ZMCore and the app layer's decisions, with every zm-check case | ZMCore done, the shims included. The app layer's decisions come over with the code that uses them, in M2 and M3 |
 | M2 | `src/host` and `src/app`: connections, polling, transfers, the store, and `tessera`'s isolation and pane verbs | done |
-| M3 | The Electron app at parity, and the features asked for since | on `feat/m3`: step 0's checks are in TESTING.md; the window's decisions are in `src/core` (step 1) |
+| M3 | The Electron app at parity, and the features asked for since | on `feat/m3`: step 0's checks are in TESTING.md; the window's decisions are in `src/core` (step 1); main's shell, the app's pages and the demo (step 2) |
 | M4 | Switch: the standard profile, install and rollback, checks by hand | not started |
 | M5 | Codex and agy GUI | not started |
 
@@ -377,6 +377,42 @@ tests:
 - **`copy-text.ts`:** Copy as Plain Text: up to 8 MB (the viewer's text limit), UTF-8 with no
   NUL, else a message.
 - **`sidebar.ts`:** the rows' words and the order above.
+- **`detail.ts`:** which of the detail's states the selection shows (0.2's Detail: the
+  placeholder, quitting, the host's state, refused, the terminal, Start or Resume), and the
+  window's title. Only the terminal state shows a terminal view.
+- **`window-frame.ts`:** where the window opens: the saved frame while its top is on a
+  screen's work area, else 1280×800 (or less) centred. Kept as `WindowFrame` in the settings.
+
+**Main** (`src/main`):
+- **`index.ts`:** the profile from the environment (`chooseProfile`: `TESSERA_PROFILE=test`
+  with `TESSERA_TEST_ROOT` and `TESSERA_TEST_PORT`, else dev unpackaged). Until M4 a build
+  refuses the standard profile, so it can't meet the user's sessions or 0.2's files. The
+  profile's folders become Chromium's userData, logs and temp, and the single-instance lock
+  follows userData. Quitting waits for `store.shutdown()` (tokens revoked, tunnels closed) at
+  most 4 s. Sleep and the network come to the store as 0.2 heard them: `resume`, and the
+  network coming back (`net.isOnline`, looked at every 5 s, since Electron has no event).
+- **`platform.ts`:** the store's `Platform`. Each host's cookies are its partition's
+  (`hostPartition`). In the test profile the clipboard, notifications, the badge, beeps and
+  opened files are recorded instead (`tesseraTest.recorded`). An unsigned build's notification
+  fails, which is logged.
+- **Settings** in the dev and test profiles are a JSON file in the support folder
+  (`src/app/file-settings.ts`), written whole a moment after a change and at quit; one that
+  can't be read is set aside. The standard profile reads 0.2's UserDefaults (M4).
+- **`window.ts`:** the window (hidden title bar, at least 760×440) and its page. ⌘W and the
+  red button only hide it. Views are placed from `layout()` on every resize and snapshot. Main
+  keeps which view should have focus and gives it back when the window becomes key (step 0),
+  and which view had it last, for a click in the sidebar.
+- **`ipc.ts`:** the app's pages (the window's, later the overlay's and the corner's; one bundle,
+  told which it is by `hello`) get numbered snapshots and send intents and requests
+  (`src/core/app-page.ts`). Main answers only its own pages, by `event.sender`: a terminal or
+  viewer page has no preload that reaches these channels, and is never answered on them.
+
+**The renderer** (`src/renderer`): React, reading snapshots and sending intents. Velvet's
+colours are CSS variables (`velvet.css`). The window's page draws the strip (room for the
+window's buttons, a drag region whose double click zooms), the sidebar and its divider (a drag
+holds the terminals' resizes, as 0.2's did), and the detail's states, at the same `layout()`
+main places the views at. `demo.html` is the same page with 0.2's demo data and a fake backend
+(`src/renderer/demo`), for tests and pictures with no app behind it.
 
 ## `tessera` *(M2: built, but for the GUI tab verbs, which come with M5)*
 

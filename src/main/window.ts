@@ -1,0 +1,155 @@
+// The window: its frame, its own page (the sidebar and the chrome), and where the views go.
+// Views (terminals, the viewer, the overlays) are placed from `layout.ts` on every resize and
+// every snapshot, so they always agree with what the page draws.
+
+import { join } from 'node:path';
+import { BrowserWindow, screen, type WebContents } from 'electron';
+import type { Settings } from '../app/platform';
+import type { Snapshot } from '../core/api';
+import type { PageKind } from '../core/app-page';
+import { windowTitle } from '../core/detail';
+import { layout, type Layout, type LayoutInput } from '../core/layout';
+import { centredFrame, frameKey, restoredFrame, smallestWindow } from '../core/window-frame';
+
+const background = '#282a36';
+
+/** The app's own page, from Vite's server in `npm run dev`, else from the build. */
+export function loadAppPage(wc: WebContents, page: PageKind): Promise<void> {
+  const dev = process.env.ELECTRON_RENDERER_URL;
+  if (dev !== undefined) return wc.loadURL(`${dev}#${page}`);
+  return wc.loadFile(join(import.meta.dirname, '../renderer/index.html'), { hash: page });
+}
+
+function samePage(a: string, b: string): boolean {
+  try {
+    const x = new URL(a), y = new URL(b);
+    return x.origin === y.origin && x.pathname === y.pathname;
+  } catch {
+    return false;
+  }
+}
+
+export const appPreload = (): string => join(import.meta.dirname, '../preload/app.cjs');
+
+export class AppWindow {
+  readonly win: BrowserWindow;
+  /** The app's pages, by their webContents: only these may send intents. */
+  readonly pages = new Map<WebContents, PageKind>();
+  /** Set while quitting: the window then closes for real. */
+  quitting = false;
+  private snapshot: Snapshot | null = null;
+  /** What should have focus when the window becomes key again (TESTING.md, M3 step 0). */
+  private focusOwner: WebContents;
+  /** The view (a terminal, the viewer) that last had focus: a click in the sidebar gives it back. */
+  private lastView: WebContents | null = null;
+  private readonly placers: ((l: Layout) => void)[] = [];
+  private saveTimer: NodeJS.Timeout | null = null;
+
+  constructor(private readonly settings: Settings) {
+    const frame = restoredFrame(settings.get(frameKey), screen.getAllDisplays().map((d) => d.workArea))
+      ?? centredFrame(screen.getPrimaryDisplay().workArea);
+    this.win = new BrowserWindow({
+      ...frame,
+      minWidth: smallestWindow.width, minHeight: smallestWindow.height,
+      title: 'Tessera', titleBarStyle: 'hidden', backgroundColor: background, show: false,
+      webPreferences: { preload: appPreload(), sandbox: true, contextIsolation: true },
+    });
+    const wc = this.win.webContents;
+    this.focusOwner = wc;
+    this.addPage(wc, 'window');
+    this.win.on('close', (e) => {
+      if (this.quitting) return;
+      // ⌘W and the red button hide it: the terminals keep running and come back as they were.
+      e.preventDefault();
+      this.win.hide();
+    });
+    this.win.on('focus', () => { this.giveFocus(); });
+    this.win.on('resize', () => { this.place(); this.saveFrame(); });
+    this.win.on('move', () => { this.saveFrame(); });
+    this.win.once('ready-to-show', () => { this.win.show(); });
+    void loadAppPage(wc, 'window');
+  }
+
+  /** One of the app's own pages: no navigating away, no new windows, and focus followed. */
+  addPage(wc: WebContents, page: PageKind): void {
+    this.pages.set(wc, page);
+    // Only the page itself, as when Vite reloads it in `npm run dev`.
+    wc.on('will-navigate', (e) => { if (!samePage(e.url, wc.getURL())) e.preventDefault(); });
+    wc.setWindowOpenHandler(() => ({ action: 'deny' }));
+    wc.once('destroyed', () => { this.pages.delete(wc); });
+    wc.on('focus', () => { this.focusOwner = wc; });
+  }
+
+  /** A view (a terminal, the viewer): focus it gets comes back to it when the window becomes key again. */
+  addView(wc: WebContents): void {
+    wc.on('focus', () => { this.focusOwner = wc; this.lastView = wc; });
+    wc.once('destroyed', () => { if (this.lastView === wc) this.lastView = null; });
+  }
+
+  /** After a click in the sidebar: focus goes back to the view that had it. */
+  restoreFocus(): void {
+    const wc = this.lastView;
+    if (wc !== null && !wc.isDestroyed() && !wc.isFocused()) wc.focus();
+  }
+
+  private giveFocus(): void {
+    const wc = this.focusOwner;
+    if (wc.isDestroyed()) { this.focusOwner = this.win.webContents; return; }
+    if (!wc.isFocused()) wc.focus();
+  }
+
+  private readonly holders: ((on: boolean) => void)[] = [];
+
+  /** A divider is being dragged (`PageRequest` holdResizes). */
+  holdResizes(on: boolean): void { for (const f of this.holders) f(on); }
+
+  onHold(f: (on: boolean) => void): void { this.holders.push(f); }
+
+  /** Called with the bounds of everything after each change; a view module places its views. */
+  onLayout(f: (l: Layout) => void): void {
+    this.placers.push(f);
+    f(this.layout());
+  }
+
+  update(s: Snapshot): void {
+    this.snapshot = s;
+    const title = windowTitle(s);
+    if (this.win.getTitle() !== title) this.win.setTitle(title);
+    this.place();
+  }
+
+  layoutInput(): LayoutInput {
+    const [width = 0, height = 0] = this.win.getContentSize();
+    const s = this.snapshot;
+    return {
+      width, height,
+      sidebarHidden: s?.settings.sidebarHidden ?? false,
+      sidebarWidth: s?.settings.sidebarWidth ?? 260,
+      viewer: s === null || s.viewer.tabs.length === 0 ? null : { shown: s.viewer.shown, filling: s.viewer.filling, width: s.viewer.width },
+      corner: null,
+    };
+  }
+
+  layout(): Layout { return layout(this.layoutInput()); }
+
+  private place(): void {
+    if (this.win.isDestroyed()) return;
+    const l = this.layout();
+    for (const f of this.placers) f(l);
+  }
+
+  show(): void {
+    if (this.win.isMinimized()) this.win.restore();
+    this.win.show();
+    this.win.focus();
+  }
+
+  private saveFrame(): void {
+    if (this.saveTimer !== null) clearTimeout(this.saveTimer);
+    this.saveTimer = setTimeout(() => {
+      this.saveTimer = null;
+      if (this.win.isDestroyed() || this.win.isFullScreen()) return;
+      this.settings.set(frameKey, this.win.getNormalBounds());
+    }, 300);
+  }
+}

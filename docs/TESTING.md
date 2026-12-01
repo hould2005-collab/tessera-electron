@@ -222,7 +222,22 @@ sessions and web server are stopped, its port and 8082 are checked, and its root
   `test/hosts`, with zellij's release build fetched into `test/hosts/.cache` and checked against
   `test/hosts/zellij.sha256`.
 
-`npm run e2e` builds the app, then runs Playwright on `test/e2e`:
+`npm run e2e` builds the app, then runs Playwright's two projects, `renderer` and `app`:
+- **The window's page on its own** (`test/renderer`, also `npm run test:renderer`):
+  `demo.html`, the window's page with 0.2's demo data (`src/renderer/demo`) and a fake backend
+  that records intents, in Electron's Chromium with no app behind it (`demo-main.mjs`; no
+  browser to download). The detail's states (Start, Resume, the placeholders, a host that
+  can't be reached, a running session leaving its place to the terminal) and the sidebar's
+  toggle.
+- **The app itself** (`test/e2e/app.ts`): `out/main/index.js` in the test profile, under a
+  `/tmp/zmT.*` root with a temp HOME and a free port. The clipboard, notifications, the badge,
+  beeps and opened files are recorded in main (`tesseraTest.recorded`), not real. Quitting goes
+  the normal way; then nothing started under the root may still run, the test port must be
+  free, and 8082's server must be the one there before.
+  - `window.spec.ts`: the window opens on the placeholder with the saved sidebar width; the
+    sidebar hides and comes back, and dragging its divider sets the width, both kept in the
+    settings file; ⌘W only hides the window, and the Dock's `activate` shows it again; the
+    frame is kept.
 - **The terminal page** (`terminal-page.spec.ts`). The built terminal preload in zellij's real
   page, against a throwaway zellij (`throwaway-zellij.ts`: its own socket folder, web server and
   free port). It checks:

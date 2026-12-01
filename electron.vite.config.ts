@@ -25,7 +25,8 @@ export default defineConfig({
     root: resolve('src/renderer'),
     plugins: [react()],
     build: {
-      rolldownOptions: { input: { index: resolve('src/renderer/index.html') } },
+      // demo.html: the window's page with 0.2's demo data and no main, for the renderer's tests.
+      rolldownOptions: { input: { index: resolve('src/renderer/index.html'), demo: resolve('src/renderer/demo.html') } },
     },
   },
 });
