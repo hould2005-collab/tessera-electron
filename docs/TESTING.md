@@ -171,6 +171,8 @@ sessions and web server are stopped, its port and 8082 are checked, and its root
   a root behind.
 
 `npm run check:hosts` (`test/hosts`, Docker through OrbStack, one file at a time):
+CI runs it on arm64 Linux (`ubuntu-24.04-arm`), where Docker is. There the Mac side is Linux, so
+the one check that needs macOS's tar (sending files into a folder) is skipped; a Mac runs it all.
 - **The ssh master** (`master.test.ts`), on Debian and Alpine: it comes up and runs scripts; a
   shell channel through it runs in the host's own sh (dash, busybox); a dropped connection is
   heard; a key the host doesn't know is explained.

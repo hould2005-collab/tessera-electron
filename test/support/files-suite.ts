@@ -81,7 +81,9 @@ export function filesSuite(label: string, open: () => Promise<Place>, o: { overS
       ]);
     });
 
-    test('sending files, a folder and bytes into a folder, a taken name, then to the temporary place', async () => {
+    // The Mac packs with macOS's own tar (bsdtar: -H, --no-mac-metadata). CI's Docker hosts run on
+    // Linux, whose GNU tar has neither, so there it is checked only on a Mac.
+    test.skipIf(process.platform !== 'darwin')('sending files, a folder and bytes into a folder, a taken name, then to the temporary place', async () => {
       mkdirSync(join(mac, 'dir'));
       writeFileSync(join(mac, 'report.txt'), 'report');
       writeFileSync(join(mac, 'dir/x.txt'), 'x');
