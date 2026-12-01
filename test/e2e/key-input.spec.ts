@@ -38,7 +38,7 @@ async function read(mode: Mode, act: () => Promise<void>): Promise<string> {
   const name = `${mode}-${String(++runs)}.json`;
   const out = join(files, name);
   z.type(SESSION, `clear; python3 -I '${reader}' '${out}' ${mode}`);
-  await until('the reader', async () => (await screen()).some((r) => r.startsWith(`READY ${name}`)));
+  await until('the reader', async () => (await screen()).some((r) => r.startsWith(`READY ${name}`)), 30_000);
   // The mode it asked for reaches zellij before the first key.
   await sleep(300);
   await act();
@@ -78,6 +78,14 @@ test.beforeAll(async () => {
   if (!found) throw new Error('no page');
   page = found;
   await until('the key input', () => page.evaluate((id) => document.activeElement?.id === id, keyInputNames.element), 30_000);
+  // On a fresh CI runner the pane's shell can still be starting, and what is typed before it reads
+  // is lost: wait until it answers (the command line itself shows `$((40+2))`, not 42).
+  await until('the shell', async () => {
+    if ((await screen()).some((r) => r.trim() === 'READY-42')) return true;
+    z.type(SESSION, 'echo READY-$((40+2))');
+    await sleep(2000);
+    return false;
+  }, 60_000);
   cdp = await page.context().newCDPSession(page);
 });
 
