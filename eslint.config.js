@@ -47,7 +47,7 @@ export default defineConfig(
   {
     // The spike's and the e2e tests' Electron files: plain JS for main, a sandboxed preload
     // and the page.
-    files: ['test/spikes/electron/**', 'test/e2e/**/*.mjs'],
+    files: ['test/spikes/electron/**', 'test/spikes/m3/**', 'test/e2e/**/*.mjs'],
     languageOptions: {
       globals: Object.fromEntries(['window', 'document', 'WebSocket', 'Response', 'location', 'require', 'Buffer',
         'fetch', 'setTimeout', 'performance'].map((g) => [g, 'readonly'])),

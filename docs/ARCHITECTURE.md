@@ -9,8 +9,8 @@ How Tessera 1.0 is built. 0.2's behaviour, which 1.0 matches, is in
 |---|---|---|
 | M0 | Scaffold, `npm run check`, two spikes (zellij isolation; zellij's page in Electron) | done: results in [TESTING.md](TESTING.md) |
 | M1 | `src/core`: ZMCore and the app layer's decisions, with every zm-check case | ZMCore done, the shims included. The app layer's decisions come over with the code that uses them, in M2 and M3 |
-| M2 | `src/host` and `src/app`: connections, polling, transfers, the store, and `tessera`'s isolation and pane verbs | built on `feat/m2`, not yet merged: step 0's checks are in TESTING.md; processes, shell channels, the ssh master, a host's connect flow, its sessions and agents, files, transfers and installs (steps 2–5), the store's rules, attention and `state.json` (step 6), the store with Electron's pieces as interfaces (step 7), `tessera`'s sockets, scope and 0.2's verbs (step 8), and its pane verbs with streamed answers (step 9) |
-| M3 | The Electron app at parity | not started |
+| M2 | `src/host` and `src/app`: connections, polling, transfers, the store, and `tessera`'s isolation and pane verbs | done |
+| M3 | The Electron app at parity, and the features asked for since | on `feat/m3`: step 0's checks are in TESTING.md |
 | M4 | Switch: the standard profile, install and rollback, checks by hand | not started |
 | M5 | Codex and agy GUI | not started |
 

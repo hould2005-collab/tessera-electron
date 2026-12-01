@@ -444,6 +444,42 @@ result changed the M2 plan where it says so.
 - **node-pty under Vitest:** the hidden client's tests load it (step 4). Electron's main process
   gets a check with the app in M3.
 
+## Checks before M3 (step 0)
+
+Run on 2026-12-02 with Electron 45, in a bare window (`test/spikes/m3/main.mjs`), driven with
+computer-use in the background: real key presses and clicks, the menu bar through
+accessibility.
+- **Passed: the traffic lights.** With `titleBarStyle: 'hidden'` they sit at 8–70 × 8–24,
+  centred in a 32 pt strip, as in 0.2. No `trafficLightPosition` is needed.
+- **Passed: a double-click on a `-webkit-app-region: drag` strip zooms the window,** which is
+  what an unset AppleActionOnDoubleClick means. The "Minimize" and "None" settings aren't
+  checked: they are a setting of the whole Mac.
+- **Passed: ⌘K reaches the menu** with a terminal view focused, and ⌃⇥ reaches that view's
+  `before-input-event`. The background tools can't send ⌘= or ⌘ held alone; those stay below.
+- **Changed: focus when the window becomes key.** An overlay takes Esc and gives focus back to
+  the terminal view when it closes. But when the window becomes key again (shown after ⌘W, or
+  the app activated), focus goes to the window's own page, not to the view that had it. So
+  main keeps which view should have focus and gives it back on the window's `focus` event.
+- **Passed: ⌘W can only hide the window.** The views keep running while it is hidden and draw
+  again when it is shown.
+- **Changed: notifications.** Electron 45 has `id`, `Notification.remove` and `getHistory()`,
+  but the unsigned dev build is refused: `failed` with "UNErrorDomain error 1" (not allowed).
+  The app logs it and carries on (the badge, Waiting on you and ⌘J still work). Notifications
+  on screen wait for the signed build (M4). `dock.setBadge` works.
+- **Passed: PDFs.** A `zmfile:` URL served with `protocol.handle` in the viewer's partition
+  (`plugins: true`; the scheme registered as standard, secure, fetch and stream) opens in
+  Chromium's PDF viewer. Its toolbar has its own Download and Print.
+- **Found: a window behind other windows doesn't draw.** A view shown or added while the window
+  is covered stays blank, and `capturePage` fails ("Current display surface not available"),
+  until the window is uncovered. Turning off `MacWebContentsOcclusion` doesn't change it. That
+  is fine for people, who look at what is in front. Pictures in tests need the window in front
+  (Playwright shows it), and the background tools see a stale picture of a covered window.
+  Once, after the Mac had slept overnight, a window's views stayed blank; not seen again.
+- **Found: starting Electron takes focus.** `npx electron` activates it, even with
+  `showInactive`, and keys typed elsewhere then land in its window. `open -g -n -a
+  Electron.app --env …` starts it in the background. The checks by hand on the dev app start it
+  this way.
+
 ## Not yet checked by hand
 
 From the file targets: real agents' output (Codex's OSC 8 links, Chinese prose) in the app's
@@ -484,7 +520,6 @@ Everything in the app; it has no features yet. Also, from the key input, with re
   input method (keyCode 229, and then it starts é);
 - vim, less and Claude Code with real keys.
 
-From Spike B, with real keys:
-- ⌘ shortcuts reach the menu from a terminal view;
-- ⌃⇥, ⌘= and ⌘ held alone reach `before-input-event`;
-- focus goes back to the terminal when an overlay closes.
+From Spike B and M3's step 0, with real keys: ⌘= and ⌘ held alone reach `before-input-event`
+(⌘K and ⌃⇥ are checked); a double-click on the strip with AppleActionOnDoubleClick set to
+Minimize or None.

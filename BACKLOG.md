@@ -23,6 +23,11 @@ Known problems and work not started, most useful first. Take an item off when it
   later it works). 0.2 is the same. Anything the app or `tessera` does to a session it has just
   started (a new agent tab) should first wait until the session answers.
 
+- **Once, after the Mac slept overnight, a window's views stopped drawing** (M3's step 0: the
+  window's own page drew, its `WebContentsView`s stayed blank and `capturePage` failed). Not
+  seen again. If it comes back in the app, laying the views out again on `powerMonitor`'s
+  `resume` is the first thing to try.
+
 - **`zellij web --stop` can leave the server running.** Once in M2's tests it was still
   answering 5 s later; a second stop ended it. `ensureWebServer` stops a web server that isn't
   the app's once and waits up to 5 s; then the connect fails ("Could not stop the old zellij
