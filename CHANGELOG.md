@@ -31,6 +31,13 @@ Versions before 1.0 were built in Swift. Their changes are in that repository's 
   command claimed to come from somewhere else.
 
 ### Fixed
+- File names in the terminal are found when Chinese punctuation touches them
+  (`见：docs/a.md。`), and when they have spaces and end in a known extension (PDF, ZIP and
+  others) or are in quotes. Line numbers still work.
+- An OSC 8 link to a file (Codex prints these) is that file: hovering previews it, and a click
+  or the right-click menu opens it in Tessera, also when its label isn't a path.
+- The underline, the hover preview, a click, the right-click menu and Open File take the same
+  file, also for a name inside a sentence. 0.2 could underline one name and open another.
 - Esc reaches the program in the terminal: in vim or less it did nothing.
 - Text from an input method can't be lost to the order its keys come in. 0.2 needed a fix for
   each case found (Squirrel's "（" on Shift+9).

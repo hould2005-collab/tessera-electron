@@ -13,7 +13,7 @@ import { throwawayZellij, until, type Throwaway } from './throwaway-zellij';
 const SESSION = `zme2e-${String(process.pid)}`;
 const root = join(import.meta.dirname, '../..');
 
-interface Seen { messages: PageMessage[]; asked: { row: number; tokens: { text: string; col: number }[] }[] }
+interface Seen { messages: PageMessage[]; asked: { row: number; tokens: { text: string; col: number; fileLink: boolean }[] }[] }
 let z: Throwaway;
 let app: ElectronApplication;
 let page: Page;
@@ -105,7 +105,33 @@ test('a path on screen: underlined, listed, and a click opens it', async () => {
   const open = (await seen()).messages.find((m) => 'openPath' in m);
   expect(open).toMatchObject({ openPath: { path: '/etc/hosts', line: 3, dir: false } });
   // The page asked about the word's row, by its column.
-  expect((await seen()).asked).toContainEqual({ row: hit.row, tokens: [{ text: '/etc/hosts:3', col: hit.col }] });
+  expect((await seen()).asked).toContainEqual({ row: hit.row, tokens: [{ text: '/etc/hosts:3', col: hit.col, fileLink: false }] });
+});
+
+test('an OSC 8 link to a file is that file: listed, and a click opens it', async () => {
+  z.type(SESSION, "clear; printf 'link: \\033]8;;file:///etc/hosts\\033\\\\the hosts file\\033]8;;\\033\\\\ end\\n'");
+  await until('the link', async () => (await screen()).some((r) => r.startsWith('link: the hosts file end')));
+  const listed = await page.evaluate(() => window.__zmScreenPaths?.() ?? []);
+  const hit = listed.flatMap((r) => r.tokens.map((t) => ({ row: r.row, ...t }))).find((t) => t.fileLink);
+  // The link's URI, at the label's first column; the label's words are not paths of their own.
+  expect(hit).toMatchObject({ text: 'file:///etc/hosts', col: 'link: '.length });
+  if (!hit) return;
+  expect(listed.find((r) => r.row === hit.row)?.tokens).toHaveLength(1);
+  const at = await page.evaluate(({ row, col }) => {
+    const t = window.term, el = document.querySelector('#terminal .xterm-screen');
+    if (!t || !el) return null;
+    const r = el.getBoundingClientRect(), cw = r.width / t.cols, ch = r.height / t.rows;
+    return { x: r.left + (col + 4.5) * cw, y: r.top + (row + 0.5) * ch };
+  }, hit);
+  if (!at) throw new Error('no terminal');
+  const before = (await seen()).messages.filter((m) => 'openPath' in m).length;
+  await page.keyboard.down('Shift');
+  await page.mouse.click(at.x, at.y);
+  await page.keyboard.up('Shift');
+  await until('openPath', async () => (await seen()).messages.filter((m) => 'openPath' in m).length > before);
+  expect((await seen()).messages.filter((m) => 'openPath' in m).at(-1)).toMatchObject({ openPath: { path: '/etc/hosts', dir: false } });
+  // Nothing went to the browser.
+  expect((await seen()).messages.some((m) => 'open' in m && m.open.startsWith('file:'))).toBe(false);
 });
 
 test('copies and window.open go to main', async () => {

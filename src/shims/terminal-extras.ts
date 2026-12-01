@@ -19,9 +19,12 @@ export function terminalExtras(): void {
   const resolver = () => window.webkit?.messageHandlers?.zmpath;
 
   interface Candidate { text: string; start: number; end: number }
-  interface Found extends Candidate { col: number; endCol: number }
+  /** What can be a file on a row: an OSC 8 file link (`text` its URI), or a word. */
+  interface Target { text: string; col: number; endCol: number; fileLink: boolean }
+  interface Row { plain: string; cols: number[]; links: { uri: string; col: number; endCol: number }[] }
   interface Cell { t: XtermTerminal; r: DOMRect; cw: number; ch: number; x: number; vy: number; y: number }
-  interface PathAt { cand: Found; key: string }
+  /** The targets under a cell, the likeliest first, keyed by where they are on screen. */
+  interface PathAt { found: Target[]; key: string }
 
   // Clipboard: writes go to the Mac clipboard through the app; reads are refused.
   try {
@@ -100,8 +103,8 @@ export function terminalExtras(): void {
     dropHover();
     quiet();
     // Answered once this press is done dispatching: xterm drops a release replayed from inside it.
-    void confirmPath(c.vy, p).then((hit) => setTimeout(() => {
-      if (hit) { tell({ pathMenu: hit }); return; }
+    void confirmPath(c.vy, p).then((got) => setTimeout(() => {
+      if (got) { tell({ pathMenu: got.hit }); return; }
       // Not a file: zellij gets the click after all. The press now; the release now too if it
       // came already, else when it comes.
       if (press.up) { replay(press, ['mousedown', 'mouseup']); return; }
@@ -159,47 +162,107 @@ export function terminalExtras(): void {
     ev.stopImmediatePropagation();
   }, true);
 
-  // The text of a screen row, with the column each character starts at.
-  const rowText = (t: XtermTerminal, y: number) => {
+  // An OSC 8 link's URI (xterm keeps them by id).
+  const oscURI = (t: XtermTerminal, id: number): string | undefined => {
+    try { return t._core?._oscLinkService?.getLinkData(id)?.uri; } catch { return undefined; }   // xterm's internals moved
+  };
+  const isFileLink = (uri: string) => /^file:/i.test(uri);
+  // A screen row: its text with each OSC 8 link's label blanked out (`plain`), the column each
+  // character starts at, and its links with the columns their labels take.
+  const rowText = (t: XtermTerminal, y: number): Row | null => {
     const line = t.buffer.active.getLine(y);
     if (!line) return null;
-    let text = '';
+    let plain = '', lastID = 0, uri: string | undefined;
     const cols: number[] = [];
+    const links: Row['links'] = [];
     for (let x = 0; x < t.cols; x++) {
       const cell = line.getCell(x);
-      if (!cell || cell.getWidth() === 0) continue;   // the second half of a wide character
+      const width = cell?.getWidth() ?? 0;
+      if (!cell || width === 0) continue;   // the second half of a wide character
       const ch = cell.getChars() || ' ';
+      const id = cell.extended?.urlId ?? 0;
+      if (id !== lastID) {
+        lastID = id;
+        uri = id ? oscURI(t, id) : undefined;
+        if (uri) links.push({ uri, col: x, endCol: x });
+      }
+      const link = links[links.length - 1];
+      if (uri && link) link.endCol = x + width;
       cols.push(...new Array<number>(ch.length).fill(x));   // one per UTF-16 unit, as the regexes count
-      text += ch;
+      plain += uri ? ' '.repeat(ch.length) : ch;
     }
     cols.push(t.cols);
-    return { text, cols };
+    return { plain, cols, links };
   };
   const at = (cols: number[], i: number) => cols[i] ?? cols[cols.length - 1] ?? 0;
 
   // Words that look like paths: "src/app.ts:42", "~/notes.md", "./a/b", "/etc/hosts",
-  // "README.md", "Update(src/x.swift)". The app checks which exist.
-  const EXT = /\.(md|markdown|mdx|txt|rst|org|html?|xhtml|svg|png|jpe?g|gif|webp|heic|bmp|tiff?|ico|avif|pdf|json|jsonl|ya?ml|toml|ini|cfg|conf|env|lock|csv|tsv|xml|plist|log|ipynb|sh|bash|zsh|fish|ps1|py|pyi|rb|pl|php|lua|vim|el|clj|ex|exs|erl|hs|ml|mli|fs|go|rs|c|h|cc|cpp|cxx|hpp|hh|m|mm|swift|kt|kts|java|scala|groovy|gradle|dart|cs|vb|r|jl|nim|zig|v|sol|js|mjs|cjs|jsx|ts|tsx|vue|svelte|astro|css|scss|sass|less|sql|graphql|proto|tex|bib|cmake|mk|dockerfile|tf|nix|patch|diff)$/i;
+  // "README.md", "Update(src/x.swift)", "docs/设计（终稿）.md", "My Notes.md". The app checks which
+  // exist; the likeliest come first.
+  const EXT = /\.(md|markdown|mdx|txt|rst|org|html?|xhtml|svg|png|jpe?g|gif|webp|heic|bmp|tiff?|ico|avif|pdf|zip|json|jsonl|ya?ml|toml|ini|cfg|conf|env|lock|csv|tsv|xml|plist|log|ipynb|sh|bash|zsh|fish|ps1|py|pyi|rb|pl|php|lua|vim|el|clj|ex|exs|erl|hs|ml|mli|fs|go|rs|c|h|cc|cpp|cxx|hpp|hh|m|mm|swift|kt|kts|java|scala|groovy|gradle|dart|cs|vb|r|jl|nim|zig|v|sol|js|mjs|cjs|jsx|ts|tsx|vue|svelte|astro|css|scss|sass|less|sql|graphql|proto|tex|bib|cmake|mk|dockerfile|tf|nix|patch|diff)$/i;
   const candidates = (text: string): Candidate[] => {
-    const out: Candidate[] = [];
-    const re = /[^\s"'`()<>[\]{}|│┃║╎╏┆┇┊┋,;]+/g;
-    let m: RegExpExecArray | null;
-    while ((m = re.exec(text))) {
-      let word = m[0];
-      const start = m.index;
-      if (/^[a-z][a-z0-9+.-]*:\/\//i.test(word)) continue;     // a URL
-      word = word.replace(/[.,:;!?]+$/, '');                     // sentence punctuation
-      const plain = word.replace(/:\d+(:\d+)?$/, '');
-      if (plain.length < 2 || plain.length > 512) continue;
+    const explicit: Candidate[] = [], words: Candidate[] = [], spaced: Candidate[] = [];
+    const isURL = (word: string) => /^[a-z][a-z0-9+.-]*:\/\//i.test(word);
+    const trimSentence = (word: string) => word.replace(/[.,:;!?]+$/, '');
+    const withoutLocation = (word: string) => word.replace(/(?::\d+(?::\d+)?|#L\d+)$/, '');
+    const add = (list: Candidate[], word: string, start: number) => {
+      if (isURL(word)) return;
+      const plain = withoutLocation(word);
+      if (plain.length < 2 || plain.length > 512) return;
       const pathy = plain.includes('/') && !/^\/+$/.test(plain) && !/^\d+\/\d+/.test(plain);
-      if (!pathy && !EXT.test(plain)) continue;
-      if (/^[0-9.]+$/.test(plain)) continue;
-      out.push({ text: word, start, end: start + word.length });
+      if (!pathy && !EXT.test(plain)) return;
+      if (/^[0-9.]+$/.test(plain)) return;
+      list.push({ text: word, start, end: start + word.length });
+    };
+    // A quoted name with a space in it: "docs/Network Design (draft).pdf".
+    for (const q of text.matchAll(/"([^"\r\n]+)"|'([^'\r\n]+)'|`([^`\r\n]+)`/g)) {
+      const name = q[1] ?? q[2] ?? q[3] ?? '';
+      if (/\s/.test(name)) add(explicit, name, q.index + 1);
     }
-    return out;
+    // Words. Chinese punctuation may touch a path, or be part of a real name: the whole word
+    // comes first, then its parts between those marks.
+    for (const w of text.matchAll(/[^\s"'`()<>[\]{}|│┃║╎╏┆┇┊┋,;]+/g)) {
+      const at0 = w.index;
+      if (isURL(w[0])) continue;
+      add(words, trimSentence(w[0]), at0);
+      for (const part of w[0].matchAll(/[^：；，。！？、（）【】《》〈〉「」『』“”‘’]+/g)) {
+        if (part[0] !== w[0]) add(words, trimSentence(part[0]), at0 + part.index);
+      }
+    }
+    // A name with spaces shown without its quotes (agents style them away): up to 8 words
+    // before a known extension, for the host to confirm. A word starting with /, ~/ or ./
+    // starts the name.
+    for (const phrase of text.matchAll(/[^"'`()<>[\]{}|│┃║╎╏┆┇┊┋,;：；，。！？、（）【】《》〈〉「」『』“”‘’\r\n]+/g)) {
+      const at0 = phrase.index;
+      const ws = Array.from(phrase[0].matchAll(/\S+/g));
+      for (const [i, word] of ws.entries()) {
+        const last = trimSentence(word[0]);
+        if (isURL(last) || !EXT.test(withoutLocation(last))) continue;
+        const end = word.index + last.length;
+        for (const previous of ws.slice(Math.max(0, i - 8), i).reverse()) {
+          if (isURL(previous[0])) break;
+          const rooted = /^(?:\/|~\/|\.\.?\/)/.test(previous[0]);
+          add(rooted ? explicit : spaced, phrase[0].slice(previous.index, end), at0 + previous.index);
+          if (rooted) break;
+        }
+      }
+    }
+    const seen = new Set<string>();
+    return explicit.concat(words, spaced).filter(({ start, end }) => {
+      const range = `${String(start)}:${String(end)}`;
+      if (seen.has(range)) return false;
+      seen.add(range);
+      return true;
+    });
   };
-  const located = (row: { cols: number[] }, cs: Candidate[]): Found[] =>
-    cs.map((k) => ({ ...k, col: at(row.cols, k.start), endCol: at(row.cols, k.end) }));
+  // What on a row can be a file: its OSC 8 file links, then the words that look like paths.
+  // The underline, the preview, a click, the menu and Open File all take these.
+  const fileTargets = (row: Row): Target[] => [
+    ...row.links.filter((l) => isFileLink(l.uri)).map((l) => ({ text: l.uri, col: l.col, endCol: l.endCol, fileLink: true })),
+    ...candidates(row.plain).map((k) => ({ text: k.text, col: at(row.cols, k.start), endCol: at(row.cols, k.end), fileLink: false })),
+  ];
+  const token = (k: Target) => ({ text: k.text, col: k.col, fileLink: k.fileLink });
+  const targetKey = (vy: number, k: Target) => JSON.stringify([vy, k.col, k.fileLink, k.text]);
   const trim = <K, V>(m: Map<K, V>, size: number) => {
     const first = m.keys().next();
     if (m.size > size && !first.done) m.delete(first.value);
@@ -207,13 +270,14 @@ export function terminalExtras(): void {
 
   // Asks the app which candidates exist (cached for a few seconds).
   const cache = new Map<string, { at: number; promise: Promise<PathHit[]> }>();
-  const resolve = (row: number, items: Found[]): Promise<PathHit[]> => {
+  const resolve = (row: number, items: Target[]): Promise<PathHit[]> => {
     const port = resolver();
     if (!port || !items.length) return Promise.resolve([]);
-    const key = `${String(row)}\n${items.map((c) => `${String(c.col)}:${c.text}`).join('\n')}`;
+    const tokens = items.map(token);
+    const key = JSON.stringify([row, tokens]);
     const hit = cache.get(key);
     if (hit && Date.now() - hit.at < 5000) return hit.promise;
-    const promise = port.postMessage({ row, tokens: items.map((c) => ({ text: c.text, col: c.col })) })
+    const promise = port.postMessage({ row, tokens })
       .then((r) => (Array.isArray(r) ? r as PathHit[] : []))
       .catch(() => []);
     cache.set(key, { at: Date.now(), promise });
@@ -234,46 +298,47 @@ export function terminalExtras(): void {
     const x = Math.floor((ev.clientX - r.left) / cw), vy = Math.floor((ev.clientY - r.top) / ch);
     return { t, r, cw, ch, x, vy, y: vy + t.buffer.active.viewportY };
   };
-  // The word at a cell that looks like a path, keyed by where it is on screen.
-  const pathAt = (c: Pick<Cell, 't' | 'x' | 'vy' | 'y'>): PathAt | null => {
-    const row = rowText(c.t, c.y);
+  // The targets under a cell: several when punctuation or spaces touch a name.
+  const pathAt = (c: Pick<Cell, 't' | 'x' | 'vy' | 'y'>, row = rowText(c.t, c.y)): PathAt | null => {
     if (!row) return null;
-    const hit = located(row, candidates(row.text)).find((k) => c.x >= k.col && c.x < k.endCol);
-    return hit ? { cand: hit, key: `${String(c.vy)}:${String(hit.col)}:${hit.text}` } : null;
+    const found = fileTargets(row).filter((k) => c.x >= k.col && c.x < k.endCol);
+    return found.length ? { found, key: JSON.stringify([c.vy, found.map(token)]) } : null;
   };
-  // The app's answers for the underlined words, so a click or a preview needn't ask again.
+  // The app's answers for the underlined targets, so a click or a preview needn't ask again.
   const confirmed = new Map<string, { at: number; hit: PathHit }>();
-  const confirmPath = (vy: number, p: PathAt): Promise<PathHit | null> => {
-    const known = confirmed.get(p.key);
-    if (known && Date.now() - known.at < 5000) return Promise.resolve(known.hit);
-    return resolve(vy, [p.cand]).then((hits) => hits[0] ?? null);
+  // The file under the pointer, and the column its text starts at (where a preview goes): the
+  // one underlined there if any, else the first of them the host finds.
+  const confirmPath = (vy: number, p: PathAt): Promise<{ hit: PathHit; col: number } | null> => {
+    for (const k of p.found) {
+      const known = confirmed.get(targetKey(vy, k));
+      if (known && Date.now() - known.at < 5000) return Promise.resolve({ hit: known.hit, col: k.col });
+    }
+    return resolve(vy, p.found).then(([hit]) => {
+      const k = hit && p.found[hit.index];
+      return hit && k ? { hit, col: k.col } : null;
+    });
   };
-  // What a click at `ev` opens, as a function, or null: an OSC 8 link, a web link, or a word
-  // that looks like a path (once the app says it exists).
+  // What a click at `ev` opens, as a function, or null: an OSC 8 or web link in the browser, or
+  // a file (an OSC 8 file link, or a word that looks like a path) once the app says it exists.
   const targetAt = (ev: MouseEvent): (() => void) | null => {
     const c = cellAt(ev);
-    if (!c) return null;
-    try {
-      const cell = c.t.buffer.active.getLine(c.y)?.getCell(c.x);
-      const id = cell?.extended?.urlId;
-      const data = id ? c.t._core?._oscLinkService?.getLinkData(id) : undefined;
-      const uri = data?.uri;
-      if (uri) return () => { tell({ open: uri }); };
-    } catch { /* xterm's internals moved: no OSC 8 links */ }
-    const row = rowText(c.t, c.y);
-    if (!row) return null;
-    const web = /(https?:\/\/[^\s"'`<>│]+)/g;
-    let m: RegExpExecArray | null;
-    while ((m = web.exec(row.text))) {
-      const a = at(row.cols, m.index), b = at(row.cols, m.index + m[0].length);
-      if (c.x >= a && c.x < b) {
-        const url = m[0].replace(/[.,;:!?)\]]+$/, '');
-        return () => { tell({ open: url }); };
+    const row = c && rowText(c.t, c.y);
+    if (!c || !row) return null;
+    const link = row.links.find((l) => c.x >= l.col && c.x < l.endCol);
+    if (link && !isFileLink(link.uri)) return () => { tell({ open: link.uri }); };
+    if (!link) {
+      const web = /(https?:\/\/[^\s"'`<>│]+)/g;
+      let m: RegExpExecArray | null;
+      while ((m = web.exec(row.plain))) {
+        const a = at(row.cols, m.index), b = at(row.cols, m.index + m[0].length);
+        if (c.x >= a && c.x < b) {
+          const url = m[0].replace(/[.,;:!?)\]]+$/, '');
+          return () => { tell({ open: url }); };
+        }
       }
     }
-    const p = pathAt(c);
-    if (!p) return null;
-    return () => { void confirmPath(c.vy, p).then((hit) => { if (hit) openPath(hit); }); };
+    const p = pathAt(c, row);
+    return p ? () => { void confirmPath(c.vy, p).then((got) => { if (got) openPath(got.hit); }); } : null;
   };
 
   // Hover preview: a path that exists can show what it holds (the app's `preview`): lines of a
@@ -336,16 +401,17 @@ export function terminalExtras(): void {
       if (c.t.hasSelection()) return;
     }
     const gen = hoverGen;
-    void confirmPath(c.vy, p).then((hit) => {
-      if (!hit || gen !== hoverGen) return;
-      const k = `${hit.path}\n${String(hit.line ?? '')}`;
+    void confirmPath(c.vy, p).then((found) => {
+      if (!found || gen !== hoverGen) return;
+      const body = { path: found.hit.path, dir: found.hit.dir, line: found.hit.line ?? 0 };
+      const k = JSON.stringify(body);
       let got = previews.get(k);
       if (!got || Date.now() - got.at > 5000) {
-        got = { at: Date.now(), promise: port.postMessage({ path: hit.path, dir: hit.dir, line: hit.line ?? 0 }).catch(() => null) };
+        got = { at: Date.now(), promise: port.postMessage(body).catch(() => null) };
         previews.set(k, got);
         trim(previews, 50);
       }
-      return got.promise.then((data) => { if (data && gen === hoverGen) drawCard(c, p, data); });
+      return got.promise.then((data) => { if (data && gen === hoverGen) drawCard(c, p, data, found.col); });
     });
   };
   const el = (tag: string, text: string | null, css?: string) => {
@@ -354,8 +420,9 @@ export function terminalExtras(): void {
     if (css) e.style.cssText = css;
     return e;
   };
-  const drawCard = (c: Cell, p: PathAt, data: PreviewData) => {
+  const drawCard = (c: Cell, p: PathAt, data: PreviewData, col: number) => {
     hideCard();
+    hideTip();
     const mono = `12px/1.45 ${c.t.options.fontFamily ?? 'monospace'}`;
     const me = el('div', null, 'position:fixed;z-index:60;pointer-events:none;visibility:hidden;box-sizing:border-box;' +
       'max-width:min(640px,calc(100vw - 16px));min-width:200px;background:#21222c;color:#f8f8f2;' +
@@ -398,7 +465,7 @@ export function terminalExtras(): void {
     me.append(body);
     document.body.appendChild(me);
     card = me;
-    cardAt = { vy: c.vy, x: c.x, key: p.key, r: c.r, cw: c.cw, ch: c.ch, col: p.cand.col };
+    cardAt = { vy: c.vy, x: c.x, key: p.key, r: c.r, cw: c.cw, ch: c.ch, col };
     place(me);
   };
   // Below the word, or above it when there's no room below; inside the window.
@@ -440,14 +507,17 @@ export function terminalExtras(): void {
       provideLinks(y, callback) {
         const row = rowText(t, y - 1);
         if (!row) { callback(undefined); return; }
-        const found = located(row, candidates(row.text));
+        const found = fileTargets(row).slice(0, 40);
         if (!found.length) { callback(undefined); return; }
         const viewRow = y - 1 - t.buffer.active.viewportY;
         void resolve(viewRow, found).then((hits) => {
+          const claimed: Target[] = [];
           const links = hits.flatMap((h): XtermLink[] => {
             const c = found[h.index];
-            if (!c) return [];
-            confirmed.set(`${String(viewRow)}:${String(c.col)}:${c.text}`, { at: Date.now(), hit: h });
+            // The likeliest file that exists wins its cells; one overlapping it isn't a second link.
+            if (!c || claimed.some((o) => c.col < o.endCol && o.col < c.endCol)) return [];
+            claimed.push(c);
+            confirmed.set(targetKey(viewRow, c), { at: Date.now(), hit: h });
             trim(confirmed, 400);
             // Only the underline: the click handler opens it, the hover preview shows it.
             return [{
@@ -487,16 +557,16 @@ export function terminalExtras(): void {
     }, true);
   };
 
-  // The words on screen that look like paths, by row, for Open File's list.
+  // What on screen can be a file, by row, for Open File's list.
   window.__zmScreenPaths = () => {
     const t = window.term;
     if (!t) return [];
-    const out: { row: number; tokens: { text: string; col: number }[] }[] = [];
+    const out: { row: number; tokens: { text: string; col: number; fileLink: boolean }[] }[] = [];
     const top = t.buffer.active.viewportY;
     for (let vy = 0; vy < t.rows; vy++) {
       const row = rowText(t, top + vy);
       if (!row) continue;
-      const found = candidates(row.text).slice(0, 40).map((c) => ({ text: c.text, col: at(row.cols, c.start) }));
+      const found = fileTargets(row).slice(0, 40).map(token);
       if (found.length) out.push({ row: vy, tokens: found });
     }
     return out;

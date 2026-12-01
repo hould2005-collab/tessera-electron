@@ -63,17 +63,21 @@ export function filesSuite(label: string, open: () => Promise<Place>, o: { overS
       expect(await h.readFileWithin(`${root}/../outside/o.txt`, 100, root)).toBeNull();
     });
 
-    test("the words on screen that are paths: in the session's folder, under ~, and absolute", async () => {
+    test("the words on screen that are paths: in the session's folder, under ~, and absolute; OSC 8 links to files", async () => {
       expect(await h.startSession('~/zm-files')).toBeNull();
       const rows = [{ row: 3, tokens: [
         { text: 'a.txt:3', column: 0 }, { text: 'sub', column: 10 }, { text: 'nope.txt', column: 20 },
         { text: '~/outside/o.txt', column: 30 }, { text: '/etc/hosts', column: 50 },
+        // Links name their file as a URI, escaped; a web link is no file.
+        { text: `file://${encodeURI(root)}/%61.txt`, column: 60, fileLink: true },
+        { text: 'https://example.test/a.txt', column: 70, fileLink: true },
       ] }];
       expect(await h.resolvePaths(session, rows)).toEqual([
         { row: 3, index: 0, path: `${root}/a.txt`, dir: false, display: '~/zm-files/a.txt', line: 3 },
         { row: 3, index: 1, path: `${root}/sub`, dir: true, display: '~/zm-files/sub' },
         { row: 3, index: 3, path: `${home}/outside/o.txt`, dir: false, display: '~/outside/o.txt' },
         { row: 3, index: 4, path: '/etc/hosts', dir: false, display: '/etc/hosts' },
+        { row: 3, index: 5, path: `${root}/a.txt`, dir: false, display: '~/zm-files/a.txt' },
       ]);
     });
 

@@ -27,7 +27,12 @@ ported, their checks move here.
     - it requires only electron, and runs the shims in 0.2's order with the current values;
     - each shim compiles on its own, and TypeScript's checker finds no name in it from outside
       itself (a bundler helper or a module-level name would break it in the page);
-    - 0.2's behaviour checks for the resize gate, run in node.
+    - 0.2's behaviour checks for the resize gate, run in node;
+    - the file targets (`file-links.test.ts`): the real `terminalExtras` in node, with a
+      stand-in for xterm.js and wide characters as xterm.js lays them out. Names in Chinese
+      prose, names with spaces, `.zip`, and OSC 8 links to files: each is one underline, is
+      listed for Open File, and is the file the preview, a ⌘-click and the right-click menu
+      take. A link to a web page still goes to the browser.
   - **Keys** (`test/core/keys.test.ts`): the bytes each key press sends.
   - **Hosts and `tessera`, M2's decisions** (`test/core`): the connection's states and
     backoff (`connection`), command results (`command-result`), every ssh's arguments and the
@@ -134,7 +139,7 @@ sessions and web server are stopped, its port and 8082 are checked, and its root
   `check:hosts` runs on Debian and Alpine too): a file and a folder (stat, the start of a file,
   the entries, `du`); what an HTML page may load (inside its folder, a link inside followed, a
   link out, hidden files and `..` refused); the paths among a row's words, in the session's
-  folder, under `~` and absolute; files, a folder and bytes sent into a folder (a taken name
+  folder, under `~` and absolute, and an OSC 8 link's escaped `file:` URI; files, a folder and bytes sent into a folder (a taken name
   gets -2) and to the temporary place; a file and a folder fetched back. Over ssh, a fetch of
   `/dev/zero` cancelled midway leaves nothing on this Mac and nothing running on the host.
 - **`tessera`'s pane verbs** (`panes.test.ts`, the suite in `test/support/pane-suite.ts`,
@@ -206,6 +211,8 @@ sessions and web server are stopped, its port and 8082 are checked, and its root
     Smaller's steps;
   - diagnostics report the sockets and the cell size;
   - a path on screen is listed for Open File, and a Shift-click opens it through main;
+  - an OSC 8 link to a file is listed as its URI, and a Shift-click on its label opens the
+    file (zellij 0.46.1 passes OSC 8 on to its web client);
   - copies and `window.open` go to main; the page can't read the clipboard;
   - Shift+Enter reaches a program that asks for the kitty keyboard protocol as `ESC[13;2u`;
   - the shims log no errors. zellij's client logs one of its own as it starts, with no preload
@@ -419,6 +426,9 @@ result changed the M2 plan where it says so.
   gets a check with the app in M3.
 
 ## Not yet checked by hand
+
+From the file targets: real agents' output (Codex's OSC 8 links, Chinese prose) in the app's
+windows, which come in M3. The page's part is checked in node and in zellij's real page.
 
 From M2 step 9: the pane verbs are checked on stand-in programs (cat, od, seq), not on a real
 agent's screen. `keys` is checked for the bytes zellij sends, not in a kitty program (where

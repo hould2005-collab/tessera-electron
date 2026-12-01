@@ -88,7 +88,7 @@ declare global {
     webkit?: {
       messageHandlers?: {
         zm?: { postMessage(body: PageMessage): void };
-        zmpath?: { postMessage(body: { row: number; tokens: { text: string; col: number }[] }): Promise<unknown> };
+        zmpath?: { postMessage(body: { row: number; tokens: { text: string; col: number; fileLink: boolean }[] }): Promise<unknown> };
         zmpreview?: { postMessage(body: { path: string; dir: boolean; line: number }): Promise<PreviewData | null> };
       };
     };
@@ -102,6 +102,6 @@ declare global {
     __zmResizeSoon?: () => void;
     __zmDropHover?: () => void;
     __zmCursor?: () => [number, number] | null;
-    __zmScreenPaths?: () => { row: number; tokens: { text: string; col: number }[] }[];
+    __zmScreenPaths?: () => { row: number; tokens: { text: string; col: number; fileLink: boolean }[] }[];
   }
 }

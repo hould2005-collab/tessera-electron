@@ -125,6 +125,10 @@ first), 98 for `web_server_bus`. Test roots are under `/tmp/zmT.*` for this reas
   - The element sends to the page's world (`src/shims/key-input.ts`) as a `zm-input` event whose detail is a JSON string: typed input goes to `term.input`, a paste to `term.paste` (bracketed when the program asked).
   - xterm.js asking for focus gives it to the element, and xterm.js hears the element's focus come and go as its textarea's, so its cursor follows. zellij 0.46.1 doesn't turn on focus reports in its web client, so programs get none.
   - The element sits on the cursor, in the terminal's font and colours: an input method's candidates come up there, and what it is composing shows there.
+- **Files in the terminal** (`src/shims/terminal-extras.ts`). Each row gives one list of file targets, and the underline, the hover preview, a click, the right-click menu and Open File (`__zmScreenPaths`) all take theirs from it, so they agree on which file is under the mouse. 0.2 had a list for each and they disagreed.
+  - A target is an OSC 8 link to a `file:` URI, whose label isn't read as words, or a name in the row's text, in this order: a quoted name, spaces and all; each word, whole, then its parts between Chinese punctuation (`：`, `（`, `。` and the like), so `见：docs/a.md。` finds `docs/a.md`; a name with spaces that ends in a known extension, up to eight words back, where a word starting `/`, `~/` or `./` starts it.
+  - The page sends the targets as tokens; a link's carries `fileLink`, and main takes its path from the URI, with no line (`pathTokenFromFileURL`). Where targets overlap, the first that is a file wins.
+  - A link to anything else still opens in the browser.
 - **The terminal's font.** The look (`src/core/terminal-look.ts`) names the installed JetBrainsMono Nerd Font Mono, which Chromium finds, icons included. 0.2's `zmfont` handler, which sent the font files to the page, isn't needed.
 - **Hidden views stay live.** A hidden view keeps its sockets and keeps receiving output, and one created hidden already has its full size.
 - **Typing into a session from the app (M2)** names the pane: `zellij action write-chars` without `--pane-id` is dropped when no client is attached.
@@ -245,7 +249,8 @@ first), 98 for `web_server_bus`. Test roots are under `/tmp/zmT.*` for this reas
   big file doesn't hold up a channel; on This Mac they read the file directly.
   - **Paths on screen** (`src/core/paths-on-screen.ts`): the page sends the words of some rows;
     a relative one is tried in the panes at its spot, the session's folder, then the other
-    panes' folders (six at most), all in one round trip, and no more than 600 paths.
+    panes' folders (six at most), all in one round trip, and no more than 600 paths. An OSC 8
+    link's token is checked only at the path its URI names.
 - **Transfers** (`src/host/transfers.ts`): a paste is one tar stream of the items, staged as
   links in the profile's temp folder, into `placeScript` on the host, which prints where each
   landed; a fetch is `cat` for a file or `tar` for a folder back. A `TransferJob` streams one
@@ -390,5 +395,23 @@ Their plans are written when they're reached. The outline:
 - **M1:** port ZMCore file by file, every zm-check case becoming a Vitest case. Scripts and `config.kdl` match 0.2's byte for byte.
 - **M2:** port the host runtime and the store. Test them against this Mac (test profile) and Docker hosts (Debian with dash, Alpine with busybox).
 - **M3:** the app at parity, driven end to end by Playwright.
+  Also in M3, asked for on 2026-11-30 and 2026-12-01 (not in 0.2; each gets a CHANGELOG line):
+  - **Sessions:** favourites, and an order of your own by dragging. Both are kept in
+    `state.json` in a form 0.2 ignores, so a rollback (M4) keeps working.
+  - **Files:** Copy as Plain Text, which copies the file's text as it is on disk; Open in
+    $EDITOR, in a new tab of the session.
+  - **The viewer:**
+    - Its Edit opens $EDITOR in a new tab too, not in a floating pane as 0.2 does.
+    - It can fill the window.
+    - A file opened from the terminal replaces the preview tab, as in VS Code, until that tab is
+      pinned. 0.2 keeps one tab per file and never closes any.
+  - **LazyVim:**
+    - Installed on a host from the app, as the agents are.
+    - nvim becomes `EDITOR` in Tessera's sessions through `config.kdl`'s `env`, not the
+      shell's rc files.
+    - Over ssh, nvim's copies reach the Mac clipboard (OSC 52, which the page already passes
+      on), and ⌘V pastes from it.
+    - Still to decide: whether nvim's `p` may read the Mac clipboard. Today no program on a host
+      can, since any program there could then read it.
 - **M4:** the standard profile, reading 0.2's `state.json` and settings, with install and rollback.
 - **M5:** Codex through `codex app-server` (its daemon, over ssh) and agy through `agy acp`.
