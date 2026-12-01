@@ -1,4 +1,8 @@
-import { describe, expect, test } from 'vitest';
+import { spawnSync } from 'node:child_process';
+import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { afterAll, describe, expect, test } from 'vitest';
 import * as V from '../../src/core/viewer';
 
 describe('paths written in terminals', () => {
@@ -64,4 +68,55 @@ describe('what an HTML page may load', () => {
     ['/r/a/.git/config', false, 'a hidden folder in the page folder'],
     ['/rx/a', false, 'a folder with the same start'],
   ])('%s: %s (%s)', (path, want) => { expect(V.isWithin(path, '/r')).toBe(want); });
+});
+
+describe('what the file scripts print', () => {
+  test.each([
+    ['d\n', { isDirectory: true, size: 0, stamp: '' }],
+    ['f 1234 1764400000\n', { isDirectory: false, size: 1234, stamp: '1234 1764400000' }],
+    ['f\n', { isDirectory: false, size: 0, stamp: '' }],
+    ['none\n', null],
+    ['', null],
+  ])('stat %j', (out, want) => { expect(V.parseStat(out)).toEqual(want); });
+  test('a folder list, hidden entries and tabs in names too', () => {
+    expect(V.parseList('d\tsrc\nf\t.env\nf\ta\tb\n\nbad\n')).toEqual([
+      { name: 'src', isDirectory: true }, { name: '.env', isDirectory: false }, { name: 'a\tb', isDirectory: false },
+    ]);
+  });
+});
+
+describe('what an HTML page may load, run by sh', () => {
+  const root = mkdtempSync(join(tmpdir(), 'zm-within-'));
+  afterAll(() => { rmSync(root, { recursive: true, force: true }); });
+  const page = join(root, 'page'), bin = join(root, 'bin');
+  mkdirSync(join(page, 'img'), { recursive: true });
+  mkdirSync(bin);
+  writeFileSync(join(page, 'img/a.png'), 'png');
+  writeFileSync(join(page, '.env'), 'secret');
+  writeFileSync(join(root, 'outside'), 'no');
+  symlinkSync(join(root, 'outside'), join(page, 'out'));
+  // busybox's realpath: `--` is a file to it, so it prints the path and fails.
+  writeFileSync(join(bin, 'realpath'), `#!/bin/sh
+st=0
+for a; do
+  if [ "$a" = -- ]; then echo "realpath: --: No such file or directory" >&2; st=1; continue; fi
+  d=$(cd "$(dirname "$a")" 2>/dev/null && pwd -P) || { st=1; continue; }
+  f="$d/$(basename "$a")"
+  if [ -L "$f" ]; then f=$(readlink "$f"); fi
+  printf '%s\\n' "$f"
+done
+exit $st
+`, { mode: 0o755 });
+  const read = (path: string, busybox: boolean) => {
+    const r = spawnSync('/bin/sh', ['-c', V.readWithinScript(path, page, 100)], {
+      encoding: 'utf8', env: { ...process.env, PATH: busybox ? `${bin}:${process.env.PATH ?? ''}` : process.env.PATH },
+    });
+    return r.status === 0 ? r.stdout : r.status;
+  };
+  test.each([true, false])('a file inside, links out and hidden files refused (busybox: %s)', (busybox) => {
+    expect(read(join(page, 'img/a.png'), busybox)).toBe('png');
+    expect(read(join(page, 'out'), busybox)).toBe(4);
+    expect(read(join(page, '.env'), busybox)).toBe(4);
+    expect(read(join(page, 'nope'), busybox)).toBe(3);
+  });
 });

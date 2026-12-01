@@ -1,0 +1,843 @@
+// The app's state: 0.2's AppModel. It holds the hosts, the selection, history, remembered
+// folders and what is going on, and carries out intents. The decisions are in
+// src/core/store-rules.ts and attention.ts; Electron's pieces come in through `Platform`.
+
+import { randomUUID } from 'node:crypto';
+import { chmod, mkdir, readFile, rename, writeFile } from 'node:fs/promises';
+import type { AgentPane, AgentState } from '../core/agents';
+import { agentTitle } from '../core/agents';
+import type { AgentRow, HostRow, Intent, SessionRow, Snapshot } from '../core/api';
+import { Attention, merge, nextJump, onScreen, waitingOrder, attentionKey, type AttentionOut, type HostAgents } from '../core/attention';
+import { via } from '../core/cli';
+import { isLocal, type HostConfig } from '../core/host-config';
+import { agents as installable, binFolder, cliScript, socketFolder } from '../core/host-setup';
+import { previewModes, type PreviewMode } from '../core/path-preview';
+import { hostSide, type Profile } from '../core/profile';
+import { defaultTemplate } from '../core/setup-prompt';
+import type { SSHSetup } from '../core/ssh';
+import { emptyState, parseState, stateText, type SavedState } from '../core/state-file';
+import * as R from '../core/store-rules';
+import { TransferList } from '../core/transfer-list';
+import { isoSeconds, noteLine, webLogLine } from '../core/logs';
+import { NavHistory } from '../core/navigation';
+import { displayPathForName, nameForDisplayPath } from '../core/session-name';
+import { callerSocket } from '../core/socket-paths';
+import { CommandServer } from '../host/command-server';
+import { Host, type HostDeps, type HostEvents, type HostTiming } from '../host/host';
+import { appLogs, type Logs } from '../host/logs';
+import type { TransferJob } from '../host/transfers';
+import { runCLI } from './cli-runner';
+import type { Platform } from './platform';
+
+export interface StoreOptions {
+  profile: Profile;
+  platform: Platform;
+  /** The environment for every command on this Mac. */
+  env: Record<string, string>;
+  isolated: SSHSetup['isolated'];
+  /** The "Written by" stamp in hosts' config.kdl; `tessera context` shows it as the app. */
+  writtenBy: string;
+  /** This Mac's home: mac.sock, the hosts' sockets and the Mac's `tessera` go under it. */
+  home: string;
+  timing?: Partial<HostTiming & { wakeMs: number; networkMs: number }>;
+}
+
+type Ref = R.SessionRef;
+const key = R.refKey;
+
+export class Store {
+  private saved: SavedState = emptyState();
+  private hostList: Host[] = [];
+  private selection: Ref | null = null;
+  private readonly history: NavHistory<string>;
+  private navigating = false;
+  /** At launch, show the session last looked at once its host lists (unless something else was chosen first). */
+  private restorePending = true;
+  private readonly refused = new Set<string>();
+  private readonly ending = new Map<string, string>();
+  private readonly sharing = new Set<string>();
+  private readonly shareTried = new Set<string>();
+  /** Sessions with a terminal in the app, by host. */
+  private readonly attached = new Map<string, Set<string>>();
+  private alert: string | null = null;
+  private confirmInstall: { host: string; agent: string | null } | null = null;
+  private readonly attention = new Attention();
+  private lastJump: string | null = null;
+  private lastAgent: string;
+  private fontDelta: number;
+  private previewMode: PreviewMode;
+  private sidebarHidden: boolean;
+  private sidebarWidth: number;
+  readonly transfers = new TransferList();
+  private readonly jobs = new Map<string, TransferJob>();
+  private transferTimer: NodeJS.Timeout | null = null;
+  private readonly timers = new Set<NodeJS.Timeout>();
+  private readonly listeners = new Set<(s: Snapshot) => void>();
+  private emitQueued = false;
+  private saving: Promise<void> = Promise.resolve();
+  private stopped = false;
+  readonly logs: Logs;
+  private readonly p: Platform;
+  private readonly server: CommandServer;
+  /** Each ssh host's socket on this Mac, by host id: its path once listening, else null. */
+  private readonly sockets = new Map<string, Promise<string | null>>();
+
+  private constructor(private readonly o: StoreOptions) {
+    this.p = o.platform;
+    const s = this.p.settings;
+    const num = (k: string, d: number) => { const v = s.get(k); return typeof v === 'number' && Number.isFinite(v) ? v : d; };
+    this.sidebarHidden = s.get('SidebarHidden') === true;
+    this.sidebarWidth = num('SidebarWidth', R.settingsDefaults.SidebarWidth);
+    this.fontDelta = R.clamp(Math.trunc(num('TerminalFontDelta', 0)), R.fontDeltas);
+    const mode = s.get('HoverPreviewMode');
+    this.previewMode = previewModes.find((m) => m === mode) ?? 'automatic';
+    const last = s.get('LastAgent');
+    this.lastAgent = typeof last === 'string' && last !== '' ? last : R.settingsDefaults.LastAgent;
+    const recent = s.get('RecentSessions');
+    this.history = new NavHistory(R.parseRecent(Array.isArray(recent) ? recent : []).map(key));
+    this.logs = appLogs(o.profile.folders.logs, o.home);
+    this.server = new CommandServer((a) => runCLI(this, a), { log: (l) => { this.note(l); } });
+  }
+
+  /** Reads state.json and the settings, and connects every host. */
+  static async start(o: StoreOptions): Promise<Store> {
+    const store = new Store(o);
+    store.saved = await store.load();
+    store.p.terminals.look({ fontDelta: store.fontDelta, previewMode: store.previewMode });
+    // Listening before any host connects, so `tessera` works as soon as a host is ready.
+    await store.server.listen('mac', `${store.macSockets}/mac.sock`);
+    await store.writeMacScript();
+    store.hostList = store.saved.hosts.map((c) => store.makeHost(c));
+    await Promise.all(store.sockets.values());
+    for (const h of store.hostList) h.connect();
+    return store;
+  }
+
+  private get macSockets(): string { return `${this.o.home}/${socketFolder(hostSide(this.o.profile, this.o.writtenBy))}`; }
+
+  /**
+   * This Mac's `tessera`, even with no This Mac in the hosts (hosts get theirs as they connect).
+   * Rewritten only when it differs.
+   */
+  private async writeMacScript(): Promise<void> {
+    const side = hostSide(this.o.profile, this.o.writtenBy);
+    const dir = `${this.o.home}/${binFolder(side)}`, file = `${dir}/tessera`, text = `${cliScript(side)}\n`;
+    if (await readFile(file, 'utf8').catch(() => null) === text) return;
+    try {
+      await mkdir(dir, { recursive: true });
+      await writeFile(`${file}.part`, text, { mode: 0o755 });
+      await chmod(`${file}.part`, 0o755);
+      await rename(`${file}.part`, file);
+    } catch (e) {
+      this.note(`couldn't write ${file}: ${e instanceof Error ? e.message : String(e)}`);
+    }
+  }
+
+  /** A line in commands.log. */
+  note(line: string): void { void this.logs.commands.write(noteLine(new Date(this.p.now()), line)); }
+
+  now(): number { return this.p.now(); }
+
+  /** What `tessera context` calls the app. */
+  get appName(): string { return this.o.writtenBy; }
+
+  /** The socket on this Mac a host's `tessera` reaches, listening from the moment the host is added. */
+  private hostSocket(c: HostConfig): Promise<string | null> {
+    let p = this.sockets.get(c.id);
+    if (p === undefined) {
+      const path = callerSocket(this.o.profile, this.o.home, c.id);
+      p = this.server.listen(via(c.id), path).then((problem) => (problem === null ? path : null));
+      this.sockets.set(c.id, p);
+    }
+    return p;
+  }
+
+  // MARK: Snapshots
+
+  /** Called with a snapshot after every change (at most once a tick). */
+  subscribe(f: (s: Snapshot) => void): () => void {
+    this.listeners.add(f);
+    return () => { this.listeners.delete(f); };
+  }
+
+  private changed(): void {
+    if (this.emitQueued || this.stopped) return;
+    this.emitQueued = true;
+    queueMicrotask(() => {
+      this.emitQueued = false;
+      if (this.listeners.size === 0) return;
+      const s = this.snapshot();
+      for (const f of this.listeners) f(s);
+    });
+  }
+
+  snapshot(): Snapshot {
+    const now = this.p.now();
+    return {
+      hosts: this.hostList.map((h): HostRow => ({
+        id: h.id, name: h.name, kind: h.config.kind, state: h.state, fullAccess: h.config.fullAccess, installing: h.installing,
+        zellijProblem: h.zellijProblem, canInstallZellij: h.canInstallZellij, zellijOutdated: h.zellijOutdated, tools: h.tools,
+        sessions: this.items(h).map((item): SessionRow => {
+          const ref = { host: h.id, name: item.name };
+          return {
+            ref, item, agents: (h.agents.get(item.name) ?? []).map((a) => this.agentRow(h, a)),
+            refused: this.refused.has(key(ref)), ending: this.ending.get(key(ref)) ?? null, sharing: this.sharing.has(key(ref)),
+            shareTried: this.shareTried.has(key(ref)), attached: this.attached.get(h.id)?.has(item.name) ?? false,
+          };
+        }),
+      })),
+      selection: this.selection,
+      waiting: this.waitingAgents().map(([a, h]) => ({ host: h.id, session: a.session, paneID: a.paneID })),
+      badge: this.attention.badge(this.hostAgents()),
+      alert: this.alert,
+      confirmInstall: this.confirmInstall,
+      transfers: this.transfers.shown(now),
+      settings: { sidebarHidden: this.sidebarHidden, sidebarWidth: this.sidebarWidth, fontDelta: this.fontDelta, previewMode: this.previewMode },
+      tabAgent: this.tabAgent(),
+    };
+  }
+
+  private agentRow(h: Host, a: AgentPane): AgentRow {
+    return {
+      paneID: a.paneID, tabID: a.tabID, agent: a.agent, title: agentTitle(a.agent), label: a.label, message: a.message,
+      state: this.attention.shownState(h.id, a), since: this.attention.since(h.id, a), waiting: this.attention.isWaiting(h.id, a),
+    };
+  }
+
+  // MARK: Intents
+
+  async dispatch(i: Intent): Promise<void> {
+    switch (i.kind) {
+      case 'select': this.select(i.ref); break;
+      case 'open': this.open(i.ref); break;
+      case 'back': this.navigate(() => this.history.goBack(this.selectedKey(), (k) => this.exists(R.refFromKey(k)))); break;
+      case 'forward': this.navigate(() => this.history.goForward(this.selectedKey(), (k) => this.exists(R.refFromKey(k)))); break;
+      case 'lastSession': {
+        const k = this.history.alternate(this.selectedKey(), (x) => this.exists(R.refFromKey(x)));
+        if (k === null) this.p.beep(); else this.select(R.refFromKey(k));
+        break;
+      }
+      case 'neighbour': case 'selectIndex': {
+        const refs = this.allRefs();
+        const at = this.selection === null ? null : refs.findIndex((r) => R.sameRef(r, this.selection));
+        const n = i.kind === 'neighbour' ? R.neighbour(refs.length, at === -1 ? null : at, i.delta) : R.rowAt(refs.length, i.index);
+        const to = n === null ? undefined : refs[n];
+        if (to !== undefined) this.select(to);
+        break;
+      }
+      case 'newSession': this.say(await this.newSession(i.host, i.folder)); break;
+      case 'start': await this.startAndOpen(i.ref); break;
+      case 'quit': this.say(await this.quitSession(i.ref)); break;
+      case 'delete': this.say(await this.deleteSession(i.ref)); break;
+      case 'forget': this.forget(i.path, i.host); break;
+      case 'turnOnSharing': await this.turnOnSharing(i.ref, i.cols, i.rows); break;
+      case 'focusAgent': this.jump(i.host, i.session, i.paneID); break;
+      case 'nextWaiting': this.focusNextWaiting(); break;
+      case 'markAllSeen': this.markAllSeen(); break;
+      case 'newAgentTab': await this.newAgentTab(i.ref, i.command, true); break;
+      case 'newTabWithLastAgent': await this.newTabWithLastAgent(); break;
+      case 'addHost': this.addHost({ id: randomUUID().toUpperCase(), name: i.name, kind: i.kindOf, target: i.target, tokenName: null, fullAccess: false }); break;
+      case 'removeHost': await this.removeHost(i.host); break;
+      case 'moveHost': this.moveHost(i.from, i.to); break;
+      case 'setFullAccess': this.host(i.host)?.setFullAccess(i.on); break;
+      case 'askInstall': this.confirmInstall = { host: i.host, agent: i.agent }; this.changed(); break;
+      case 'confirmInstall': await this.install(i.yes); break;
+      case 'copySetupPrompt': await this.copySetupPrompt(i.host); break;
+      case 'editSetupPrompt': await this.editSetupPrompt(); break;
+      case 'fontStep': this.setFontDelta(this.fontDelta + i.by); break;
+      case 'fontReset': this.setFontDelta(0); break;
+      case 'previewMode': this.setPreviewMode(i.mode); break;
+      case 'sidebar':
+        if (i.hidden !== undefined) { this.sidebarHidden = i.hidden; this.p.settings.set('SidebarHidden', i.hidden); }
+        if (i.width !== undefined) { this.sidebarWidth = R.clamp(i.width, R.sidebarWidths); this.p.settings.set('SidebarWidth', this.sidebarWidth); }
+        this.changed();
+        break;
+      case 'dismissAlert': this.alert = null; this.changed(); break;
+      case 'cancelTransfer': this.jobs.get(i.id)?.cancel(); break;
+      case 'dismissTransfer': this.transfers.dismiss(i.id); this.transfersChanged(); break;
+    }
+  }
+
+  private say(problem: string | null): void {
+    if (problem === null) return;
+    this.alert = problem;
+    this.changed();
+  }
+
+  // MARK: Hosts
+
+  get hosts(): readonly Host[] { return this.hostList; }
+  host(id: string): Host | undefined { return this.hostList.find((h) => h.id === id); }
+  get hasLocalHost(): boolean { return this.saved.hosts.some((h) => h.kind === 'local'); }
+
+  private makeHost(c: HostConfig): Host {
+    const p = this.o.profile;
+    const deps: HostDeps = {
+      profile: p, side: hostSide(p, this.o.writtenBy), env: this.o.env, isolated: this.o.isolated,
+      cookies: this.p.cookies(c.id), fetch: this.p.fetch, freePort: () => this.p.freePort(), now: () => this.p.now(),
+      log: (line) => { void this.logs.web.write(webLogLine(new Date(this.p.now()), line)); },
+      installLog: this.logs.install, downloads: this.p.downloads, timing: this.o.timing,
+      note: (line) => { this.note(line); },
+    };
+    if (!isLocal(c)) {
+      const socket = this.hostSocket(c);
+      deps.commandSocket = () => socket;
+    }
+    const events: HostEvents = {
+      changed: () => { this.changed(); },
+      listed: (h) => { this.hostListed(h); this.changed(); },
+      configChanged: (h) => { this.hostConfigChanged(h); },
+      reloadPages: (h) => { this.p.terminals.reload(h.id); },
+      agentsChanged: (h, before) => {
+        this.apply(this.attention.update({ id: h.id, name: h.name, agents: h.agents }, before, this.hostAgents(), this.seen, this.p.now()));
+      },
+      agentsPolled: () => { this.sweep(); },
+    };
+    return new Host(c, deps, events);
+  }
+
+  addHost(c: HostConfig): Host {
+    this.saved.hosts.push(c);
+    this.save();
+    const h = this.makeHost(c);
+    this.hostList.push(h);
+    h.connect();
+    this.changed();
+    return h;
+  }
+
+  async removeHost(id: string): Promise<void> {
+    const h = this.host(id);
+    if (h === undefined) return;
+    this.p.terminals.dropAll(id);
+    if (this.selection?.host === id) this.select(null);
+    this.hostList = this.hostList.filter((x) => x !== h);
+    this.saved.hosts = this.saved.hosts.filter((x) => x.id !== id);
+    this.saved.folders = Object.fromEntries(Object.entries(this.saved.folders).filter(([k]) => k !== id));
+    this.attached.delete(id);
+    this.save();
+    this.changed();
+    // Its socket goes first: a request from it now has no host, and is refused anyway.
+    if (this.sockets.delete(id)) await this.server.close(via(id));
+    await h.stop();
+  }
+
+  private moveHost(from: number, to: number): void {
+    const h = this.hostList[from];
+    if (h === undefined || to < 0 || to >= this.hostList.length) return;
+    const list = this.hostList.filter((_, i) => i !== from);
+    list.splice(to, 0, h);
+    this.hostList = list;
+    this.saved.hosts = list.map((x) => x.config);
+    this.save();
+    this.changed();
+  }
+
+  private hostConfigChanged(h: Host): void {
+    const i = this.saved.hosts.findIndex((c) => c.id === h.id);
+    if (i < 0) return;
+    this.saved.hosts[i] = h.config;
+    this.save();
+    this.changed();
+  }
+
+  /** The host the Host menu acts on. */
+  get menuHost(): Host | null { return R.menuHost(this.hostList, this.selection?.host ?? null); }
+
+  /** The Mac woke: hosts are checked once it has settled. */
+  woke(): void { this.later(this.o.timing?.wakeMs ?? 2000, () => { for (const h of this.hostList) h.wake(); }); }
+
+  /** The network came back or changed. */
+  networkChanged(): void { this.later(this.o.timing?.networkMs ?? 1000, () => { for (const h of this.hostList) h.wake(); }); }
+
+  // MARK: Remembered folders and the sidebar
+
+  folders(host: string): readonly { path: string; lastOpened: number | null }[] { return this.saved.folders[host] ?? []; }
+
+  remember(path: string, host: string, opened: boolean): void {
+    const next = R.remember(this.folders(host), path, opened, this.p.now());
+    if (next === null) return;
+    this.saved.folders[host] = next;
+    this.save();
+    this.changed();
+  }
+
+  forget(path: string, host: string): void {
+    this.saved.folders[host] = R.forget(this.folders(host), path);
+    this.save();
+    if (R.sameRef(this.selection, { host, name: nameForDisplayPath(path) })) this.select(null);
+    this.changed();
+  }
+
+  items(h: Host): R.SessionItem[] { return R.sessionItems(this.folders(h.id), h.live); }
+
+  /** Every session row across hosts, in sidebar order. */
+  allRefs(): Ref[] { return this.hostList.flatMap((h) => this.items(h).map((it) => ({ host: h.id, name: it.name }))); }
+
+  /** A session (running, or a remembered folder) still there to go to. */
+  exists(ref: Ref): boolean {
+    const h = this.host(ref.host);
+    return h !== undefined && this.items(h).some((it) => it.name === ref.name);
+  }
+
+  // MARK: Selection and getting around
+
+  get selected(): Ref | null { return this.selection; }
+  private selectedKey(): string | null { return this.selection === null ? null : key(this.selection); }
+
+  select(ref: Ref | null): void {
+    if (R.sameRef(ref, this.selection)) return;
+    const old = this.selection;
+    this.selection = ref;
+    this.sweep();
+    this.restorePending = false;
+    if (!this.navigating) {
+      this.history.visit(old === null ? null : key(old), ref === null ? null : key(ref));
+      this.saveRecent();
+    }
+    this.changed();
+  }
+
+  private navigate(step: () => string | null): void {
+    const k = step();
+    if (k === null) { this.p.beep(); return; }
+    this.navigating = true;
+    this.select(R.refFromKey(k));
+    this.navigating = false;
+    this.saveRecent();
+  }
+
+  private saveRecent(): void {
+    this.p.settings.set('RecentSessions', R.recentLines(this.history.recent.map(R.refFromKey)));
+  }
+
+  private hostListed(h: Host): void {
+    const k = this.history.recent[0];
+    const last = k === undefined ? undefined : R.refFromKey(k);
+    const r = R.restoreOnListed({
+      pending: this.restorePending, selected: this.selection !== null, last, listed: h.id,
+      lastHostKnown: last !== undefined && this.host(last.host) !== undefined, exists: last !== undefined && this.exists(last),
+    });
+    this.restorePending = r.pending;
+    if (r.select !== null) this.select(r.select);
+  }
+
+  // MARK: Sessions
+
+  open(ref: Ref): void {
+    const h = this.host(ref.host);
+    if (h === undefined) return;
+    if (this.refused.has(key(ref))) { this.select(ref); return; }
+    this.attach(h.id, ref.name);
+    const path = displayPathForName(ref.name);
+    if (path !== null) this.remember(path, h.id, true);
+    this.select(ref);
+  }
+
+  private attach(host: string, name: string): void {
+    const set = this.attached.get(host) ?? new Set<string>();
+    set.add(name);
+    this.attached.set(host, set);
+  }
+
+  private detach(host: string, name: string): void { this.attached.get(host)?.delete(name); }
+
+  /** Starts a closed session without showing it. Returns a problem. */
+  async startQuietly(ref: Ref): Promise<string | null> {
+    const h = this.host(ref.host);
+    if (h === undefined) return R.unknownHost;
+    const path = R.startFolder(h.status(ref.name), ref.name);
+    return path === null ? null : h.startSession(path);
+  }
+
+  /** Starts (closed) or resumes (exited, by attaching) a session, and shows it. */
+  async startAndOpen(ref: Ref): Promise<void> {
+    const problem = await this.startQuietly(ref);
+    if (problem !== null) { this.say(problem); return; }
+    this.open(ref);
+  }
+
+  async newSession(host: string, folderInput: string): Promise<string | null> {
+    const h = this.host(host);
+    if (h === undefined) return R.unknownHost;
+    const r = await h.resolveFolder(folderInput);
+    if (!r.ok) return r.message;
+    const ref = { host, name: nameForDisplayPath(r.value) };
+    this.remember(r.value, host, true);
+    if (h.status(ref.name) === 'running') { this.open(ref); return null; }
+    await this.startAndOpen(ref);
+    return null;
+  }
+
+  /** Ends the session's programs; its folder's row stays, to start it again. */
+  async quitSession(ref: Ref): Promise<string | null> {
+    const h = this.host(ref.host);
+    if (h === undefined) return R.unknownHost;
+    return this.ended(ref, R.ending.quit, () => h.killSession(ref.name));
+  }
+
+  /** Ends the session and forgets it: its row leaves the sidebar. */
+  async deleteSession(ref: Ref): Promise<string | null> {
+    const h = this.host(ref.host);
+    if (h === undefined) return R.unknownHost;
+    const problem = await this.ended(ref, R.ending.delete, () => h.deleteSession(ref.name));
+    if (problem !== null) return problem;
+    this.refused.delete(key(ref));
+    const path = displayPathForName(ref.name);
+    if (path !== null) this.forget(path, h.id);
+    if (R.sameRef(this.selection, ref)) this.select(null);
+    return null;
+  }
+
+  private async ended(ref: Ref, label: string, end: () => Promise<string | null>): Promise<string | null> {
+    this.ending.set(key(ref), label);
+    this.p.terminals.drop(ref.host, ref.name);
+    this.detach(ref.host, ref.name);
+    this.changed();
+    try { return await end(); } finally { this.ending.delete(key(ref)); this.changed(); }
+  }
+
+  /** Turns web sharing on for a session started elsewhere, then shows it at that size. */
+  async turnOnSharing(ref: Ref, cols: number, rows: number): Promise<void> {
+    const h = this.host(ref.host);
+    if (h === undefined || this.sharing.has(key(ref))) return;
+    this.sharing.add(key(ref));
+    this.shareTried.add(key(ref));
+    this.changed();
+    let problem: string | null;
+    try { problem = await h.shareSession(ref.name, cols, rows); } finally { this.sharing.delete(key(ref)); }
+    if (problem !== null) { this.say(problem); return; }
+    this.refused.delete(key(ref));
+    this.open(ref);
+  }
+
+  // MARK: Events from the terminals
+
+  /**
+   * zellij switched a terminal to another session: from inside it (`moved`), or its picker
+   * asked for one. Shows that one and keeps the sidebar in step.
+   */
+  terminalSwitched(host: string, from: string, to: string, moved: boolean): void {
+    const h = this.host(host);
+    if (h === undefined) return;
+    if (moved) this.detach(host, from);
+    if (R.followSwitch(moved, R.sameRef(this.selection, { host, name: from })) === 'keep') {
+      this.attach(host, to);
+      const path = displayPathForName(to);
+      if (path !== null) this.remember(path, host, true);
+    } else {
+      this.open({ host, name: to });
+    }
+    void h.refreshSessions();
+  }
+
+  terminalEnded(host: string, name: string): void {
+    this.p.terminals.drop(host, name);
+    this.detach(host, name);
+    this.changed();
+  }
+
+  /** The session turned the web client away (sharing off): a note, not retried. */
+  terminalRefused(host: string, name: string): void {
+    this.refused.add(key({ host, name }));
+    this.p.terminals.drop(host, name);
+    this.detach(host, name);
+    this.changed();
+  }
+
+  /**
+   * The page wants to load again by itself (zellij does after its connection drops). Only when
+   * the session still runs: otherwise zellij would start an ended one again.
+   */
+  async mayReload(host: string, name: string): Promise<boolean> {
+    const h = this.host(host);
+    if (h === undefined || this.ending.has(key({ host, name }))) return false;
+    await h.refreshSessions();
+    return h.status(name) === 'running';
+  }
+
+  /** The app came to the front, a window was shown, or hidden. */
+  focusChanged(): void { this.sweep(); }
+
+  // MARK: Agents and attention
+
+  private readonly seen = (host: string, a: AgentPane): boolean => {
+    const f = this.p.focus();
+    return onScreen({ ...f, selected: R.sameRef(this.selection, { host, name: a.session }), tabs: this.host(host)?.shown.tabs(a.session) }, a);
+  };
+
+  private hostAgents(): HostAgents[] { return this.hostList.map((h) => ({ id: h.id, name: h.name, agents: h.agents })); }
+
+  private sweep(): void { this.apply(this.attention.sweep(this.hostAgents(), this.seen)); }
+
+  private apply(out: AttentionOut): void {
+    for (const n of out.post) this.p.notifications.post(n);
+    if (out.withdraw.length > 0) this.p.notifications.withdraw(out.withdraw);
+    for (const m of out.markSeen) void this.host(m.host)?.markSeen(m);
+    this.p.notifications.badge(this.attention.badge(this.hostAgents()));
+    this.changed();
+  }
+
+  /** Every agent of the sessions in the sidebar, in its order, with its host. */
+  private sidebarAgents(): [AgentPane, Host][] {
+    return this.hostList.flatMap((h) => this.items(h).flatMap((it) => (h.agents.get(it.name) ?? []).map((a): [AgentPane, Host] => [a, h])));
+  }
+
+  /** The agents waiting on the person, most urgent first. */
+  waitingAgents(): [AgentPane, Host][] {
+    return waitingOrder(this.sidebarAgents(), ([a, h]) => this.attention.shownState(h.id, a), ([a, h]) => this.attention.isWaiting(h.id, a));
+  }
+
+  /** Shows a session with one of its agents in front. */
+  focus(a: AgentPane, h: Host): void {
+    const ref = { host: h.id, name: a.session };
+    for (const step of R.focusSteps(this.refused.has(key(ref)))) {
+      switch (step) {
+        case 'willShow': h.willShow(a.session, a.tabID); break;
+        case 'open': this.open(ref); break;
+        case 'markSeen': {
+          // Its notification goes whatever it was.
+          const k = attentionKey(h.id, a);
+          const out = this.attention.markSeen(h.id, a);
+          this.apply(out.withdraw.includes(k) ? out : merge(out, { post: [], withdraw: [k], markSeen: [] }));
+          break;
+        }
+        case 'focus': void h.focus(a); break;
+      }
+    }
+  }
+
+  /** From a notification: the agent may have moved on, so it is looked up again. */
+  jump(host: string, session: string, paneID: number): void {
+    const h = this.host(host);
+    if (h === undefined) return;
+    const a = R.agentToJump(h.agents.get(session), paneID);
+    if (a === null) this.open({ host, name: session }); else this.focus(a, h);
+  }
+
+  /** ⌘J: the most urgent waiting agent; again, the next one. */
+  private focusNextWaiting(): void {
+    const list = this.waitingAgents();
+    const keys = list.map(([a, h]) => attentionKey(h.id, a));
+    const i = nextJump(keys, this.lastJump);
+    const next = list[i];
+    if (next === undefined) { this.p.beep(); return; }
+    this.lastJump = keys[i] ?? null;
+    this.focus(next[0], next[1]);
+  }
+
+  /** Every agent of the running sessions, in the sidebar's order, with its host. */
+  allAgents(): [AgentPane, Host][] {
+    return this.hostList.flatMap((h) => this.items(h).filter((it) => it.status === 'running')
+      .flatMap((it) => (h.agents.get(it.name) ?? []).map((a): [AgentPane, Host] => [a, h])));
+  }
+
+  /** How the app shows an agent: its state, whether it waits on the person, and since when. */
+  agentView(h: Host, a: AgentPane): { state: AgentState; waiting: boolean; since: number | null } {
+    return { state: this.attention.shownState(h.id, a), waiting: this.attention.isWaiting(h.id, a), since: this.attention.since(h.id, a) };
+  }
+
+  markAgentSeen(h: Host, a: AgentPane): void { this.apply(this.attention.markSeen(h.id, a)); }
+
+  /** Marks every agent of these hosts seen (all of them: the menu's Mark All Seen). */
+  markAllSeen(hosts: readonly Host[] = this.hostList): void {
+    const ids = new Set(hosts.map((h) => h.id));
+    this.apply(this.attention.markAllSeen(this.hostAgents().filter((x) => ids.has(x.id))));
+  }
+
+  /** The agent a new tab in a session of `h` starts: the one last started if `h` has it. */
+  agentForTab(h: Host): string | null { return R.tabAgent(this.lastAgent, h.tools); }
+
+  /** What ⌘T starts in the selected session. */
+  tabAgent(): string | null {
+    const h = this.selection === null ? undefined : this.host(this.selection.host);
+    return R.tabAgent(this.lastAgent, h === undefined ? null : h.tools);
+  }
+
+  async newAgentTab(ref: Ref, command: string, remember: boolean): Promise<void> {
+    const r = await this.addAgentTab(ref, command, { remember, show: true });
+    if (!r.ok) this.say(r.message);
+  }
+
+  private async newTabWithLastAgent(): Promise<void> {
+    const ref = this.selection;
+    if (ref === null) { this.p.beep(); return; }
+    const agent = this.tabAgent();
+    if (agent === null) { this.say(R.noAgent(this.host(ref.host)?.name ?? null)); return; }
+    // Standing in for a missing one doesn't make it the one you use.
+    await this.newAgentTab(ref, agent, agent === this.lastAgent);
+  }
+
+  /**
+   * Opens a tab running `command` in the session, starting the session first if it is closed.
+   * `show`: and shows it (menus, ⌘T); otherwise what is on screen stays (`tessera`). Answers
+   * the new tab's pane.
+   */
+  async addAgentTab(ref: Ref, command: string, o: { prompt?: string | null; remember: boolean; show: boolean }): Promise<{ ok: true; value: number } | { ok: false; message: string }> {
+    const h = this.host(ref.host);
+    if (h === undefined) return { ok: false, message: R.unknownHost };
+    const problem = R.agentProblem(command, h.name, h.tools[command]);
+    if (problem !== null) return { ok: false, message: problem };
+    if (o.remember && this.lastAgent !== command) {
+      this.lastAgent = command;
+      this.p.settings.set('LastAgent', command);
+    }
+    if (o.show) {
+      if (h.status(ref.name) !== 'running') await this.startAndOpen(ref);
+      this.open(ref);
+    } else {
+      const p = await this.startQuietly(ref);
+      if (p !== null) return { ok: false, message: p };
+    }
+    return h.newAgentTab(ref.name, command, o.prompt ?? null);
+  }
+
+  // MARK: Files
+
+  /**
+   * Opens a file of a host in the viewer: "~/x", "/x", or relative to the absolute folder
+   * `base` (else home). `session` is the one its Edit opens an editor in. Answers a problem.
+   */
+  async openFile(input: string, h: Host, base: string | null, session: string | null): Promise<string | null> {
+    const f = R.fileToOpen(input, h.home, base);
+    if ('problem' in f) return f.problem;
+    if (await h.fileInfo(f.path) === null) return R.notOnHost(f.path, h.home, h.name);
+    this.p.openInViewer(h.id, f.path, f.line, session);
+    return null;
+  }
+
+  // MARK: Installs and the setup prompt
+
+  private async install(yes: boolean): Promise<void> {
+    const c = this.confirmInstall;
+    this.confirmInstall = null;
+    this.changed();
+    const h = c === null ? undefined : this.host(c.host);
+    if (!yes || c === null || h === undefined) return;
+    if (c.agent === null) { this.say(await h.installZellij()); return; }
+    const a = installable.find((x) => x.command === c.agent);
+    if (a !== undefined) this.say(await h.installAgent(a));
+  }
+
+  private get setupPromptPath(): string { return `${this.o.profile.folders.support}/Setup Prompt.md`; }
+
+  private async copySetupPrompt(host: string): Promise<void> {
+    const h = this.host(host);
+    if (h === undefined) return;
+    const file = await readFile(this.setupPromptPath, 'utf8').catch(() => null);
+    this.p.writeClipboard(h.setupPrompt(file === null ? defaultTemplate : R.setupTemplate(file)));
+    this.say(R.setupPromptCopied(h.name, h.isLocal, this.hasLocalHost));
+  }
+
+  private async editSetupPrompt(): Promise<void> {
+    const f = this.setupPromptPath;
+    await mkdir(this.o.profile.folders.support, { recursive: true });
+    await writeFile(f, R.setupPromptFile(defaultTemplate), { flag: 'wx' }).catch(() => undefined);
+    await this.p.openPath(f);
+  }
+
+  // MARK: View settings
+
+  private setFontDelta(d: number): void {
+    const next = R.clamp(d, R.fontDeltas);
+    if (next === this.fontDelta) return;
+    this.fontDelta = next;
+    this.p.settings.set('TerminalFontDelta', next);
+    this.p.terminals.look({ fontDelta: next, previewMode: this.previewMode });
+    this.changed();
+  }
+
+  private setPreviewMode(m: PreviewMode): void {
+    if (m === this.previewMode) return;
+    this.previewMode = m;
+    this.p.settings.set('HoverPreviewMode', m);
+    this.p.terminals.look({ fontDelta: this.fontDelta, previewMode: m });
+    this.changed();
+  }
+
+  // MARK: Transfers
+
+  /** A transfer begins; `job` lets the panel cancel it. Answers its id. */
+  beginTransfer(title: string, total: number | null, job: TransferJob | null): string {
+    const id = randomUUID();
+    this.transfers.start(id, title, total, this.p.now());
+    if (job !== null) this.jobs.set(id, job);
+    this.transfersChanged();
+    return id;
+  }
+
+  transferProgress(id: string, done: number): void { this.transfers.progress(id, done); this.changed(); }
+
+  finishTransfer(id: string, title: string, detail: string, o: { reveal?: string; quietly?: boolean } = {}): void {
+    this.jobs.delete(id);
+    this.transfers.finish(id, title, detail, this.p.now(), o);
+    this.transfersChanged();
+  }
+
+  /** A cancelled transfer just goes. */
+  failTransfer(id: string, message: string, cancelled: boolean): void {
+    this.jobs.delete(id);
+    if (cancelled) this.transfers.dismiss(id); else this.transfers.fail(id, message, this.p.now());
+    this.transfersChanged();
+  }
+
+  private transfersChanged(): void {
+    if (this.transferTimer !== null) clearTimeout(this.transferTimer);
+    this.transferTimer = null;
+    const now = this.p.now();
+    const at = this.transfers.nextChange(now);
+    if (at !== null && !this.stopped) this.transferTimer = setTimeout(() => { this.transferTimer = null; this.transfersChanged(); }, at - now);
+    this.changed();
+  }
+
+  // MARK: state.json
+
+  private get statePath(): string { return `${this.o.profile.folders.support}/state.json`; }
+
+  private async load(): Promise<SavedState> {
+    const text = await readFile(this.statePath, 'utf8').catch(() => null);
+    if (text === null) return emptyState();
+    const s = parseState(text);
+    if (s !== null) return s;
+    // Not a state 1.0 can read: kept aside rather than written over.
+    const aside = `${this.o.profile.folders.support}/state ${isoSeconds(new Date(this.p.now())).replaceAll(':', '-')} unreadable.json`;
+    await rename(this.statePath, aside).catch(() => undefined);
+    this.alert = `Tessera couldn't read its list of hosts, so it starts with none. The file is kept as “${aside.slice(aside.lastIndexOf('/') + 1)}”.`;
+    return emptyState();
+  }
+
+  /** Writes state.json (in order, whole: a new file renamed over the old). */
+  private save(): void {
+    const text = stateText(this.saved);
+    const dir = this.o.profile.folders.support;
+    this.saving = this.saving.then(async () => {
+      await mkdir(dir, { recursive: true });
+      const part = `${this.statePath}.${String(process.pid)}.part`;
+      await writeFile(part, text);
+      await rename(part, this.statePath);
+    }).catch((e: unknown) => { void this.logs.web.write(webLogLine(new Date(this.p.now()), `could not save state: ${String(e)}`)); });
+  }
+
+  /** Waits for state.json to be written. */
+  async flushed(): Promise<void> { await this.saving; }
+
+  // MARK: Timers and quitting
+
+  private later(ms: number, f: () => void): void {
+    const t = setTimeout(() => { this.timers.delete(t); if (!this.stopped) f(); }, ms);
+    this.timers.add(t);
+  }
+
+  /** Quitting: every host revokes its token and closes its connection. */
+  async shutdown(): Promise<void> {
+    this.stopped = true;
+    for (const t of this.timers) clearTimeout(t);
+    this.timers.clear();
+    if (this.transferTimer !== null) clearTimeout(this.transferTimer);
+    for (const j of this.jobs.values()) j.cancel();
+    await this.server.closeAll();
+    this.sockets.clear();
+    await Promise.all(this.hostList.map((h) => h.stop()));
+    await this.saving;
+  }
+}

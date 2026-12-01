@@ -25,6 +25,11 @@ export interface Profile {
   /** ZELLIJ_SOCKET_DIR for this Mac's zellij. null is zellij's own. */
   zellijSocketDir: string | null;
   /**
+   * The same on ssh hosts: `/tmp/<this>-<uid>` there (`hostZellijEnvironment` in
+   * host-scripts.ts). null is zellij's own.
+   */
+  hostZellijSocketDir: string | null;
+  /**
    * Which ended sessions are shown. zellij keeps them in a cache that every socket folder
    * shares (docs/TESTING.md, Spike A), so dev and test show only those they started.
    */
@@ -55,6 +60,7 @@ export function standardProfile(home: string, tmp: string): Profile {
     hostFolder: '.config/zellij-manager',
     webPort: null,
     zellijSocketDir: null,
+    hostZellijSocketDir: null,
     endedSessions: 'all',
   };
 }
@@ -71,6 +77,7 @@ export function devProfile(home: string, tmp: string): Profile {
     hostFolder: '.config/zellij-manager-dev',
     webPort: 8182,
     zellijSocketDir: `${trimSlash(tmp)}/zm-dev`,
+    hostZellijSocketDir: 'zm-dev',
     endedSessions: 'own',
   };
 }
@@ -85,6 +92,7 @@ export function testProfile(root: string, webPort: number): Profile {
     hostFolder: '.config/zellij-manager-test',
     webPort,
     zellijSocketDir: `${r}/zellij`,
+    hostZellijSocketDir: 'zm-test',
     endedSessions: 'own',
   };
 }

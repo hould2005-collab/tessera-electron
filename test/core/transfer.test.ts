@@ -163,3 +163,9 @@ describe('the focused pane', () => {
   test('two clients, no cursor: can\'t tell', () => { expect(focus(clients2)).toBeNull(); });
   test('an unknown pane: temporary copies', () => { expect(T.placeFor(null)).toEqual({ kind: 'temporary' }); });
 });
+
+describe('sizes', () => {
+  test.each([['12\t/h/x\n', 12 * 1024], ['0 /h/x', 0], ['', null], ['du: cannot access\n', null]])('du -sk %j', (out, want) => {
+    expect(T.sizeInBytes(out)).toBe(want);
+  });
+});

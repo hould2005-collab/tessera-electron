@@ -9,9 +9,26 @@ Versions before 1.0 were built in Swift. Their changes are in that repository's 
 
 ## Unreleased
 
+### Added
+- `tessera keys` presses keys in a pane (`Esc`, `Up`, `"Ctrl c"`), `tessera type` types text
+  without pressing Return, and `tessera write` writes bytes as they are, from stdin.
+- `tessera read --full` adds the scrollback, and `--ansi` the colours and styles.
+- `tessera watch` prints a pane's screen each time it changes, until the pane closes.
+- `tessera wait --quiet N` waits until a pane's screen has stopped changing for N seconds, and
+  `--match TEXT` until a line on it has TEXT. Both work on any pane, not only an agent's.
+
 ### Changed
 - Tessera is built with Electron and TypeScript instead of Swift. It is not yet at parity with
   0.2 and is not for daily use.
+- Tessera's ssh never forwards your ssh agent or X11 to a host, whatever ~/.ssh/config says.
+- Tessera makes one ssh connection to a host and nothing else: when the host allows fewer ssh
+  sessions on it, ssh no longer logs in again by itself.
+- `tessera` on a host reaches only that host's sessions, unless you give the host full access
+  in Tessera. This Mac's reaches every host. `tessera context` says which.
+- Full access is saved under a key 0.2 doesn't know. After a rollback, 0.2 drops it the next
+  time it saves, and the host is limited to itself again.
+- commands.log names who ran a command by the socket it came in on, and notes it when the
+  command claimed to come from somewhere else.
 
 ### Fixed
 - Esc reaches the program in the terminal: in vim or less it did nothing.
@@ -20,3 +37,21 @@ Versions before 1.0 were built in Swift. Their changes are in that repository's 
 - The hover preview of a file with Windows line endings (`\r\n`) shows its lines. 0.2 showed it
   as one long line.
 - A `javascript:` link in a Markdown file shows as text, not as a link.
+- A paste or a new tab can't happen twice when a connection drops while it is being sent.
+- A host whose zellij web server stopped while its sessions kept running reconnects. 0.2 never
+  noticed.
+- After This Mac reconnects, its open sessions load again with the new sign-in.
+- When the Mac wakes, a host that had failed tries again at once, and This Mac is checked too.
+- A host that allows fewer ssh sessions than Tessera uses: the request that found none free
+  fails alone, and the next ones wait. 0.2 reconnected and reloaded every page.
+- Connecting no longer fails when another program takes the tunnel's port at the same moment.
+- A host that doesn't allow ssh port forwarding says so, and what to change there.
+- A session list on This Mac that timed out no longer shows it with no sessions.
+- Tessera keeps looking for agents on a host after a few slow or empty answers. 0.2 stopped for
+  good until the host reconnected.
+- On a host with busybox (Alpine), an HTML file in the viewer loads its pictures and styles.
+  0.2 couldn't load any there.
+- On a host with busybox, files pasted into an agent arrive. 0.2 failed to make their folder.
+- A list of hosts (state.json) that Tessera can't read is kept aside, and Tessera says so. 0.2
+  started with no hosts and wrote over it.
+- Pasting a file that was moved or deleted meanwhile says so. 0.2 sent a link to nothing.

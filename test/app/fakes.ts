@@ -1,0 +1,71 @@
+// Stand-ins for Electron's pieces (src/app/platform.ts) that record what the store asks of them.
+import type { Notice } from '../../src/core/attention';
+import type { PreviewMode } from '../../src/core/path-preview';
+import type { WebCookie } from '../../src/core/web-sign-in';
+import type { Platform } from '../../src/app/platform';
+import type { Fetch } from '../../src/host/web-sign-in';
+import { freePort } from '../thismac/harness';
+
+export interface Recorded {
+  posted: Notice[];
+  withdrawn: string[];
+  badges: number[];
+  beeps: number;
+  clipboard: string[];
+  opened: string[];
+  viewer: { host: string; path: string; line: number | null }[];
+  drops: string[];
+  dropAll: string[];
+  reloads: string[];
+  looks: { fontDelta: number; previewMode: PreviewMode }[];
+  cookies: Map<string, WebCookie | null>;
+}
+
+export interface FakePlatform extends Platform {
+  rec: Recorded;
+  /** The settings as they stand: 0.2's UserDefaults. */
+  values: Map<string, unknown>;
+  /** What `focus()` answers. */
+  screen: { active: boolean; windowShown: boolean };
+  /** The clock; `null` follows the real one. */
+  clock: { at: number | null };
+}
+
+const noDownloads: Fetch = () => Promise.reject(new Error('no downloads in tests'));
+
+export function fakePlatform(o: { settings?: Record<string, unknown>; fetch?: Fetch } = {}): FakePlatform {
+  const rec: Recorded = {
+    posted: [], withdrawn: [], badges: [], beeps: 0, clipboard: [], opened: [], viewer: [], drops: [], dropAll: [], reloads: [], looks: [], cookies: new Map(),
+  };
+  const values = new Map(Object.entries(o.settings ?? {}));
+  const screen = { active: false, windowShown: true };
+  const clock: { at: number | null } = { at: null };
+  return {
+    rec, values, screen, clock,
+    cookies: (host) => ({
+      replace: (c) => { rec.cookies.set(host, c); return Promise.resolve(); },
+      clear: () => { rec.cookies.set(host, null); return Promise.resolve(); },
+    }),
+    terminals: {
+      drop: (host, session) => { rec.drops.push(`${host}\t${session}`); },
+      dropAll: (host) => { rec.dropAll.push(host); },
+      reload: (host) => { rec.reloads.push(host); },
+      look: (l) => { rec.looks.push(l); },
+    },
+    notifications: {
+      post: (n) => { rec.posted.push(n); },
+      withdraw: (keys) => { rec.withdrawn.push(...keys); },
+      badge: (n) => { if (rec.badges.at(-1) !== n) rec.badges.push(n); },
+    },
+    openInViewer: (host, path, line) => { rec.viewer.push({ host, path, line }); },
+    beep: () => { rec.beeps += 1; },
+    openPath: (path) => { rec.opened.push(path); return Promise.resolve(true); },
+    writeClipboard: (text) => { rec.clipboard.push(text); },
+    settings: { get: (k) => values.get(k), set: (k, v) => { values.set(k, v); } },
+    now: () => clock.at ?? Date.now(),
+    fetch: o.fetch ?? ((url, init) => fetch(url, init)),
+    downloads: noDownloads,
+    freePort,
+    focus: () => ({ ...screen }),
+  };
+}

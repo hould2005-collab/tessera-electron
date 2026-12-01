@@ -5,6 +5,34 @@ Known problems and work not started, most useful first. Take an item off when it
 [docs/TESTING.md](docs/TESTING.md). The port itself is planned in
 [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
 
+## Found in 1.0
+
+- `tessera keys` goes through `zellij action send-keys`, which writes a program the legacy
+  forms even when it asked for the kitty keyboard protocol (zellij 0.46.1): in Claude Code,
+  Shift+Enter arrives as Enter. zellij doesn't say which protocol a pane's program asked for,
+  so the app can't encode the keys itself yet.
+
+- **`tessera watch` into a program that stops reading (`| head -1`) runs on until the pane
+  next changes.** Only a write finds that a pipe's reader has gone, and the script can't write
+  anything that wouldn't show. On a still pane it holds one of the host's 3 watch places until
+  the pane changes or closes. `wait --match` covers the usual case; a way for the script to
+  notice without writing would fix the rest.
+
+- **An action sent the moment a session is created can be dropped.** zellij 0.46.1 ignored a
+  `new-pane` sent right after `attach --create-background` (found in M2's tests; a second
+  later it works). 0.2 is the same. Anything the app or `tessera` does to a session it has just
+  started (a new agent tab) should first wait until the session answers.
+
+- **`zellij web --stop` can leave the server running.** Once in M2's tests it was still
+  answering 5 s later; a second stop ended it. `ensureWebServer` (0.2's script) stops a web
+  server that isn't the app's once, waits up to 5 s, then starts its own, which then can't
+  get the port. Stopping it again inside that wait would fix it; the script is kept as 0.2's
+  for now.
+
+- **0.2's scripts fail on busybox hosts** in two places 1.0 fixed (docs/TESTING.md, step 5):
+  an HTML file in the viewer can't load its pictures or styles, and a paste into an agent
+  fails. The Swift app still has both.
+
 ## Carried over from 0.2
 
 These hold for 1.0 too, since 1.0 does what 0.2 does.
@@ -12,7 +40,8 @@ These hold for 1.0 too, since 1.0 does what 0.2 does.
 ### Agents using Tessera
 
 Decided: agents get an interface of their own, the `tessera` command, which speaks the
-palette's language. They aren't restricted; what they do is logged. No agent is built into the
+palette's language. An agent on a host reaches only that host unless the user gives it full
+access (1.0); what they do is logged. No agent is built into the
 app. Next:
 
 - An instruction file for agents: what `tessera` does and when to use it, to add to their own

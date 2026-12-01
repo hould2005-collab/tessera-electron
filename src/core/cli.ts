@@ -9,6 +9,7 @@
 import { launchable, type AgentState } from './agents';
 import { waitForClient } from './host-scripts';
 import { fuzzyTerms } from './navigation';
+import { zellijKey } from './pane-keys';
 import { abbreviate, displayPathForName, expand, normalize } from './session-name';
 import { shq } from './shell';
 import { count, graphemes, hasPrefix, indexOfCharacter, lastIndexOfCharacter, lowercased, same, splitWhere, trimWhitespace, trimWhitespaceAndNewlines } from './text';
@@ -31,6 +32,8 @@ export interface CLIRequest {
   cwd: string;
   /** What it read from stdin, when an argument was "-". */
   stdin: string | null;
+  /** The same as it came, byte for byte, for `write` (the server sets it: `formBytes`). */
+  stdinBytes?: Uint8Array | null;
 }
 
 export function requestFromForm(form: readonly (readonly [string, string])[]): CLIRequest {
@@ -52,6 +55,27 @@ export function decodeForm(body: string): [string, string][] {
     const eq = indexOfCharacter(pair, '=');
     return eq < 0 ? [unescapeForm(pair), ''] : [unescapeForm(pair.slice(0, eq)), unescapeForm(pair.slice(eq + 1))];
   });
+}
+
+/**
+ * The last value of `key` in a form, percent-decoded to bytes: curl sends a file's bytes as they
+ * are, and text that isn't UTF-8 would not survive `decodeForm`. null when there is none.
+ */
+export function formBytes(body: string, key: string): Uint8Array | null {
+  let raw: string | null = null;
+  for (const pair of body.split('&')) {
+    const eq = pair.indexOf('=');
+    if (eq >= 0 && unescapeForm(pair.slice(0, eq)) === key) raw = pair.slice(eq + 1);
+  }
+  if (raw === null) return null;
+  const out: number[] = [];
+  const text = utf8Encode(raw.replaceAll('+', ' '));
+  for (let i = 0; i < text.length; i++) {
+    const c = text[i] ?? 0;
+    const hex = c === 37 && i + 2 < text.length ? String.fromCharCode(text[i + 1] ?? 0, text[i + 2] ?? 0) : '';
+    if (/^[0-9A-Fa-f]{2}$/.test(hex)) { out.push(parseInt(hex, 16)); i += 2; } else out.push(c);
+  }
+  return Uint8Array.from(out);
 }
 
 function unescapeForm(s: string): string {
@@ -120,8 +144,10 @@ export const replyUsage = (message: string): CLIReply => reply(400, message);
 export const replyNotFound = (message: string): CLIReply => reply(404, message);
 export const replyFailed = (message: string): CLIReply => reply(409, message);
 export const replyTimedOut = (message: string): CLIReply => reply(504, message);
+/** A caller reaching past its host (src/core/scope.ts). The script exits 1, as for other failures. */
+export const replyRefused = (message: string): CLIReply => reply(403, message);
 
-const reasons: Readonly<Record<number, string>> = { 200: 'OK', 400: 'Bad Request', 404: 'Not Found', 409: 'Conflict', 504: 'Gateway Timeout' };
+const reasons: Readonly<Record<number, string>> = { 200: 'OK', 400: 'Bad Request', 403: 'Forbidden', 404: 'Not Found', 409: 'Conflict', 504: 'Gateway Timeout' };
 
 export function httpResponse(r: CLIReply): Uint8Array {
   const body = utf8Encode(r.body);
@@ -131,6 +157,26 @@ export function httpResponse(r: CLIReply): Uint8Array {
   out.set(head);
   out.set(body, head.length);
   return out;
+}
+
+/**
+ * A streamed answer (`watch`), which the script prints as it comes. It is always 200: a
+ * problem found first is answered as usual instead. Its body begins with "ZMSTREAM"; each
+ * line of it starts with "|", so nothing on a screen can pass for the end; `streamTick` now and
+ * then lets curl notice a pipe that closed; `streamEnd` says how it ended (the script's exit
+ * status and a line for stderr). With no end (Tessera went away), the script exits 1.
+ */
+export const streamHead: Uint8Array = utf8Encode('HTTP/1.1 200 OK\r\nContent-Type: text/plain; charset=utf-8\r\nConnection: close\r\n\r\nZMSTREAM\n');
+export const streamTick = 'ZMTICK\n';
+export const streamTickMs = 1000;
+
+export function streamLines(text: string): string {
+  const t = text.endsWith('\n') ? text.slice(0, -1) : text;
+  return t.split('\n').map((l) => `|${l}\n`).join('');
+}
+
+export function streamEnd(status: number, message: string): string {
+  return `ZMEND ${String(status)}${message === '' ? '' : ` ${message.split('\n').join(' ')}`}\n`;
 }
 
 // MARK: Commands
@@ -146,11 +192,18 @@ export type CLICommand =
   /** `agent` null: the one ⌘T would start. `in` null: this terminal's session. */
   | { kind: 'tab'; agent: string | null; in: string | null; prompt: string | null; go: boolean }
   | { kind: 'send'; target: string; text: string; enter: boolean }
-  | { kind: 'read'; target: string; lines: number | null; full: boolean }
-  | { kind: 'wait'; target: string; timeout: number }
+  | { kind: 'read'; target: string; lines: number | null; full: boolean; ansi: boolean }
+  | { kind: 'wait'; target: string; timeout: number; until: WaitUntil }
+  | { kind: 'keys'; target: string; keys: string[] }
+  | { kind: 'type'; target: string; text: string }
+  | { kind: 'write'; target: string; data: string }
+  | { kind: 'watch'; target: string; ansi: boolean }
   | { kind: 'seen'; target: string | null }
   | { kind: 'quit'; session: string }
   | { kind: 'delete'; session: string };
+
+/** What `wait` waits for: the agent's state (0.2's), or the screen (any pane). */
+export type WaitUntil = { kind: 'agent' } | { kind: 'quiet'; seconds: number } | { kind: 'match'; text: string };
 
 export interface CLIInvocation { command: CLICommand; json: boolean }
 const invocation = (command: CLICommand, json = false): CLIInvocation => ({ command, json });
@@ -191,12 +244,33 @@ const specs: readonly Spec[] = [
     flags: [flag('no-enter', "Don't press Return")],
     detail: 'TEXT "-" is read from stdin. The text is pasted, so line breaks don\'t send it early.',
   }),
-  spec('read', 'TARGET', 'Print what a pane shows', {
-    flags: [flag('lines', 'Only the last N lines', 'N'), flag('full', 'With its scrollback')],
+  spec('keys', 'TARGET KEY...', 'Press keys in a pane', {
+    detail: 'KEY is a character or a key\'s name, after any modifiers: Enter, Esc, Tab, Up, F5, a, "Ctrl c", '
+      + '"Alt Shift b". A program that asked for the kitty keyboard protocol gets them as any other does, '
+      + 'so Shift+Enter is Enter there.',
   }),
-  spec('wait', 'TARGET', 'Wait until an agent finishes, fails or needs you', {
-    flags: [flag('timeout', 'Give up after this long (default 3600)', 'SECONDS')],
-    detail: "Prints the agent's id and state. Exit status 124 when it timed out.",
+  spec('type', 'TARGET TEXT', 'Type text into a pane, without pressing Return', {
+    detail: 'TEXT "-" is read from stdin. Unlike send, it isn\'t pasted: each character is typed.',
+  }),
+  spec('write', 'TARGET DATA', 'Write bytes to a pane as they are', {
+    detail: 'DATA "-" is read from stdin byte for byte: escape sequences, control characters, text that isn\'t UTF-8.',
+  }),
+  spec('read', 'TARGET', 'Print what a pane shows', {
+    flags: [flag('lines', 'Only the last N lines', 'N'), flag('full', 'With its scrollback'),
+      flag('ansi', 'With its colours and styles, as escape sequences')],
+  }),
+  spec('watch', 'TARGET', "Print a pane's screen each time it changes", {
+    flags: [flag('ansi', 'With its colours and styles, as escape sequences')],
+    detail: 'Until the pane closes or you stop it. Each screen starts with a line: "=== ID HH:MM:SS". '
+      + 'Into a program that stops reading (head, grep -m1), it ends at the next change; '
+      + 'to wait for text, use wait --match.',
+  }),
+  spec('wait', 'TARGET', 'Wait until an agent finishes, fails or needs you, or for its screen', {
+    flags: [flag('timeout', 'Give up after this long (default 3600)', 'SECONDS'),
+      flag('quiet', "Until the screen hasn't changed for this long", 'SECONDS'),
+      flag('match', 'Until a line on screen contains TEXT (already there counts)', 'TEXT')],
+    detail: "Prints the agent's id and state; with --quiet, the pane's id; with --match, the line. "
+      + 'With --quiet or --match, TARGET is any pane. Exit status 124 when it timed out.',
   }),
   spec('seen', '[TARGET]', 'Count finished and failed agents as looked at', { detail: 'Without TARGET, all of them.' }),
   spec('quit', 'SESSION', "End a session's programs; its folder stays"),
@@ -309,13 +383,38 @@ export function parseCLI(args: readonly string[]): Result<CLIInvocation> {
     case 'read': {
       if (p.length !== 1) return usage(p.length === 0 ? 'which pane?' : 'one pane at a time.');
       const n = number('lines', 1);
-      return n.ok ? ok(invocation({ kind: 'read', target: first, lines: n.value, full: values.has('full') })) : n;
+      return n.ok ? ok(invocation({ kind: 'read', target: first, lines: n.value, full: values.has('full'), ansi: values.has('ansi') })) : n;
     }
     case 'wait': {
       if (p.length !== 1) return usage(p.length === 0 ? 'which agent?' : 'one agent at a time.');
       const n = number('timeout', 1);
-      return n.ok ? ok(invocation({ kind: 'wait', target: first, timeout: n.value ?? 3600 })) : n;
+      if (!n.ok) return n;
+      const q = number('quiet', 1);
+      if (!q.ok) return q;
+      const match = values.get('match');
+      if (q.value !== null && match !== undefined) return usage('--quiet or --match, not both.');
+      if (match === '') return usage('--match needs some text.');
+      const until: WaitUntil = q.value !== null ? { kind: 'quiet', seconds: q.value }
+        : match !== undefined ? { kind: 'match', text: match } : { kind: 'agent' };
+      return ok(invocation({ kind: 'wait', target: first, timeout: n.value ?? 3600, until }));
     }
+    case 'keys': {
+      if (p.length < 2) return usage(p.length === 0 ? 'which pane, and which keys?' : 'which keys?');
+      const keys: string[] = [];
+      for (const k of p.slice(1)) {
+        const z = zellijKey(k);
+        if (!z.ok) return usage(z.message);
+        keys.push(z.value);
+      }
+      return ok(invocation({ kind: 'keys', target: first, keys }));
+    }
+    case 'type': case 'write':
+      if (p.length < 2) return usage(p.length === 0 ? 'which pane, and what?' : 'what?');
+      return ok(invocation(name === 'type' ? { kind: 'type', target: first, text: p.slice(1).join(' ') }
+        : { kind: 'write', target: first, data: p.slice(1).join(' ') }));
+    case 'watch':
+      if (p.length !== 1) return usage(p.length === 0 ? 'which pane?' : 'one pane at a time.');
+      return ok(invocation({ kind: 'watch', target: first, ansi: values.has('ansi') }));
     case 'seen':
       if (p.length > 1) return usage('one at a time.');
       return ok(invocation({ kind: 'seen', target: p[0] ?? null }));
@@ -636,10 +735,17 @@ export function sessionsText(rows: readonly SessionRow[]): string {
     [r.id, r.status, r.agents.map((a) => `${a.agent}#${String(a.pane)} ${a.state}`).join(', ')])]);
 }
 
-export interface Context { host: string | null; session: string | null; pane: string | null; cwd: string | null; app: string }
+export interface Context {
+  host: string | null; session: string | null; pane: string | null; cwd: string | null; app: string;
+  /** Which hosts this `tessera` reaches (new in 1.0; 0.2 had no such line). */
+  access?: 'all hosts' | 'this host';
+}
 
 export function contextText(c: Context): string {
-  return table([['host', c.host ?? '-'], ['session', c.session ?? '-'], ['pane', c.pane ?? '-'], ['cwd', c.cwd ?? '-'], ['app', c.app]]);
+  return table([
+    ['host', c.host ?? '-'], ['session', c.session ?? '-'], ['pane', c.pane ?? '-'], ['cwd', c.cwd ?? '-'],
+    ...(c.access === undefined ? [] : [['access', c.access]]), ['app', c.app],
+  ]);
 }
 
 /**
@@ -745,8 +851,8 @@ export function paneSend(z: string, session: string, pane: number, text: string,
   return lines.length === 0 ? 'true' : lines.join('\n');
 }
 
-export function paneRead(z: string, session: string, pane: number, full: boolean): string {
-  return `${shq(z)} --session ${shq(session)} action dump-screen --pane-id terminal_${String(pane)}${full ? ' --full' : ''}`;
+export function paneRead(z: string, session: string, pane: number, full: boolean, ansi = false): string {
+  return `${shq(z)} --session ${shq(session)} action dump-screen --pane-id terminal_${String(pane)}${full ? ' --full' : ''}${ansi ? ' --ansi' : ''}`;
 }
 
 /** Shows a pane (and its tab) to the session's terminal, once one is attached. */

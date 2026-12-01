@@ -9,7 +9,7 @@ How Tessera 1.0 is built. 0.2's behaviour, which 1.0 matches, is in
 |---|---|---|
 | M0 | Scaffold, `npm run check`, two spikes (zellij isolation; zellij's page in Electron) | done: results in [TESTING.md](TESTING.md) |
 | M1 | `src/core`: ZMCore and the app layer's decisions, with every zm-check case | ZMCore done, the shims included. The app layer's decisions come over with the code that uses them, in M2 and M3 |
-| M2 | `src/host` and `src/app`: connections, polling, transfers, the store | not started |
+| M2 | `src/host` and `src/app`: connections, polling, transfers, the store, and `tessera`'s isolation and pane verbs | built on `feat/m2`, not yet merged: step 0's checks are in TESTING.md; processes, shell channels, the ssh master, a host's connect flow, its sessions and agents, files, transfers and installs (steps 2–5), the store's rules, attention and `state.json` (step 6), the store with Electron's pieces as interfaces (step 7), `tessera`'s sockets, scope and 0.2's verbs (step 8), and its pane verbs with streamed answers (step 9) |
 | M3 | The Electron app at parity | not started |
 | M4 | Switch: the standard profile, install and rollback, checks by hand | not started |
 | M5 | Codex and agy GUI | not started |
@@ -50,6 +50,11 @@ how Swift and Foundation behave where JavaScript differs:
 Where 1.0 fixes a 0.2 bug on purpose, the oracle leaves those cases out (`fixedIn10`) and
 CHANGELOG.md says so.
 
+Some checks ask Swift while they run, where swiftc and the Swift repository are
+(`test/support/swift-oracle.ts`, built once and kept in the temp folder): 0.2's own
+`Persistence.swift` reads every `state.json` 1.0 writes, and Foundation's `ByteCountFormatter`
+writes the sizes `byteCount` writes.
+
 **Host texts.** `config.kdl` and the fixed sh scripts are files in `assets/host`, copied from
 0.2 unchanged. `src/core` imports them with `?raw`. The scripts with values in them are
 template literals in `src/core/host-scripts.ts` and `host-setup.ts`, with every value quoted
@@ -81,14 +86,24 @@ zellij shares some things between socket folders (Spike A):
 - **Login tokens.** These are shared too, and zellij picks their names. So each profile revokes
   only the tokens it made, by name.
 
-**On a host (M2).** The dev profile must set the host's `ZELLIJ_SOCKET_DIR` to a folder of its
-own before `ensureWebServer` runs. That script stops a web server that isn't the app's with
+**On a host.** The dev and test profiles set the host's `ZELLIJ_SOCKET_DIR` to a folder of
+their own, `/tmp/zm-dev-<uid>` or `/tmp/zm-test-<uid>`, in front of every script
+(`hostZellijEnvironment`). `ensureWebServer` stops a web server that isn't the app's with
 `web --stop`, which stops every web server in the socket folder, the user's 0.2 one included.
 
 **The socket folder is short.** `web --stop` silently does nothing once
 `<folder>/contract_version_1/web_server_bus` is longer than 98 bytes (TESTING.md), so a profile's
 folder is at most 64 bytes, on this Mac and on hosts. After a stop, the app checks that the port
 is free before starting a server.
+
+**Every socket path has a budget** (`src/core/socket-paths.ts`, checked for each profile):
+103 bytes for a unix socket on macOS, 86 for the ssh master's (OpenSSH binds 17 bytes past it
+first), 98 for `web_server_bus`. Test roots are under `/tmp/zmT.*` for this reason.
+- The ssh master's socket is `<temp>/ssh/<via>`, in the profile's temp folder. 0.2 kept its
+  own in `$TMPDIR/zm`, so the two apps never share a master.
+- A host's `tessera` reaches this Mac through a socket of its own,
+  `sockets/hosts/<via>.sock`, so the app knows the caller by the socket. The Mac's own
+  `tessera` looks only in `sockets/`.
 
 ## zellij's page inside Electron *(Spike B checked it; built in M3)*
 
@@ -123,6 +138,251 @@ is free before starting a server.
   - Playwright sees each view as a page.
   - Its key presses reach the page but not `before-input-event` or the menu, so tests click menu items by id and call the key handlers directly.
   - A picture of the window is each view's `capturePage`, drawn at the view's bounds.
+
+## Hosts *(M2: the decisions are in `src/core`; processes, channels, the master, the connect flow, sessions, agents, files, transfers and installs in `src/host`)*
+
+- **A host's connection** is a state machine (`src/core/connection.ts`): idle, connecting (with
+  its step), ready, failed (with why).
+  - Each connect flow has a generation number, and only the newest may change the state. In 0.2
+    a flow that had been replaced could still fail the host, or make it ready with a dead tunnel.
+  - After a failure the next try waits 1 s, doubling to 30 s, and back to 1 s once ready.
+  - After a wake, a ready host is checked and a failed one connects at once. 0.2 checked only
+    ready ssh hosts.
+  - The session poll runs every 4 s and asks the web server every 4th time; two misses in a row
+    reconnect.
+- **A command's result** (`src/core/command-result.ts`) says how it failed: its status, a
+  signal, a timeout, that it couldn't start, or that sshd refused one more session. A host
+  counts as not reached only when ssh itself failed (255), the command couldn't start, or it
+  timed out. 0.2 read that from the status alone (255 or −1), so a local command that timed out
+  looked like one that ran.
+- **Every ssh** is built by `sshArgs` (`src/core/ssh.ts`): the master, its `-O` controls, the
+  shell channels, direct runs, transfers, watches, the hidden client, and runs with no master.
+  - All of them get `ForwardAgent=no` and `ForwardX11=no`, so a program in a pane can't use this
+    Mac's keys to reach other machines.
+  - Runs on the master get `ControlMaster=no`: with `ControlMaster auto` in the user's config, a
+    run that found no master would become one, and outlive the app's.
+  - The test profile adds its own `-F` config, known hosts and key, and no agent: OpenSSH finds
+    `~/.ssh` from the password database, not `$HOME`.
+- **sshd's session limit.** sshd allows 10 sessions per connection (MaxSessions), and each
+  channel, direct run, transfer, hidden client and watch takes one. `SessionBudget` keeps the
+  app under it: at most 3 channels and 3 watches, and anything else waits for a free session. A
+  session sshd still refuses (a host with a lower limit) fails only that request; it doesn't
+  count as a lost connection. 0.2 reconnected, and reloaded every page.
+- **Every command runs in a process group of its own** (`src/host/process.ts`). Past its time
+  the group gets TERM, then KILL 2 s later. Once the command exits, its pipes get 2 s more and
+  no longer: a daemon it started (`attach --create-background`, `web --daemonize`) keeps them
+  open.
+- **One ssh master per host** (`src/host/ssh-master.ts`, `ssh -M -N`), which every other ssh
+  for that host goes through. It is ready once `-O check` answers. If it exits when nobody
+  stopped it, the host's connection is lost. What it last wrote on stderr is kept, for
+  `explainSSHFailure` and for a refused forward.
+- **A run on the master never connects by itself.** When the master is gone, or sshd won't
+  open one more session on its connection, ssh quietly logs in again and runs the command over
+  a connection of its own (TESTING.md). So every run on the master gets
+  `ProxyCommand=/usr/bin/false`: it fails instead, with nothing run. A refused session is read
+  from stderr ("Session open refused by peer"): no status, and `sessionRefused`.
+- **Shell channels** (`src/host/channel.ts`) keep a shell open on the host, so a small command
+  costs one round trip instead of a new ssh session.
+  - One request is written at a time, and the next only once the answer is in. When a channel
+    dies or a request runs past its time, only the request written can have run; the ones
+    queued behind it never left this Mac.
+  - A lost request is sent again (`sendAgain`) unless it may have run and isn't safe to run
+    twice: reads and polls are, a paste, a new tab or a kill aren't. Those fail with "Lost the
+    connection to gpu; it may have run." 0.2 wrote every request at once and ran everything
+    pending again, so a paste or a new tab could happen twice.
+  - A request that runs past its time closes its channel, which can't be trusted to stay in
+    step.
+- **A host** (`src/host/host.ts`, one per entry) talks to the store only through `HostDeps`
+  (the profile, the environment, its cookie jar, fetch, a free port, the clock, the log,
+  install.log and the relay's fetch) and
+  `HostEvents` (changed, listed, config changed, reload the pages), so tests run it against This
+  Mac and the Docker hosts with stand-ins for the store.
+  - The connect flow: the master (not on This Mac), the probe, the web server, the tunnel,
+    signing in, then the sessions are listed, and only then is the host ready.
+  - Signing in: a login token made on the host and kept in memory, exchanged at
+    `/command/login` for the `session_token` cookie, which goes into the host's jar
+    (HttpOnly, SameSite=Strict, Path=/). The token is made again when there is none, or when the
+    login answers 401 (revoked elsewhere). The old one, named in the entry, is revoked first.
+  - Pages load again when a connect changes the tunnel's port or the cookie
+    (`pagesNeedReload`). 0.2 looked at the port only, so This Mac's pages kept a cookie that no
+    longer worked after it reconnected.
+  - The tunnel's port is tried again once with another: something else can take it between
+    looking and binding. 0.2 failed.
+  - A host that refuses forwarding still answers `-O forward`; the login then gets no answer,
+    and the master's stderr says "administratively prohibited". Then the host's message says to
+    set `AllowTcpForwarding yes`.
+  - The poll counts lists and web checks apart: two of either missed in a row reconnect, and
+    after a web check misses the next poll asks again. 0.2 kept one count, and the polls between
+    web checks reset it, so a web server that stopped while zellij still listed was never
+    noticed.
+  - A host whose sshd allows fewer than 10 sessions refuses one: that request fails with "the
+    host allows no more ssh sessions", the host's limit is lowered to what was open, and the
+    next requests wait for a free session. Channels hold their sessions while idle, so on such
+    a host they leave one for everything else, and an idle one closes when a run needs its
+    session.
+  - On an ssh host, the dev and test profiles run zellij with a socket folder of their own,
+    `/tmp/zm-dev-<uid>` or `/tmp/zm-test-<uid>`: every script there starts with
+    `hostZellijEnvironment`. The standard profile uses zellij's own, as 0.2 does.
+- **Sessions and agents** (`Host`, with the decisions in `src/core/host-sessions.ts`):
+  - A folder typed by the user is made canonical by the host's own `cd && pwd`, and a session
+    for it starts with the app's config. Quitting and deleting list the sessions again.
+  - The agent poll asks `list-panes --json --all` and `list-tabs --json --state`: sessions with
+    an agent every 2 s, the others every 10. It runs only on zellij 0.46 or newer, and never
+    stops. 0.2 asked any zellij and stopped for good after three answers it couldn't read.
+  - Marking an agent seen (`mark-pane-seen`) takes its pane back to idle in zellij; the pane's
+    own `seen` stays false (TESTING.md).
+  - **The hidden client** (`src/host/hidden-client.ts`): zellij makes a new tab or runs the share
+    plugin only for a session with a client attached, so when none is, `zellij attach` (over
+    ssh, `ssh -tt`) runs in a node-pty of the app's terminal size for as long as that takes.
+    It is never written to, and what it draws is thrown away. On an ssh host it is one of the
+    connection's sessions. With a socket folder of the profile's own it goes through `sh -c`,
+    since ssh hands it to the user's login shell, which may be fish.
+  - "Open in Terminal" types `attachCommand`'s line; the `.command` file is written in the
+    profile's temp folder (`src/host/attach-terminal.ts`).
+- **Files** (`Host`, scripts in `src/core/viewer.ts`): what a path is (`stat`), the start of a
+  file, a folder's entries, and a file an HTML page loads. That one must be inside the page's
+  folder once links are followed, and not hidden. Reads go in an ssh session of their own, so a
+  big file doesn't hold up a channel; on This Mac they read the file directly.
+  - **Paths on screen** (`src/core/paths-on-screen.ts`): the page sends the words of some rows;
+    a relative one is tried in the panes at its spot, the session's folder, then the other
+    panes' folders (six at most), all in one round trip, and no more than 600 paths.
+- **Transfers** (`src/host/transfers.ts`): a paste is one tar stream of the items, staged as
+  links in the profile's temp folder, into `placeScript` on the host, which prints where each
+  landed; a fetch is `cat` for a file or `tar` for a folder back. A `TransferJob` streams one
+  process into a file or another process, with backpressure and progress at most every
+  100 ms, and its cancel ends both. On an ssh host a transfer is one of the connection's
+  sessions; on This Mac a fetch is a copy.
+  - An item that is gone fails before anything is sent; 0.2 sent a link to nothing.
+- **Installs** (`src/host/installs.ts`, decisions in `src/core/installs.ts`) run over an ssh
+  connection of their own, so a reconnect meanwhile doesn't cut them off. zellij: the host
+  downloads the release itself; when it can't (exit 7), this Mac gets it into the relay folder
+  in the profile's caches (`src/host/relay.ts`, through the fetch it is given: Electron's
+  `net.fetch` in the app, for the system proxy), checks the zellij in it against the release's
+  SHA-256, and sends the archive, which the host checks again. An agent runs its vendor's
+  installer. Every run's output goes to install.log.
+- **Logs** (`src/core/logs.ts`, `src/host/logs.ts`): web.log, commands.log and install.log in the
+  profile's Logs folder, in 0.2's formats, each started again when it passes 1 MB.
+- **Which tab a session shows** (`src/core/tabs.ts`), for which agents count as looked at. When
+  the app switches a session's terminal to a tab itself, that tab counts at once, and a poll
+  that began before the switch, or while it waits for the terminal, isn't taken for that
+  session. 0.2 kept this in HostRuntime.
+
+## The app's state *(M2: the rules are in `src/core`, the store in `src/app`)*
+
+- **`state.json`** (`src/core/state-file.ts`): the hosts and each one's remembered folders,
+  read with zod and written as 0.2's `JSONEncoder` writes it: sorted keys, `"key" : value`,
+  `\/`, whole-second dates, uppercase ids, no newline at the end. 0.2 reads it and writes it
+  back byte for byte, so a rollback finds every host.
+  - 0.2 loads no hosts at all from a file with a key missing or an id that isn't a UUID, so 1.0
+    always writes both keys. A file 1.0 can't read is renamed aside ("state <date> unreadable.json")
+    and the app says so; 0.2 started empty and wrote over it at the next save.
+  - It is written whole: a new file renamed over the old, one write after another.
+  - A host's full access for `tessera` is 1.0's own key, written only when it is on. 0.2
+    ignores it, and drops it when it saves after a rollback: that host is then isolated again.
+- **Attention** (`src/core/attention.ts`): 0.2's bookkeeping of what is news, told what is on
+  screen and the time. A poll's answer goes in; out come the notifications to post and take
+  back, and the panes zellij should mark seen (once per state). The badge, the state shown, and
+  since when, are asked of it. A notification's key is its id, so a newer one replaces it, and
+  it carries the pane to jump to.
+- **The store's rules** (`src/core/store-rules.ts`): the sidebar's rows and order,
+  RecentSessions, the restore at launch, following a switch, neighbours, the Host menu's host,
+  the palette's `host:` prefix, which file to open, going to an agent (its tab marked before
+  the selection changes), ⌘T's agent and why one can't start, the settings' keys and ranges,
+  and the setup prompt's file and messages.
+- **The store** (`src/app/store.ts`): 0.2's AppModel. It holds the hosts (a `Host` each, in
+  the saved order), the selection and history, the sessions being quit, refused or shared, the
+  alert, the install waiting for an OK, the transfers, and the view settings, and carries out
+  the intents of `src/core/api.ts`. Whatever shows it subscribes to snapshots (at most one a
+  tick). The settings are 0.2's UserDefaults keys (`settingsDefaults`).
+  - Electron's pieces come in as `Platform` (`src/app/platform.ts`): each host's cookie jar,
+    the terminal views (drop, reload, the look), notifications and the badge, the viewer, beep,
+    opening a file, the clipboard, the settings, the clock, fetch, a free port, and whether the
+    app is in front with a window shown. The terminals' events come back as methods:
+    `terminalSwitched`, `terminalEnded`, `terminalRefused`, `mayReload` (a page reloading
+    itself, allowed only while its session runs), `focusChanged`, `woke` and `networkChanged`
+    (each host is checked, and a failed one tries again).
+  - Add Host's check of a new entry comes with its sheet in M3.
+- **The transfers panel and pastes** (`src/core/transfer-list.ts`): the list is told the time
+  and says when it next changes (shown after 400 ms; gone 6 s after finishing, 15 s after
+  failing; a quiet one nobody saw goes without a word). Also where a paste goes and what it,
+  a copy or a download says, and sizes as `ByteCountFormatter` writes them.
+
+## `tessera` *(M2: built, but for the GUI tab verbs, which come with M5)*
+
+- **The command server** (`src/host/command-server.ts`): HTTP over unix sockets, one request a
+  connection, in just enough HTTP for curl. One listener per caller: `sockets/mac.sock` for
+  This Mac's `tessera`, and `sockets/hosts/<via>.sock` for each ssh host (folders 0700, sockets
+  0600; a stale socket is taken over).
+  - The store listens on mac.sock and every host's socket before any host connects, and writes
+    This Mac's `bin/tessera` at start, even with no This Mac in the hosts. A host added later
+    gets its listener when it is added; its forward waits for it.
+  - A request must arrive whole within 15 s. At most 8 are answered at once per socket; more
+    are turned away ("Too many tessera commands at once from here").
+  - It notices a caller that leaves (Ctrl-C during `wait`). When a socket closes (the host is
+    removed, or the app quits), requests under way are told and get 2 s to answer, so quitting
+    never waits on a `wait`.
+- **The forward.** Once a host is ready, its socket on the host (`sockets/<via>.sock`, readied
+  with `prepareSocket`, since sshd won't bind over a stale one) is forwarded over the master to
+  its socket on the Mac (`-O forward -R`). Every connect starts a new master, so there is no old
+  forward to cancel. A failure is only logged in commands.log: the host works without it.
+  Removing a host closes its Mac socket first, then its master, which ends the forward. sshd
+  leaves the socket file behind, so the host removes it as it stops, at removal and at quit
+  (AGENTS.md rule 5).
+- **CLIRunner** (`src/app/cli-runner.ts`): 0.2's, with the scope. Problems are answered, not
+  shown; only `go`, `open` and `--go` change what is on screen. `tessera context` now says
+  which hosts this `tessera` reaches (`access`).
+- **commands.log** has a line per command, as 0.2 writes it (`commandNote`), naming the caller
+  by its socket. When the request posted another via, that is added, quoted, since a program
+  on a host can post anything.
+- **Each host's `tessera` reaches only that host** unless the user gives it full access
+  (`src/core/scope.ts`). This Mac's reaches every host.
+  - The caller is known by the socket the request came in on (`callerFor`), never by what it
+    says. A socket that is no host's is refused, and so is one two hosts' ids would share (a
+    hand-edited `state.json`).
+  - Every argument is checked before anything runs (`checkScope`), and lists (`sessions`,
+    `agents`, `seen` with no target) cover only the hosts the caller may see. A `wait` checks
+    again every half second, and a `watch` before each screen, so taking full access away or
+    removing the host ends them.
+  - Every ssh Tessera runs has `ForwardAgent=no`: with `ForwardAgent yes` in the user's ssh
+    config, a program in a pane could use this Mac's keys to reach other machines.
+  - A host's caller is given only its own host and sessions, so a match, an "any of" list or an
+    absolute path never involves another host, and `open` and `new` never fall back to one.
+  - A `word:` in front that isn't the caller's own host is refused with the same words whether
+    or not such a host exists ("Not allowed from gpu. Give it full access in Tessera to reach
+    other hosts."). A line and column (`notes.md:12`) isn't a host.
+  - `namedBy` lists every argument of every command that names a session, pane or file, and the
+    switch over commands is exhaustive, so a new command can't skip the check.
+- **Pane verbs on the pty itself** (`src/core/pane-keys.ts`, `pane-watch.ts`, `Host.keys`,
+  `typeText`, `writeBytes`, `watch`), each on zellij's own actions with the pane's id, so they
+  work with no client attached:
+  - `keys`: named keys through `send-keys`, checked against what zellij 0.46.1 takes. zellij
+    writes them as a legacy program reads them, also to a kitty one (BACKLOG.md).
+  - `type`: characters through `write-chars`, not pasted, no Return.
+  - `write`: bytes through `write`, in pieces of 4096. The script posts stdin as a form field
+    like any other, and the server percent-decodes it a second time as bytes (`formBytes`),
+    since the text decoding would mangle what isn't UTF-8.
+  - `read --full --ansi`: `dump-screen` with the same flags.
+  - `watch`: a loop on the host (`watchScript`) polls `dump-screen` every 0.5 s and sends a
+    screen only when it changed, framed as `ZMS <bytes>`. It runs in an ssh session of its own
+    (a process of its own on This Mac) and counts in the host's session budget, at most 3 a
+    host. It ends when the pane goes (zellij then writes no file at all; an empty screen is an
+    empty file) or the session does. It writes `ZMT` each round, so over ssh it learns within
+    half a second that its watch was stopped: a command with no tty is told only when a write
+    fails. zellij's `subscribe` pushes changes only while a client is drawing (TESTING.md).
+  - `wait --quiet N` and `--match TEXT` read the same loop and count against the same 3. TEXT
+    is plain text, and a line already on screen counts.
+- **Streamed answers** (`watch`). A request is checked, and its watch started, before anything
+  streams, so a problem is answered as any other: on stderr, exit 1, 2 or 124. Then:
+  - The answer is a 200 with no length. Its body starts with `ZMSTREAM`, each line of it starts
+    with `|`, so no screen can pass for the end, and it ends with `ZMEND <status> <message>`.
+    `ZMTICK` comes every second, only when nothing waits to be sent.
+  - The script runs `curl -N` into a `stream` function that prints the lines as they come and
+    exits with the end's status. No end means the connection broke: exit 1. It needs nothing
+    newer than the curl and sh it used before (no `pipefail`).
+  - Ctrl-C ends curl, and the server sees the caller go. Only a write can find that a pipe's
+    reader has gone, and a tick can't be printed, so `watch … | head -1` ends at the pane's next
+    change; curl then notices at the next tick. The help says so, and points to `wait --match`.
+  - commands.log writes the line as the stream ends: `→ 200, then exit 0: <message>`.
 
 ## Milestones after M0
 

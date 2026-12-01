@@ -29,6 +29,174 @@ ported, their checks move here.
       itself (a bundler helper or a module-level name would break it in the page);
     - 0.2's behaviour checks for the resize gate, run in node.
   - **Keys** (`test/core/keys.test.ts`): the bytes each key press sends.
+  - **Hosts and `tessera`, M2's decisions** (`test/core`): the connection's states and
+    backoff (`connection`), command results (`command-result`), every ssh's arguments and the
+    session budget (`ssh`), which tab a session shows (`tabs`), what a `tessera` caller may see
+    and name (`scope`), and the pane verbs (`pane-watch`).
+    - The watch loop runs for real under sh and dash, against a stand-in for zellij that
+      dumps a file as zellij does (no file for a pane that isn't there): a screen is sent when
+      it changes, an empty screen is a screen, the loop ends when the pane or the session goes,
+      and it ends within a round once nobody reads its output, on a still screen (it fails
+      with the loop's `ZMT` line taken out: checked).
+    - stdin as bytes (`formBytes`), the streamed answer's framing, and `read --ansi`'s script
+      (`cli.test.ts`).
+    - The oracle leaves out `helpText` for the command list, read and wait, and read and wait's
+      usage errors, which name 1.0's new options (`fixedIn10`). Its `parseCLI` cases compare
+      read and wait in 0.2's shape.
+    - The `tessera` script streams in 1.0, so `cliScript` and the scripts that carry it,
+      `writeCLI` and `ensureWebServer`, are `fixedIn10`. A check of their own takes each of
+      0.2's answers, puts 1.0's script where 0.2's was, and expects 1.0's answer byte for
+      byte: they differ by the script alone. 0.2 and 1.0 each write their own script on every
+      connect, so which one a host has follows the app that last connected (M4).
+  - **`tessera`'s sockets** (`test/host/command-server.test.ts`), with handlers of the test's
+    own, driven by the real script and by raw connections: the socket a request came in on and
+    its fields; the folder 0700 and socket 0600; a stale socket taken over and a closed one
+    removed; what isn't HTTP gets a 400; a request that never arrives whole is dropped after
+    the read timeout; more at once than the cap are turned away while the rest answer; a caller
+    that leaves is noticed; closing a socket tells requests under way, which still answer; a
+    failing handler answers 409; the Mac's script never finds a host's socket.
+    - Streamed answers, each under sh and dash: a problem found first is a normal answer with
+      its exit code (1, 2, 124, and 0 for an empty 200); lines are printed as they come, also
+      ones that look like the script's own (`ZMEND 0 …`, `ZMRC 7`, `ZMTICK`), then the end's
+      message on stderr; Tessera quitting midway is exit 1; a handler failing midway still
+      ends the stream, and a connection cut with no end is "lost the connection", exit 1;
+      Ctrl-C ends it and the server sees the caller go; `| head -1` ends at the next screen,
+      and the server sees the caller go within a tick; stdin arrives byte for byte (NUL, `%`,
+      `+`, `&`, `=`, bytes that aren't UTF-8).
+  - **`tessera` through the store** (`test/app/cli-runner.test.ts`): the real script on the
+    store's own sockets, with two ssh hosts it can't reach (their remembered folders show as
+    offline rows), each host's socket reached through a link as ssh's forward would. This
+    Mac's `tessera` is written at start and sees every host; a host's sees only itself and says
+    so in `context`; every command naming another host, `thismac:` or a host that doesn't
+    exist is refused with the same words; another host's session isn't found by name or
+    absolute path, and isn't named; a forged `via=mac` changes nothing and is noted in
+    commands.log; full access lifts the scope and taking it away brings it back; a removed
+    host's socket is gone. commands.log's lines are `test/core/logs.test.ts`.
+  - **Processes and shell channels** (`test/host`), against a local sh: output, status and
+    stdin; bytes that aren't UTF-8; a timeout ending the process and what it started; a daemon
+    holding the pipes; one request written at a time; a channel that times out or dies (the
+    request written may have run, the queued ones haven't); a loop that never got ready; its
+    folder removed when it closes.
+  - **Transfers, the relay and logs** (`test/host`), against a local sh: files, a folder and
+    bytes sent into `placeScript` (a taken name gets -2; links inside a folder stay links; an
+    item that is gone fails first); a file and a folder fetched; never over a file that is
+    there; progress at most every 100 ms; a cancel midway leaves nothing and ends the source.
+    The relay with a fetch serving a made-up release: the checksum first, then the archive,
+    kept for the next host; files put there by hand; GitHub unreachable or answering 404; an
+    archive that doesn't match, a checksum file that holds none. A log past 1 MB starts again.
+  - **The page-loading script** (`viewer.test.ts`) run by sh with a `realpath` that behaves as
+    busybox's, and with the system's.
+  - **The app's state** (`test/core`): `state.json` (`state-file`), attention (`attention`), the
+    store's rules (`store-rules`) and the transfers panel (`transfer-list`), each against what
+    0.2's AppModel, Attention, Transfers and Clipboard do. Where swiftc and the Swift repository
+    are, two checks ask Swift as they run (`test/support/swift-oracle.ts`):
+    - 0.2's own `Persistence.swift` decodes 62 states 1.0 wrote (names with `/`, control
+      characters, U+2028, emoji; dates with and without milliseconds) and encodes each back
+      byte for byte as 1.0 wrote it without full access; 1.0 reads that back as the same state.
+      It also refuses a file without `folders` and an id that isn't a UUID, as 1.0 expects.
+    - Foundation's `ByteCountFormatter` writes 440 sizes (the edges where rounding moves a unit,
+      and random ones up to 10^15.5 bytes) as `byteCount` does.
+  - **The store** (`test/app/store.test.ts`), with the stand-ins for Electron's pieces in
+    `test/app/fakes.ts` and hosts it can't reach (ssh to a closed port): state.json written as
+    0.2 writes it, one it can't read kept aside, full access, the order and a removed host
+    saved; remembered folders as closed rows; neighbours, ⌘N, Back, Forward, ⌃⇥ and
+    RecentSessions; forgetting a folder; the settings' keys and ranges; the setup prompt copied
+    and edited; the transfers panel's timing.
+
+`npm run test:host` (`test/thismac`) runs zellij on this Mac in a test's own namespace
+(`harness.ts`): a HOME under `/tmp/zmT.*`, its own `ZELLIJ_SOCKET_DIR` and a free port. It
+checks that the probe finds this Mac's zellij under that HOME, that none of the user's sessions
+are listed, and that a session started there is the test's alone. Afterwards the test's
+sessions and web server are stopped, its port and 8082 are checked, and its root is removed.
+- **This Mac as a host** (`connect.test.ts`, a `Host` with stand-ins for the store from
+  `test/support/host-kit.ts`): the connect flow's steps, sign-in and the cookie, a session
+  started elsewhere showing up in the poll, the web server stopping (noticed, started again,
+  and the pages reload for the new cookie though the port is the same), a token revoked
+  elsewhere (a new one), a wake (a ready host is only checked; a failed one tries again at
+  once), two connects at once, and stopping (the token is revoked).
+- **Sessions and agents** (`sessions.test.ts`, the suite in `test/support/sessions-suite.ts`
+  that `check:hosts` runs on Debian and Alpine too): a folder found and listed, a session for
+  it started, quit and deleted; an agent found by the poll and needing you, then marked seen;
+  a new agent tab in a session nobody is attached to (a hidden client opens it, then goes);
+  sharing turned on for a session started without it. The agent is a stand-in that zellij
+  takes for Claude Code by its command's name, and whose desktop notification (OSC 9) makes it
+  need you.
+- **The store end to end** (`store.test.ts`, the suite in `test/support/store-suite.ts`, which
+  `check:hosts` runs on Debian too): the host connects from state.json; a new session for a
+  folder is started, selected and remembered, and the token's name saved; an agent seen idle,
+  then needing you, is posted ("Claude needs you", with a sound) and counted on the badge; ⌘J
+  goes to it, takes its notification back, and once zellij marks it seen it no longer waits;
+  quitting keeps the folder's row; a store started again from its state.json and settings
+  shows the session last looked at.
+  - An agent first seen already needing you is no news, as in 0.2: it waits, but nothing is
+    posted.
+- **Files and transfers** (`files.test.ts`, the suite in `test/support/files-suite.ts`, which
+  `check:hosts` runs on Debian and Alpine too): a file and a folder (stat, the start of a file,
+  the entries, `du`); what an HTML page may load (inside its folder, a link inside followed, a
+  link out, hidden files and `..` refused); the paths among a row's words, in the session's
+  folder, under `~` and absolute; files, a folder and bytes sent into a folder (a taken name
+  gets -2) and to the temporary place; a file and a folder fetched back. Over ssh, a fetch of
+  `/dev/zero` cancelled midway leaves nothing on this Mac and nothing running on the host.
+- **`tessera`'s pane verbs** (`panes.test.ts`, the suite in `test/support/pane-suite.ts`,
+  which `check:hosts` runs on Debian too), through the store and the real script on real
+  ptys: `type` types without Return and `keys Enter` presses it (the tty's echo, then cat's
+  line); `read --full` has the scrollback and `--ansi` the colour; `write` sends bytes that
+  aren't UTF-8 and an escape sequence as they are, and `keys Esc a Enter` sends 1b 61 0d (read
+  back by `od` in a pane in raw mode); `wait --match` prints the line, already there or to
+  come, and gives up with 124; `wait --quiet` ends once the screen stopped changing; `watch |
+  head -1` ends at the next change; `watch` prints each screen and ends with exit 0 when the
+  pane closes, and commands.log says so; a fourth watch while three waits run is refused, and
+  the places free up as they end; no watch loop is left on the host.
+- Afterwards the harness waits for every process whose arguments or environment name the
+  test's root: zellij writes `desktop_integration.json` into HOME as it exits, which once left
+  a root behind.
+
+`npm run check:hosts` (`test/hosts`, Docker through OrbStack, one file at a time):
+- **The ssh master** (`master.test.ts`), on Debian and Alpine: it comes up and runs scripts; a
+  shell channel through it runs in the host's own sh (dash, busybox); a dropped connection is
+  heard; a key the host doesn't know is explained.
+- **No agent:** with `ForwardAgent yes` in the test's ssh config and a throwaway ssh-agent
+  running, panes and scripts on the host have no `SSH_AUTH_SOCK`. Until step 8 this check
+  proved nothing: the test profile's `IdentityAgent=none` turns the agent off by itself, even
+  for an explicit `ForwardAgent <path>`. The test now gives the app's ssh that agent as its
+  `IdentityAgent` (`isolated.agent`), and fails with `ForwardAgent=no` taken out (checked).
+- **The session limit:** on a host with `MaxSessions 4`, four sessions are held and the fifth
+  is refused; that run says so (`sessionRefused`), nothing of it ran, and the master stays up.
+- **A Host** (`connect.test.ts`), on Debian and Alpine: the connect flow through the master and
+  a tunnel, sign-in, zellij in the test profile's own socket folder there (not zellij's), the
+  poll, the connection dropping (it reconnects and the pages reload), the web server stopping
+  there, a token revoked there, and stopping (token revoked, master gone). Also: a tunnel port
+  that something else took (another is tried), a host that refuses forwarding (it says what to
+  change), and a host with `MaxSessions 2` (the request refused fails alone, the next ones
+  wait, nothing reconnects).
+- **Isolation** (`isolation.test.ts`), with Debian and Alpine connected at once: each host's
+  socket is forwarded over ssh to its own socket on the Mac, and `tessera` there (run with
+  `docker exec`) lists only its own host while This Mac's lists both; another host's prefix,
+  `thismac:` and a made-up host are refused, naming no other host; a request posted to the
+  host's socket with `via=mac` is still scoped, and commands.log names its socket; a pane in a
+  session Tessera started has no ssh agent though the config forwards one; with full access a
+  host sees the other, and a `wait` it started on the other host's agent ends within a second
+  when full access is taken away, and so does a `watch`; a removed host's sockets go on both
+  sides while the other
+  host works on; at quit the remote socket and mac.sock are removed.
+- **shellcheck** (`shellcheck.test.ts`, from its own image, as `sh`) on every complete script
+  the app runs on a host, about 60 of them. One finding is known and allowed:
+  installZellijFromInput sets `v` and doesn't use it, in text that stays byte-identical to 0.2.
+- **Sessions and agents** (`sessions.test.ts`): the same suite as This Mac's, on both hosts,
+  with the hidden client over `ssh -tt`.
+- **Files and transfers** (`files.test.ts`): the same suite as This Mac's, on both hosts.
+- **`tessera`'s pane verbs** (`panes.test.ts`): the same suite as This Mac's, on Debian, with
+  `tessera` run there through its forwarded socket.
+- **Installs** (`installs.test.ts`), on Debian and Alpine with no zellij and github.com sent
+  nowhere (`--add-host`): connecting says zellij isn't there; with nothing in the relay folder
+  and this Mac's fetch failing, the message says where to put the release's files; with them
+  put there (from `test/hosts/.cache`), zellij is sent from this Mac, checked on the host, and
+  the host connects. An agent's installer (a fake one, a script in the container reached by a
+  `file://` URL) runs in the home folder, is logged, and the message says its shell doesn't
+  find `~/.local/bin`. No test downloads anything: the kit's relay fetch always fails.
+- No container labelled `tessera-test` is left. The images are built on first use from
+  `test/hosts`, with zellij's release build fetched into `test/hosts/.cache` and checked against
+  `test/hosts/zellij.sha256`.
 
 `npm run e2e` builds the app, then runs Playwright on `test/e2e`:
 - **The terminal page** (`terminal-page.spec.ts`). The built terminal preload in zellij's real
@@ -176,7 +344,103 @@ Results:
   - The spike's window picture showed icons as boxes only because the spike's sessions used
     zellij's default font; the bridge shim sets the font.
 
+## Checks before M2 (step 0)
+
+Run on 2026-11-29 with zellij 0.46.1, on this Mac and in Docker (OrbStack, aarch64). Each
+result changed the M2 plan where it says so.
+
+- **Changed: `zellij action send-keys` doesn't know the kitty keyboard protocol.** Checked with
+  `reader.py`. It writes what a legacy program expects, and follows application cursor mode
+  (`SS3 A` for Up), but a program that asked for the kitty protocol gets the legacy bytes too:
+  Shift+Enter arrives as Enter, Esc as a lone `ESC`. So `tessera keys` goes through send-keys
+  and its help says so (BACKLOG.md).
+- **Changed: `zellij subscribe` follows rendering.** It sends a pane's screen only while a
+  client is attached; with none it sent nothing after the first screen. It isn't counted in
+  `list-clients`, needs no tty, and exits 0 after a `pane_closed` event. A client kept attached
+  just to make it render would be one more client for zellij to switch tabs in. So `tessera
+  watch` and `wait --quiet` / `--match` poll `dump-screen` every 0.5 s instead, which works the
+  same with no client.
+- **Passed: a temp HOME keeps a test's zellij apart.** zellij's cache folder and its data
+  folder, where `tokens.db` lives, move with HOME; a web server, `--create-token` and the login
+  work under it. `npm run test:host` gives every command a HOME under `/tmp/zmT.*`.
+- **Passed: the Docker hosts.** `test/hosts` has two images, Debian (dash, GNU tar) and Alpine
+  (busybox), each with sshd and a user who isn't root. They run zellij 0.46.1's aarch64 musl
+  build, whose SHA-256 is in `test/hosts/zellij.sha256`, put in `test/hosts/.cache/x/` before
+  building. `npm run check:hosts` builds them.
+  - The musl build has the web server.
+  - Through a master, `-O forward -R` to a unix socket works, and `-O cancel` ends it (the
+    next request gets curl's exit 7).
+  - With `ForwardAgent=no` and a forward, a pane has no ssh agent.
+- **Changed: a host can refuse forwarding, and ssh doesn't say so.** Alpine's own
+  `sshd_config` has `AllowTcpForwarding no`, and real hosts may too. Then `-O forward -L`
+  still exits 0. The refusal is only in the master's stderr ("administratively prohibited:
+  open failed"), and the first request through the tunnel fails (curl exit 56). So the connect
+  flow reads the master's stderr for it and says what to change on the host. The test images
+  turn forwarding on.
+- **Socket paths** (`test/core/socket-paths.test.ts`). `src/core/socket-paths.ts` lists the
+  sockets each profile uses on this Mac and their limits: 103 bytes for a unix socket, 86 for
+  the ssh master's (OpenSSH binds 17 bytes past it first), 98 for `web_server_bus`. Every
+  profile fits, with a 48-byte `$TMPDIR` and a long user name. Test roots are under
+  `/tmp/zmT.*`: under `os.tmpdir()`, `web_server_bus` would be 99 bytes.
+- **Found in steps 2 and 3: a refused session runs anyway, over a connection of its own.**
+  With `MaxSessions 4`, the fifth session through a master prints "mux_client_request_session:
+  session request failed: Session open refused by peer", and then ssh logs in again by itself
+  and runs the command there, so it exits with the command's own status. 0.2 never knew: on a
+  host that asks for more than a key, that login fails as if the host were down. Every run on
+  the master now has `ProxyCommand=/usr/bin/false`, so it can't connect by itself: a refused
+  session fails with nothing run, which `run` reads from stderr (ARCHITECTURE.md).
+- **Found in step 4, zellij 0.46.1:**
+  - `mark-pane-seen` takes a pane that needs you back to idle; its attention's `seen` stays
+    false.
+  - An action sent the moment a session is created (`new-pane` right after `attach
+    --create-background`) is dropped; a second later it works (BACKLOG.md).
+  - A session killed before zellij saved it isn't listed as ended: it is gone.
+  - The OSC 7501 forms tried (`state=working;app=claude`, `working`, JSON) changed nothing in
+    `list-panes`; the tests use a notification instead. Which form agents send is still to
+    find out.
+  - `zellij web --stop` once left the server answering for 5 s on This Mac, in the test
+    profile's socket folder. The test stops it again when that happens. `ensureWebServer`
+    stops a web server that isn't the app's the same way (BACKLOG.md).
+- **Found in step 5, two of 0.2's scripts fail on busybox (Alpine):**
+  - busybox's `realpath` takes `--` for a file name: it prints the path and fails, and the
+    fallback printed it again, so no file was ever inside an HTML page's folder there. The
+    script no longer passes `--`.
+  - busybox's `mktemp` wants six X's; the temporary paste folder's template had four, so pastes
+    into an agent failed there. Both are `fixedIn10` in the oracle; 0.2 still has them.
+- **Found in step 9, zellij 0.46.1's `dump-screen --path`:** for a pane that isn't there it
+  writes no file and exits 0; for an empty screen it writes an empty file (3 bytes with
+  `--ansi`). The watch loop first took an empty screen for a closed pane. With `--ansi`, a
+  colour is followed by resets of other styles before the text.
+- **Found in step 9: a watch loop over ssh outlived its watch.** With no tty, a remote command
+  isn't told when the ssh client goes; it learns only when a write fails, and on a still screen
+  the loop wrote nothing. It now writes a line each round (`ZMT`), and the Debian suite checks
+  that no loop is left.
+- **node-pty under Vitest:** the hidden client's tests load it (step 4). Electron's main process
+  gets a check with the app in M3.
+
 ## Not yet checked by hand
+
+From M2 step 9: the pane verbs are checked on stand-in programs (cat, od, seq), not on a real
+agent's screen. `keys` is checked for the bytes zellij sends, not in a kitty program (where
+Shift+Enter is Enter, BACKLOG.md). `watch` is checked with `docker exec` and a pipe, not in a
+terminal of a real ssh host, where Ctrl-C comes from the tty.
+
+From M2 step 8: full access is set through the store; its place in the host's menu comes in
+M3. `tessera` from a real ssh host, and from a pane of a real agent, is checked only against
+the Docker hosts.
+
+From M2 steps 6 and 7: the store runs with stand-ins for Electron's pieces. Notifications, the
+badge, ⌘J, the transfers panel and the settings are checked as what the store asks of them, not
+on screen (M3).
+
+From M2 step 5: installing zellij from GitHub and the real agents' installers (the tests use
+the relay and a fake installer, and download nothing); the relay through Electron's
+`net.fetch` and the system proxy (M3).
+
+From M2 step 3: a host's pages loading again after a reconnect is checked only as the event the
+store gets (`reloadPages`); the windows come in M3. Waking the Mac and a network change are
+checked by calling `wake`, not by sleeping a real Mac.
+
 
 Everything in the app; it has no features yet. Also, from the key input, with real keys:
 - Squirrel's text, punctuation and candidates, in Chromium. The e2e stands in for it with

@@ -116,7 +116,15 @@ const ported: Record<string, Fn> = {
   },
   httpResponse: (status: number, body: string) => [...cli.httpResponse(cli.reply(status, body))],
   reply: (body: string) => cli.reply(200, body).body,
-  parseCLI: cli.parseCLI,
+  // In 0.2's shape: what 1.0 added to read and wait is left out when it is 0.2's behaviour.
+  parseCLI: (args: string[]) => {
+    const r = cli.parseCLI(args);
+    if (!r.ok) return r;
+    const c = r.value.command;
+    if (c.kind === 'read' && !c.ansi) { const { ansi: _a, ...rest } = c; return { ...r, value: { ...r.value, command: rest } }; }
+    if (c.kind === 'wait' && c.until.kind === 'agent') { const { until: _u, ...rest } = c; return { ...r, value: { ...r.value, command: rest } }; }
+    return r;
+  },
   helpText: cli.helpText,
   handle: cli.handle,
   via: cli.via,
@@ -198,6 +206,30 @@ const fixedIn10: Record<string, { why: string; skip: (args: unknown[]) => boolea
     why: '0.2 showed a file with \\r\\n line endings as one line (path-preview.test.ts)',
     skip: (args) => String(args[0]).includes('\r\n'),
   },
+  parseCLI: {
+    why: "read and wait's usage lines name 1.0's new options (cli.test.ts)",
+    skip: ([a]) => {
+      const args = a as string[];
+      const w = (args[0] ?? '').toLowerCase();
+      return (w === 'read' || w === 'wait') && !cli.parseCLI(args).ok;
+    },
+  },
+  readWithinScript: {
+    why: "0.2's never let an HTML page load anything on a busybox host (viewer.test.ts, files-suite.ts)",
+    skip: () => true,
+  },
+  placeScript: {
+    why: "0.2's mktemp template had four X's, which busybox refuses: pastes to the temporary place failed there",
+    skip: ([folder]) => folder === null,
+  },
+  helpText: {
+    why: "1.0's tessera has keys, type, write and watch, and more options for read and wait (cli.test.ts)",
+    skip: ([c]) => c === null || ['nope', 'x', '-h', 'read', 'wait'].includes(c as string),
+  },
+  // The scripts that carry it are checked below: they differ from 0.2's by the script alone.
+  cliScript: { why: "1.0's tessera script prints `watch` as it comes (command-server.test.ts)", skip: () => true },
+  writeCLI: { why: 'it writes the tessera script', skip: () => true },
+  ensureWebServer: { why: 'it writes the tessera script', skip: () => true },
 };
 const { from, cases } = JSON.parse(readFileSync(join(import.meta.dirname, '../oracle/cases.json'), 'utf8')) as { from: string; cases: Case[] };
 
@@ -220,3 +252,15 @@ describe(`the port answers as 0.2 does (${from})`, () => {
 function equalish(a: unknown, b: unknown): boolean {
   try { expect(a).toEqual(b); return true; } catch { return false; }
 }
+
+describe("the scripts that carry 1.0's tessera script", () => {
+  const old = cases.find((c) => c.fn === 'cliScript')?.want;
+  const now = ported.cliScript?.();
+  test.each(cases.filter((c) => c.fn === 'writeCLI' || c.fn === 'ensureWebServer').map((c) => [c.fn, c] as const))(
+    '%s differs from 0.2 by it alone', (fn, c) => {
+      expect(typeof old === 'string' && typeof now === 'string').toBe(true);
+      expect(String(c.want)).toContain(String(old));
+      const f = ported[fn] as (...a: unknown[]) => unknown;
+      expect(f(...c.args)).toBe(String(c.want).replace(String(old), () => String(now)));
+    });
+});

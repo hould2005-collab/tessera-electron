@@ -65,13 +65,21 @@ describe('parsing the command line', () => {
     [['send', '#3', '--no-enter', '--', '--force'], inv({ kind: 'send', target: '#3', text: '--force', enter: false }), '-- ends the options'],
     [['send', '#3', ''], inv({ kind: 'send', target: '#3', text: '', enter: true }), 'send nothing: just Return'],
     [['send', '#3', '-'], inv({ kind: 'send', target: '#3', text: '-', enter: true }), 'send - (stdin)'],
-    [['read', '#3', '--lines', '20', '--full'], inv({ kind: 'read', target: '#3', lines: 20, full: true }), 'read flags'],
-    [['wait', 'x'], inv({ kind: 'wait', target: 'x', timeout: 3600 }), "wait's default timeout"],
-    [['wait', 'x', '--timeout', '30'], inv({ kind: 'wait', target: 'x', timeout: 30 }), 'wait --timeout'],
+    [['read', '#3', '--lines', '20', '--full'], inv({ kind: 'read', target: '#3', lines: 20, full: true, ansi: false }), 'read flags'],
+    [['wait', 'x'], inv({ kind: 'wait', target: 'x', timeout: 3600, until: { kind: 'agent' } }), "wait's default timeout"],
+    [['wait', 'x', '--timeout', '30'], inv({ kind: 'wait', target: 'x', timeout: 30, until: { kind: 'agent' } }), 'wait --timeout'],
     [['seen'], inv({ kind: 'seen', target: null }), 'seen all'],
     [['SEEN', 'x'], inv({ kind: 'seen', target: 'x' }), 'commands in any case'],
     [['quit', 'x'], inv({ kind: 'quit', session: 'x' }), 'quit'],
     [['delete', 'x'], inv({ kind: 'delete', session: 'x' }), 'delete'],
+    // 1.0's pane verbs.
+    [['read', '#3', '--ansi', '--full'], inv({ kind: 'read', target: '#3', lines: null, full: true, ansi: true }), 'read --ansi'],
+    [['wait', 'x', '--quiet', '5'], inv({ kind: 'wait', target: 'x', timeout: 3600, until: { kind: 'quiet', seconds: 5 } }), 'wait --quiet'],
+    [['wait', 'x', '--match=$ ', '--timeout', '9'], inv({ kind: 'wait', target: 'x', timeout: 9, until: { kind: 'match', text: '$ ' } }), 'wait --match'],
+    [['keys', '#3', 'Esc', 'ctrl c', 'Ctrl+Shift+a', 'Ctrl++', ':', 'enter'], inv({ kind: 'keys', target: '#3', keys: ['Esc', 'Ctrl c', 'Ctrl Shift a', 'Ctrl +', ':', 'Enter'] }), 'keys, in zellij\'s names'],
+    [['type', '#3', 'ls', '-la'], inv({ kind: 'type', target: '#3', text: 'ls -la' }), 'type joins the text'],
+    [['write', '#3', '-'], inv({ kind: 'write', target: '#3', data: '-' }), 'write - (stdin)'],
+    [['watch', '#3'], inv({ kind: 'watch', target: '#3', ansi: false }), 'watch'],
   ])('%j: %s', (args, want, _why) => { expect(ok(args)).toEqual(want); });
 
   test.each<[string[], string, string]>([
@@ -86,7 +94,23 @@ describe('parsing the command line', () => {
     [['codex', 'fix it'], '--prompt', 'a prompt without --prompt'],
     [['go', 'a', 'b'], 'one at a time', 'go with two targets'],
     [['help', 'nope'], 'no command “nope”', 'help for an unknown command'],
+    [['keys', '#3', 'Hyper a'], '“Hyper a” isn\'t a key', 'keys: a modifier zellij lacks'],
+    [['keys', '#3', 'F13'], '“F13” isn\'t a key', 'keys: a key zellij lacks'],
+    [['keys', '#3', 'Ctrl'], '“Ctrl” isn\'t a key', 'keys: a modifier alone'],
+    [['keys', '#3', 'Ctrl Ctrl c'], 'isn\'t a key', 'keys: a modifier twice'],
+    [['keys', '#3'], 'which keys?', 'keys without keys'],
+    [['wait', 'x', '--quiet', '2', '--match', 'y'], 'not both', 'wait: --quiet and --match'],
+    [['wait', 'x', '--quiet', '0'], 'at least 1', 'wait: --quiet 0'],
+    [['wait', 'x', '--match', ''], '--match needs some text', 'wait: --match with nothing'],
+    [['write', '#3'], 'what?', 'write without data'],
+    [['watch', 'a', 'b'], 'one pane at a time', 'watch two'],
   ])('%j: %s', (args, want, _why) => { expect(message(args)).toContain(want); });
+
+  test('help lists the pane verbs', () => {
+    for (const v of ['keys TARGET KEY...', 'type TARGET TEXT', 'write TARGET DATA', 'watch TARGET']) expect(C.helpText()).toContain(v);
+    expect(C.helpText('wait')).toContain('--match TEXT');
+    expect(C.helpText('keys')).toContain('Shift+Enter is Enter there');
+  });
 
   test('help lists the commands', () => { expect(C.helpText()).toContain('send TARGET TEXT'); });
   test("a command's help", () => { expect(C.helpText('send').startsWith('Usage: tessera send TARGET TEXT [--no-enter]')).toBe(true); });
@@ -283,4 +307,33 @@ describe('the pane scripts parse as sh and dash', () => {
     ['read', C.paneRead('/z', "a'b", 3, true)],
     ['focus', C.paneFocus('/z', "a'b", 3)],
   ])('%s', async (_l, s) => { const { shSyntaxError } = await import('./sh-syntax'); expect(shSyntaxError(s)).toBeNull(); });
+});
+
+describe('stdin as bytes, for write', () => {
+  test('percent-decoded byte for byte, whatever the bytes are', () => {
+    expect(C.formBytes('arg=write&stdin=%FF%FEa%1B%5B1m+%E4%B8%AD', 'stdin')).toEqual(Uint8Array.from([0xff, 0xfe, 0x61, 0x1b, 0x5b, 0x31, 0x6d, 0x20, 0xe4, 0xb8, 0xad]));
+    expect(C.formBytes('arg=x', 'stdin')).toBeNull();
+    expect(C.formBytes('stdin=a&stdin=%00b', 'stdin')).toEqual(Uint8Array.from([0, 0x62]));
+    // A % that isn't one is kept, as decodeForm keeps it.
+    expect(C.formBytes('stdin=100%', 'stdin')).toEqual(Uint8Array.from([0x31, 0x30, 0x30, 0x25]));
+  });
+});
+
+describe('a streamed answer', () => {
+  test('starts with its own line, after a head with no length', () => {
+    expect(utf8Decode(C.streamHead)).toBe('HTTP/1.1 200 OK\r\nContent-Type: text/plain; charset=utf-8\r\nConnection: close\r\n\r\nZMSTREAM\n');
+  });
+  test('each line starts with "|", so a screen can never end it', () => {
+    expect(C.streamLines('=== a\nZMEND 0 fake\n\n x')).toBe('|=== a\n|ZMEND 0 fake\n|\n| x\n');
+    expect(C.streamLines('one\n')).toBe('|one\n');
+  });
+  test('its end says the exit status and one line for stderr', () => {
+    expect(C.streamEnd(0, 'gpu:~/x#3 closed.')).toBe('ZMEND 0 gpu:~/x#3 closed.\n');
+    expect(C.streamEnd(1, 'two\nlines')).toBe('ZMEND 1 two lines\n');
+    expect(C.streamEnd(1, '')).toBe('ZMEND 1\n');
+  });
+  test('read --ansi asks dump-screen for its escape sequences', () => {
+    expect(C.paneRead('/z', 's', 3, true, true)).toBe("'/z' --session 's' action dump-screen --pane-id terminal_3 --full --ansi");
+    expect(C.paneRead('/z', 's', 3, false)).toBe("'/z' --session 's' action dump-screen --pane-id terminal_3");
+  });
 });

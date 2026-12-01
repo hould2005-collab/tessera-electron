@@ -29,6 +29,9 @@ Each `src` folder has its own tsconfig, and `eslint.config.js` sets which folder
 
 - Check: `npm run check` (typecheck each folder, lint, Vitest).
 - The app in Playwright: `npm run e2e`.
+- Hosts: `npm run test:host` (zellij on this Mac, in a test's own HOME and socket folder) and
+  `npm run check:hosts` (Docker hosts through OrbStack, and shellcheck). Both are needed from
+  M2 on, as well as `npm run check`.
 - Run the dev app: `npm run dev`. It uses the dev profile: its own zellij, folders and port.
 - Which zellij a profile sees: `ZELLIJ_SOCKET_DIR=<its socket folder> zellij list-sessions`.
 

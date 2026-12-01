@@ -2,7 +2,7 @@
 // user or the host goes through `shq`.
 import probeSh from '../../assets/host/probe.sh?raw';
 import { preferredShell, terminalEnvironment, writeCLI, writeConfig } from './host-setup';
-import type { HostSide } from './profile';
+import type { HostSide, Profile } from './profile';
 import { shq } from './shell';
 
 /**
@@ -56,6 +56,21 @@ if [ $up = no ]; then
   done
 fi
 printf '%s\\n' "$s"`;
+}
+
+/**
+ * Goes in front of every script the app runs on an ssh host, for a profile whose zellij has a
+ * socket folder of its own there (dev, test): then the user's sessions and web server on that
+ * host are never seen, and `ensureWebServer`'s `web --stop`, which stops every web server in
+ * the socket folder, can't stop theirs. It is in /tmp, as zellij's own is, and short:
+ * `web --stop` does nothing once web_server_bus's path is past 98 bytes.
+ */
+export function hostZellijEnvironment(p: Profile): string {
+  if (p.hostZellijSocketDir === null) return '';
+  if (!/^[A-Za-z0-9._-]+$/.test(p.hostZellijSocketDir)) throw new Error(`socket folder ${p.hostZellijSocketDir} needs quoting`);
+  return `ZELLIJ_SOCKET_DIR=/tmp/${p.hostZellijSocketDir}-$(id -u); export ZELLIJ_SOCKET_DIR
+mkdir -m 700 "$ZELLIJ_SOCKET_DIR" 2>/dev/null || true
+`;
 }
 
 /** Revokes the previous login token this app made (if any) and prints the new one as "NAME: TOKEN". */

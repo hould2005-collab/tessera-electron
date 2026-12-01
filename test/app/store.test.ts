@@ -1,0 +1,188 @@
+// The store with the fakes and a host it can't reach (ssh to a closed port on 127.0.0.1): its
+// state.json, settings, sidebar, getting around and intents. Connected hosts are in
+// test/support/store-suite.ts.
+import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { afterAll, afterEach, describe, expect, test } from 'vitest';
+import { Store } from '../../src/app/store';
+import { localEnvironment } from '../../src/core/environment';
+import type { HostConfig } from '../../src/core/host-config';
+import { testProfile } from '../../src/core/profile';
+import { nameForDisplayPath } from '../../src/core/session-name';
+import { parseState, stateText } from '../../src/core/state-file';
+import { fakePlatform, type FakePlatform } from './fakes';
+
+// Under /tmp: the store's sockets go in its folder, and a socket path must fit in 104 bytes.
+const root = mkdtempSync('/tmp/zmS.');
+afterAll(() => { rmSync(root, { recursive: true, force: true }); });
+const ssh = join(root, 'ssh');
+mkdirSync(ssh);
+writeFileSync(join(ssh, 'config'), 'Host nowhere\n  HostName 127.0.0.1\n  Port 1\n  ConnectTimeout 2\n');
+writeFileSync(join(ssh, 'known_hosts'), '');
+writeFileSync(join(ssh, 'id'), '');
+const isolated = { config: join(ssh, 'config'), knownHosts: join(ssh, 'known_hosts'), identity: join(ssh, 'id') };
+
+const H1 = 'A0B1C2D3-E4F5-4677-8899-AABBCCDDEEFF';
+const H2 = '6F1C2D3E-0A1B-4C5D-8E9F-001122334455';
+const entry = (id: string, name: string): HostConfig => ({ id, name, kind: 'ssh', target: 'nowhere', tokenName: null, fullAccess: false });
+
+let n = 0;
+const open: Store[] = [];
+afterEach(async () => { await Promise.all(open.splice(0).map((s) => s.shutdown())); });
+
+/** A store in a folder of its own; `state` is written first. */
+async function store(o: { state?: string; settings?: Record<string, unknown>; dir?: string; platform?: FakePlatform } = {}) {
+  const dir = o.dir ?? join(root, `p${String(n++)}`);
+  const profile = testProfile(dir, 1);
+  mkdirSync(profile.folders.support, { recursive: true });
+  if (o.state !== undefined) writeFileSync(join(profile.folders.support, 'state.json'), o.state);
+  const p = o.platform ?? fakePlatform({ settings: o.settings });
+  const s = await Store.start({ profile, platform: p, env: localEnvironment(process.env, process.env.HOME ?? '/'), isolated, writtenBy: 'Tessera test', home: join(dir, 'home'), timing: { wakeMs: 0, networkMs: 0 } });
+  open.push(s);
+  const state = () => readFileSync(join(profile.folders.support, 'state.json'), 'utf8');
+  return { s, p, dir, profile, state };
+}
+
+const twoHosts = stateText({
+  hosts: [entry(H1, 'gpu'), entry(H2, 'lab')],
+  folders: { [H1]: [{ path: '~/b', lastOpened: null }, { path: '~/a', lastOpened: 1000 }], [H2]: [{ path: '/srv/x', lastOpened: null }] },
+});
+
+describe('state.json', () => {
+  test('none at first; a host added is written as 0.2 writes it', async () => {
+    const { s, state } = await store();
+    expect(s.snapshot().hosts).toEqual([]);
+    const h = s.addHost(entry(H1, 'gpu'));
+    s.remember('~/x', h.id, false);
+    await s.flushed();
+    expect(state()).toBe(stateText({ hosts: [entry(H1, 'gpu')], folders: { [H1]: [{ path: '~/x', lastOpened: null }] } }));
+  });
+  test("one it can't read is kept aside, and it starts with none", async () => {
+    const { s, profile } = await store({ state: '{"hosts": "not a list"}' });
+    expect(s.snapshot().hosts).toEqual([]);
+    expect(s.snapshot().alert).toMatch(/^Tessera couldn't read its list of hosts, so it starts with none\. The file is kept as “state .* unreadable\.json”\.$/);
+    const aside = readdirSync(profile.folders.support).filter((f) => f.endsWith('unreadable.json'));
+    expect(aside).toHaveLength(1);
+    expect(readFileSync(join(profile.folders.support, aside[0] ?? ''), 'utf8')).toBe('{"hosts": "not a list"}');
+  });
+  test('full access, the order of hosts, and a removed host are saved', async () => {
+    const { s, p, state } = await store({ state: twoHosts });
+    await s.dispatch({ kind: 'setFullAccess', host: H2, on: true });
+    await s.dispatch({ kind: 'moveHost', from: 1, to: 0 });
+    await s.flushed();
+    expect(parseState(state())?.hosts.map((h) => [h.name, h.fullAccess])).toEqual([['lab', true], ['gpu', false]]);
+    await s.dispatch({ kind: 'select', ref: { host: H1, name: nameForDisplayPath('~/a') } });
+    await s.dispatch({ kind: 'removeHost', host: H1 });
+    await s.flushed();
+    expect(parseState(state())).toEqual({ hosts: [{ ...entry(H2, 'lab'), fullAccess: true }], folders: { [H2]: [{ path: '/srv/x', lastOpened: null }] } });
+    expect(s.snapshot().selection).toBeNull();
+    expect(p.rec.dropAll).toEqual([H1]);
+  });
+});
+
+describe('the sidebar and getting around', () => {
+  test("remembered folders show as closed rows while the host can't be reached", async () => {
+    const { s } = await store({ state: twoHosts });
+    const snap = s.snapshot();
+    expect(snap.hosts.map((h) => [h.name, h.state.kind === 'ready'])).toEqual([['gpu', false], ['lab', false]]);
+    expect(snap.hosts.map((h) => h.sessions.map((r) => [r.item.displayPath, r.item.status]))).toEqual([
+      [['~/a', 'closed'], ['~/b', 'closed']], [['/srv/x', 'closed']],
+    ]);
+  });
+  test('neighbours, ⌘N, back and forward, ⌃⇥, and RecentSessions', async () => {
+    const { s, p } = await store({ state: twoHosts });
+    const a = { host: H1, name: nameForDisplayPath('~/a') }, b = { host: H1, name: nameForDisplayPath('~/b') }, x = { host: H2, name: nameForDisplayPath('/srv/x') };
+    await s.dispatch({ kind: 'neighbour', delta: 1 });
+    expect(s.selected).toEqual(a);
+    await s.dispatch({ kind: 'neighbour', delta: -1 });
+    expect(s.selected).toEqual(x);
+    await s.dispatch({ kind: 'selectIndex', index: 1 });
+    expect(s.selected).toEqual(b);
+    await s.dispatch({ kind: 'selectIndex', index: 3 });
+    expect(s.selected).toEqual(b);
+    await s.dispatch({ kind: 'back' });
+    expect(s.selected).toEqual(x);
+    await s.dispatch({ kind: 'forward' });
+    expect(s.selected).toEqual(b);
+    await s.dispatch({ kind: 'lastSession' });
+    expect(s.selected).toEqual(x);
+    expect(p.values.get('RecentSessions')).toEqual([`${H2}\t${x.name}`, `${H1}\t${b.name}`, `${H1}\t${a.name}`]);
+    await s.dispatch({ kind: 'forward' });
+    expect(p.rec.beeps).toBe(1);
+  });
+  test('forgetting a folder takes its row and the selection', async () => {
+    const { s, state } = await store({ state: twoHosts });
+    await s.dispatch({ kind: 'select', ref: { host: H1, name: nameForDisplayPath('~/b') } });
+    await s.dispatch({ kind: 'forget', host: H1, path: '~/b' });
+    await s.flushed();
+    expect(s.selected).toBeNull();
+    expect(parseState(state())?.folders[H1]).toEqual([{ path: '~/a', lastOpened: 1000 }]);
+  });
+  test("a host that isn't connected: new sessions and agents say why", async () => {
+    const { s, p } = await store({ state: twoHosts });
+    await s.dispatch({ kind: 'newSession', host: 'gone', folder: '~/x' });
+    expect(s.snapshot().alert).toBe('Unknown host.');
+    await s.dispatch({ kind: 'dismissAlert' });
+    expect(s.snapshot().alert).toBeNull();
+    // Nothing selected: ⌘T beeps.
+    await s.dispatch({ kind: 'newTabWithLastAgent' });
+    expect(p.rec.beeps).toBe(1);
+    expect(s.snapshot().tabAgent).toBe('claude');
+  });
+});
+
+describe('settings', () => {
+  test("0.2's keys, read and kept in range", async () => {
+    const { s, p } = await store({ settings: { TerminalFontDelta: 99, HoverPreviewMode: 'sometimes', SidebarHidden: true, SidebarWidth: 300, LastAgent: 'codex' } });
+    expect(s.snapshot().settings).toEqual({ sidebarHidden: true, sidebarWidth: 300, fontDelta: 27, previewMode: 'automatic' });
+    expect(s.snapshot().tabAgent).toBe('codex');
+    expect(p.rec.looks).toEqual([{ fontDelta: 27, previewMode: 'automatic' }]);
+    await s.dispatch({ kind: 'fontStep', by: 1 });
+    expect(p.rec.looks).toHaveLength(1);
+    await s.dispatch({ kind: 'fontReset' });
+    await s.dispatch({ kind: 'previewMode', mode: 'option' });
+    await s.dispatch({ kind: 'sidebar', width: 999, hidden: false });
+    expect(p.rec.looks.slice(1)).toEqual([{ fontDelta: 0, previewMode: 'automatic' }, { fontDelta: 0, previewMode: 'option' }]);
+    expect(Object.fromEntries(p.values)).toMatchObject({ TerminalFontDelta: 0, HoverPreviewMode: 'option', SidebarWidth: 420, SidebarHidden: false });
+  });
+});
+
+describe('the shell setup prompt', () => {
+  test('copied for a host, from the built-in text or the user\'s file without its note', async () => {
+    const { s, p, profile } = await store({ state: twoHosts });
+    await s.dispatch({ kind: 'copySetupPrompt', host: H1 });
+    expect(p.rec.clipboard[0]).toContain('gpu');
+    expect(s.snapshot().alert).toBe('The shell setup prompt for gpu is on the clipboard. Paste it into Claude Code, Codex or Antigravity running on this Mac, in any terminal here. It sets up gpu over ssh and changes nothing on this Mac.');
+    await s.dispatch({ kind: 'editSetupPrompt' });
+    const file = join(profile.folders.support, 'Setup Prompt.md');
+    expect(p.rec.opened).toEqual([file]);
+    expect(readFileSync(file, 'utf8')).toMatch(/^<!-- Tessera's shell setup prompt/);
+    writeFileSync(file, '<!-- mine -->\nSet up {{HOST}} please.\n');
+    await s.dispatch({ kind: 'editSetupPrompt' });
+    expect(readFileSync(file, 'utf8')).toBe('<!-- mine -->\nSet up {{HOST}} please.\n');
+    await s.dispatch({ kind: 'copySetupPrompt', host: H2 });
+    expect(p.rec.clipboard[1]).toBe('Set up lab please.');
+  });
+});
+
+describe('transfers', () => {
+  test('shown once they take a moment, then gone', async () => {
+    const { s, p } = await store();
+    p.clock.at = 0;
+    const id = s.beginTransfer('Sending “x” to gpu', 100, null);
+    expect(s.snapshot().transfers).toEqual([]);
+    p.clock.at = 500;
+    expect(s.snapshot().transfers.map((t) => t.title)).toEqual(['Sending “x” to gpu']);
+    s.transferProgress(id, 50);
+    s.finishTransfer(id, 'Pasted “x”', 'x');
+    expect(s.snapshot().transfers[0]?.state).toBe('finished');
+    p.clock.at = 6500;
+    expect(s.snapshot().transfers).toEqual([]);
+    const quiet = s.beginTransfer('q', null, null);
+    s.finishTransfer(quiet, 'done', '', { quietly: true });
+    const cancelled = s.beginTransfer('c', null, null);
+    s.failTransfer(cancelled, 'Cancelled', true);
+    p.clock.at = 7000;
+    expect(s.snapshot().transfers).toEqual([]);
+  });
+});
