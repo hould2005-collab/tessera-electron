@@ -59,8 +59,10 @@ app. Next:
   global instructions.
 - A helper slot: an agent of the user's choice in a fixed session, called up with a hotkey.
 - An MCP server on top of `tessera`, if an agent needs one.
-- One list of commands for the palette and `tessera`. In 0.2 each keeps its own, and they say
-  the same things in two places. Do this while porting them.
+- One list of commands for the palette and `tessera`. Both are data now (`src/core/palette.ts`,
+  `cli.ts`'s specs) but still separate: the palette acts on the selection and `tessera` on
+  targets, and they share only new, open, quit, delete, seen and the agent tabs. Sharing those
+  summaries is the next step.
 
 ### Hosts and zellij
 

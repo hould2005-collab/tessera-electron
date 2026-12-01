@@ -1,0 +1,181 @@
+import { describe, expect, test } from 'vitest';
+import type { FileRef, Snapshot } from '../../src/core/api';
+import * as M from '../../src/core/menus';
+import { GPU, MAC, host, ref, session, snapshot, some, world } from './snapshot-fixture';
+
+const items = (s: Snapshot): M.MenuItem[] => M.allItems(M.menuBar(s).flatMap((m) => m.items));
+const byID = (s: Snapshot, id: string): M.MenuItem => {
+  const it = items(s).find((x) => x.id === id);
+  if (it === undefined) throw new Error(`no item ${id}`);
+  return it;
+};
+const titles = (entries: M.MenuEntry[]): string[] => entries.map((e) => (e === 'separator' ? '—' : `${e.title}${e.enabled ? '' : ' (off)'}`));
+
+describe('the menu bar', () => {
+  const s = world({ selection: ref(MAC, '~/life-ops') });
+  test('ids and keys are each used once', () => {
+    const all = items(s);
+    expect(new Set(all.map((x) => x.id)).size).toBe(all.length);
+    const keys = all.flatMap((x) => (x.accelerator === undefined ? [] : [x.accelerator]));
+    expect(new Set(keys).size).toBe(keys.length);
+  });
+  test('every item does something, or says why it can\'t', () => {
+    for (const it of items(s)) {
+      const does = it.intent !== undefined || it.main !== undefined || it.role !== undefined || it.submenu !== undefined;
+      expect(does || !it.enabled, it.id).toBe(true);
+    }
+  });
+  test('the order of the menus', () => {
+    expect(M.menuBar(s).map((m) => m.title)).toEqual(['Tessera', 'File', 'Edit', 'View', 'Session', 'Host', 'Window', 'Help']);
+  });
+  test('with no hosts, nothing to start or open', () => {
+    const empty = snapshot();
+    expect(byID(empty, 'file.newSession').enabled).toBe(false);
+    expect(byID(empty, 'file.openFile').enabled).toBe(false);
+    expect(byID(empty, 'file.addHost').enabled).toBe(true);
+    expect(byID(empty, 'session.newTab').enabled).toBe(false);
+  });
+  test('⌘V and ⌘W are the app\'s own; ⌃⇥ is shown, not registered', () => {
+    expect(byID(s, 'edit.paste')).toMatchObject({ accelerator: 'Cmd+V', main: 'paste' });
+    expect(byID(s, 'file.closeWindow')).toMatchObject({ accelerator: 'Cmd+W', main: 'closeWindow' });
+    expect(byID(s, 'session.last')).toMatchObject({ accelerator: 'Ctrl+Tab', shownOnly: true });
+  });
+  test('the sidebar and the viewer say what they will do', () => {
+    expect(byID(s, 'view.sidebar').title).toBe('Hide Sidebar');
+    expect(byID(world({ settings: { ...s.settings, sidebarHidden: true } }), 'view.sidebar')).toMatchObject({ title: 'Show Sidebar', intent: { kind: 'sidebar', hidden: false } });
+    expect(byID(s, 'view.viewer').enabled).toBe(false);
+    expect(byID(s, 'view.fill').enabled).toBe(false);
+    const open = world({ viewer: { tabs: [{ id: 't', host: MAC, path: '/a', display: '/a', name: 'a', line: null, kind: 'code', preview: true }], current: 't', shown: true, filling: true, width: 560 } });
+    expect(byID(open, 'view.viewer').title).toBe('Hide Viewer');
+    expect(byID(open, 'view.fill')).toMatchObject({ title: 'Stop Filling the Window', accelerator: 'Shift+Cmd+\\', enabled: true });
+  });
+  test('font sizes stop at their ends', () => {
+    expect(byID(world({ settings: { ...s.settings, fontDelta: 27 } }), 'view.fontBigger').enabled).toBe(false);
+    expect(byID(world({ settings: { ...s.settings, fontDelta: -6 } }), 'view.fontSmaller').enabled).toBe(false);
+    expect(byID(s, 'view.fontReset').enabled).toBe(false);
+  });
+  test('hover previews: one checked', () => {
+    expect(byID(s, 'view.previews').submenu?.map((e) => e !== 'separator' && e.checked)).toEqual([true, false, false]);
+  });
+  test('⌘T names the agent it starts', () => {
+    // As 0.2: the short title (Agents.title).
+    expect(byID(s, 'session.newTab').title).toBe('New Claude Tab');
+    expect(byID(world({ tabAgent: null, lastAgent: 'codex' }), 'session.newTab').title).toBe('New Codex Tab');
+  });
+  test('quit and delete follow the selected session', () => {
+    expect([byID(s, 'session.quit').enabled, byID(s, 'session.delete').enabled]).toEqual([true, true]);
+    const exited = world({ selection: ref(GPU, '~/code/api') });
+    expect([byID(exited, 'session.quit').enabled, byID(exited, 'session.delete').enabled]).toEqual([false, true]);
+    const closed = world({ selection: ref(MAC, '~/zm-viewer-test') });
+    expect([byID(closed, 'session.quit').enabled, byID(closed, 'session.delete').enabled]).toEqual([false, false]);
+    expect(byID(snapshot(), 'session.favourite').enabled).toBe(false);
+  });
+  test('favourites', () => {
+    expect(byID(s, 'session.favourite')).toMatchObject({ title: 'Add to Favourites', intent: { kind: 'favourite', ref: ref(MAC, '~/life-ops'), on: true } });
+  });
+  test('⌘1…⌘9', () => {
+    expect(byID(s, 'session.place.3')).toMatchObject({ accelerator: 'Cmd+3', intent: { kind: 'selectIndex', index: 2 } });
+  });
+});
+
+describe('the Host menu', () => {
+  test('two hosts and nothing selected: it asks for a session', () => {
+    expect(titles(M.menuBar(world()).find((m) => m.id === 'host')?.items ?? [])).toEqual([
+      'Select a session to choose its host (off)', '—', 'Edit Shell Setup Prompt…', '—', 'Add Host…',
+    ]);
+  });
+  test("the selected session's host", () => {
+    const s = world({ selection: ref(GPU, '~/train') });
+    expect(titles(M.menuBar(s).find((m) => m.id === 'host')?.items ?? [])).toEqual([
+      'New Session on gpu…', 'Reconnect gpu', '—', 'Install Agent', 'Full Access for tessera', 'Copy Shell Setup Prompt',
+      'Edit Shell Setup Prompt…', '—', 'Add Host…',
+    ]);
+    expect(byID(s, 'host.reconnect')).toMatchObject({ accelerator: 'Shift+Cmd+R', intent: { kind: 'reconnect', host: GPU } });
+  });
+  test('installs', () => {
+    const h = host(GPU, 'gpu', [], { zellijProblem: "zellij isn't installed on gpu.", tools: { claude: { kind: 'onPath' }, codex: { kind: 'offPath', path: '/x' } } });
+    expect(titles(M.hostSetupItems(h, 'h')).slice(0, 2)).toEqual(['Install zellij 0.46.1…', 'Install Agent']);
+    expect(titles(M.hostSetupItems({ ...h, zellijProblem: null, zellijOutdated: true }, 'h'))[0]).toBe('Update zellij to 0.46.1…');
+    expect(titles(M.hostSetupItems({ ...h, canInstallZellij: false }, 'h'))[0]).toBe('Install Agent');
+    const agents = M.hostSetupItems(h, 'h').find((e): e is M.MenuItem => e !== 'separator' && e.id === 'h.installAgent')?.submenu ?? [];
+    expect(titles(agents)).toEqual(['Claude Code (installed) (off)', 'Codex (installed, not on PATH) (off)', 'Install Antigravity…']);
+    expect(titles(M.hostSetupItems({ ...h, installing: 'zellij' }, 'h')).slice(0, 2)).toEqual(['Install zellij 0.46.1… (off)', 'Install Agent (off)']);
+    expect(titles(M.hostSetupItems({ ...h, state: { kind: 'connecting', step: 'x' } }, 'h'))[1]).toBe('Install Agent (off)');
+  });
+  test('full access asks before it turns on, not before it turns off', () => {
+    const h = host(GPU, 'gpu', []);
+    const item = (x: typeof h) => M.allItems(M.hostSetupItems(x, 'h')).find((e) => e.id === 'h.fullAccess');
+    expect(item(h)).toMatchObject({ checked: false, intent: { kind: 'askFullAccess', host: GPU } });
+    expect(item({ ...h, fullAccess: true })).toMatchObject({ checked: true, intent: { kind: 'setFullAccess', host: GPU, on: false } });
+  });
+  test("the setup prompt needs the host's home", () => {
+    const off = M.allItems(M.hostSetupItems(host(GPU, 'gpu', [], { hasHome: false }), 'h')).find((e) => e.id === 'h.copySetupPrompt');
+    expect(off?.enabled).toBe(false);
+  });
+});
+
+describe('context menus', () => {
+  const s = world();
+  test('a running session', () => {
+    expect(titles(M.sessionMenu(s, ref(MAC, '~/life-ops')))).toEqual([
+      'Open', 'New Claude Code Tab', 'New Codex Tab', 'New Antigravity Tab', '—', 'Add to Favourites', '—', 'Quit Session', 'Delete Session',
+      '—', 'Copy Path',
+    ]);
+  });
+  test('an ended one, a folder, one that is a favourite, one not named after a folder', () => {
+    expect(titles(M.sessionMenu(s, ref(GPU, '~/code/api')))).toEqual(['Resume', '—', 'Add to Favourites', '—', 'Delete Session', '—', 'Copy Path']);
+    expect(titles(M.sessionMenu(s, ref(MAC, '~/zm-viewer-test')))).toEqual(['Start', '—', 'Add to Favourites', '—', 'Forget Folder', '—', 'Copy Path']);
+    const fav = world();
+    const mac = some(fav.hosts[0]);
+    mac.sessions[0] = { ...some(mac.sessions[0]), favourite: true };
+    expect(titles(M.sessionMenu(fav, ref(MAC, '~/life-ops')))).toContain('Remove from Favourites');
+    const scratch = snapshot({ hosts: [host(MAC, 'This Mac', [session(MAC, 'scratch')])] });
+    expect(titles(M.sessionMenu(scratch, { host: MAC, name: 'scratch' }))).not.toContain('Copy Path');
+    expect(M.sessionMenu(s, { host: MAC, name: 'nope' })).toEqual([]);
+  });
+  test("a host's", () => {
+    expect(titles(M.hostMenu(s, MAC))).toEqual([
+      'New Session…', 'Reconnect', '—', 'Install Agent', 'Full Access for tessera', 'Copy Shell Setup Prompt', 'Edit Shell Setup Prompt…', '—', 'Remove Host…',
+    ]);
+    expect(M.allItems(M.hostMenu(s, MAC)).find((e) => e.id === 'ctx.host.remove')?.intent).toEqual({ kind: 'askRemoveHost', host: MAC });
+  });
+  test('an agent: Dismiss for news only', () => {
+    const name = ref(MAC, '~/life-ops').name;
+    expect(titles(M.agentMenu(s, MAC, name, 2, 'inbox'))).toEqual(['Show Codex']);
+    expect(titles(M.agentMenu(s, MAC, name, 1, 'line'))).toEqual(['Show Claude Code']);
+    expect(titles(M.agentMenu(s, GPU, ref(GPU, '~/train').name, 7, 'line'))).toEqual(['Show Claude Code', 'Dismiss']);
+    expect(M.agentMenu(s, GPU, 'x', 7, 'line')).toEqual([]);
+  });
+  test('the strip\'s +', () => {
+    const off = world();
+    off.hosts[1] = { ...some(off.hosts[1]), state: { kind: 'failed', message: 'x' } };
+    expect(titles(M.addMenu(off))).toEqual(['New Session on This Mac…', 'New Session on gpu… (off)', '—', 'Add Host…']);
+  });
+  const f = (h: string, path: string, isDirectory = false): FileRef => ({ host: h, path, line: 3, isDirectory, session: 's' });
+  test('a path on This Mac: Finder; on an ssh host: Download', () => {
+    expect(titles(M.pathMenu(s, f(MAC, '/Users/me/a.md')))).toEqual([
+      'Open', 'Open in nvim', 'Open on This Mac', 'Show in Finder', '—', 'Copy “a.md”', 'Copy as Plain Text', 'Copy Path',
+    ]);
+    expect(titles(M.pathMenu(s, f(GPU, '/home/me/src', true)))).toEqual(['Open', '—', 'Copy “src”', 'Download', 'Copy Path']);
+    expect(M.allItems(M.pathMenu(s, f(GPU, '/x/a.md'))).find((e) => e.id === 'ctx.path.edit')?.intent)
+      .toEqual({ kind: 'file', action: 'edit', file: f(GPU, '/x/a.md') });
+    const noEditor = snapshot({ hosts: [host(GPU, 'gpu', [], { editor: null })] });
+    expect(titles(M.pathMenu(noEditor, f(GPU, '/x/a.md')))[1]).toBe('Open in Editor');
+  });
+  test("the viewer's ⋯ and its tabs", () => {
+    const tab = (id: string, path: string, kind: 'code' | 'directory', preview: boolean) => ({ id, host: GPU, path, display: path, name: path, line: null, kind, preview });
+    const v = world({ viewer: { tabs: [tab('t1', '/x/a.md', 'code', true), tab('t2', '/x', 'directory', false)], current: 't1', shown: true, filling: false, width: 560 } });
+    expect(titles(M.viewerMenu(v, 't1'))).toEqual([
+      'Copy “a.md”', 'Copy as Plain Text', 'Download', 'Copy Path', 'Copy Path as ~', '—', 'Open on This Mac', '—', 'Keep Open', 'Close', 'Close All',
+    ]);
+    expect(titles(M.viewerMenu(v, 't2'))).toEqual(['Copy “x”', 'Download', 'Copy Path', 'Copy Path as ~', '—', 'Close', 'Close All']);
+    expect(M.viewerMenu(v, 'nope')).toEqual([]);
+  });
+  test('no separators left at the ends or doubled', () => {
+    expect(M.tidy(['separator', some(M.allItems(M.addMenu(s))[0]), 'separator', 'separator', 'separator'])).toHaveLength(1);
+  });
+  test("a file's name, as 0.2 showed it", () => {
+    expect(M.displayName('/x/y/')).toBe('y');
+    expect(M.displayName('/')).toBe('Root');
+  });
+});

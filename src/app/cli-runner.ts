@@ -79,7 +79,13 @@ class Context {
     this.request = asked.request;
     this.hosts = [...store.hosts];
     this.host = caller.host === null ? null : this.hosts[caller.host] ?? null;
-    this.rows = this.hosts.flatMap((h) => store.items(h).map((item) => ({ ref: { host: h.id, name: item.name }, h, item })));
+    // In the sidebar's order: favourites first.
+    const items = new Map(this.hosts.map((h) => [h.id, { h, byName: new Map(store.items(h).map((it) => [it.name, it])) }]));
+    this.rows = store.allRefs().flatMap((ref) => {
+      const x = items.get(ref.host);
+      const item = x?.byName.get(ref.name);
+      return x === undefined || item === undefined ? [] : [{ ref, h: x.h, item }];
+    });
     this.cliHosts = this.hosts.map((h) => ({ name: h.name, home: h.home }));
     this.cliSessions = this.rows.map((r) => ({ host: this.hosts.indexOf(r.h), name: r.ref.name }));
     this.place = C.place(caller.host, this.request.session, this.request.cwd === '' ? null : this.request.cwd);

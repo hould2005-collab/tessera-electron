@@ -7,6 +7,7 @@ import type { ToolState } from './host-setup';
 import type { PreviewMode } from './path-preview';
 import type { SessionItem, SessionRef } from './store-rules';
 import type { TransferItem } from './transfer-list';
+import type { FileKind } from './viewer';
 
 export interface AgentRow {
   paneID: number;
@@ -16,6 +17,12 @@ export interface AgentRow {
   /** "Claude", "Codex", … */
   title: string;
   label: string;
+  /** What it is working on, when its title says. */
+  topic: string | null;
+  /** zellij's name for its tab. */
+  tabName: string;
+  /** Its tab is the one on screen. */
+  shown: boolean;
   /** As attention shows it: a finish only until looked at. */
   state: AgentState;
   message: string;
@@ -38,6 +45,8 @@ export interface SessionRow {
   shareTried: boolean;
   /** It has a terminal in the app (opened since launch). */
   attached: boolean;
+  /** It is in Favourites: shown there, not in its host's list. */
+  favourite: boolean;
 }
 
 export interface HostRow {
@@ -45,6 +54,10 @@ export interface HostRow {
   name: string;
   kind: 'local' | 'ssh';
   state: HostState;
+  /** Its home folder is known (it has connected once). */
+  hasHome: boolean;
+  /** What Open in Editor runs there ("nvim"), once known. */
+  editor: string | null;
   fullAccess: boolean;
   /** What is being installed ("zellij", "claude"), or null. */
   installing: string | null;
@@ -52,8 +65,46 @@ export interface HostRow {
   canInstallZellij: boolean;
   zellijOutdated: boolean;
   tools: Readonly<Record<string, ToolState>>;
+  /** Its rows in the order the person set, favourites among them. */
   sessions: SessionRow[];
 }
+
+/** A tab of the viewer. */
+export interface ViewerTabRow {
+  id: string;
+  host: string;
+  path: string;
+  /** The path with ~ for home. */
+  display: string;
+  /** The file's name. */
+  name: string;
+  line: number | null;
+  kind: FileKind['kind'];
+  /** The preview tab (VS Code's): the next file opened takes its place. Shown in italics. */
+  preview: boolean;
+}
+
+export interface ViewerRow {
+  tabs: ViewerTabRow[];
+  current: string | null;
+  shown: boolean;
+  /** It covers the sidebar and the terminal. */
+  filling: boolean;
+  width: number;
+}
+
+/** What the full-window overlay shows, besides alerts and confirmations. */
+export type Overlay =
+  | { kind: 'palette'; seed: string; nonce: number }
+  | { kind: 'newSession'; host: string }
+  | { kind: 'addHost' }
+  | { kind: 'openFile' };
+
+/** A question waiting for the person's yes. */
+export type Confirm =
+  | { kind: 'removeHost'; host: string }
+  | { kind: 'fullAccess'; host: string }
+  | { kind: 'paste'; id: string; title: string; message: string };
 
 export interface Snapshot {
   hosts: HostRow[];
@@ -68,6 +119,30 @@ export interface Snapshot {
   settings: { sidebarHidden: boolean; sidebarWidth: number; fontDelta: number; previewMode: PreviewMode };
   /** What ⌘T starts in the selected session, or null when its host has no agent. */
   tabAgent: string | null;
+  /** The agent started last, which ⌘T starts where it can. */
+  lastAgent: string;
+  /** The favourites that have a row, in their order. */
+  favourites: SessionRef[];
+  /** The sessions looked at, most recent first. */
+  recent: SessionRef[];
+  viewer: ViewerRow;
+  overlay: Overlay | null;
+  confirm: Confirm | null;
+  /** ⌘ is held: the rows show ⌘1…⌘9. */
+  hints: boolean;
+}
+
+/** What can be done to a file of a host, from a menu or the viewer. */
+export type FileAction =
+  | 'view' | 'edit' | 'openOnMac' | 'reveal' | 'copyItem' | 'copyText' | 'download' | 'copyPath' | 'copyPathWithTilde';
+
+export interface FileRef {
+  host: string;
+  path: string;
+  line: number | null;
+  isDirectory: boolean;
+  /** The session it was seen in: where Edit opens the editor. */
+  session: string | null;
 }
 
 export type Intent =
@@ -98,4 +173,58 @@ export type Intent =
   | { kind: 'previewMode'; mode: PreviewMode }
   | { kind: 'sidebar'; hidden?: boolean; width?: number }
   | { kind: 'dismissAlert' }
-  | { kind: 'cancelTransfer'; id: string } | { kind: 'dismissTransfer'; id: string };
+  | { kind: 'cancelTransfer'; id: string } | { kind: 'dismissTransfer'; id: string }
+  | { kind: 'palette'; seed: string }
+  | { kind: 'sheet'; sheet: 'addHost' | 'openFile' }
+  | { kind: 'sheet'; sheet: 'newSession'; host: string | null }
+  | { kind: 'closeOverlay' }
+  | { kind: 'confirm'; yes: boolean }
+  | { kind: 'reconnect'; host: string }
+  | { kind: 'file'; action: FileAction; file: FileRef }
+  | { kind: 'favourite'; ref: SessionRef; on: boolean; at?: number }
+  | { kind: 'moveSession'; host: string; from: number; to: number }
+  | { kind: 'moveFavourite'; from: number; to: number }
+  | { kind: 'viewer'; action: 'toggle' | 'hide' | 'fill' | 'closeAll' }
+  | { kind: 'viewerTab'; id: string; action: 'select' | 'close' | 'keep' | 'reload' | 'edit' }
+  | { kind: 'viewerWidth'; width: number }
+  | { kind: 'hints'; shown: boolean }
+  | { kind: 'markSeen'; host: string; session: string; paneID: number }
+  | { kind: 'copySessionPath'; ref: SessionRef }
+  | { kind: 'askRemoveHost'; host: string }
+  | { kind: 'askFullAccess'; host: string };
+
+/** A file or folder a terminal shows, for Open File. */
+export interface ScreenPath { path: string; display: string; line: number | null; isDirectory: boolean }
+
+/** What Add Host's check found. */
+export interface HostCheck {
+  passed: string[];
+  problem: string | null;
+  /** A note that doesn't stop it (the same machine as another entry). */
+  warning: string | null;
+  /** zellij can be installed there, and the sheet offers to. */
+  canInstall: boolean;
+  /** It was added. */
+  added: boolean;
+}
+
+/** Questions with answers: the store answers each, without a snapshot. */
+export type Query =
+  | { kind: 'run'; command: string; argument: string }
+  | { kind: 'folders'; host: string; parent: string }
+  | { kind: 'newSession'; host: string; folder: string }
+  | { kind: 'screenPaths' }
+  | { kind: 'openFile'; input: string }
+  | { kind: 'checkHost'; kindOf: 'local' | 'ssh'; target: string; name: string; install: boolean; anyway: boolean };
+
+export interface Answers {
+  /** A problem, or null when it was done. */
+  run: string | null;
+  folders: string[];
+  newSession: string | null;
+  screenPaths: ScreenPath[];
+  openFile: string | null;
+  checkHost: HostCheck;
+}
+
+export type AnswerTo<Q extends Query> = Answers[Q['kind']];

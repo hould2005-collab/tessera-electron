@@ -10,7 +10,7 @@ How Tessera 1.0 is built. 0.2's behaviour, which 1.0 matches, is in
 | M0 | Scaffold, `npm run check`, two spikes (zellij isolation; zellij's page in Electron) | done: results in [TESTING.md](TESTING.md) |
 | M1 | `src/core`: ZMCore and the app layer's decisions, with every zm-check case | ZMCore done, the shims included. The app layer's decisions come over with the code that uses them, in M2 and M3 |
 | M2 | `src/host` and `src/app`: connections, polling, transfers, the store, and `tessera`'s isolation and pane verbs | done |
-| M3 | The Electron app at parity, and the features asked for since | on `feat/m3`: step 0's checks are in TESTING.md |
+| M3 | The Electron app at parity, and the features asked for since | on `feat/m3`: step 0's checks are in TESTING.md; the window's decisions are in `src/core` (step 1) |
 | M4 | Switch: the standard profile, install and rollback, checks by hand | not started |
 | M5 | Codex and agy GUI | not started |
 
@@ -335,10 +335,48 @@ first), 98 for `web_server_bus`. Test roots are under `/tmp/zmT.*` for this reas
     itself, allowed only while its session runs), `focusChanged`, `woke` and `networkChanged`
     (each host is checked, and a failed one tries again).
   - Add Host's check of a new entry comes with its sheet in M3.
+  - **Favourites and the order you set** are settings, `FavoriteSessions` and `SessionOrder`,
+    "host-uuid\tname" lines as `RecentSessions` is, not `state.json`. 0.2 keeps settings it
+    doesn't know, so a rollback and a return (M4) lose neither. A deleted session, a forgotten
+    folder and a removed host leave both lists. ⌘1–9, ⌥⌘↑↓, the palette and `tessera`'s rows
+    follow the sidebar's order (`src/core/sidebar.ts`): favourites, then each host's rows in
+    the order dragged, then those never placed, in 0.2's order.
 - **The transfers panel and pastes** (`src/core/transfer-list.ts`): the list is told the time
   and says when it next changes (shown after 400 ms; gone 6 s after finishing, 15 s after
   failing; a quiet one nobody saw goes without a word). Also where a paste goes and what it,
   a copy or a download says, and sizes as `ByteCountFormatter` writes them.
+
+## The window *(M3: the decisions are in `src/core`; main and the renderer are being built)*
+
+Main and the renderer only carry these out. Each is a module with Vitest cases, worked out
+from a snapshot (`src/core/api.ts`), so the same answer reaches the menus, the overlays and the
+tests:
+- **`layout.ts`:** every view's bounds from the window's size and the settings: the 32 pt
+  strip, the sidebar (200…420, or hidden), the terminal, the viewer beside it (the terminal
+  keeps 320, the viewer 300) or filling the window, the overlay, and the transfer panel's
+  corner. A terminal with less room than a few cells is hidden, never shrunk: zellij takes a
+  tiny page as its size.
+- **`menus.ts`:** the menu bar and every context menu as data: id, title, Electron accelerator,
+  enabled, checked, and what a click does (an intent, a main action such as Paste, or an
+  Electron role). ⌃⇥ is shown but caught before the menu, as in 0.2.
+- **`palette.ts`:** 0.2's Palette.swift: the commands as data (the store runs them through the
+  `run` query), the Go to, Command and Keys modes, the scoring, ⇥ completion and its ghost,
+  folder completion after `:new`, what Return does, and the texts. New: `:edit` (`:e`, as in
+  vim) opens a file in the host's editor; `:open` keeps the viewer. `:fill` and `:favourite`.
+- **`sheets.ts`:** Add Host's check of a new entry (the probe plus the host's own name; an
+  entry whose home and hostname match another's gets a warning, since a program there could
+  use both), New Session's folder field, and Open File's list of paths on screen.
+- **`viewer-tabs.ts`:** VS Code's preview tab. Every open goes to the preview tab unless the
+  file has a kept tab; a tab is kept by a double-click on its title, Keep Open, or browsing a
+  folder in it. Closing shows the next tab; the last one hides the viewer. Filling the window
+  ends when the viewer hides.
+- **`editor-tab.ts`:** Open in Editor: a new tab named after the file, in its folder, given
+  `$EDITOR [+N] 'path' && exit`. The editor is the host's `EDITOR`, else `VISUAL`, else `vi`,
+  from a probe of its own (an interactive run of the sessions' shell), so 0.2's `tools` script
+  stays byte for byte. `+N` only for editors that take it. The session is 0.2's Edit rule's.
+- **`copy-text.ts`:** Copy as Plain Text: up to 8 MB (the viewer's text limit), UTF-8 with no
+  NUL, else a message.
+- **`sidebar.ts`:** the rows' words and the order above.
 
 ## `tessera` *(M2: built, but for the GUI tab verbs, which come with M5)*
 
@@ -424,22 +462,22 @@ Their plans are written when they're reached. The outline:
 - **M2:** port the host runtime and the store. Test them against this Mac (test profile) and Docker hosts (Debian with dash, Alpine with busybox).
 - **M3:** the app at parity, driven end to end by Playwright.
   Also in M3, asked for on 2026-11-30 and 2026-12-01 (not in 0.2; each gets a CHANGELOG line):
-  - **Sessions:** favourites, and an order of your own by dragging. Both are kept in
-    `state.json` in a form 0.2 ignores, so a rollback (M4) keeps working.
+  - **Sessions:** favourites, a section of their own at the top across hosts, and an order of
+    your own by dragging. Both are settings ("The app's state").
   - **Files:** Copy as Plain Text, which copies the file's text as it is on disk; Open in
     $EDITOR, in a new tab of the session.
   - **The viewer:**
     - Its Edit opens $EDITOR in a new tab too, not in a floating pane as 0.2 does.
     - It can fill the window.
     - A file opened from the terminal replaces the preview tab, as in VS Code, until that tab is
-      pinned. 0.2 keeps one tab per file and never closes any.
-  - **LazyVim:**
-    - Installed on a host from the app, as the agents are.
-    - nvim becomes `EDITOR` in Tessera's sessions through `config.kdl`'s `env`, not the
-      shell's rc files.
+      kept. 0.2 keeps one tab per file and never closes any.
+  - **LazyVim, through the Shell Setup Prompt** (`assets/setup-prompt.md`), not an installer in
+    the app. The prompt already installs neovim and sets `EDITOR=nvim` in the shell's rc files;
+    the agent running it handles what a script does badly (an nvim config already there, hosts
+    without internet, musl, old glibc, no git).
     - Over ssh, nvim's copies reach the Mac clipboard (OSC 52, which the page already passes
       on), and ⌘V pastes from it.
-    - Still to decide: whether nvim's `p` may read the Mac clipboard. Today no program on a host
-      can, since any program there could then read it.
+    - Decided: nvim's `p` doesn't read the Mac clipboard; it pastes what nvim copied last. No
+      program on a host can read the Mac clipboard, since any program there could then read it.
 - **M4:** the standard profile, reading 0.2's `state.json` and settings, with install and rollback.
 - **M5:** Codex through `codex app-server` (its daemon, over ssh) and agy through `agy acp`.

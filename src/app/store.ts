@@ -6,7 +6,7 @@ import { randomUUID } from 'node:crypto';
 import { chmod, mkdir, readFile, rename, writeFile } from 'node:fs/promises';
 import type { AgentPane, AgentState } from '../core/agents';
 import { agentTitle } from '../core/agents';
-import type { AgentRow, HostRow, Intent, SessionRow, Snapshot } from '../core/api';
+import type { AgentRow, Confirm, HostRow, Intent, Overlay, SessionRow, Snapshot, ViewerRow } from '../core/api';
 import { Attention, merge, nextJump, onScreen, waitingOrder, attentionKey, type AttentionOut, type HostAgents } from '../core/attention';
 import { via } from '../core/cli';
 import { isReady } from '../core/connection';
@@ -21,7 +21,12 @@ import * as R from '../core/store-rules';
 import { TransferList } from '../core/transfer-list';
 import { isoSeconds, noteLine, webLogLine } from '../core/logs';
 import { NavHistory } from '../core/navigation';
-import { displayPathForName, nameForDisplayPath } from '../core/session-name';
+import { abbreviate, displayPathForName, nameForDisplayPath } from '../core/session-name';
+import * as S from '../core/sidebar';
+import { tabShown } from '../core/tabs';
+import { fileKind } from '../core/viewer';
+import * as V from '../core/viewer-tabs';
+import { displayName } from '../core/menus';
 import { callerSocket } from '../core/socket-paths';
 import { CommandServer } from '../host/command-server';
 import { Host, type HostDeps, type HostEvents, type HostTiming } from '../host/host';
@@ -69,6 +74,14 @@ export class Store {
   private previewMode: PreviewMode;
   private sidebarHidden: boolean;
   private sidebarWidth: number;
+  /** Favourites, in their order, and the order rows were dragged into: kept in the settings. */
+  private favourites: Ref[];
+  private order: Ref[];
+  private overlay: Overlay | null = null;
+  private paletteNonce = 0;
+  private confirm: Confirm | null = null;
+  private hints = false;
+  private viewer: V.ViewerTabs = V.noTabs;
   readonly transfers = new TransferList();
   private readonly jobs = new Map<string, TransferJob>();
   private transferTimer: NodeJS.Timeout | null = null;
@@ -96,6 +109,8 @@ export class Store {
     this.lastAgent = typeof last === 'string' && last !== '' ? last : R.settingsDefaults.LastAgent;
     const recent = s.get('RecentSessions');
     this.history = new NavHistory(R.parseRecent(Array.isArray(recent) ? recent : []).map(key));
+    this.favourites = S.parseRefLines(s.get('FavoriteSessions'));
+    this.order = S.parseRefLines(s.get('SessionOrder'));
     this.logs = appLogs(o.profile.folders.logs, o.home);
     this.server = new CommandServer((a) => runCLI(this, a), { log: (l) => { this.note(l); } });
   }
@@ -176,7 +191,8 @@ export class Store {
     const now = this.p.now();
     return {
       hosts: this.hostList.map((h): HostRow => ({
-        id: h.id, name: h.name, kind: h.config.kind, state: h.state, fullAccess: h.config.fullAccess, installing: h.installing,
+        id: h.id, name: h.name, kind: h.config.kind, state: h.state, hasHome: h.home !== '', editor: null,
+        fullAccess: h.config.fullAccess, installing: h.installing,
         zellijProblem: h.zellijProblem, canInstallZellij: h.canInstallZellij, zellijOutdated: h.zellijOutdated, tools: h.tools,
         sessions: this.items(h).map((item): SessionRow => {
           const ref = { host: h.id, name: item.name };
@@ -184,6 +200,7 @@ export class Store {
             ref, item, agents: (h.agents.get(item.name) ?? []).map((a) => this.agentRow(h, a)),
             refused: this.refused.has(key(ref)), ending: this.ending.get(key(ref)) ?? null, sharing: this.sharing.has(key(ref)),
             shareTried: this.shareTried.has(key(ref)), attached: this.attached.get(h.id)?.has(item.name) ?? false,
+            favourite: S.isFavourite(this.favourites, ref),
           };
         }),
       })),
@@ -195,12 +212,31 @@ export class Store {
       transfers: this.transfers.shown(now),
       settings: { sidebarHidden: this.sidebarHidden, sidebarWidth: this.sidebarWidth, fontDelta: this.fontDelta, previewMode: this.previewMode },
       tabAgent: this.tabAgent(),
+      lastAgent: this.lastAgent,
+      favourites: S.shownFavourites(this.favourites, this.hostItems()),
+      recent: this.history.recent.map(R.refFromKey),
+      viewer: this.viewerRow(),
+      overlay: this.overlay,
+      confirm: this.confirm,
+      hints: this.hints,
+    };
+  }
+
+  private viewerRow(): ViewerRow {
+    const v = this.viewer;
+    return {
+      tabs: v.tabs.map((t) => ({
+        id: t.id, host: t.host, path: t.path, display: abbreviate(t.path, this.host(t.host)?.home ?? ''), name: displayName(t.path),
+        line: t.line, kind: fileKind(t.path).kind, preview: t.preview,
+      })),
+      current: v.current, shown: v.shown, filling: v.filling, width: v.width,
     };
   }
 
   private agentRow(h: Host, a: AgentPane): AgentRow {
     return {
       paneID: a.paneID, tabID: a.tabID, agent: a.agent, title: agentTitle(a.agent), label: a.label, message: a.message,
+      topic: a.topic, tabName: a.tabName, shown: tabShown(h.shown.tabs(a.session), a),
       state: this.attention.shownState(h.id, a), since: this.attention.since(h.id, a), waiting: this.attention.isWaiting(h.id, a),
     };
   }
@@ -256,6 +292,27 @@ export class Store {
       case 'dismissAlert': this.alert = null; this.changed(); break;
       case 'cancelTransfer': this.jobs.get(i.id)?.cancel(); break;
       case 'dismissTransfer': this.transfers.dismiss(i.id); this.transfersChanged(); break;
+      case 'palette': this.overlay = { kind: 'palette', seed: i.seed, nonce: ++this.paletteNonce }; this.changed(); break;
+      case 'sheet': this.showSheet(i); break;
+      case 'closeOverlay': this.overlay = null; this.changed(); break;
+      case 'confirm': await this.answer(i.yes); break;
+      case 'askRemoveHost': this.confirm = { kind: 'removeHost', host: i.host }; this.changed(); break;
+      case 'askFullAccess': this.confirm = { kind: 'fullAccess', host: i.host }; this.changed(); break;
+      case 'reconnect': this.host(i.host)?.connect(); break;
+      case 'favourite': this.setFavourite(i.ref, i.on, i.at ?? null); break;
+      case 'moveSession': this.moveSession(i.host, i.from, i.to); break;
+      case 'moveFavourite': this.setFavourites(S.moved(S.shownFavourites(this.favourites, this.hostItems()), i.from, i.to)); break;
+      case 'hints': if (this.hints !== i.shown) { this.hints = i.shown; this.changed(); } break;
+      case 'markSeen': {
+        const h = this.host(i.host);
+        const a = h?.agents.get(i.session)?.find((x) => x.paneID === i.paneID);
+        if (h !== undefined && a !== undefined) this.markAgentSeen(h, a);
+        break;
+      }
+      case 'copySessionPath': this.say(this.copySessionPath(i.ref)); break;
+      case 'file': case 'viewer': case 'viewerTab': case 'viewerWidth':
+        // The viewer and the file actions come with the viewer (M3, step 6).
+        break;
     }
   }
 
@@ -324,6 +381,8 @@ export class Store {
     this.saved.folders = Object.fromEntries(Object.entries(this.saved.folders).filter(([k]) => k !== id));
     this.attached.delete(id);
     this.save();
+    if (this.favourites.some((r) => r.host === id)) this.setFavourites(S.withoutHost(this.favourites, id));
+    if (this.order.some((r) => r.host === id)) this.setOrder(S.withoutHost(this.order, id));
     this.changed();
     // Its socket goes first: a request from it now has no host, and is refused anyway.
     if (this.sockets.delete(id)) await this.server.close(via(id));
@@ -373,14 +432,91 @@ export class Store {
   forget(path: string, host: string): void {
     this.saved.folders[host] = R.forget(this.folders(host), path);
     this.save();
+    this.dropRef({ host, name: nameForDisplayPath(path) });
     if (R.sameRef(this.selection, { host, name: nameForDisplayPath(path) })) this.select(null);
     this.changed();
   }
 
-  items(h: Host): R.SessionItem[] { return R.sessionItems(this.folders(h.id), h.live); }
+  /** A host's rows, in the order the person set (favourites among them). */
+  items(h: Host): R.SessionItem[] { return S.ordered(h.id, R.sessionItems(this.folders(h.id), h.live), this.order); }
 
-  /** Every session row across hosts, in sidebar order. */
-  allRefs(): Ref[] { return this.hostList.flatMap((h) => this.items(h).map((it) => ({ host: h.id, name: it.name }))); }
+  private hostItems(): S.HostItems[] { return this.hostList.map((h) => ({ id: h.id, items: this.items(h) })); }
+
+  /** Every session row across hosts, in sidebar order: favourites first. */
+  allRefs(): Ref[] { return S.sidebarRefs(this.favourites, this.hostItems()); }
+
+  // MARK: Favourites and the order
+
+  private setFavourites(list: Ref[]): void {
+    this.favourites = list;
+    this.p.settings.set('FavoriteSessions', S.refLines(list));
+    this.changed();
+  }
+
+  private setOrder(list: Ref[]): void {
+    this.order = list;
+    this.p.settings.set('SessionOrder', S.refLines(list));
+    this.changed();
+  }
+
+  /** `at`: its place among the favourites shown. */
+  private setFavourite(ref: Ref, on: boolean, at: number | null): void {
+    if (!on) { this.setFavourites(S.removeFavourite(this.favourites, ref)); return; }
+    if (!this.exists(ref)) return;
+    // A place among those shown, as the sidebar counts, put back among them all.
+    const shown = S.shownFavourites(this.favourites, this.hostItems());
+    const before = at === null ? undefined : shown.filter((f) => !R.sameRef(f, ref))[at];
+    const i = before === undefined ? null : this.favourites.findIndex((f) => R.sameRef(f, before));
+    this.setFavourites(S.addFavourite(this.favourites, ref, i));
+  }
+
+  /** A row dragged within its host's list (as shown: favourites left out). */
+  private moveSession(host: string, from: number, to: number): void {
+    const h = this.host(host);
+    if (h === undefined) return;
+    const names = this.items(h).filter((it) => !S.isFavourite(this.favourites, { host, name: it.name })).map((it) => it.name);
+    this.setOrder(S.moveSession(this.order, host, names, from, to));
+  }
+
+  /** A deleted session, or a forgotten folder, leaves Favourites and the order. */
+  private dropRef(ref: Ref): void {
+    if (S.isFavourite(this.favourites, ref)) this.setFavourites(S.withoutRef(this.favourites, ref));
+    if (this.order.some((r) => R.sameRef(r, ref))) this.setOrder(S.withoutRef(this.order, ref));
+  }
+
+  private copySessionPath(ref: Ref): string | null {
+    const h = this.host(ref.host);
+    const path = displayPathForName(ref.name);
+    if (h === undefined || path === null) return 'This session has no folder.';
+    this.p.writeClipboard(S.pathToCopy(path, h.home));
+    return null;
+  }
+
+  // MARK: Overlays
+
+  private showSheet(i: Extract<Intent, { kind: 'sheet' }>): void {
+    if (i.sheet === 'newSession') {
+      const host = i.host ?? this.selection?.host ?? this.hostList[0]?.id;
+      if (host === undefined) return;
+      this.overlay = { kind: 'newSession', host };
+    } else {
+      this.overlay = { kind: i.sheet };
+    }
+    this.changed();
+  }
+
+  /** The person answered the question in `confirm`. */
+  private async answer(yes: boolean): Promise<void> {
+    const c = this.confirm;
+    this.confirm = null;
+    this.changed();
+    if (!yes || c === null) return;
+    switch (c.kind) {
+      case 'removeHost': await this.removeHost(c.host); break;
+      case 'fullAccess': this.host(c.host)?.setFullAccess(true); break;
+      case 'paste': break;
+    }
+  }
 
   /** A session (running, or a remembered folder) still there to go to. */
   exists(ref: Ref): boolean {
@@ -491,6 +627,7 @@ export class Store {
     const problem = await this.ended(ref, R.ending.delete, () => h.deleteSession(ref.name));
     if (problem !== null) return problem;
     this.refused.delete(key(ref));
+    this.dropRef(ref);
     const path = displayPathForName(ref.name);
     if (path !== null) this.forget(path, h.id);
     if (R.sameRef(this.selection, ref)) this.select(null);

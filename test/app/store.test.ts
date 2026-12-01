@@ -118,6 +118,70 @@ describe('the sidebar and getting around', () => {
     expect(s.selected).toBeNull();
     expect(parseState(state())?.folders[H1]).toEqual([{ path: '~/a', lastOpened: 1000 }]);
   });
+  test('favourites: first, across hosts, kept in the settings; ⌘1 follows', async () => {
+    const { s, p } = await store({ state: twoHosts });
+    const a = { host: H1, name: nameForDisplayPath('~/a') }, b = { host: H1, name: nameForDisplayPath('~/b') }, x = { host: H2, name: nameForDisplayPath('/srv/x') };
+    await s.dispatch({ kind: 'favourite', ref: x, on: true });
+    await s.dispatch({ kind: 'favourite', ref: b, on: true, at: 0 });
+    expect(s.snapshot().favourites).toEqual([b, x]);
+    expect(s.allRefs()).toEqual([b, x, a]);
+    expect(p.values.get('FavoriteSessions')).toEqual([`${H1}\t${b.name}`, `${H2}\t${x.name}`]);
+    expect(s.snapshot().hosts[0]?.sessions.map((r) => [r.item.displayPath, r.favourite])).toEqual([['~/a', false], ['~/b', true]]);
+    await s.dispatch({ kind: 'selectIndex', index: 0 });
+    expect(s.selected).toEqual(b);
+    await s.dispatch({ kind: 'moveFavourite', from: 1, to: 0 });
+    expect(s.snapshot().favourites).toEqual([x, b]);
+    await s.dispatch({ kind: 'favourite', ref: x, on: false });
+    expect(s.snapshot().favourites).toEqual([b]);
+    // One that isn't a row isn't added.
+    await s.dispatch({ kind: 'favourite', ref: { host: H1, name: 'nope' }, on: true });
+    expect(s.snapshot().favourites).toEqual([b]);
+  });
+  test('a dragged order, kept in the settings; a forgotten folder or a removed host leaves both lists', async () => {
+    const { s, p } = await store({ state: twoHosts });
+    const a = { host: H1, name: nameForDisplayPath('~/a') }, b = { host: H1, name: nameForDisplayPath('~/b') }, x = { host: H2, name: nameForDisplayPath('/srv/x') };
+    await s.dispatch({ kind: 'moveSession', host: H1, from: 0, to: 1 });
+    expect(s.allRefs()).toEqual([b, a, x]);
+    expect(p.values.get('SessionOrder')).toEqual([`${H1}\t${b.name}`, `${H1}\t${a.name}`]);
+    await s.dispatch({ kind: 'favourite', ref: a, on: true });
+    await s.dispatch({ kind: 'favourite', ref: x, on: true });
+    await s.dispatch({ kind: 'forget', host: H1, path: '~/a' });
+    expect(p.values.get('SessionOrder')).toEqual([`${H1}\t${b.name}`]);
+    expect(p.values.get('FavoriteSessions')).toEqual([`${H2}\t${x.name}`]);
+    await s.dispatch({ kind: 'removeHost', host: H2 });
+    expect(p.values.get('FavoriteSessions')).toEqual([]);
+  });
+  test('read back from the settings at launch', async () => {
+    const b = nameForDisplayPath('~/b');
+    const { s } = await store({ state: twoHosts, settings: { FavoriteSessions: [`${H2}\t${nameForDisplayPath('/srv/x')}`], SessionOrder: [`${H1}\t${b}`], RecentSessions: [] } });
+    expect(s.snapshot().hosts[0]?.sessions.map((r) => r.item.displayPath)).toEqual(['~/b', '~/a']);
+    expect(s.allRefs().map((r) => r.name)).toEqual([nameForDisplayPath('/srv/x'), b, nameForDisplayPath('~/a')]);
+  });
+  test('overlays and questions', async () => {
+    const { s, p } = await store({ state: twoHosts });
+    await s.dispatch({ kind: 'palette', seed: ':' });
+    await s.dispatch({ kind: 'palette', seed: ':' });
+    expect(s.snapshot().overlay).toEqual({ kind: 'palette', seed: ':', nonce: 2 });
+    await s.dispatch({ kind: 'sheet', sheet: 'newSession', host: null });
+    expect(s.snapshot().overlay).toEqual({ kind: 'newSession', host: H1 });
+    await s.dispatch({ kind: 'closeOverlay' });
+    expect(s.snapshot().overlay).toBeNull();
+    await s.dispatch({ kind: 'askFullAccess', host: H2 });
+    expect(s.snapshot().confirm).toEqual({ kind: 'fullAccess', host: H2 });
+    await s.dispatch({ kind: 'confirm', yes: false });
+    expect(s.snapshot().hosts[1]?.fullAccess).toBe(false);
+    await s.dispatch({ kind: 'askFullAccess', host: H2 });
+    await s.dispatch({ kind: 'confirm', yes: true });
+    expect(s.snapshot().hosts[1]?.fullAccess).toBe(true);
+    await s.dispatch({ kind: 'askRemoveHost', host: H2 });
+    await s.dispatch({ kind: 'confirm', yes: true });
+    expect(s.snapshot().hosts.map((h) => h.name)).toEqual(['gpu']);
+    await s.dispatch({ kind: 'copySessionPath', ref: { host: H1, name: nameForDisplayPath('~/a') } });
+    // The host's home isn't known until it connects: "~" stays.
+    expect(p.rec.clipboard).toEqual(['~/a']);
+    await s.dispatch({ kind: 'copySessionPath', ref: { host: H1, name: 'scratch' } });
+    expect(s.snapshot().alert).toBe('This session has no folder.');
+  });
   test("a host that isn't connected: new sessions and agents say why", async () => {
     const { s, p } = await store({ state: twoHosts });
     await s.dispatch({ kind: 'newSession', host: 'gone', folder: '~/x' });
