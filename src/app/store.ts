@@ -9,6 +9,7 @@ import { agentTitle } from '../core/agents';
 import type { AgentRow, HostRow, Intent, SessionRow, Snapshot } from '../core/api';
 import { Attention, merge, nextJump, onScreen, waitingOrder, attentionKey, type AttentionOut, type HostAgents } from '../core/attention';
 import { via } from '../core/cli';
+import { isReady } from '../core/connection';
 import { isLocal, type HostConfig } from '../core/host-config';
 import { agents as installable, binFolder, cliScript, socketFolder } from '../core/host-setup';
 import { previewModes, type PreviewMode } from '../core/path-preview';
@@ -287,7 +288,14 @@ export class Store {
       changed: () => { this.changed(); },
       listed: (h) => { this.hostListed(h); this.changed(); },
       configChanged: (h) => { this.hostConfigChanged(h); },
-      reloadPages: (h) => { this.p.terminals.reload(h.id); },
+      reloadPages: (h) => {
+        for (const name of R.endedViews(this.attached.get(h.id) ?? [], (n) => h.status(n))) {
+          this.p.terminals.drop(h.id, name);
+          this.detach(h.id, name);
+        }
+        this.p.terminals.reload(h.id);
+        this.changed();
+      },
       agentsChanged: (h, before) => {
         this.apply(this.attention.update({ id: h.id, name: h.name, agents: h.agents }, before, this.hostAgents(), this.seen, this.p.now()));
       },
@@ -551,8 +559,9 @@ export class Store {
    */
   async mayReload(host: string, name: string): Promise<boolean> {
     const h = this.host(host);
-    if (h === undefined || this.ending.has(key({ host, name }))) return false;
-    await h.refreshSessions();
+    if (h === undefined || this.ending.has(key({ host, name })) || !isReady(h.state)) return false;
+    // A list that failed, or came while the host reconnected, says nothing about the session.
+    if (!(await h.refreshSessions()) || !isReady(h.state)) return false;
     return h.status(name) === 'running';
   }
 

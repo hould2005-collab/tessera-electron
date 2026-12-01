@@ -85,6 +85,42 @@ describe.each<HostKind>(['debian', 'alpine'])('%s', (kind) => {
   });
 });
 
+// The bug 0.2 fixed (its Swift fix/zellij-socket-environment): the web server runs with other
+// variables than a command over ssh gets, so the app listed other sessions than it showed.
+describe.each<HostKind>(['debian', 'alpine'])("%s: a web server someone started in another socket folder", (kind) => {
+  test("is replaced there with the app's config, and the app follows it there, also after it stops", async () => {
+    const h = await startHost(kind);
+    // As the standard profile: no socket folder of its own, so it follows the server's.
+    const k = hostKit({
+      kind: 'ssh', target: h.alias, profile: { ...testProfile(h.root, 8282), hostZellijSocketDir: null }, env: h.env, isolated: h.isolated, pollMs: 250,
+    });
+    const there = 'ZELLIJ_SOCKET_DIR=/tmp/zm-hand zellij';
+    try {
+      expect(h.exec(`mkdir -m 700 /tmp/zm-hand && printf 'web_server_port 8282\\nweb_sharing "on"\\n' > /tmp/hand.kdl
+        ${there} --config /tmp/hand.kdl web --daemonize </dev/null >/dev/null 2>&1 && ${there} attach --create-background zm-hand`).status).toBe(0);
+      k.host.connect();
+      await k.until(ready(k), 60_000);
+      expect(k.host.live.map((s) => s.name)).toEqual(['zm-hand']);
+      expect(h.exec(`${there} --config "$HOME/.config/zellij-manager-test/config.kdl" web --status`).stdout).toContain('online');
+      expect(h.exec('ps -o args= 2>/dev/null || ps w').stdout).not.toContain('/tmp/hand.kdl');
+      // A command over ssh, without the server's variables, sees none of it.
+      expect(h.exec('zellij list-sessions --no-formatting 2>&1').stdout).not.toContain('zm-hand');
+      expect(k.host.attachCommand('zm-hand')).toContain('ZELLIJ_SOCKET_DIR=');
+      expect(k.host.attachCommand('zm-hand')).toContain('/tmp/zm-hand');
+      // Stopped: the next command finds it gone, and it is started again in the same folder.
+      expect(h.exec(`${there} web --stop`).status).toBe(0);
+      await k.until(() => k.rec.log.includes(`${h.alias}: the zellij web server changed`), 15_000);
+      await k.until(ready(k), 60_000);
+      expect(h.exec(`${there} --config "$HOME/.config/zellij-manager-test/config.kdl" web --status`).stdout).toContain('online');
+      expect(await k.host.refreshSessions()).toBe(true);
+      expect(k.host.live.map((s) => s.name)).toEqual(['zm-hand']);
+    } finally {
+      await k.host.stop();
+      h.stop();
+    }
+  });
+});
+
 describe('the ways a host can refuse', () => {
   test("a tunnel port something else took meanwhile: another is tried (0.2 failed)", async () => {
     const busy: Server = createServer();

@@ -13,7 +13,7 @@ import { afterWake, Connection, isReady, PollHealth, type HostState } from '../c
 import { isLocal, sshTarget, type HostConfig } from '../core/host-config';
 import { cp, open, realpath } from 'node:fs/promises';
 import { createSession, deleteSession, ensureWebServer, freshToken, hostZellijEnvironment, killSession, listFolders, listSessions, probe, resolveFolder, revokeToken, shareSession } from '../core/host-scripts';
-import { agentPoll, agentPollSupported, agentsDue, attachCommand, clientCount, hiddenClientCommand } from '../core/host-sessions';
+import { agentPoll, agentPollSupported, agentsDue, attachCommand, clientCount, hiddenClientCommand, zellijAttach } from '../core/host-sessions';
 import { agentInstalled, relayFolder, zellijOutdated } from '../core/installs';
 import { installAgent, parseTools, prepareSocket, socketPath, tools, zellijTarget, zellijVersion, type Agent, type ToolState } from '../core/host-setup';
 import { installEntry } from '../core/logs';
@@ -29,6 +29,7 @@ import { fillSetupPrompt } from '../core/setup-prompt';
 import { shq } from '../core/shell';
 import { catScript, channelLoop, placeScript, sizeInBytes, sizeScript, tarScript, type Place } from '../core/transfer';
 import { editScript, existScript, isWithin, listScript, parsePaneSpots, parseList, parseStat, readScript, readWithinScript, statScript, type FileInfo, type PaneSpot } from '../core/viewer';
+import { parseWebProcess, webChanged, webChangedStatus, webCheck, webEnvironment, webPrelude, webProblem, type WebProcess } from '../core/web-process';
 import { fetchProblem, pagesNeedReload, type WebCookie } from '../core/web-sign-in';
 import { ShellChannel } from './channel';
 import { HiddenClient } from './hidden-client';
@@ -151,6 +152,10 @@ export class Host {
   /** Kept in memory only, for the next sign-in; a new one is made when it stops working. */
   private token: string | null = null;
   private page: { port: number; cookie: string } | null = null;
+  /** What the pages load from after this sign-in; they load again once the host is ready. */
+  private nextPage: { port: number; cookie: string } | null = null;
+  /** The web server this connection's zellij commands are for (web-process.ts). */
+  private web: WebProcess | null = null;
   private readyFlow = 0;
   private pollTimer: NodeJS.Timeout | null = null;
   private agentTimer: NodeJS.Timeout | null = null;
@@ -211,7 +216,7 @@ export class Host {
   async check(): Promise<void> {
     if (!isReady(this.state)) return;
     const flow = this.readyFlow;
-    const ok = (this.master === null || await this.master.check()) && await webAnswers(this.deps.fetch, this.baseURL);
+    const ok = (this.master === null || await this.master.check()) && await this.webAlive();
     if (!ok && this.connection.live(flow) && isReady(this.state)) this.connect();
   }
 
@@ -223,9 +228,11 @@ export class Host {
     this.clearPoll();
     for (const t of this.timers) clearTimeout(t);
     this.timers.clear();
-    const z = this.zellijPath, tokenName = this.cfg.tokenName;
-    if (z !== '' && tokenName !== null) {
-      await this.run(revokeToken(z, tokenName), { timeoutMs: 3000 });
+    const z = this.zellijPath, tokenName = this.cfg.tokenName, web = this.web;
+    // The token is in the web server's data folder. Not revoked there, its name is kept, for
+    // the next sign-in to revoke.
+    if (z !== '' && tokenName !== null && web !== null) {
+      await this.run(`(\n${webEnvironment(web)}${revokeToken(z, tokenName)}\n)`, { timeoutMs: 3000 });
       this.setTokenName(null);
     }
     // Rule 5: the socket is there only while connected. sshd leaves the file when the forward ends.
@@ -271,10 +278,21 @@ export class Host {
     this.zellijPath = kv.zellij ?? '';
 
     if (!this.step(flow, 'Starting the zellij web server')) return;
-    // Safe to send again: it starts the server only when it isn't running.
-    const web = await this.run(ensureWebServer(this.deps.side, this.zellijPath), { timeoutMs: 25_000, rerun: true });
+    // Safe to send again: it starts the server only when none answers.
+    let web = await this.run(ensureWebServer(this.deps.side, this.zellijPath, this.web), { timeoutMs: 25_000, rerun: true });
     if (!live()) return;
-    if (web.stdout.includes('offline') || web.stdout === '') { this.fail(flow, `The zellij web server did not start: ${summary(web)}`); return; }
+    let server = parseWebProcess(web.stdout);
+    if (server === null) { this.fail(flow, succeeded(web) ? "Could not read the zellij web server's environment." : summary(web)); return; }
+    const problem = webProblem(server, this.deps.profile, this.isLocal, portInStatus(web.stdout) ?? 8082);
+    if (problem !== null) { this.fail(flow, problem); return; }
+    if (!server.canReuse) {
+      // Not sent again: it stops a server, and would then find the new one.
+      web = await this.run(ensureWebServer(this.deps.side, this.zellijPath, server, true), { timeoutMs: 35_000 });
+      if (!live()) return;
+      server = parseWebProcess(web.stdout);
+      if (server?.canReuse !== true) { this.fail(flow, succeeded(web) ? "The zellij web server didn't start with Tessera's config." : summary(web)); return; }
+    }
+    this.web = server;
     this.webPort = portInStatus(web.stdout) ?? 8082;
 
     if (this.master === null) {
@@ -289,15 +307,22 @@ export class Host {
     }
 
     if (!this.step(flow, 'Signing in')) return;
-    const problem = await this.signIn(live, mark);
+    const refused = await this.signIn(live, mark);
     if (!live()) return;
-    if (problem !== null) { this.fail(flow, problem); return; }
+    if (refused !== null) { this.fail(flow, refused); return; }
 
-    // Listed before it shows as ready, so the host never shows an empty list first.
-    await this.refreshSessions();
+    // Listed before it shows as ready, so the host never shows an empty list first, and before
+    // its pages load again: a page of a session that has ended would start it again.
+    const listed = await this.refreshSessions();
+    if (!live()) return;
+    if (!listed) { this.fail(flow, "Could not list the sessions of the zellij web server."); return; }
     if (!this.connection.ready(flow)) return;
     this.readyFlow = flow;
     this.events.changed(this);
+    if (this.nextPage !== null && pagesNeedReload(this.page, this.nextPage)) {
+      this.page = this.nextPage;
+      this.events.reloadPages(this);
+    }
     this.startPolling(flow);
     this.startWatchingAgents(flow);
     await this.openCommandForward(live);
@@ -350,7 +375,7 @@ export class Host {
   private async signIn(live: () => boolean, mark: number): Promise<string | null> {
     for (let attempt = 0; attempt < 2; attempt++) {
       if (this.token === null || attempt > 0) {
-        const r = await this.run(freshToken(this.zellijPath, this.cfg.tokenName), { timeoutMs: 20_000 });
+        const r = await this.runZellij(freshToken(this.zellijPath, this.cfg.tokenName), { timeoutMs: 20_000 });
         if (!live()) return null;
         const created = createdToken(`${r.stdout}\n${r.stderr}`);
         if (created === null) {
@@ -373,11 +398,7 @@ export class Host {
         }
         case 'ok': {
           await this.deps.cookies.replace(answer.cookie);
-          const page = { port: this.localPort, cookie: answer.cookie.value };
-          if (pagesNeedReload(this.page, page)) {
-            this.page = page;
-            this.events.reloadPages(this);
-          }
+          this.nextPage = { port: this.localPort, cookie: answer.cookie.value };
           return null;
         }
       }
@@ -426,7 +447,7 @@ export class Host {
       const { checkWeb } = health.next();
       const listed = await this.refreshSessions();
       if (!live()) return;
-      const web = checkWeb ? await webAnswers(this.deps.fetch, this.baseURL) : null;
+      const web = checkWeb ? await this.webAlive() : null;
       if (!live()) return;
       if (health.record(listed, web)) { this.connect(); return; }
       this.pollTimer = setTimeout(() => { void tick(); }, every);
@@ -448,10 +469,11 @@ export class Host {
    */
   async refreshSessions(): Promise<boolean> {
     if (this.zellijPath === '') return false;
-    const r = await this.run(listSessions(this.zellijPath), { timeoutMs: 15_000, rerun: true });
-    if (transportFailed(r)) return false;
+    const r = await this.runZellij(listSessions(this.zellijPath), { timeoutMs: 15_000, rerun: true });
     // No session free on the connection this time: the connection is fine, the list unknown.
     if (r.sessionRefused) return true;
+    // The host wasn't reached, or the web server has gone (the list script itself ends with 0).
+    if (transportFailed(r) || !succeeded(r)) return false;
     this.live = sessions(r.stdout);
     this.events.listed(this);
     return true;
@@ -483,20 +505,20 @@ export class Host {
   /** Starts a session for a folder that has none. Returns a problem, or null. */
   async startSession(displayPath: string): Promise<string | null> {
     const name = nameForDisplayPath(displayPath);
-    const r = await this.run(createSession(this.deps.side, this.zellijPath, name, expand(displayPath, this.home)), { timeoutMs: 30_000 });
+    const r = await this.runZellij(createSession(this.deps.side, this.zellijPath, name, expand(displayPath, this.home)), { timeoutMs: 30_000 });
     if (r.status === 3) return `The folder ${displayPath} no longer exists on ${this.name}.`;
     await this.refreshSessions();
     return this.live.some((s) => s.name === name) ? null : `zellij did not start the session: ${summary(r)}`;
   }
 
   async killSession(name: string): Promise<string | null> {
-    const r = await this.run(killSession(this.zellijPath, name));
+    const r = await this.runZellij(killSession(this.zellijPath, name));
     await this.refreshSessions();
     return succeeded(r) ? null : summary(r);
   }
 
   async deleteSession(name: string): Promise<string | null> {
-    const r = await this.run(deleteSession(this.zellijPath, name));
+    const r = await this.runZellij(deleteSession(this.zellijPath, name));
     await this.refreshSessions();
     return succeeded(r) ? null : summary(r);
   }
@@ -523,7 +545,7 @@ export class Host {
       const due = agentsDue(tick, running, (s) => (this.agents.get(s)?.length ?? 0) > 0);
       if (due.length > 0 && this.zellijPath !== '') {
         const asked = this.deps.now();
-        const r = await this.run(listPanesScript(this.zellijPath, due), { timeoutMs: 15_000, rerun: true });
+        const r = await this.runZellij(listPanesScript(this.zellijPath, due), { timeoutMs: 15_000, rerun: true });
         if (!live()) return;
         const parts = splitSessions(r.stdout);
         const next = new Map([...this.agents].filter(([s]) => running.includes(s)));
@@ -554,12 +576,12 @@ export class Host {
   /** Shows the agent's tab and pane in its session (once a terminal is attached) and marks it seen. */
   async focus(a: AgentPane): Promise<void> {
     this.shown.switchBegan(a.session);
-    await this.run(focusScript(this.zellijPath, a.session, a.tabID, a.paneID), { timeoutMs: 20_000 });
+    await this.runZellij(focusScript(this.zellijPath, a.session, a.tabID, a.paneID), { timeoutMs: 20_000 });
     this.shown.switchEnded(a.session, this.deps.now());
   }
 
   async markSeen(a: Pick<AgentPane, 'session' | 'paneID'>): Promise<void> {
-    await this.run(markSeenScript(this.zellijPath, a.session, a.paneID), { timeoutMs: 10_000 });
+    await this.runZellij(markSeenScript(this.zellijPath, a.session, a.paneID), { timeoutMs: 10_000 });
   }
 
   /**
@@ -569,12 +591,12 @@ export class Host {
   async newAgentTab(session: string, command: string, prompt: string | null = null): Promise<Result<number>> {
     const shown = displayPathForName(session);
     const folder = shown === null ? null : expand(shown, this.home);
-    const opened = await this.withClient(session, () => this.run(newTabScript(this.zellijPath, session, command, folder), { timeoutMs: 15_000 }));
+    const opened = await this.withClient(session, () => this.runZellij(newTabScript(this.zellijPath, session, command, folder), { timeoutMs: 15_000 }));
     if (!opened.ok) return opened;
     const r = opened.value;
     const pane = r.status === 3 ? null : newestShellPane(command, r.stdout);
     if (pane === null) return { ok: false, message: `Could not open a new tab in ${session}: ${summary(r)}` };
-    const typed = await this.run(typeScript(this.zellijPath, session, pane, `${startLine(command, prompt)}\r`), { timeoutMs: 10_000 });
+    const typed = await this.runZellij(typeScript(this.zellijPath, session, pane, `${startLine(command, prompt)}\r`), { timeoutMs: 10_000 });
     return succeeded(typed) ? { ok: true, value: pane } : { ok: false, message: `Could not start ${command}: ${summary(typed)}` };
   }
 
@@ -582,31 +604,31 @@ export class Host {
 
   /** Types `text` into a pane: pasted, then Return unless `enter` is false. */
   async send(text: string, pane: number, session: string, enter: boolean): Promise<string | null> {
-    const r = await this.run(paneSend(this.zellijPath, session, pane, text, enter), { timeoutMs: 15_000 });
+    const r = await this.runZellij(paneSend(this.zellijPath, session, pane, text, enter), { timeoutMs: 15_000 });
     return succeeded(r) ? null : `Couldn't type into pane ${String(pane)} of ${session}: ${summary(r)}`;
   }
 
   /** What a pane shows, with its scrollback when `full`, its colours and styles when `ansi`. */
   async screen(pane: number, session: string, full: boolean, ansi = false): Promise<Result<string>> {
-    const r = await this.runDirect(paneRead(this.zellijPath, session, pane, full, ansi), { timeoutMs: 20_000, rerun: true });
+    const r = await this.runZellij(paneRead(this.zellijPath, session, pane, full, ansi), { timeoutMs: 20_000, rerun: true, direct: true });
     return succeeded(r) ? { ok: true, value: r.stdout } : { ok: false, message: `Couldn't read pane ${String(pane)} of ${session}: ${summary(r)}` };
   }
 
   /** Presses keys (zellij's names, from `zellijKey`) in a pane. */
   async keys(pane: number, session: string, keys: readonly string[]): Promise<string | null> {
-    const r = await this.run(keysScript(this.zellijPath, session, pane, keys), { timeoutMs: 15_000 });
+    const r = await this.runZellij(keysScript(this.zellijPath, session, pane, keys), { timeoutMs: 15_000 });
     return succeeded(r) ? null : `Couldn't press keys in pane ${String(pane)} of ${session}: ${summary(r)}`;
   }
 
   /** Types text into a pane, character by character, with no Return. */
   async typeText(pane: number, session: string, text: string): Promise<string | null> {
-    const r = await this.run(typeScript(this.zellijPath, session, pane, text), { timeoutMs: 15_000 });
+    const r = await this.runZellij(typeScript(this.zellijPath, session, pane, text), { timeoutMs: 15_000 });
     return succeeded(r) ? null : `Couldn't type into pane ${String(pane)} of ${session}: ${summary(r)}`;
   }
 
   /** Writes bytes to a pane as they are. */
   async writeBytes(pane: number, session: string, bytes: Uint8Array): Promise<string | null> {
-    const r = await this.runDirect(writeScript(this.zellijPath, session, pane, bytes), { timeoutMs: 30_000 });
+    const r = await this.runZellij(writeScript(this.zellijPath, session, pane, bytes), { timeoutMs: 30_000, direct: true });
     return succeeded(r) ? null : `Couldn't write to pane ${String(pane)} of ${session}: ${summary(r)}`;
   }
 
@@ -620,8 +642,10 @@ export class Host {
       case 'wait': return { ok: false, message: `No ssh session is free on ${this.name} for a watch now; try again in a moment.` };
       case 'ok': break;
     }
+    const web = this.web;
+    if (web === null) return { ok: false, message: `${this.name} is not connected.` };
     this.budget.take('watch');
-    const script = watchScript(this.zellijPath, session, pane, ansi);
+    const script = webPrelude(web) + watchScript(this.zellijPath, session, pane, ansi);
     const child = this.master === null
       ? start('/bin/sh', ['-c', script], this.deps.env)
       : start(sshPath, sshArgs(this.setup, { kind: 'script', script: this.prelude + script }), this.deps.env);
@@ -647,14 +671,14 @@ export class Host {
   }
 
   async focusPane(pane: number, session: string): Promise<void> {
-    await this.run(paneFocus(this.zellijPath, session, pane), { timeoutMs: 20_000 });
+    await this.runZellij(paneFocus(this.zellijPath, session, pane), { timeoutMs: 20_000 });
   }
 
   // MARK: Clients
 
   /** How many terminals are attached to a session (null when it can't be told). */
   async clientCount(session: string): Promise<number | null> {
-    const r = await this.run(`${shq(this.zellijPath)} --session ${shq(session)} action list-clients 2>/dev/null`, { timeoutMs: 10_000, rerun: true });
+    const r = await this.runZellij(`${shq(this.zellijPath)} --session ${shq(session)} action list-clients 2>/dev/null`, { timeoutMs: 10_000, rerun: true });
     return succeeded(r) ? clientCount(r.stdout) : null;
   }
 
@@ -665,7 +689,7 @@ export class Host {
    */
   async shareSession(session: string, cols: number, rows: number): Promise<string | null> {
     if (this.zellijPath === '') return `${this.name} is not connected.`;
-    const shared = await this.withClient(session, () => this.run(shareSession(this.zellijPath, session), { timeoutMs: 20_000 }), cols, rows);
+    const shared = await this.withClient(session, () => this.runZellij(shareSession(this.zellijPath, session), { timeoutMs: 20_000 }), cols, rows);
     if (!shared.ok) return shared.message;
     return succeeded(shared.value) ? null : `Couldn't turn web sharing on for ${session}: ${summary(shared.value)}`;
   }
@@ -681,10 +705,12 @@ export class Host {
     let release: (() => void) | null = null;
     try {
       if (attached === 0) {
+        const web = this.web;
+        if (web === null) return { ok: false, message: `${this.name} is not connected.` };
         if (this.master !== null) release = await this.session('client');
         hidden = this.master === null
-          ? HiddenClient.start(this.zellijPath, ['attach', session], { cols, rows, env: this.deps.env })
-          : HiddenClient.start(sshPath, sshArgs(this.setup, { kind: 'client', command: hiddenClientCommand(this.zellijPath, session, this.prelude) }), { cols, rows, env: this.deps.env });
+          ? HiddenClient.start('/bin/sh', ['-c', webPrelude(web) + zellijAttach(this.zellijPath, session)], { cols, rows, env: this.deps.env })
+          : HiddenClient.start(sshPath, sshArgs(this.setup, { kind: 'client', command: hiddenClientCommand(this.zellijPath, session, this.prelude + webPrelude(web)) }), { cols, rows, env: this.deps.env });
         if (hidden === null) return { ok: false, message: `Couldn't start a client for ${session}.` };
         let joined = false;
         for (let i = 0; i < 40 && !joined; i++) {
@@ -706,6 +732,7 @@ export class Host {
     return attachCommand({
       local: this.isLocal, zellijPath: this.zellijPath, target: this.target,
       socketDir: this.isLocal ? this.deps.profile.zellijSocketDir : null, prelude: this.prelude,
+      environment: this.web === null ? '' : webEnvironment(this.web),
     }, session);
   }
 
@@ -747,7 +774,7 @@ export class Host {
   async paneSpots(session: string): Promise<PaneSpot[]> {
     const kept = this.spotCache.get(session);
     if (kept !== undefined && this.deps.now() - kept.at < 3000) return kept.spots;
-    const r = await this.run(`${shq(this.zellijPath)} --session ${shq(session)} action list-panes --json --all 2>/dev/null`, { timeoutMs: 10_000, rerun: true });
+    const r = await this.runZellij(`${shq(this.zellijPath)} --session ${shq(session)} action list-panes --json --all 2>/dev/null`, { timeoutMs: 10_000, rerun: true });
     const spots = parsePaneSpots(r.stdout);
     this.spotCache.set(session, { at: this.deps.now(), spots });
     return spots;
@@ -766,7 +793,7 @@ export class Host {
 
   /** Opens a file in the user's editor in a floating pane of a session. */
   async edit(path: string, line: number | null, session: string): Promise<string | null> {
-    const r = await this.run(editScript(this.zellijPath, session, path, line), { timeoutMs: 10_000 });
+    const r = await this.runZellij(editScript(this.zellijPath, session, path, line), { timeoutMs: 10_000 });
     return succeeded(r) ? null : `Could not open an editor in ${session}: ${summary(r)}`;
   }
 
@@ -896,6 +923,30 @@ export class Host {
       }
     }
     return this.runDirect(script, o);
+  }
+
+  /**
+   * Runs a zellij command in the web server's environment, so it sees the sessions the server
+   * shows (web-process.ts). When the server has gone, the command ends without running and the
+   * host connects again, to whatever server is there now.
+   */
+  async runZellij(script: string, o: HostRunOptions & { direct?: boolean } = {}): Promise<CommandResult> {
+    const web = this.web;
+    if (web === null) return commandResult({ status: webChangedStatus, stderr: 'The zellij web server is not ready.' });
+    const command = webPrelude(web) + script;
+    const r = await (o.direct === true ? this.runDirect(command, o) : this.run(command, o));
+    if (webChanged(r) && this.web === web && isReady(this.state)) {
+      this.deps.log(`${this.name}: the zellij web server changed`);
+      this.connect();
+    }
+    return r;
+  }
+
+  /** The web server is still the one this connection's commands are for, and answers. */
+  private async webAlive(): Promise<boolean> {
+    const web = this.web;
+    if (web === null || !succeeded(await this.run(webCheck(web), { timeoutMs: 4000, rerun: true }))) return false;
+    return webAnswers(this.deps.fetch, this.baseURL);
   }
 
   /** Runs a script in an ssh session of its own: big outputs, stdin, long runs. */

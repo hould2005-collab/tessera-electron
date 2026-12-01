@@ -31,6 +31,12 @@ Versions before 1.0 were built in Swift. Their changes are in that repository's 
   command claimed to come from somewhere else.
 
 ### Fixed
+- Tessera lists the sessions the zellij web server shows, and its logins work, also when the
+  server was started with other socket or data folders than an ssh command gets (a login
+  shell that sets `XDG_RUNTIME_DIR`, `ZELLIJ_SOCKET_DIR`, a server started by hand). zellij
+  commands run with the server's own; one that went away comes back with them.
+- A terminal whose session ended while its host reconnected closes, instead of starting the
+  session again.
 - Esc reaches the program in the terminal: in vim or less it did nothing.
 - Text from an input method can't be lost to the order its keys come in. 0.2 needed a fix for
   each case found (Squirrel's "（" on Shift+9).

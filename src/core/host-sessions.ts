@@ -36,8 +36,13 @@ export function clientCount(output: string): number {
  * it is 0.2's.
  */
 export function hiddenClientCommand(z: string, session: string, prelude: string): string {
-  const attach = `exec ${shq(z)} attach ${shq(session)}`;
+  const attach = zellijAttach(z, session);
   return prelude === '' ? attach : `exec sh -c ${shq(prelude + attach)}`;
+}
+
+/** `zellij attach`, in place of the shell running it. */
+export function zellijAttach(z: string, session: string): string {
+  return `exec ${shq(z)} attach ${shq(session)}`;
 }
 
 export interface AttachPlace {
@@ -49,6 +54,11 @@ export interface AttachPlace {
   socketDir: string | null;
   /** `hostZellijEnvironment` for an ssh host ('' for zellij's own). */
   prelude: string;
+  /**
+   * The web server's environment (`webEnvironment`) once connected: then it decides where
+   * zellij looks, and the attach goes through `sh -c` with it. '' before.
+   */
+  environment?: string;
 }
 
 /**
@@ -59,6 +69,10 @@ export function attachCommand(p: AttachPlace, session: string): string {
   const dir = p.zellijPath.slice(0, Math.max(0, p.zellijPath.lastIndexOf('/')));
   const byName = p.zellijPath === '' || (p.local && ['/opt/homebrew/bin', '/usr/local/bin', '/usr/bin'].includes(dir));
   const attach = `${byName ? 'zellij' : shq(p.zellijPath)} attach ${shq(session)}`;
+  if (p.environment !== undefined && p.environment !== '') {
+    const inner = `sh -c ${shq(`${p.environment}exec ${attach}`)}`;
+    return p.local ? inner : `ssh -t ${shq(p.target)} ${shq(inner)}`;
+  }
   if (p.local) return p.socketDir === null ? attach : `ZELLIJ_SOCKET_DIR=${shq(p.socketDir)} ${attach}`;
   const remote = p.prelude === '' ? attach : `sh -c ${shq(`${p.prelude}exec ${attach}`)}`;
   return `ssh -t ${shq(p.target)} ${shq(remote)}`;

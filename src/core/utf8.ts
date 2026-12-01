@@ -54,3 +54,18 @@ export function base64Encode(b: Uint8Array): string {
   }
   return out;
 }
+
+/** `Data(base64Encoded:)`: padded, no line breaks or other characters; null when it isn't. */
+export function base64Decode(s: string): Uint8Array | null {
+  if (s.length % 4 !== 0 || !/^[A-Za-z0-9+/]*={0,2}$/.test(s)) return null;
+  const out: number[] = [];
+  for (let i = 0; i < s.length; i += 4) {
+    const v = [0, 1, 2, 3].map((k) => alphabet.indexOf(s[i + k] ?? '='));
+    if (v.slice(0, 2).some((x) => x < 0) || (v[2] === -1 && v[3] !== -1)) return null;
+    const n = ((v[0] ?? 0) << 18) | ((v[1] ?? 0) << 12) | (Math.max(v[2] ?? 0, 0) << 6) | Math.max(v[3] ?? 0, 0);
+    out.push((n >> 16) & 255);
+    if ((v[2] ?? -1) >= 0) out.push((n >> 8) & 255);
+    if ((v[3] ?? -1) >= 0) out.push(n & 255);
+  }
+  return Uint8Array.from(out);
+}

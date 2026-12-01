@@ -75,9 +75,12 @@ describe('host setup: the parts that need no host', () => {
   });
 });
 
+const previous = { pid: 42, canReuse: false, environment: { ZELLIJ_SOCKET_DIR: "/tmp/a b'c", TMPDIR: '/t/' } };
 const scripts = (h: HostSide, label: string): [string, string][] => ([
   ['probe', hs.probe],
   ['web', hs.ensureWebServer(h, '/z z')],
+  ['web-following', hs.ensureWebServer(h, '/z z', previous)],
+  ['web-replacing', hs.ensureWebServer(h, '/z z', previous, true)],
   ['token', hs.freshToken('/z', "n'm")],
   ['token-first', hs.freshToken('/z', null)],
   ['create', hs.createSession(h, '/z', "~∕a'b", "/h/a'b")],
