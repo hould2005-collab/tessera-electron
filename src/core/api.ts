@@ -184,14 +184,19 @@ export type Intent =
   | { kind: 'favourite'; ref: SessionRef; on: boolean; at?: number }
   | { kind: 'moveSession'; host: string; from: number; to: number }
   | { kind: 'moveFavourite'; from: number; to: number }
-  | { kind: 'viewer'; action: 'toggle' | 'hide' | 'fill' | 'closeAll' }
+  /** `fill` turns filling the window on and off; `unfill` (Esc) only off. */
+  | { kind: 'viewer'; action: 'toggle' | 'hide' | 'fill' | 'unfill' | 'closeAll' }
   | { kind: 'viewerTab'; id: string; action: 'select' | 'close' | 'keep' | 'reload' | 'edit' }
   | { kind: 'viewerWidth'; width: number }
   | { kind: 'hints'; shown: boolean }
   | { kind: 'markSeen'; host: string; session: string; paneID: number }
   | { kind: 'copySessionPath'; ref: SessionRef }
   | { kind: 'askRemoveHost'; host: string }
-  | { kind: 'askFullAccess'; host: string };
+  | { kind: 'askFullAccess'; host: string }
+  /** A refused session: attach to it in the user's terminal app, copy that command, or try the web client again. */
+  | { kind: 'openInTerminal'; ref: SessionRef }
+  | { kind: 'copyAttachCommand'; ref: SessionRef }
+  | { kind: 'tryAgain'; ref: SessionRef };
 
 /** A file or folder a terminal shows, for Open File. */
 export interface ScreenPath { path: string; display: string; line: number | null; isDirectory: boolean }

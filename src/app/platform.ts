@@ -21,6 +21,8 @@ export interface Terminals {
   reload(host: string): void;
   /** View ▸ font size and hover previews, for the open pages and the next ones. */
   look(l: { fontDelta: number; previewMode: PreviewMode }): void;
+  /** Text into a session's terminal as a paste (bracketed when the program asked). */
+  paste(host: string, session: string, text: string): void;
 }
 
 export interface Notifications {

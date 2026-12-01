@@ -11,6 +11,8 @@ import { hostPartition } from '../core/terminal-page';
 
 export interface Recorded {
   clipboard: string[];
+  /** Links that would have gone to the browser. */
+  external: string[];
   posted: Notice[];
   withdrawn: string[];
   badges: number[];
@@ -34,6 +36,8 @@ export interface MainPlatformDeps {
 
 export interface MainPlatform extends Platform {
   recorded: Recorded | null;
+  /** A web page or mail link, to the person's browser. */
+  openExternal(url: string): void;
 }
 
 export async function freePort(): Promise<number> {
@@ -46,7 +50,7 @@ export async function freePort(): Promise<number> {
 
 export function electronPlatform(d: MainPlatformDeps): MainPlatform {
   const recorded: Recorded | null = d.record
-    ? { clipboard: [], posted: [], withdrawn: [], badges: [], beeps: 0, opened: [], viewer: [] }
+    ? { clipboard: [], external: [], posted: [], withdrawn: [], badges: [], beeps: 0, opened: [], viewer: [] }
     : null;
   // Kept so a notification isn't collected while it is on screen, and its click still arrives.
   const shown = new Map<string, Notification>();
@@ -71,6 +75,10 @@ export function electronPlatform(d: MainPlatformDeps): MainPlatform {
 
   return {
     recorded,
+    openExternal: (url) => {
+      if (recorded !== null) { recorded.external.push(url); return; }
+      shell.openExternal(url).catch((e: unknown) => { d.log(`couldn't open ${url}: ${String(e)}`); });
+    },
     cookies: (host) => {
       const jar = session.fromPartition(hostPartition(host)).cookies;
       return {

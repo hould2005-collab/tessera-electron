@@ -17,6 +17,8 @@ interface Loaded {
   webkit: { messageHandlers: Record<string, { postMessage: (body: unknown) => unknown }> };
   sent: unknown[][];
   invoked: unknown[][];
+  /** The preload's own capturing listeners on the window. */
+  listeners: Map<string, (e: unknown) => void>;
 }
 
 const root = join(import.meta.dirname, '../..');
@@ -31,7 +33,7 @@ afterAll(() => { if (out) rmSync(out, { recursive: true, force: true }); });
 
 /** Runs the built preload with a stand-in for electron whose `sendSync` answers `values`. */
 function load(values: unknown): Loaded {
-  const loaded: Loaded = { shims: [], webkit: { messageHandlers: {} }, sent: [], invoked: [] };
+  const loaded: Loaded = { shims: [], webkit: { messageHandlers: {} }, sent: [], invoked: [], listeners: new Map() };
   const electron = {
     contextBridge: {
       exposeInMainWorld: (key: string, api: Loaded['webkit']) => { if (key === 'webkit') loaded.webkit = api; },
@@ -42,12 +44,15 @@ function load(values: unknown): Loaded {
       send: (...a: unknown[]) => { loaded.sent.push(a); },
       invoke: (...a: unknown[]) => { loaded.invoked.push(a); return Promise.resolve('answer'); },
     },
+    // A File the page made has no path.
+    webUtils: { getPathForFile: (f: { path?: string }) => f.path ?? '' },
   };
   // A sandboxed preload can require only electron. The page is still loading: the key input
   // waits for its body.
   const require = (m: string) => { if (m === 'electron') return electron; throw new Error(`the preload requires ${m}`); };
   const document = { readyState: 'loading', addEventListener: () => undefined };
-  vm.runInNewContext(bundle, { require, console, document });
+  const window = { addEventListener: (type: string, f: (e: unknown) => void, capture: boolean) => { if (capture) loaded.listeners.set(type, f); } };
+  vm.runInNewContext(bundle, { require, console, document, window });
   return loaded;
 }
 
@@ -74,6 +79,20 @@ describe('the terminal preload', () => {
     await expect(h.zmpath?.postMessage({ row: 1, tokens: [] })).resolves.toBe('answer');
     await expect(h.zmpreview?.postMessage({ path: '/a', dir: false, line: 0 })).resolves.toBe('answer');
     expect(l.invoked).toEqual([[terminalChannels.paths, { row: 1, tokens: [] }], [terminalChannels.preview, { path: '/a', dir: false, line: 0 }]]);
+  });
+  test("files dropped from Finder go to main from the preload's world; a drop the page made up doesn't", () => {
+    const l = load({});
+    const drop = (isTrusted: boolean, files: { path?: string }[]) => {
+      const e = { isTrusted, dataTransfer: { types: ['Files'], files, dropEffect: '' }, prevented: false,
+        preventDefault() { this.prevented = true; }, stopImmediatePropagation: () => undefined };
+      l.listeners.get('drop')?.(e);
+      return e.prevented;
+    };
+    expect(drop(true, [{ path: '/Users/x/a b.png' }, {}])).toBe(true);
+    expect(drop(false, [{ path: '/etc/passwd' }])).toBe(false);
+    expect(drop(true, [{}])).toBe(true);
+    expect(l.sent).toEqual([[terminalChannels.drop, { paths: ['/Users/x/a b.png'] }]]);
+    expect([...l.listeners.keys()]).toEqual(['dragover', 'drop']);
   });
 });
 

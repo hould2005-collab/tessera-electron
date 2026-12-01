@@ -42,7 +42,8 @@ export class AppWindow {
   private focusOwner: WebContents;
   /** The view (a terminal, the viewer) that last had focus: a click in the sidebar gives it back. */
   private lastView: WebContents | null = null;
-  private readonly placers: ((l: Layout) => void)[] = [];
+  private readonly placers: ((l: Layout, s: Snapshot | null) => void)[] = [];
+  private readonly contentsHooks: ((wc: WebContents) => void)[] = [];
   private saveTimer: NodeJS.Timeout | null = null;
 
   constructor(private readonly settings: Settings) {
@@ -73,6 +74,7 @@ export class AppWindow {
   /** One of the app's own pages: no navigating away, no new windows, and focus followed. */
   addPage(wc: WebContents, page: PageKind): void {
     this.pages.set(wc, page);
+    for (const f of this.contentsHooks) f(wc);
     // Only the page itself, as when Vite reloads it in `npm run dev`.
     wc.on('will-navigate', (e) => { if (!samePage(e.url, wc.getURL())) e.preventDefault(); });
     wc.setWindowOpenHandler(() => ({ action: 'deny' }));
@@ -82,6 +84,7 @@ export class AppWindow {
 
   /** A view (a terminal, the viewer): focus it gets comes back to it when the window becomes key again. */
   addView(wc: WebContents): void {
+    for (const f of this.contentsHooks) f(wc);
     wc.on('focus', () => { this.focusOwner = wc; this.lastView = wc; });
     wc.once('destroyed', () => { if (this.lastView === wc) this.lastView = null; });
   }
@@ -105,11 +108,19 @@ export class AppWindow {
 
   onHold(f: (on: boolean) => void): void { this.holders.push(f); }
 
-  /** Called with the bounds of everything after each change; a view module places its views. */
-  onLayout(f: (l: Layout) => void): void {
+  /** Called with the bounds of everything, and the snapshot, after each change; a view module places its views. */
+  onLayout(f: (l: Layout, s: Snapshot | null) => void): void {
     this.placers.push(f);
-    f(this.layout());
+    f(this.layout(), this.snapshot);
   }
+
+  /** For every page and view of the window, those there now and those to come (keys). */
+  eachContents(f: (wc: WebContents) => void): void {
+    this.contentsHooks.push(f);
+    for (const wc of this.pages.keys()) f(wc);
+  }
+
+  get current(): Snapshot | null { return this.snapshot; }
 
   update(s: Snapshot): void {
     this.snapshot = s;
@@ -135,7 +146,7 @@ export class AppWindow {
   private place(): void {
     if (this.win.isDestroyed()) return;
     const l = this.layout();
-    for (const f of this.placers) f(l);
+    for (const f of this.placers) f(l, this.snapshot);
   }
 
   show(): void {

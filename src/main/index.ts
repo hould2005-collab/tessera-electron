@@ -5,12 +5,13 @@ import { homedir, tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { app, dialog, net, powerMonitor } from 'electron';
 import { FileSettings } from '../app/file-settings';
-import type { Terminals } from '../app/platform';
 import { Store } from '../app/store';
 import { localEnvironment } from '../core/environment';
 import { chooseProfile, type Launch } from '../core/profile';
 import { connectPages } from './ipc';
+import { watchKeys } from './keys';
 import { electronPlatform, type MainPlatform } from './platform';
+import { TerminalPool } from './terminals';
 import { AppWindow } from './window';
 
 /** How long quitting waits for the hosts to let go (tokens revoked, tunnels closed). */
@@ -48,8 +49,8 @@ let store: Store | null = null;
 let window: AppWindow | null = null;
 const log = (line: string): void => { if (store !== null) store.note(line); else process.stderr.write(`${line}\n`); };
 
-// Until step 3 brings the terminal views.
-const terminals: Terminals = { drop: () => undefined, dropAll: () => undefined, reload: () => undefined, look: () => undefined };
+// Made before the store, which tells it the look as it starts; it gets the store and the window then.
+const terminals = new TerminalPool({ platform: () => platform, log, pasteboard: launch.pasteboard });
 
 const platform: MainPlatform = electronPlatform({
   settings, terminals, record: profile.name === 'test',
@@ -72,11 +73,13 @@ async function start(): Promise<void> {
   if (settings.problem !== null) log(settings.problem);
   const s = store;
   window = new AppWindow(settings);
+  terminals.attach(s, window);
+  watchKeys(window, s, log);
   connectPages(s, window, log);
   watchMac(s);
   if (profile.name === 'test') {
     // What Playwright reads and drives through `electronApp.evaluate`.
-    Object.assign(globalThis, { tesseraTest: { store: s, window, recorded: platform.recorded, settings } });
+    Object.assign(globalThis, { tesseraTest: { store: s, window, terminals, recorded: platform.recorded, settings } });
   }
 }
 

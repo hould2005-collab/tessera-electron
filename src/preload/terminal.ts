@@ -5,7 +5,7 @@
 // page's scripts (zellij's CSP would block a <script> tag). They're sent as their own source,
 // so each is a self-contained function, with what it needs passed as arguments.
 
-import { contextBridge, ipcRenderer } from 'electron';
+import { contextBridge, ipcRenderer, webUtils } from 'electron';
 import { terminalChannels as channel, keyInputNames, terminalValues } from '../core/terminal-page';
 import { fontSizes, terminalLook } from '../core/terminal-look';
 import { bridge } from '../shims/bridge';
@@ -41,3 +41,21 @@ run(sessionName);
 run(bridge, terminalLook, values.fontDelta, fontSizes.min, fontSizes.max);
 run(terminalExtras);
 installKeyInput();
+
+// Files dragged from Finder are pasted, as with ⌘V (0.2's TerminalWebView). Taken here, in the
+// preload's world, before the page's handlers: the page never sees them, can't navigate to a
+// dropped file, and can't make up a drop (a page's File has no path, and its events aren't trusted).
+const offersFiles = (e: DragEvent) => e.isTrusted && (e.dataTransfer?.types.includes('Files') ?? false);
+window.addEventListener('dragover', (e) => {
+  if (!offersFiles(e)) return;
+  e.preventDefault();
+  e.stopImmediatePropagation();
+  if (e.dataTransfer !== null) e.dataTransfer.dropEffect = 'copy';
+}, true);
+window.addEventListener('drop', (e) => {
+  if (!offersFiles(e) || e.dataTransfer === null) return;
+  e.preventDefault();
+  e.stopImmediatePropagation();
+  const paths = [...e.dataTransfer.files].map((f) => webUtils.getPathForFile(f)).filter((p) => p !== '');
+  if (paths.length > 0) ipcRenderer.send(channel.drop, { paths });
+}, true);

@@ -78,6 +78,11 @@ export function attachCommand(p: AttachPlace, session: string): string {
   return `ssh -t ${shq(p.target)} ${shq(remote)}`;
 }
 
+export const attachProblems = {
+  prepare: (e: string): string => `Couldn't prepare a terminal window: ${e}`,
+  noApp: 'No app on this Mac opens .command files.',
+} as const;
+
 /**
  * The `.command` file "Open in Terminal" opens: a note on which keys share the session, then
  * the attach. It removes itself as it starts.

@@ -238,6 +238,16 @@ sessions and web server are stopped, its port and 8082 are checked, and its root
     sidebar hides and comes back, and dragging its divider sets the width, both kept in the
     settings file; ⌘W only hides the window, and the Dock's `activate` shows it again; the
     frame is kept.
+  - `terminals.spec.ts`, with This Mac as its host (the test's own zellij and web server, which
+    `close` stops with the sessions): This Mac connects; a new session's terminal loads in a
+    view at the terminal's place, takes typing, and runs a command; ⌘V pastes text from the
+    test profile's own pasteboard, and files on it as their own paths; files dropped on the
+    terminal (CDP's drag events, which are trusted and carry real paths) go the same way; the
+    view hides while the detail shows something else and comes back on the same page load;
+    ⌘= and ⌘ held alone, sent with `sendInputEvent`, reach `before-input-event`; quitting the
+    session closes its view. ⌘ held alone is pressed again if the window loses focus to
+    another app within the 450 ms, which cancels the hints, as it should: the Mac is in use
+    while the tests run.
 - **The terminal page** (`terminal-page.spec.ts`). The built terminal preload in zellij's real
   page, against a throwaway zellij (`throwaway-zellij.ts`: its own socket folder, web server and
   free port). It checks:
@@ -536,5 +546,10 @@ Everything in the app; it has no features yet. Also, from the key input, with re
 - vim, less and Claude Code with real keys.
 
 From Spike B and M3's step 0, with real keys: ⌘= and ⌘ held alone reach `before-input-event`
-(⌘K and ⌃⇥ are checked); a double-click on the strip with AppleActionOnDoubleClick set to
-Minimize or None.
+(⌘K and ⌃⇥ are checked; `terminals.spec.ts` sends them with `sendInputEvent`); a
+double-click on the strip with AppleActionOnDoubleClick set to Minimize or None.
+
+From M3 step 3: a real drag from Finder onto a terminal (the e2e uses CDP's drag events); ⌘V
+from the menu (the menu comes in step 4; the e2e calls the pool); a live resize of the window
+holding zellij's resizes; a page that crashes; a host whose pages reload after a reconnect,
+in the app's windows.

@@ -4,10 +4,11 @@
 // checks that nothing of it is left running.
 
 import { spawnSync } from 'node:child_process';
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { _electron as electron, type ElectronApplication, type Page } from '@playwright/test';
 import { localEnvironment } from '../../src/core/environment';
+import { testProfile } from '../../src/core/profile';
 import { freePort, until } from './throwaway-zellij';
 
 const repo = join(import.meta.dirname, '../..');
@@ -47,6 +48,16 @@ export async function launchApp(o: { settings?: Record<string, unknown>; state?:
   if (page === undefined) throw new Error('no window page');
   const close = async () => {
     await app.close();
+    // Sessions outlive the app, as they should: the test's go now, with its web server.
+    const socketDir = testProfile(root, port).zellijSocketDir;
+    if (socketDir !== null && existsSync(socketDir)) {
+      const env = { ...localEnvironment(process.env, home, socketDir), HOME: home };
+      const zellij = (...args: string[]) => spawnSync('zellij', args, { env, encoding: 'utf8', timeout: 20_000, stdio: ['ignore', 'pipe', 'pipe'] });
+      const listed = zellij('list-sessions', '--short', '--no-formatting');
+      if (listed.status === 0) for (const s of listed.stdout.split('\n').filter((l) => l !== '')) { zellij('kill-session', s); zellij('delete-session', '--force', s); }
+      zellij('web', '--stop');
+      for (let i = 0; i < 15 && listeners(port) !== ''; i++) spawnSync('sleep', ['0.2']);
+    }
     const ours = () => spawnSync('ps', ['-axwwE', '-o', 'pid=,command='], { encoding: 'utf8' }).stdout.split('\n')
       .filter((l) => l.includes(root) && !l.includes('ps -axwwE'));
     for (let i = 0; i < 50 && ours().length > 0; i++) spawnSync('sleep', ['0.2']);

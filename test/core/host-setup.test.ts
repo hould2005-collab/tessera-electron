@@ -47,9 +47,11 @@ describe('profiles', () => {
     expect(t).toMatchObject({
       profile: { name: 'test', webPort: 9000, zellijSocketDir: '/tmp/zmT.1/zellij' }, home: '/tmp/zmT.1/home',
       ssh: { config: '/tmp/zmT.1/ssh/config', knownHosts: '/tmp/zmT.1/ssh/known_hosts', identity: '/tmp/zmT.1/ssh/id' },
+      pasteboard: 'zm-test-9000',
     });
+    expect(chooseProfile({ TESSERA_PROFILE: 'test', TESSERA_TEST_ROOT: '/r', TESSERA_TEST_PORT: '9000', TESSERA_TEST_PASTEBOARD: 'pb' }, o)).toMatchObject({ pasteboard: 'pb' });
     expect(chooseProfile({ TESSERA_PROFILE: 'test', TESSERA_TEST_ROOT: '/r', TESSERA_TEST_PORT: '9000', TESSERA_TEST_HOME: '/h' }, o)).toMatchObject({ home: '/h', ssh: null });
-    expect(chooseProfile({}, o)).toMatchObject({ home, ssh: null });
+    expect(chooseProfile({}, o)).toMatchObject({ home, ssh: null, pasteboard: null });
   });
   test('test puts everything under its folder', () => {
     const t = testProfile('/tmp/zm-t1/', 18300);

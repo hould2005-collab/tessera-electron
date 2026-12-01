@@ -18,6 +18,7 @@ export interface Recorded {
   dropAll: string[];
   reloads: string[];
   looks: { fontDelta: number; previewMode: PreviewMode }[];
+  pasted: { host: string; session: string; text: string }[];
   cookies: Map<string, WebCookie | null>;
 }
 
@@ -35,7 +36,7 @@ const noDownloads: Fetch = () => Promise.reject(new Error('no downloads in tests
 
 export function fakePlatform(o: { settings?: Record<string, unknown>; fetch?: Fetch } = {}): FakePlatform {
   const rec: Recorded = {
-    posted: [], withdrawn: [], badges: [], beeps: 0, clipboard: [], opened: [], viewer: [], drops: [], dropAll: [], reloads: [], looks: [], cookies: new Map(),
+    posted: [], withdrawn: [], badges: [], beeps: 0, clipboard: [], opened: [], viewer: [], drops: [], dropAll: [], reloads: [], looks: [], pasted: [], cookies: new Map(),
   };
   const values = new Map(Object.entries(o.settings ?? {}));
   const screen = { active: false, windowShown: true };
@@ -51,6 +52,7 @@ export function fakePlatform(o: { settings?: Record<string, unknown>; fetch?: Fe
       dropAll: (host) => { rec.dropAll.push(host); },
       reload: (host) => { rec.reloads.push(host); },
       look: (l) => { rec.looks.push(l); },
+      paste: (host, session, text) => { rec.pasted.push({ host, session, text }); },
     },
     notifications: {
       post: (n) => { rec.posted.push(n); },

@@ -10,7 +10,7 @@ How Tessera 1.0 is built. 0.2's behaviour, which 1.0 matches, is in
 | M0 | Scaffold, `npm run check`, two spikes (zellij isolation; zellij's page in Electron) | done: results in [TESTING.md](TESTING.md) |
 | M1 | `src/core`: ZMCore and the app layer's decisions, with every zm-check case | ZMCore done, the shims included. The app layer's decisions come over with the code that uses them, in M2 and M3 |
 | M2 | `src/host` and `src/app`: connections, polling, transfers, the store, and `tessera`'s isolation and pane verbs | done |
-| M3 | The Electron app at parity, and the features asked for since | on `feat/m3`: step 0's checks are in TESTING.md; the window's decisions are in `src/core` (step 1); main's shell, the app's pages and the demo (step 2) |
+| M3 | The Electron app at parity, and the features asked for since | on `feat/m3`: step 0's checks are in TESTING.md; the window's decisions are in `src/core` (step 1); main's shell, the app's pages and the demo (step 2); the terminal views, keys, paste and drop (step 3) |
 | M4 | Switch: the standard profile, install and rollback, checks by hand | not started |
 | M5 | Codex and agy GUI | not started |
 
@@ -406,6 +406,37 @@ tests:
   told which it is by `hello`) get numbered snapshots and send intents and requests
   (`src/core/app-page.ts`). Main answers only its own pages, by `event.sender`: a terminal or
   viewer page has no preload that reaches these channels, and is never answered on them.
+- **`terminals.ts`:** 0.2's TerminalPool. One `WebContentsView` per open session, in its host's
+  partition, with the terminal preload; hidden views stay live and keep receiving.
+  - The view is made when the detail first shows that session's terminal. It loads only at a
+    real size (`usableTerminal`) and only while its host is ready with a tunnel port, and is
+    shown once its page has finished loading. A load that fails (no web server) stays hidden
+    until the host connects again, as in 0.2. Every view keeps the terminal's last place, so a
+    hidden one is never shrunk, and the viewer filling the window hides them all.
+  - Navigation (`navigation()`): `will-navigate` keeps the view where it is when the web
+    client's picker asks for another session (that one opens beside it) or the page tries to
+    leave; cancelling there leaves the page as it was, where cancelling a request would put
+    Chromium's error page in its place. Reloads, which `will-navigate` doesn't see, are decided
+    in the partition's `onBeforeRequest`, which waits for `mayReload`. A crashed page reloads
+    through the same check. Permission requests in a host's partition are refused.
+  - What the page sends (`terminalMessage`, `pathRequest`) is taken from the main frame of a
+    view of the pool only, and tied to that view's host and session. Links go to the browser
+    (logged with where they came from) or, for `file:`, to the viewer.
+  - Retiring a view closes its page (`webContents.close()`), so it lets go of its session.
+  - Live resizes of the window (`will-resize` to `resized`, with a safety timeout) and divider
+    drags hold zellij's resizes, so it gets the final size once.
+  - ⌘V (`pasteFromClipboard`) reads the pasteboard through `src/app/pasteboard.ts`: files or a
+    picture go to the store's paste (0.2's TerminalPaste), text goes to the page's own paste.
+    The test profile reads a pasteboard of its own (`Launch.pasteboard`) and pastes its text
+    into the page, so a test never reads the person's clipboard.
+  - Files dragged from Finder are taken by the preload, in its own world, before the page's
+    handlers: it sends their paths (`webUtils.getPathForFile`) on a channel the page can't
+    reach, and only for trusted events, so the page can't make up a drop.
+  - `sharingGrid()`: Turn On Sharing's columns and rows, from the terminal's place and the cell
+    size the page last reported.
+- **`keys.ts`:** `before-input-event` on every page and view of the window runs `appKey`: ⌃⇥,
+  ⌘=, Esc while the viewer fills the window, and ⌘ held alone for 450 ms, which shows the rows'
+  ⌘1–9 hints until ⌘ comes up or the window loses focus.
 
 **The renderer** (`src/renderer`): React, reading snapshots and sending intents. Velvet's
 colours are CSS variables (`velvet.css`). The window's page draws the strip (room for the

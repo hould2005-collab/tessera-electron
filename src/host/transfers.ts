@@ -8,7 +8,7 @@
 import { spawn, type ChildProcess, type ChildProcessWithoutNullStreams } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
 import { createWriteStream } from 'node:fs';
-import { mkdir, open, rename, rm, stat, symlink, writeFile } from 'node:fs/promises';
+import { lstat, mkdir, open, readdir, rename, rm, stat, symlink, writeFile } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 import { Transform, type Writable } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
@@ -135,6 +135,23 @@ function finished(p: ChildProcessWithoutNullStreams, readStdout: boolean): Promi
 export type PasteItem = { kind: 'file'; path: string } | { kind: 'data'; data: Uint8Array; name: string };
 
 export const itemName = (i: PasteItem): string => (i.kind === 'file' ? lastPathComponent(i.path) : i.name);
+
+/** Bytes the items take on this Mac, folders counted file by file (links not followed), for the paste's question and progress. */
+export async function localSize(items: readonly PasteItem[]): Promise<number> {
+  const size = async (path: string): Promise<number> => {
+    const s = await lstat(path).catch(() => null);
+    if (s === null) return 0;
+    if (s.isFile()) return s.size;
+    if (!s.isDirectory()) return 0;
+    const names = await readdir(path).catch(() => [] as string[]);
+    let total = 0;
+    for (const n of names) total += await size(join(path, n));
+    return total;
+  };
+  let total = 0;
+  for (const i of items) total += i.kind === 'data' ? i.data.byteLength : await size(i.path);
+  return total;
+}
 
 /**
  * Sends `items` into `sink`, a process running `placeScript`, as "0/NAME", "1/NAME", …; gives

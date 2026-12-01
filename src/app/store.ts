@@ -18,7 +18,10 @@ import { defaultTemplate } from '../core/setup-prompt';
 import type { SSHSetup } from '../core/ssh';
 import { emptyState, parseState, stateText, type SavedState } from '../core/state-file';
 import * as R from '../core/store-rules';
+import * as T from '../core/transfer-list';
 import { TransferList } from '../core/transfer-list';
+import { focusedPaneScript, parseFocusedPane, typedPaths, type FocusedPane } from '../core/transfer';
+import { attachProblems } from '../core/host-sessions';
 import { isoSeconds, noteLine, webLogLine } from '../core/logs';
 import { NavHistory } from '../core/navigation';
 import { abbreviate, displayPathForName, nameForDisplayPath } from '../core/session-name';
@@ -31,7 +34,8 @@ import { callerSocket } from '../core/socket-paths';
 import { CommandServer } from '../host/command-server';
 import { Host, type HostDeps, type HostEvents, type HostTiming } from '../host/host';
 import { appLogs, type Logs } from '../host/logs';
-import type { TransferJob } from '../host/transfers';
+import { itemName, localSize, TransferJob, type PasteItem } from '../host/transfers';
+import { writeAttachFile } from '../host/attach-terminal';
 import { runCLI } from './cli-runner';
 import type { Platform } from './platform';
 
@@ -151,6 +155,9 @@ export class Store {
 
   /** A line in commands.log. */
   note(line: string): void { void this.logs.commands.write(noteLine(new Date(this.p.now()), line)); }
+
+  /** A line in web.log: what the terminals' pages say. */
+  webLog(line: string): void { void this.logs.web.write(webLogLine(new Date(this.p.now()), line)); }
 
   now(): number { return this.p.now(); }
 
@@ -310,6 +317,13 @@ export class Store {
         break;
       }
       case 'copySessionPath': this.say(this.copySessionPath(i.ref)); break;
+      case 'openInTerminal': this.say(await this.openInTerminal(i.ref)); break;
+      case 'copyAttachCommand': {
+        const h = this.host(i.ref.host);
+        if (h !== undefined) this.p.writeClipboard(h.attachCommand(i.ref.name));
+        break;
+      }
+      case 'tryAgain': this.refused.delete(key(i.ref)); this.open(i.ref); break;
       case 'file': case 'viewer': case 'viewerTab': case 'viewerWidth':
         // The viewer and the file actions come with the viewer (M3, step 6).
         break;
@@ -510,12 +524,33 @@ export class Store {
     const c = this.confirm;
     this.confirm = null;
     this.changed();
+    if (c?.kind === 'paste') {
+      this.pasteAnswers.get(c.id)?.(yes);
+      this.pasteAnswers.delete(c.id);
+      return;
+    }
     if (!yes || c === null) return;
     switch (c.kind) {
       case 'removeHost': await this.removeHost(c.host); break;
       case 'fullAccess': this.host(c.host)?.setFullAccess(true); break;
-      case 'paste': break;
     }
+  }
+
+  /** A paste waiting for the person's OK, by its question's id. */
+  private readonly pasteAnswers = new Map<string, (yes: boolean) => void>();
+
+  private askPaste(title: string, message: string): Promise<boolean> {
+    const id = randomUUID();
+    return new Promise((resolve) => {
+      // A newer question replaces an older one, which counts as No.
+      if (this.confirm?.kind === 'paste') {
+        this.pasteAnswers.get(this.confirm.id)?.(false);
+        this.pasteAnswers.delete(this.confirm.id);
+      }
+      this.pasteAnswers.set(id, resolve);
+      this.confirm = { kind: 'paste', id, title, message };
+      this.changed();
+    });
   }
 
   /** A session (running, or a remembered folder) still there to go to. */
@@ -654,6 +689,53 @@ export class Store {
     if (problem !== null) { this.say(problem); return; }
     this.refused.delete(key(ref));
     this.open(ref);
+  }
+
+  /** Open in Terminal: the user's terminal app attaches to the session (a `.command` file). */
+  async openInTerminal(ref: Ref): Promise<string | null> {
+    const h = this.host(ref.host);
+    if (h === undefined) return R.unknownHost;
+    let file: string;
+    try {
+      file = writeAttachFile(this.o.profile.folders.temp, displayPathForName(ref.name) ?? ref.name, h.name, h.attachCommand(ref.name));
+    } catch (e) {
+      return attachProblems.prepare(e instanceof Error ? e.message : String(e));
+    }
+    return (await this.p.openPath(file)) ? null : attachProblems.noApp;
+  }
+
+  /**
+   * Files or a picture pasted or dropped into a session's terminal (0.2's TerminalPaste): into
+   * the pane's folder, or as temporary copies, and their paths typed in as a paste.
+   * `cursor` is where the page's terminal has its cursor, which tells the pane apart.
+   */
+  async paste(o: { host: string; session: string; items: readonly PasteItem[]; mode: T.PasteMode; cursor: { x: number; y: number } | null }): Promise<void> {
+    const h = this.host(o.host);
+    if (h === undefined || o.items.length === 0) return;
+    if (!isReady(h.state)) { this.say(T.pasteNotConnected(h.name)); return; }
+    let pane: FocusedPane | null = null;
+    if (o.mode !== 'asPaths') {
+      const r = await h.run(focusedPaneScript(h.zellijPath, o.session), { timeoutMs: 10_000 });
+      pane = parseFocusedPane(r.stdout, o.session, o.cursor);
+    }
+    const place = T.pastePlace(o.mode, pane);
+    if ('problem' in place) { this.say(place.problem); return; }
+    const files = o.items.flatMap((i) => (i.kind === 'file' ? [i.path] : []));
+    if (T.typesOwnPaths(h.isLocal, place, files.length === o.items.length)) {
+      this.p.terminals.paste(o.host, o.session, typedPaths(files));
+      return;
+    }
+    const size = await localSize(o.items);
+    const what = T.pasteWhat(o.items.map(itemName));
+    const ask = T.pasteAsk(what, size, h.name, place, h.home);
+    if (ask !== null && !(await this.askPaste(ask.message, ask.detail))) return;
+    const job = new TransferJob();
+    const id = this.beginTransfer(T.pasteTitle(h.isLocal, what, place, h.home, h.name), size, job);
+    const r = await h.sendFiles(o.items, place, job, (n) => { this.transferProgress(id, n); });
+    if (!r.ok) { this.failTransfer(id, T.pasteFailed(r.message), job.cancelled); return; }
+    const done = T.pasted(what, place, r.value, h.name, h.home);
+    this.p.terminals.paste(o.host, o.session, typedPaths(done.typed));
+    this.finishTransfer(id, done.title, done.detail, { quietly: done.quietly });
   }
 
   // MARK: Events from the terminals

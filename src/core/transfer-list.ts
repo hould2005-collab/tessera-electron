@@ -209,3 +209,30 @@ export const downloaded = (name: string, saved: string): { title: string; detail
 export const downloadFailed = (e: string): string => `Download failed: ${e}`;
 /** A download is written beside its final name, hidden, then renamed. */
 export const downloadPart = (name: string, tag: string): string => `.${name}.tessera-${tag.slice(0, 6)}`;
+
+/**
+ * What the Mac's pasteboard holds that a terminal takes as files (0.2's PasteSource): files and
+ * folders (Finder's Copy), or a picture with no text beside it. null: it pastes as text.
+ * `output` is the pasteboard helper's JSON (src/app/pasteboard.ts).
+ */
+export function pasteSource(output: string): { kind: 'files'; paths: string[] } | { kind: 'image'; ext: string; base64: string } | null {
+  let v: unknown;
+  try { v = JSON.parse(output); } catch { return null; }
+  if (typeof v !== 'object' || v === null) return null;
+  const { files, image } = v as { files?: unknown; image?: unknown };
+  if (Array.isArray(files)) {
+    const paths = files.filter((f): f is string => typeof f === 'string' && f.startsWith('/'));
+    return paths.length > 0 ? { kind: 'files', paths } : null;
+  }
+  if (typeof image === 'object' && image !== null) {
+    const { ext, base64 } = image as { ext?: unknown; base64?: unknown };
+    if (typeof ext === 'string' && /^[a-z]{2,4}$/.test(ext) && typeof base64 === 'string' && base64 !== '') return { kind: 'image', ext, base64 };
+  }
+  return null;
+}
+
+/** "pasted-20261126-143005.png" (local time); a second paste in the same second gets "-2" on the host. */
+export function pastedImageName(ext: string, at: Date): string {
+  const p = (n: number) => String(n).padStart(2, '0');
+  return `pasted-${String(at.getFullYear())}${p(at.getMonth() + 1)}${p(at.getDate())}-${p(at.getHours())}${p(at.getMinutes())}${p(at.getSeconds())}.${ext}`;
+}

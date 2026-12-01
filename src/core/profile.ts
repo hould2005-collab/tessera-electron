@@ -123,12 +123,17 @@ export interface Launch {
   home: string;
   /** The test profile's own ssh config, known hosts and key (`SSHSetup.isolated`). */
   ssh: { config: string; knownHosts: string; identity: string } | null;
+  /**
+   * The pasteboard ⌘V reads: null is the Mac's own. The test profile always has one of its own
+   * (`TESSERA_TEST_PASTEBOARD`), so a test never reads the person's clipboard.
+   */
+  pasteboard: string | null;
 }
 
 /**
  * The profile from the environment: `TESSERA_PROFILE=test` with `TESSERA_TEST_ROOT` and
- * `TESSERA_TEST_PORT` (and optionally `TESSERA_TEST_HOME` and `TESSERA_TEST_SSH`, a folder
- * with `config`, `known_hosts` and `id`); `dev`; or, unset, dev for an unpackaged build and
+ * `TESSERA_TEST_PORT` (and optionally `TESSERA_TEST_HOME`, `TESSERA_TEST_PASTEBOARD` and
+ * `TESSERA_TEST_SSH`, a folder with `config`, `known_hosts` and `id`); `dev`; or, unset, dev for an unpackaged build and
  * standard for a packaged one. A string is the problem.
  */
 export function chooseProfile(
@@ -137,8 +142,8 @@ export function chooseProfile(
 ): Launch | string {
   const name = env.TESSERA_PROFILE ?? (o.packaged ? 'standard' : 'dev');
   switch (name) {
-    case 'standard': return { profile: standardProfile(o.home, o.tmp), home: o.home, ssh: null };
-    case 'dev': return { profile: devProfile(o.home, o.tmp), home: o.home, ssh: null };
+    case 'standard': return { profile: standardProfile(o.home, o.tmp), home: o.home, ssh: null, pasteboard: null };
+    case 'dev': return { profile: devProfile(o.home, o.tmp), home: o.home, ssh: null, pasteboard: null };
     case 'test': {
       const root = env.TESSERA_TEST_ROOT ?? '', port = Number(env.TESSERA_TEST_PORT ?? '');
       if (!root.startsWith('/')) return 'TESSERA_TEST_ROOT must be an absolute folder.';
@@ -148,6 +153,7 @@ export function chooseProfile(
         profile: testProfile(root, port),
         home: env.TESSERA_TEST_HOME ?? `${trimSlash(root)}/home`,
         ssh: ssh === undefined ? null : { config: `${ssh}/config`, knownHosts: `${ssh}/known_hosts`, identity: `${ssh}/id` },
+        pasteboard: env.TESSERA_TEST_PASTEBOARD ?? `zm-test-${String(port)}`,
       };
     }
     default: return `TESSERA_PROFILE is ${name}: it can be dev or test.`;

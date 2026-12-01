@@ -250,3 +250,32 @@ describe('transfers', () => {
     expect(s.snapshot().transfers).toEqual([]);
   });
 });
+
+describe('the terminals', () => {
+  const ref = { host: H1, name: nameForDisplayPath('~/a') };
+  test("a paste into a host that isn't connected says so, and pastes nothing", async () => {
+    const { s, p } = await store({ state: twoHosts });
+    await s.paste({ host: H1, session: ref.name, items: [{ kind: 'file', path: '/tmp/x' }], mode: 'smart', cursor: null });
+    expect(s.snapshot().alert).toBe("gpu isn't connected, so nothing was pasted.");
+    expect(p.rec.pasted).toEqual([]);
+  });
+  test('a refused session: Copy gives the attach command, Open in Terminal a .command file running it, Try Again the web client', async () => {
+    const { s, p } = await store({ state: twoHosts });
+    const command = s.host(H1)?.attachCommand(ref.name) ?? '';
+    expect(command).toContain('attach');
+    s.open(ref);
+    s.terminalRefused(H1, ref.name);
+    const row = () => s.snapshot().hosts[0]?.sessions.find((r) => r.item.name === ref.name);
+    expect(row()?.refused).toBe(true);
+    expect(p.rec.drops).toEqual([`${H1}\t${ref.name}`]);
+    await s.dispatch({ kind: 'copyAttachCommand', ref });
+    expect(p.rec.clipboard).toEqual([command]);
+    await s.dispatch({ kind: 'openInTerminal', ref });
+    expect(p.rec.opened).toHaveLength(1);
+    expect(p.rec.opened[0]).toMatch(/\.command$/);
+    expect(readFileSync(p.rec.opened[0] ?? '', 'utf8')).toContain(command);
+    await s.dispatch({ kind: 'tryAgain', ref });
+    expect(row()?.refused).toBe(false);
+    expect(row()?.attached).toBe(true);
+  });
+});
