@@ -4,7 +4,7 @@ Read this before changing anything. It holds for people and for coding agents al
 
 Tessera is a macOS app that shows zellij sessions through zellij's web client. It runs them on this Mac and on ssh hosts.
 
-This repository is Tessera 1.0, built with Electron and TypeScript. It replaces the Swift app (0.2, in `~/WorkSpace/tessera`), which stays in use until 1.0 does everything it does.
+This repository is Tessera 1.0, built with Electron and TypeScript. It replaces the Swift app (0.2: [tessera](https://github.com/hould2005-collab/tessera), cloned at `~/WorkSpace/tessera`), which stays in use until 1.0 does everything it does. Joining the work: [docs/HANDOFF.md](docs/HANDOFF.md).
 - [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) says how 1.0 is built and how far the port has come.
 - [docs/0.2/](docs/0.2/) holds 0.2's own architecture and testing notes. That is the behaviour 1.0 has to match. Read the part you are about to port.
 
@@ -34,6 +34,8 @@ Each `src` folder has its own tsconfig, and `eslint.config.js` sets which folder
   M2 on, as well as `npm run check`.
 - Run the dev app: `npm run dev`. It uses the dev profile: its own zellij, folders and port.
 - Which zellij a profile sees: `ZELLIJ_SOCKET_DIR=<its socket folder> zellij list-sessions`.
+- CI (`.github/workflows/ci.yml`) runs `check`, `test:host` and `e2e` on a macOS runner, and
+  `check:hosts` on Linux, where Docker is, on every push and pull request.
 
 ## Rules
 

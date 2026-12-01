@@ -1,0 +1,94 @@
+# Every push and pull request. The jobs match what AGENTS.md asks before a merge:
+# `npm run check`, `npm run test:host`, `npm run e2e` and `npm run check:hosts`.
+name: CI
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  # Pinned in src/core/host-setup.ts (`zellijVersion`): the shims depend on its web client.
+  ZELLIJ_VERSION: 0.46.1
+
+jobs:
+  check:
+    name: Typecheck, lint, Vitest
+    runs-on: macos-15
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - run: npm run check
+
+  this-mac:
+    name: zellij on This Mac, and the app in Playwright
+    runs-on: macos-15
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      # An npm that holds back install scripts leaves Electron without its binary.
+      - name: Electron's binary
+        run: test -d node_modules/electron/dist || node node_modules/electron/install.js
+      - name: zellij ${{ env.ZELLIJ_VERSION }}
+        run: |
+          set -eu
+          case "$(uname -m)" in arm64) arch=aarch64 ;; *) arch=x86_64 ;; esac
+          name="zellij-$arch-apple-darwin"
+          base="https://github.com/zellij-org/zellij/releases/download/v$ZELLIJ_VERSION"
+          cd "$RUNNER_TEMP"
+          curl -fsSL --retry 3 -o "$name.tar.gz" "$base/$name.tar.gz"
+          curl -fsSL --retry 3 -o "$name.sha256sum" "$base/$name.sha256sum"
+          tar -xzf "$name.tar.gz" zellij
+          # The release's checksum is the binary's, as the app checks it on hosts.
+          want="$(awk '{print $1; exit}' "$name.sha256sum")"
+          got="$(shasum -a 256 zellij | awk '{print $1}')"
+          test "$want" = "$got" || { echo "zellij's checksum doesn't match: $got, want $want" >&2; exit 1; }
+          sudo install -m 755 zellij /usr/local/bin/zellij
+          zellij --version
+      - run: npm run test:host
+      - run: npm run e2e
+      - name: Keep what the failed tests left
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: e2e-results
+          path: test-results/
+          if-no-files-found: ignore
+          retention-days: 7
+
+  docker-hosts:
+    name: Docker hosts and shellcheck
+    # macOS runners have no Docker; the hosts are Linux containers either way.
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    env:
+      ELECTRON_SKIP_BINARY_DOWNLOAD: '1'
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - uses: actions/cache@v4
+        with:
+          path: test/hosts/.cache
+          key: zellij-linux-${{ hashFiles('test/hosts/zellij.sha256') }}
+      - run: npm run check:hosts
