@@ -51,8 +51,19 @@ ported, their checks move here.
     - The `tessera` script streams in 1.0, so `cliScript` and the scripts that carry it,
       `writeCLI` and `ensureWebServer`, are `fixedIn10`. A check of their own takes each of
       0.2's answers, puts 1.0's script where 0.2's was, and expects 1.0's answer byte for
-      byte: they differ by the script alone. 0.2 and 1.0 each write their own script on every
+      byte: they differ by the script alone. `ensureWebServer` then reads the server's
+      process, which 0.2's doesn't: up to there it is 0.2's with 1.0's script. 0.2 and 1.0 each write their own script on every
       connect, so which one a host has follows the app that last connected (M4).
+  - **The web server's environment** (`web-process.test.ts`): what `ensureWebServer` prints,
+    read back, and the ways it is refused (a key outside the five, `ZELLIJ_SOCK_DIR`, one
+    twice, no environment at all, a bad pid); the exports and unsets under sh and dash, with
+    a value that has spaces, a quote and a `$`; a command for a server that has gone ending
+    with 125 and its message; which servers a profile may use. The inspection's macOS half
+    runs on processes of the test's own: the one listening on a port, a command line, and only
+    the five variables, a value with spaces in it and one that looks like `NAME=` inside
+    another; a process whose environment can't be read gives none. Its `/proc` half runs on
+    the Docker hosts. `ensureWebServer` following and replacing a server parse under sh and
+    dash, and pass shellcheck.
   - **`tessera`'s sockets** (`test/host/command-server.test.ts`), with handlers of the test's
     own, driven by the real script and by raw connections: the socket a request came in on and
     its fields; the folder 0700 and socket 0600; a stale socket taken over and a closed one
@@ -118,7 +129,10 @@ sessions and web server are stopped, its port and 8082 are checked, and its root
   started elsewhere showing up in the poll, the web server stopping (noticed, started again,
   and the pages reload for the new cookie though the port is the same), a token revoked
   elsewhere (a new one), a wake (a ready host is only checked; a failed one tries again at
-  once), two connects at once, and stopping (the token is revoked).
+  once), two connects at once, and stopping (the token is revoked). The server's socket folder
+  is read with `lsof` and `ps eww`, and Open in Terminal uses it. A server someone started on
+  the profile's port in another socket folder is refused with its folder named, and left
+  running.
 - **Sessions and agents** (`sessions.test.ts`, the suite in `test/support/sessions-suite.ts`
   that `check:hosts` runs on Debian and Alpine too): a folder found and listed, a session for
   it started, quit and deleted; an agent found by the poll and needing you, then marked seen;
@@ -170,7 +184,12 @@ sessions and web server are stopped, its port and 8082 are checked, and its root
 - **A Host** (`connect.test.ts`), on Debian and Alpine: the connect flow through the master and
   a tunnel, sign-in, zellij in the test profile's own socket folder there (not zellij's), the
   poll, the connection dropping (it reconnects and the pages reload), the web server stopping
-  there, a token revoked there, and stopping (token revoked, master gone). Also: a tunnel port
+  there, a token revoked there, and stopping (token revoked, master gone). A web server someone
+  started by hand in another socket folder, with a config of their own, as the standard
+  profile sees it: it is replaced there with the app's config, its session is listed (an ssh
+  command without its variables sees none), and once stopped, the next command finds it gone,
+  the host reconnects and starts it in the same folder. With the commands sent without the
+  server's variables, it fails on both hosts (checked). Also: a tunnel port
   that something else took (another is tried), a host that refuses forwarding (it says what to
   change), and a host with `MaxSessions 2` (the request refused fails alone, the next ones
   wait, nothing reconnects).
@@ -429,6 +448,11 @@ result changed the M2 plan where it says so.
 
 From the file targets: real agents' output (Codex's OSC 8 links, Chinese prose) in the app's
 windows, which come in M3. The page's part is checked in node and in zellij's real page.
+
+From the web server's environment: a real host whose login shell sets `XDG_RUNTIME_DIR` or
+`ZELLIJ_SOCKET_DIR` differently from the server's (the Docker hosts start the server by hand
+in another folder instead), and terminal pages reloading on a new server (M3). Which views
+go first is checked as a rule (`endedViews`), not through the store.
 
 From M2 step 9: the pane verbs are checked on stand-in programs (cat, od, seq), not on a real
 agent's screen. `keys` is checked for the bytes zellij sends, not in a kitty program (where

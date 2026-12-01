@@ -17,10 +17,14 @@ import * as tr from '../../src/core/transfer';
 import * as viewer from '../../src/core/viewer';
 
 const z = '/home/zm/.local/bin/zellij', s = "it's x";
+// A quote in a value is checked by running it (web-process.test.ts); shellcheck takes one in an
+// export for a mistake (SC2089).
+const previous = { pid: 42, canReuse: false, environment: { ZELLIJ_SOCKET_DIR: '/tmp/a b' } };
 const scripts: Record<string, string> = {};
 for (const [label, side] of [['standard', hostSide(standardProfile('/h', '/tmp'), 'Tessera')], ['dev', hostSide(devProfile('/h', '/tmp'), 'Tessera dev')]] as const) {
   Object.assign(scripts, Object.fromEntries(Object.entries({
-    ensureWebServer: hs.ensureWebServer(side, z), createSession: hs.createSession(side, z, s, '/home/zm/x'),
+    ensureWebServer: hs.ensureWebServer(side, z), ensureWebServerReplacing: hs.ensureWebServer(side, z, previous, true),
+    ensureWebServerFollowing: hs.ensureWebServer(side, z, previous), createSession: hs.createSession(side, z, s, '/home/zm/x'),
     writeConfig: setup.writeConfig(side), cliScript: setup.cliScript(side), writeCLI: setup.writeCLI(side),
     tools: setup.tools(side), ...Object.fromEntries(setup.agents.map((a) => [`installAgent ${a.command}`, setup.installAgent(side, a)])),
   }).map(([k, v]) => [`${label} ${k}`, v])));

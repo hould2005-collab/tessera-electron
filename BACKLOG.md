@@ -24,14 +24,20 @@ Known problems and work not started, most useful first. Take an item off when it
   started (a new agent tab) should first wait until the session answers.
 
 - **`zellij web --stop` can leave the server running.** Once in M2's tests it was still
-  answering 5 s later; a second stop ended it. `ensureWebServer` (0.2's script) stops a web
-  server that isn't the app's once, waits up to 5 s, then starts its own, which then can't
-  get the port. Stopping it again inside that wait would fix it; the script is kept as 0.2's
-  for now.
+  answering 5 s later; a second stop ended it. `ensureWebServer` stops a web server that isn't
+  the app's once and waits up to 5 s; then the connect fails ("Could not stop the old zellij
+  web server.") and tries again later. Stopping it again inside that wait would fix it.
 
-- **0.2's scripts fail on busybox hosts** in two places 1.0 fixed (docs/TESTING.md, step 5):
+- **On macOS, zellij keeps its session list under HOME** (`~/Library/Caches`, whatever
+  `XDG_CACHE_HOME` says, found in 0.2). A web server started with another HOME has sessions
+  the app's `list-sessions` doesn't show, even in the same socket folder. The app copies the
+  server's socket and data variables, not HOME.
+
+- **0.2's scripts fail on busybox hosts** in places 1.0 fixed (docs/TESTING.md, step 5):
   an HTML file in the viewer can't load its pictures or styles, and a paste into an agent
-  fails. The Swift app still has both.
+  fails. The Swift app still has both. Its fix for the web server's environment (branch
+  `fix/zellij-socket-environment`) finds the server's process with `ps -u` and `ps -p`, which
+  busybox's ps hasn't, so there it can't connect.
 
 ## Carried over from 0.2
 

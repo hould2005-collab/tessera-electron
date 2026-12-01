@@ -1,4 +1,5 @@
 import { describe, expect, test } from 'vitest';
+import { shq } from '../../src/core/shell';
 import { agentPollSupported, agentsDue, attachCommand, attachScript, clientCount, hiddenClientCommand } from '../../src/core/host-sessions';
 import { shSyntaxError } from './sh-syntax';
 
@@ -41,6 +42,15 @@ describe('Open in Terminal', () => {
     const c = attachCommand({ local: false, target: 'gpu', zellijPath: '/z', socketDir: null, prelude }, 'a');
     expect(c.startsWith("ssh -t 'gpu' 'sh -c ")).toBe(true);
     expect(shSyntaxError(c)).toBeNull();
+  });
+
+  test("once connected, in the web server's environment, through sh", () => {
+    const environment = "export ZELLIJ_SOCKET_DIR='/tmp/a b'\nunset TMPDIR\n";
+    const local = attachCommand({ ...mac, zellijPath: '/opt/homebrew/bin/zellij', socketDir: '/tmp/zm dev', environment }, 'a b');
+    expect(local).toBe(`sh -c ${shq(`${environment}exec zellij attach 'a b'`)}`);
+    const remote = attachCommand({ local: false, target: 'gpu', zellijPath: '/z', socketDir: null, prelude, environment }, 'a');
+    expect(remote).toBe(`ssh -t 'gpu' ${shq(`sh -c ${shq(`${environment}exec '/z' attach 'a'`)}`)}`);
+    for (const c of [local, remote]) expect(shSyntaxError(c)).toBeNull();
   });
 
   test('the .command file', () => {

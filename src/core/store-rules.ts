@@ -108,6 +108,14 @@ export function followSwitch(moved: boolean, oldIsSelected: boolean): 'show' | '
   return moved && !oldIsSelected ? 'keep' : 'show';
 }
 
+/**
+ * A host's pages are about to load again, from a new tunnel, cookie or web server: the open
+ * sessions that no longer run lose their views first. Loaded again, zellij would start them.
+ */
+export function endedViews(open: Iterable<string>, status: (name: string) => 'running' | 'exited' | 'closed'): string[] {
+  return [...open].filter((n) => status(n) !== 'running');
+}
+
 /** ⌃↓ / ⌃↑ through the rows, round the ends. null when there are none. */
 export function neighbour(count: number, selected: number | null, delta: number): number | null {
   if (count === 0) return null;

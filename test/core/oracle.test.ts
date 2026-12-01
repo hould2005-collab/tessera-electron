@@ -10,6 +10,7 @@ import * as preview from '../../src/core/path-preview';
 import * as prompt from '../../src/core/setup-prompt';
 import * as names from '../../src/core/session-name';
 import * as agents from '../../src/core/agents';
+import { webInspection } from '../../src/core/web-process';
 import * as cli from '../../src/core/cli';
 import * as hs from '../../src/core/host-scripts';
 import * as setup from '../../src/core/host-setup';
@@ -229,7 +230,10 @@ const fixedIn10: Record<string, { why: string; skip: (args: unknown[]) => boolea
   // The scripts that carry it are checked below: they differ from 0.2's by the script alone.
   cliScript: { why: "1.0's tessera script prints `watch` as it comes (command-server.test.ts)", skip: () => true },
   writeCLI: { why: 'it writes the tessera script', skip: () => true },
-  ensureWebServer: { why: 'it writes the tessera script', skip: () => true },
+  ensureWebServer: {
+    why: "it writes the tessera script, and finds the web server's process and environment, which zellij commands then use (web-process.test.ts)",
+    skip: () => true,
+  },
 };
 const { from, cases } = JSON.parse(readFileSync(join(import.meta.dirname, '../oracle/cases.json'), 'utf8')) as { from: string; cases: Case[] };
 
@@ -256,11 +260,19 @@ function equalish(a: unknown, b: unknown): boolean {
 describe("the scripts that carry 1.0's tessera script", () => {
   const old = cases.find((c) => c.fn === 'cliScript')?.want;
   const now = ported.cliScript?.();
-  test.each(cases.filter((c) => c.fn === 'writeCLI' || c.fn === 'ensureWebServer').map((c) => [c.fn, c] as const))(
+  test.each(cases.filter((c) => c.fn === 'writeCLI').map((c) => [c.fn, c] as const))(
     '%s differs from 0.2 by it alone', (fn, c) => {
       expect(typeof old === 'string' && typeof now === 'string').toBe(true);
       expect(String(c.want)).toContain(String(old));
       const f = ported[fn] as (...a: unknown[]) => unknown;
       expect(f(...c.args)).toBe(String(c.want).replace(String(old), () => String(now)));
+    });
+  // What it does after writing them is new (web-process.test.ts, and connecting on each host).
+  test.each(cases.filter((c) => c.fn === 'ensureWebServer').map((c) => [c.fn, c] as const))(
+    '%s writes the config and the script as 0.2 does, but for it', (fn, c) => {
+      const want = String(c.want);
+      const written = want.slice(0, want.lastIndexOf('\nZ=') + 1).replace(String(old), () => String(now));
+      const f = ported[fn] as (...a: unknown[]) => unknown;
+      expect(String(f(...c.args)).startsWith(`${written}${webInspection}Z=`)).toBe(true);
     });
 });

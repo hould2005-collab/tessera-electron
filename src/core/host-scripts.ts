@@ -4,6 +4,7 @@ import probeSh from '../../assets/host/probe.sh?raw';
 import { preferredShell, terminalEnvironment, writeCLI, writeConfig } from './host-setup';
 import type { HostSide, Profile } from './profile';
 import { shq } from './shell';
+import { webChangedMessage, webEnvironment, webInspection, type WebProcess } from './web-process';
 
 /**
  * Finds zellij and reports home, system, version, web support and zsh as key=value lines. Of
@@ -14,48 +15,64 @@ import { shq } from './shell';
 export const probe: string = preferredShell + probeSh;
 
 /**
- * Makes sure zellij's web server runs with the app's config, and prints its status (with its
- * URL). Writes the config first. A web server already running with another config, or from
- * another zellij version (after an update), is stopped and started again: one web server per
- * host, always the app's. Sessions keep running; only web clients reconnect.
+ * Makes sure zellij's web server runs with the app's config, then says which process it is and
+ * prints its status (with its URL): `web_pid`, `web_config` (yes when it has the app's config
+ * and the host's zellij version) and `web_environment` (`parseWebProcess`). Writes the config
+ * first.
  *
- * `web --stop` stops every web server in $ZELLIJ_SOCKET_DIR, whatever its port (Spike A), so a
- * profile with a socket folder of its own must have it set before this runs.
+ * It starts the server only when none answers on the port, with `previous`'s environment when
+ * there was one, so a server that went away comes back where its sessions are. With
+ * `replacing`, a server without the app's config, or from another zellij version (after an
+ * update), is stopped first, in its own environment, and only if it is still `previous`'s
+ * process. Sessions keep running; only web clients reconnect.
+ *
+ * `web --stop` stops every web server in $ZELLIJ_SOCKET_DIR, whatever its port (Spike A). A
+ * profile with a socket folder of its own refuses a server outside it (`webProblem`) before
+ * it would replace one.
  */
-export function ensureWebServer(h: HostSide, z: string): string {
-  return `${terminalEnvironment(h)}${preferredShell}${writeConfig(h)}${writeCLI(h)}Z=${shq(z)}
-want=$("$Z" --version 2>/dev/null | sed -n 's/^zellij //p')
-status() { "$Z" --config "$C" web --status --timeout "$1" 2>&1; }
-s=$(status 3)
-case "$s" in *offline*|*rror*|*ailed*|"") up=no ;; *) up=yes ;; esac
-if [ $up = yes ]; then
-  # Read the process list first: a grep in the same pipe would find its own pattern.
-  procs=$(ps -A -ww -o args= 2>/dev/null || ps w 2>/dev/null)
-  ours=no
-  case "$procs" in *"--config $C web"*) ours=yes ;; esac
-  case "$s" in *"version: $want."*|*"version: $want "*) ;; *) ours=no ;; esac
-  if [ $ours = no ]; then
-    "$Z" web --stop >/dev/null 2>&1
-    i=0
-    while [ $i -lt 20 ]; do
-      sleep 0.25
-      case "$(status 1)" in *offline*|*rror*|*ailed*|"") break ;; esac
-      i=$((i+1))
-    done
-    up=no
-  fi
+export function ensureWebServer(h: HostSide, z: string, previous: WebProcess | null = null, replacing = false): string {
+  const stop = replacing && previous !== null ? `${webEnvironment(previous)}if online; then
+  [ "$(web_pid "$port")" = ${String(previous.pid)} ] || web_error ${shq(webChangedMessage)}
+  "$Z" web --stop >/dev/null 2>&1
+  wait_for_web offline
+  if online; then web_error 'Could not stop the old zellij web server.'; fi
 fi
-if [ $up = no ]; then
-  "$Z" --config "$C" web --daemonize </dev/null >/dev/null 2>&1
+` : '';
+  return `${terminalEnvironment(h)}${preferredShell}${writeConfig(h)}${writeCLI(h)}${webInspection}Z=${shq(z)}
+status() { "$Z" --config "$C" web --status --timeout "$1" 2>&1; }
+online() { case "$s" in *'Web server online with version:'*) return 0 ;; *) return 1 ;; esac; }
+status_port() { printf '%s\\n' "$s" | sed -n 's/^Web server online.*Checked: [^ ]*:\\([0-9][0-9]*\\)\\/\\{0,1\\}[[:space:]]*$/\\1/p'; }
+web_error() { printf '%s\\n' "$1" >&2; exit 1; }
+wait_for_web() {
   i=0
-  while [ $i -lt 20 ]; do
+  while [ "$i" -lt 20 ]; do
+    s=$(status 1)
+    if online; then [ "$1" != online ] || return 0; else [ "$1" != offline ] || return 0; fi
     sleep 0.25
-    s=$(status 2)
-    case "$s" in *offline*|*rror*|*ailed*|"") ;; *) break ;; esac
     i=$((i+1))
   done
+}
+s=$(status 3)
+port=$(status_port)
+${stop}if ! online; then
+${previous === null ? '' : webEnvironment(previous)}  "$Z" --config "$C" web --daemonize </dev/null >/dev/null 2>&1
+  wait_for_web online
 fi
-printf '%s\\n' "$s"`;
+online || web_error "\${s:-The zellij web server did not start.}"
+port=$(status_port)
+case "$port" in ''|*[!0-9]*) web_error 'Could not read the zellij web server port.' ;; esac
+pid=$(web_pid "$port")
+case "$pid" in ''|*[!0-9]*) web_error 'Could not tell which process the zellij web server is.' ;; esac
+args=$(web_args "$pid")
+case " $args " in *" web "*) ;; *) web_error 'Could not tell which process the zellij web server is.' ;; esac
+environment=$(web_environment "$pid" "$args" | base64 | tr -d '\\n')
+[ -n "$environment" ] || web_error "Could not read the zellij web server's environment."
+want=$("$Z" --version 2>/dev/null | sed -n 's/^zellij //p')
+config=no
+case " $args " in
+  *" --config $C web "*) case "$s" in "Web server online with version: $want."*) config=yes ;; esac ;;
+esac
+printf 'web_pid=%s\\nweb_config=%s\\nweb_environment=%s\\n%s\\n' "$pid" "$config" "$environment" "$s"`;
 }
 
 /**

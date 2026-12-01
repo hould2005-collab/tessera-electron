@@ -1,10 +1,12 @@
 // This Mac as a host, in the test profile: connecting, signing in, the session poll, and
 // reconnecting. Everything runs under the test's HOME and socket folder (harness.ts).
-import { writeFileSync } from 'node:fs';
+import { spawnSync } from 'node:child_process';
+import { mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { afterAll, beforeAll, expect, test } from 'vitest';
 import { hostKit, isState, type Kit } from '../support/host-kit';
-import { freePort, thisMac, type ThisMac } from './harness';
+import { testProfile } from '../../src/core/profile';
+import { freePort, listeners, thisMac, type ThisMac } from './harness';
 
 let mac: ThisMac;
 let k: Kit;
@@ -32,6 +34,8 @@ test('connects: probe, web server, sign-in, then the sessions', async () => {
   expect(h.config.tokenName).toMatch(/^token_\d+$/);
   expect(tokens()).toEqual([h.config.tokenName]);
   expect([k.rec.reloads, k.rec.listed > 0]).toEqual([1, true]);
+  // The server's own variables were read (macOS: lsof and ps), and zellij commands use them.
+  expect(h.attachCommand('x')).toContain(`ZELLIJ_SOCKET_DIR='\\''${mac.profile.zellijSocketDir ?? ''}'\\''`);
 });
 
 test('a session started elsewhere is listed by the poll', async () => {
@@ -106,4 +110,31 @@ test('stopping revokes the token', async () => {
   await k.host.stop();
   expect(k.host.config.tokenName).toBeNull();
   expect(tokens()).toEqual([]);
+});
+
+test("a web server on the profile's port in another socket folder is refused, and left running", async () => {
+  // A profile like the test's (the same socket folder), on a port of its own.
+  const port = await freePort();
+  const profile = testProfile(mac.root, port);
+  const dir = join(mac.root, 'o');
+  const env = { ...mac.env, ZELLIJ_SOCKET_DIR: dir };
+  const config = join(mac.root, 'other.kdl');
+  writeFileSync(config, `web_server_port ${String(port)}\n`);
+  mkdirSync(dir, { mode: 0o700 });
+  const z = (...args: string[]) => spawnSync('zellij', args, { env, encoding: 'utf8', timeout: 20_000, stdio: ['ignore', 'pipe', 'pipe'] });
+  z('--config', config, 'web', '--daemonize');
+  const other = hostKit({ kind: 'local', profile, env: mac.env });
+  try {
+    await other.until(() => listeners(port) !== '', 10_000);
+    const pid = listeners(port);
+    other.host.connect();
+    await other.until(() => isState(other.host, 'failed'));
+    expect(other.host.state).toEqual({ kind: 'failed', message: `Port ${String(port)} has another zellij's web server (its sockets are in ${dir}).` });
+    expect(listeners(port)).toBe(pid);
+  } finally {
+    await other.host.stop();
+    z('web', '--stop');
+    for (let i = 0; i < 15 && listeners(port) !== ''; i++) await new Promise((r) => setTimeout(r, 200));
+  }
+  expect(listeners(port)).toBe('');
 });

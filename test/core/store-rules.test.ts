@@ -180,3 +180,11 @@ describe('the shell setup prompt', () => {
       'The shell setup prompt for server is on the clipboard. Paste it into Claude Code, Codex or Antigravity running on this Mac, in any terminal here. It sets up server over ssh and changes nothing on this Mac.');
   });
 });
+
+describe("a host's pages loading again", () => {
+  test('the sessions that no longer run lose their views first', () => {
+    const status = (n: string): 'running' | 'exited' | 'closed' => (n === 'a' ? 'running' : n === 'b' ? 'exited' : 'closed');
+    expect(R.endedViews(new Set(['a', 'b', 'c']), status)).toEqual(['b', 'c']);
+    expect(R.endedViews([], status)).toEqual([]);
+  });
+});

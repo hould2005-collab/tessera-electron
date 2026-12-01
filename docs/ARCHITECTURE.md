@@ -90,6 +90,8 @@ zellij shares some things between socket folders (Spike A):
 their own, `/tmp/zm-dev-<uid>` or `/tmp/zm-test-<uid>`, in front of every script
 (`hostZellijEnvironment`). `ensureWebServer` stops a web server that isn't the app's with
 `web --stop`, which stops every web server in the socket folder, the user's 0.2 one included.
+So a dev or test profile that finds a web server on its port in another socket folder fails
+with that, and neither uses nor stops it (`webProblem`).
 
 **The socket folder is short.** `web --stop` silently does nothing once
 `<folder>/contract_version_1/web_server_bus` is longer than 98 bytes (TESTING.md), so a profile's
@@ -134,6 +136,7 @@ first), 98 for `web_server_bus`. Test roots are under `/tmp/zmT.*` for this reas
 - **Typing into a session from the app (M2)** names the pane: `zellij action write-chars` without `--pane-id` is dropped when no client is attached.
 - **Sessions start with the app's config.** A session started without `web_sharing "on"` refuses the web client, which then loads again every few seconds.
 - **Navigation.** Main-frame loads pass through the partition's `webRequest.onBeforeRequest`. Its callback can wait, so a reload of an ended session can be refused after asking the host, as 0.2 does. zellij's own reloads, after its web server restarts, come through here too.
+  - A page's own reload is allowed only when the host is ready and a list taken then shows its session running (`mayReload`). M3 also loads a view only while its host is ready.
 - **Overlays.** Views draw above the window's page, so the palette, sheets and alerts go in a full-window overlay view. The transfer panel goes in a corner one.
 - **The viewer** is a view of its own with its own partition and no preload, because HTML files run their own scripts there.
   - Its pages (`src/core/viewer-page.ts`) carry their script inline under a fresh nonce. The script and CSS are `assets/viewer/page.js` and `page.css`.
@@ -202,7 +205,32 @@ first), 98 for `web_server_bus`. Test roots are under `/tmp/zmT.*` for this reas
   `HostEvents` (changed, listed, config changed, reload the pages), so tests run it against This
   Mac and the Docker hosts with stand-ins for the store.
   - The connect flow: the master (not on This Mac), the probe, the web server, the tunnel,
-    signing in, then the sessions are listed, and only then is the host ready.
+    signing in, then the sessions are listed, and only then is the host ready. A list that
+    fails fails the connect. Pages load again only after that, once the host is ready, and the
+    views of sessions that no longer run go first: loaded on a new server, zellij would start
+    them again.
+  - **The web server's environment** (`src/core/web-process.ts`, `assets/host/web-process.sh`).
+    zellij finds sessions by its socket folder (`ZELLIJ_SOCKET_DIR`, else `XDG_RUNTIME_DIR` or
+    `TMPDIR`), and keeps tokens and its cache under `XDG_DATA_HOME` and `XDG_CACHE_HOME`. A
+    web server keeps the ones it started with, and a command over ssh can get others (a login
+    shell that sets `XDG_RUNTIME_DIR`, a server someone started by hand). Then the app listed
+    other sessions than the pages showed, and its tokens didn't sign in.
+    - So `ensureWebServer` finds the process listening on the web port and prints those five
+      variables as it has them: on Linux from `/proc` (`net/tcp`, the fds, `environ`), busybox
+      included; on macOS with `lsof` and `ps eww`. Nothing else is copied.
+    - Every zellij command for the connection then starts with them, exported or unset
+      (`runZellij`): lists, tokens, sessions, the agent poll, the pane verbs and watches, the
+      hidden client, Open in Terminal, and revoking the token at the end.
+    - Each also starts with `kill -0` of the server's pid. When the server has gone, the
+      command ends with 125 without running, and the host connects again. The web check in
+      the poll asks the same.
+    - A server without the app's config, or of another zellij version, is stopped in its own
+      environment, and only while it is still the process that was read, then started again
+      there with the app's config. A server that went away is started again with the
+      environment it had, so its sessions stay where they were.
+    - This is 0.2's fix (its `fix/zellij-socket-environment`), with `ZELLIJ_SOCKET_DIR`, which
+      zellij reads (0.2's first try copied `ZELLIJ_SOCK_DIR`), and with `/proc` in place of
+      `ps -u` and `ps -p`, which busybox's ps hasn't.
   - Signing in: a login token made on the host and kept in memory, exchanged at
     `/command/login` for the `session_token` cookie, which goes into the host's jar
     (HttpOnly, SameSite=Strict, Path=/). The token is made again when there is none, or when the
