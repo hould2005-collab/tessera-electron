@@ -115,7 +115,7 @@ function RefusedPanel({ state, page }: { state: Extract<DetailState, { kind: 're
       </div>
       <div className="quiet">{refusedTexts.how(clients)}</div>
       <button type="button" className="disclosure" aria-expanded={byHand} onClick={() => { setByHand(!byHand); }}>
-        <Chevron className={byHand ? 'open' : ''} /> Do it by hand
+        <Chevron size={12} className={byHand ? 'open' : ''} /> Do it by hand
       </button>
       {byHand && (
         <ol className="steps">
