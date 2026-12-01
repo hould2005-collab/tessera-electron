@@ -12,6 +12,21 @@ describe('paths written in terminals', () => {
   test('absolute, with a line', () => { expect(V.pathToken('/etc/hosts:3').path).toBe('/etc/hosts'); });
 });
 
+describe('the file an OSC 8 link names', () => {
+  test('its path, unescaped, with no line: a colon in it is part of the name', () => {
+    expect(V.pathTokenFromFileURL('file:///docs/user%20guide%3A42.html')).toEqual({ path: '/docs/user guide:42.html', line: null, column: null });
+  });
+  test("a host part is left out, and so are a query and a fragment; it's trimmed", () => {
+    expect(V.pathTokenFromFileURL(' FILE://gpu.local/etc/hosts#L3 ')?.path).toBe('/etc/hosts');
+    expect(V.pathTokenFromFileURL('file:/tmp/a?x=1')?.path).toBe('/tmp/a');
+  });
+  test('a web link, a relative one, or a broken escape is no file', () => {
+    for (const uri of ['https://example.test/docs/notes.md', 'file:notes.md', 'file:///a%ZZ', 'notes.md']) {
+      expect(V.pathTokenFromFileURL(uri)).toBeNull();
+    }
+  });
+});
+
 describe('file kinds', () => {
   test.each<[string, V.FileKind]>([
     ['~/x/notes.md', { kind: 'markdown' }],

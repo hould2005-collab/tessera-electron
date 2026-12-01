@@ -39,6 +39,25 @@ describe('the paths to check for the words on screen', () => {
   });
 });
 
+describe('an OSC 8 file link among the words', () => {
+  test('is checked at the path it names, with no line, and keeps its place among the words', () => {
+    const rows: P.ScreenRow[] = [{ row: 3, tokens: [
+      { text: 'file:///docs/user%20guide.html', column: 2, fileLink: true },
+      { text: 'https://example.test/x.md', column: 9, fileLink: true },
+      { text: 'notes.md:42', column: 20 },
+    ] }];
+    const t = P.pathTries(rows, [], '/w', '/h');
+    expect(t.tries).toEqual([{ row: 0, token: 0, path: '/docs/user guide.html' }, { row: 0, token: 2, path: '/w/notes.md' }]);
+    expect(P.pathHits('0 f\n1 f\n', t, rows, '/h')).toEqual([
+      { row: 3, index: 0, path: '/docs/user guide.html', dir: false, display: '/docs/user guide.html' },
+      { row: 3, index: 2, path: '/w/notes.md', dir: false, display: '/w/notes.md', line: 42 },
+    ]);
+  });
+  test("a word that only looks like a link's URI is a word", () => {
+    expect(P.pathTries([row(0, ['file:///etc/hosts', 0])], [], null, '/h').tries.map((x) => x.path)).toEqual(['/h/file:///etc/hosts']);
+  });
+});
+
 describe('the paths that exist', () => {
   const rows = [row(7, ['src/a.ts:12:3', 0], ['nope', 20]), row(9, ['~/x/../y', 0])];
   const t = P.pathTries(rows, spots, null, '/h');

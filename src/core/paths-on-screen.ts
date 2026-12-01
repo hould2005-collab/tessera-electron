@@ -8,9 +8,10 @@
 import { abbreviate, expand } from './session-name';
 import { hasPrefix, same } from './text';
 import { appendingPathComponent, standardizingPath } from './ns-path';
-import { foldersAt, pathToken, type PaneSpot, type PathToken } from './viewer';
+import { foldersAt, pathToken, pathTokenFromFileURL, type PaneSpot, type PathToken } from './viewer';
 
-export interface ScreenToken { text: string; column: number }
+/** A word on screen, or an OSC 8 file link (`fileLink`, `text` its URI) whose label is there. */
+export interface ScreenToken { text: string; column: number; fileLink?: boolean }
 export interface ScreenRow { row: number; tokens: readonly ScreenToken[] }
 
 /** A path to check: for the `token`th word of the `row`th row given. */
@@ -35,8 +36,9 @@ export function pathTries(rows: readonly ScreenRow[], spots: readonly PaneSpot[]
   for (const [ri, r] of rows.entries()) {
     const tokens: PathToken[] = [];
     for (const [i, t] of r.tokens.entries()) {
-      const token = pathToken(t.text);
-      tokens.push(token);
+      const token = t.fileLink === true ? pathTokenFromFileURL(t.text) : pathToken(t.text);
+      tokens.push(token ?? { path: '', line: null, column: null });
+      if (token === null) continue;
       const paths = candidates(token.path, t.column, r.row, spots, sessionFolder, home);
       if (tries.length + paths.length > limit) { parsed.set(ri, tokens); return { tries, parsed }; }
       for (const path of paths) tries.push({ row: ri, token: i, path });

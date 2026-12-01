@@ -1,6 +1,7 @@
 // A stand-in for the app's main, for test/e2e/terminal-page.spec.ts: one zellij session in a
 // WebContentsView with the built terminal preload, and main's side of its channels. What the
 // page sends lives in globalThis.e2e for the test to read.
+import { fileURLToPath } from 'node:url';
 import { app, BrowserWindow, ipcMain, session, WebContentsView } from 'electron';
 
 const { E2E_BASE: base = '', E2E_TOKEN: token = '', E2E_SESSION: name = '', E2E_PRELOAD: preload = '' } = process.env;
@@ -18,7 +19,10 @@ ipcMain.handle(channel.paths, (_e, body) => {
   e2e.asked.push(body);
   // As the app reads them: "path:line".
   return body.tokens.flatMap((t, index) => {
-    const [, path = '', line] = /^(.*?)(?::(\d+))?$/.exec(t.text) ?? [];
+    // An OSC 8 link names its file as a URI, with no line.
+    const [, path = '', line] = t.fileLink
+      ? [t.text, t.text.startsWith('file://') ? fileURLToPath(t.text) : '']
+      : /^(.*?)(?::(\d+))?$/.exec(t.text) ?? [];
     return files.has(path) ? [{ row: body.row, index, path, dir: false, display: path, ...(line ? { line: Number(line) } : {}) }] : [];
   });
 });

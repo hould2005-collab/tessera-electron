@@ -76,6 +76,19 @@ export function pathToken(text: string): PathToken {
   return { path, line: numbers[0] ?? null, column: numbers[1] ?? null };
 }
 
+/**
+ * The file an OSC 8 link names ("file:///docs/user%20guide.html"): its path, with no line, or
+ * null for any other link. A link's host part names the machine the program ran on, which is
+ * the terminal's own host, so it is left out.
+ */
+export function pathTokenFromFileURL(uri: string): PathToken | null {
+  const m = /^file:(?:\/\/[^/?#]*)?([^?#]*)/i.exec(uri.trim());
+  if (!m) return null;
+  let path: string;
+  try { path = decodeURIComponent(m[1] ?? ''); } catch { return null; }
+  return hasPrefix(path, '/') ? { path, line: null, column: null } : null;
+}
+
 /** `&`, `<` and `>` as entities. */
 export function escapeHTML(s: string): string {
   return s.replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;');
