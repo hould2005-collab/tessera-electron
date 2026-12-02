@@ -6,7 +6,7 @@ For someone joining on their own Mac. Read [AGENTS.md](../AGENTS.md) first: its 
 
 | Repository | What | State |
 |---|---|---|
-| [tessera-electron](https://github.com/hould2005-collab/tessera-electron) (this one) | Tessera 1.0: Electron and TypeScript | M3 in progress on `feat/m3` |
+| [tessera-electron](https://github.com/hould2005-collab/tessera-electron) (this one) | Tessera 1.0: Electron and TypeScript | M3's last steps in pull requests into `feat/m3`; M4 on `feat/m4`, from step 10 |
 | [tessera](https://github.com/hould2005-collab/tessera) | Tessera 0.2: the Swift app, in daily use | Bug fixes only. 1.0 has to match what it does |
 
 Clone them side by side, under the same folder:
@@ -111,6 +111,21 @@ Left for later steps on purpose:
 
 0.2's files for each step are under the Swift repository's `Sources/ZellijManager`, and its
 behaviour is described in [0.2/ARCHITECTURE.md](0.2/ARCHITECTURE.md).
+
+## Where M4 stands
+
+The plan is [M4-PLAN.md](M4-PLAN.md). `feat/m4` starts from `feat/m3-step10`.
+
+| Step | What | State |
+|---|---|---|
+| 1 | Settings in UserDefaults, as 0.2 keeps them; the window's first place from 0.2's | done |
+| 2 | The standard profile, only in a packaged build with 0.2's bundle id; refusing to run beside 0.2 | done |
+| 3 | `scripts/build.sh` (build, `--install`, `--rollback`), `release.sh`, the packaged e2e | done |
+| 4 | [SWITCH.md](SWITCH.md), the owner's notes for the switch; the checks by hand listed | done; the checks by hand wait for the owner's Mac |
+
+Nothing here runs as `local.zellij-manager` or installs into `/Applications`: the packaged e2e
+builds with `local.zellij-manager.test` into `dist/test`, and build.sh's tests install stand-ins
+into temporary folders. The switch itself is the owner's, on their Mac (SWITCH.md).
 
 ## Where to look
 

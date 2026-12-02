@@ -719,6 +719,28 @@ From M4, the switch, which only the owner's Mac can show (this one has no 0.2 an
 - 0.2's window frame: which key AppKit saved it under (`defaults read local.zellij-manager`,
   `NSWindow Frame main` or `NSWindow Frame main-AppWindow-1`). With neither, 1.0's first window
   opens centred.
+- `scripts/build.sh --install` over the real 0.2 in `/Applications`, with 0.2 running: quit by
+  bundle id, kept in `Previous`, 1.0 opened in its place; then `--rollback` and again, and 0.2's
+  own `./build.sh --rollback`. The test build is installed only into temporary folders.
+- What a new signature asks for: the keychain ("Tessera Safe Storage", which the test build
+  doesn't touch: it runs with `--use-mock-keychain`), notifications, and any folder access
+  macOS asks for again.
+- 1.0 opened from the Finder or the Dock, with launchd's bare PATH: zellij, ssh and the login
+  shell found as from a terminal.
+- 0.2's real `state.json`, `Setup Prompt.md` and host configs read by 1.0; `mac.sock` and port
+  8082 taken over, and `tessera` on This Mac answering from 1.0; a host connected by both apps
+  in turn (its `config.kdl` saying which wrote it).
+- 1.0 refusing to start while 0.2 runs, with its message seen in a dialog (the test profile
+  never shows one).
+- Two installs of 1.0 in a row, then 0.2 back (from the copy SWITCH.md asks for, or 0.2's own
+  `./build.sh --install`): only the last replaced app is kept.
+- Full Access given in 1.0, a rollback to 0.2 (which drops it on its next save), and back: the
+  hosts isolated again until it is given again.
+- 1.0's window moved: `NSWindow Frame main…` unchanged, and 0.2 opening in its old place after a
+  rollback.
+- Sessions left running under 0.2, on This Mac and on an ssh host, attached under 1.0 with 0.2's
+  web server reused; and the reverse.
+- 0.2's `./build.sh --rollback` run while 1.0 runs: its 5 s wait against 1.0's 4 s at quit.
 
 From M3 step 10, the checks the plan gave to computer use on the dev app, none of them done:
 this Mac hasn't given the Claude app Accessibility and Screen Recording, so it can't press real
