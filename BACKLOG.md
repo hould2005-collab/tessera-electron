@@ -12,6 +12,12 @@ Known problems and work not started, most useful first. Take an item off when it
   write `state.json` and the settings, the last to quit winning. Only one should be open at a
   time; 0.2 is changed only for bugs found in use.
 
+- **A channel ended for running past its time may still hold its ssh session.** The app
+  kills its ssh at once and counts the session free, while sshd keeps it until the script
+  there stops. On a host with a low session limit the next session asked for may be turned
+  away, and the app then takes the host to allow fewer. A channel given up while idle waits for
+  its ssh to end first. Waiting for the script there to stop too would fix it.
+
 - **Keys typed between ⌘K and the palette drawing go nowhere** (M3 step 5). Main gives the
   overlay view the keys as soon as the snapshot has a palette; its field exists a frame or two
   later. Keeping the palette drawn while the view is hidden would fix it, if it shows up in use.

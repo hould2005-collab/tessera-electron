@@ -62,6 +62,17 @@ const screen = () => page.evaluate(() => {
   for (let y = 0; y < t.rows; y++) rows.push(t.buffer.active.getLine(t.buffer.active.viewportY + y)?.translateToString(true) ?? '');
   return rows.join('\n');
 });
+/**
+ * The screen's rows run together, each its full width. zellij wraps a long line itself (xterm
+ * never marks it wrapped), and a CI runner's long host name in the prompt can split a path
+ * typed after it across two rows.
+ */
+const screenRun = () => page.evaluate(() => {
+  const t = (window as unknown as { term: XtermTerminal }).term;
+  let text = '';
+  for (let y = 0; y < t.rows; y++) text += t.buffer.active.getLine(t.buffer.active.viewportY + y)?.translateToString(false) ?? '';
+  return text;
+});
 
 test('This Mac connects; a new session loads in a view at the terminal\'s place and takes typing', async () => {
   test.setTimeout(120_000);
@@ -101,7 +112,7 @@ test('⌘V pastes text from the pasteboard, and files at a shell into its folder
   writeFileSync(file, 'x');
   put(`pb.writeObjects($([$.NSURL.fileURLWithPath(${JSON.stringify(file)})]))`);
   await pasteFromClipboard('smart');
-  await until('the name', async () => (await screen()).includes('a\\ b.txt'));
+  await until('the name', async () => (await screenRun()).includes('a\\ b.txt'));
   await page.keyboard.press('Control+U');
   expect(existsSync(join(a().home, 'proj', 'a b.txt'))).toBe(true);
   // The pane's folder is /private/tmp's, HOME /tmp's, so it isn't shown as ~/proj here.
@@ -110,7 +121,7 @@ test('⌘V pastes text from the pasteboard, and files at a shell into its folder
   // As paths: This Mac's own file (a temporary copy's path wouldn't end in drop/), and no
   // transfer begun. The finished one may have gone by now (6 s), so it is left out.
   await pasteFromClipboard('asPaths');
-  await until('the path', async () => (await screen()).includes('drop/a\\ b.txt'));
+  await until('the path', async () => (await screenRun()).includes('drop/a\\ b.txt'));
   await page.keyboard.press('Control+U');
   expect((await transfers()).filter((x) => x.id !== pasted[0]?.id)).toEqual([]);
 });

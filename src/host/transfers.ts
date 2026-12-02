@@ -204,7 +204,9 @@ export async function fetchInto(source: Spawn, isDirectory: boolean, name: strin
   const stage = join(dirname(destination), `.tessera-${randomUUID()}`);
   try {
     await mkdir(stage, { recursive: true });
-    const untar: Spawn = { file: '/usr/bin/tar', args: ['-x', '-f', '-', '-C', stage], env };
+    // tar stops reading at the archive's end. What comes after it (GNU tar pads to a whole
+    // record) is read too: writing it to a tar that has gone would fail a fetch that worked.
+    const untar: Spawn = { file: '/bin/sh', args: ['-c', '/usr/bin/tar -x -f - -C "$1" || exit; cat >/dev/null', 'sh', stage], env };
     const out = await job.run(source, { kind: 'process', spawn: untar }, progress);
     if (!out.ok) return out.error;
     await rename(join(stage, name), destination);
