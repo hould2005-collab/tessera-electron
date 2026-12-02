@@ -545,6 +545,13 @@ describe('agent tabs (M5)', () => {
     expect(s.snapshot().alert).toBe('That tab is closed.');
   });
 
+  test("a prompt that didn't go: said, and its problem returned for the page to put it back", async () => {
+    const { s } = await store({ state: twoHosts, tabs: [tab()] });
+    expect(await s.sendPrompt(ref, 'Fix it')).toBeNull();
+    expect(await s.sendPrompt({ ...ref, number: 9 }, 'Fix it')).toBe('That tab is closed.');
+    expect(s.snapshot().alert).toBe('That tab is closed.');
+  });
+
   test("a forgotten folder takes its tabs; a removed host ends its link", async () => {
     const { s, links } = await store({ state: twoHosts, tabs: [tab({ session: B, threadId: 't2' }), tab({ host: H2, session: nameForDisplayPath('/srv/x'), threadId: 't3' })] });
     await s.dispatch({ kind: 'forget', host: H1, path: '~/b' });

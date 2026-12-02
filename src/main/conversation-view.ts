@@ -1,0 +1,266 @@
+// The conversation's view (M5): one view at the detail's place, showing the agent tab the
+// selected session shows (src/core/detail.ts, `agentTab`). Its page is the app's own but has
+// no privileges: a partition of its own, a preload that only passes the conversation in and the
+// composer's asks out (src/core/conversation-page.ts), and links decided here.
+//
+// The conversation reaches it whole when a tab is shown, then as patches
+// (src/core/conversation-patch.ts), at most one a frame, never in the store's snapshots.
+
+import { join } from 'node:path';
+import { ipcMain, Menu, session, WebContentsView, type WebContents } from 'electron';
+import type { Store } from '../app/store';
+import { tabKey, type TabRef } from '../core/agent-tabs';
+import type { Snapshot } from '../core/api';
+import type { Conversation } from '../core/conversation';
+import { askAllowed, conversationChannels, linkAllowed, pageRequestAllowed, parseFromPage, reloadDelay, type ConversationHead, type ToPage } from '../core/conversation-page';
+import { conversationPatch } from '../core/conversation-patch';
+import { detailState, viewerFills } from '../core/detail';
+import type { Layout } from '../core/layout';
+import { displayPathForName } from '../core/session-name';
+import type { AppWindow } from './window';
+
+const background = '#282a36';
+export const conversationPartition = 'zm-conversation';
+/** The most often a changing conversation is sent to the page. */
+const frameMs = 32;
+
+export const conversationPreload = (): string => join(import.meta.dirname, '../preload/conversation.cjs');
+const rendererDir = (): string => join(import.meta.dirname, '../renderer');
+/** Where the page comes from: Vite's server in `npm run dev`, else the app's own files. */
+const pageSource = (): { origin: string } | { dir: string } => {
+  const dev = process.env.ELECTRON_RENDERER_URL;
+  return dev !== undefined ? { origin: dev.replace(/\/+$/, '') } : { dir: rendererDir() };
+};
+
+export interface ConversationViewDeps {
+  store: Store;
+  window: AppWindow;
+  /** A web page or mail link, to the person's browser. */
+  openExternal(url: string): void;
+  log(line: string): void;
+}
+
+interface Shown { ref: TabRef; key: string; head: ConversationHead }
+
+/** The tabs in the snapshot, by key: what a message from the page may name. */
+function tabsIn(s: Snapshot | null): Map<string, TabRef> {
+  const m = new Map<string, TabRef>();
+  for (const h of s?.hosts ?? []) {
+    for (const r of h.sessions) {
+      for (const t of r.agentTabs) {
+        const ref = { host: h.id, session: r.item.name, number: t.number };
+        m.set(tabKey(ref), ref);
+      }
+    }
+  }
+  return m;
+}
+
+export class ConversationView {
+  readonly view: WebContentsView;
+  private readonly wc: WebContents;
+  private snapshot: Snapshot | null = null;
+  private shown: Shown | null = null;
+  /** The page is loaded and listening. */
+  private ready = false;
+  /** What the page has: the conversation last sent whole or patched to, and its number. */
+  private sent: { key: string; conversation: Conversation; seq: number } | null = null;
+  private timer: NodeJS.Timeout | null = null;
+  /** Hidden under the viewer filling the window. */
+  private covered = false;
+  /** When a link was last followed, and when the page last crashed or failed to load. */
+  private lastLink: number | null = null;
+  /** When the person last clicked or typed in the page: a link follows only from that. */
+  private lastInput: number | null = null;
+  private crashes: number[] = [];
+
+  constructor(private readonly d: ConversationViewDeps) {
+    const ses = session.fromPartition(conversationPartition);
+    ses.setPermissionRequestHandler((_wc, _p, callback) => { callback(false); });
+    ses.setPermissionCheckHandler(() => false);
+    // Behind the page's own policy, a second wall: nothing loads but the page's own files.
+    const source = pageSource();
+    ses.webRequest.onBeforeRequest((details, callback) => {
+      const ok = pageRequestAllowed(details.url, source);
+      if (!ok) d.log(`conversation page: refused a request (${details.resourceType})`);
+      callback({ cancel: !ok });
+    });
+    this.view = new WebContentsView({
+      webPreferences: { partition: conversationPartition, preload: conversationPreload(), sandbox: true, contextIsolation: true, spellcheck: false },
+    });
+    this.view.setBackgroundColor(background);
+    this.view.setVisible(false);
+    const wc = this.wc = this.view.webContents;
+    const page = wc.getURL.bind(wc);
+    // Only the page itself (Vite reloads it in `npm run dev`); its links come as asks.
+    wc.on('will-navigate', (e) => { if (!samePage(e.url, page())) e.preventDefault(); });
+    wc.setWindowOpenHandler(() => ({ action: 'deny' }));
+    // A new page, committed: it says when it is ready. (Not a navigation that was refused, or a
+    // change of its #: the page is the same one.)
+    wc.on('did-navigate', () => { this.ready = false; this.sent = null; });
+    wc.on('render-process-gone', (_e, details) => {
+      this.ready = false;
+      this.sent = null;
+      if (details.reason !== 'clean-exit') this.loadAgain(`gone (${details.reason})`);
+    });
+    // The page didn't load (in `npm run dev`, Vite was down): an error page says nothing is ready.
+    wc.on('did-fail-load', (_e, code, description, _url, mainFrame) => {
+      if (!mainFrame || code === -3) return;
+      this.ready = false;
+      this.sent = null;
+      this.loadAgain(`didn't load (${description})`);
+    });
+    // A release counts as well as a press: a click held past a second still follows its link.
+    wc.on('input-event', (_e, i) => {
+      if (i.type === 'mouseDown' || i.type === 'mouseUp' || i.type === 'keyDown' || i.type === 'rawKeyDown') this.lastInput = Date.now();
+    });
+    wc.on('context-menu', (_e, p) => { this.contextMenu(p.isEditable, p.selectionText !== ''); });
+    ipcMain.on(conversationChannels.fromPage, (e, raw: unknown) => {
+      if (e.sender !== wc) return;
+      this.asked(raw);
+    });
+    d.store.watchConversations((tab) => {
+      if (this.shown !== null && tabKey(tab) === this.shown.key) this.later();
+    });
+    d.window.win.contentView.addChildView(this.view, 0);
+    d.window.addView(this.view);
+    d.window.onLayout((l, s) => { this.place(l, s); });
+    this.load();
+  }
+
+  /** The page has loaded and said so: its script ran (the packaged app's test reads it). */
+  get pageReady(): boolean { return this.ready; }
+
+  /** Loads the page again, sooner the first time, later each time after. */
+  private loadAgain(why: string): void {
+    const now = Date.now();
+    this.crashes = [...this.crashes.filter((t) => now - t < 5 * 60_000), now];
+    const wait = reloadDelay(this.crashes, now);
+    this.d.log(`conversation page ${why}: loading it again${wait > 0 ? ` in ${String(wait / 1000)} s` : ''}`);
+    setTimeout(() => { if (!this.wc.isDestroyed()) this.load(); }, wait);
+  }
+
+  private load(): void {
+    const dev = process.env.ELECTRON_RENDERER_URL;
+    const loaded = dev !== undefined ? this.wc.loadURL(`${dev}/conversation.html`) : this.wc.loadFile(join(rendererDir(), 'conversation.html'));
+    // A load that fails is said, and tried again, by did-fail-load.
+    loaded.catch(() => undefined);
+  }
+
+  private place(l: Layout, s: Snapshot | null): void {
+    this.snapshot = s;
+    const d = s === null ? null : detailState(s);
+    // At the detail's place: unlike a terminal, it has no smallest size.
+    this.view.setBounds(l.detail);
+    if (d?.kind !== 'agentTab') {
+      this.view.setVisible(false);
+      // The page clears what it had: shown again, it is sent whole.
+      if (this.shown !== null) { this.shown = null; this.sent = null; this.send({ kind: 'none' }); }
+      return;
+    }
+    const ref = { host: d.host.id, session: d.session.item.name, number: d.tab.number };
+    const head: ConversationHead = {
+      tab: tabKey(ref), kind: d.tab.kind, title: d.tab.title, host: d.host.name,
+      folder: displayPathForName(d.session.item.name) ?? d.session.item.name, link: d.tab.link,
+    };
+    const was = this.shown;
+    this.shown = { ref, key: head.tab, head };
+    // Under the viewer filling the window it keeps its tab, hidden, and never takes the keys.
+    const covered = s !== null && viewerFills(s);
+    const uncovered = this.covered && !covered;
+    this.covered = covered;
+    this.view.setVisible(!covered);
+    if (was?.key !== head.tab) {
+      this.flush();
+      if (!covered) this.d.window.focusView(this.wc);
+    } else {
+      if (JSON.stringify(was.head) !== JSON.stringify(head)) this.send({ kind: 'head', head });
+      // The fill ended: nothing else of the detail is on screen to have the keys.
+      if (uncovered) this.d.window.focusView(this.wc);
+    }
+  }
+
+  private later(): void {
+    if (this.timer !== null) return;
+    this.timer = setTimeout(() => { this.timer = null; this.flush(); }, frameMs);
+  }
+
+  /** Sends the shown tab's conversation: whole when the page hasn't it, else what changed. */
+  private flush(): void {
+    const shown = this.shown;
+    if (shown === null || !this.ready) return;
+    const c = this.d.store.conversationOf(shown.ref);
+    // Not one the store has: the page mustn't go on showing another tab's.
+    if (c === null) { this.sent = null; this.send({ kind: 'none' }); return; }
+    const sent = this.sent;
+    if (sent?.key === shown.key) {
+      if (sent.conversation === c) return;
+      const seq = sent.seq + 1;
+      this.sent = { key: shown.key, conversation: c, seq };
+      this.send({ kind: 'patch', seq, patch: conversationPatch(sent.conversation, c) });
+      return;
+    }
+    const seq = (sent?.seq ?? 0) + 1;
+    this.sent = { key: shown.key, conversation: c, seq };
+    this.send({ kind: 'show', seq, head: shown.head, conversation: c });
+  }
+
+  private send(m: ToPage): void {
+    if (this.ready && !this.wc.isDestroyed()) this.wc.send(conversationChannels.toPage, m);
+  }
+
+  private asked(raw: unknown): void {
+    const m = parseFromPage(raw);
+    if (m === null) { this.d.log('conversation page: a message it may not send'); return; }
+    if (m.kind === 'ready') {
+      this.ready = true;
+      this.sent = null;
+      if (this.shown === null) this.send({ kind: 'none' }); else this.flush();
+      return;
+    }
+    if (!askAllowed(m, this.shown?.key ?? null)) {
+      // Sent as the tab changed: the prompt goes back to its composer rather than elsewhere.
+      if (m.kind === 'send') this.send({ kind: 'unsent', tab: m.tab, text: m.text });
+      return;
+    }
+    const tab = tabsIn(this.snapshot).get(m.tab);
+    if (tab === undefined) return;
+    const fail = (e: unknown): void => { this.d.log(`conversation ${m.kind}: ${String(e)}`); };
+    switch (m.kind) {
+      case 'send':
+        // A prompt that didn't go goes back to the composer: the page cleared it on sending.
+        this.d.store.sendPrompt(tab, m.text).then((problem) => {
+          if (problem !== null) this.send({ kind: 'unsent', tab: m.tab, text: m.text });
+        }, fail);
+        break;
+      case 'interrupt': this.d.store.dispatch({ kind: 'agentInterrupt', tab }).catch(fail); break;
+      case 'answer': this.d.store.dispatch({ kind: 'agentAnswer', tab, key: m.key, approve: m.approve }).catch(fail); break;
+      case 'link': {
+        // Only as fast as a person clicks: a page clicking for itself doesn't get a browser full of tabs.
+        const now = Date.now();
+        if (this.covered || !linkAllowed(this.lastLink, this.lastInput, now)) { this.d.log('conversation page: a link not from a click'); break; }
+        this.lastLink = now;
+        const url = this.d.store.followAgentLink(tab, m.href);
+        if (url !== null) this.d.openExternal(url);
+        break;
+      }
+    }
+  }
+
+  /** The text's menu: copy what is selected; in the composer, cut and paste too. */
+  private contextMenu(editable: boolean, selected: boolean): void {
+    const items: Electron.MenuItemConstructorOptions[] = editable
+      ? [{ role: 'cut' }, { role: 'copy' }, { role: 'paste' }, { type: 'separator' }, { role: 'selectAll' }]
+      : selected ? [{ role: 'copy' }] : [];
+    if (items.length > 0) Menu.buildFromTemplate(items).popup({ window: this.d.window.win });
+  }
+}
+
+function samePage(a: string, b: string): boolean {
+  try {
+    const x = new URL(a), y = new URL(b);
+    return x.origin === y.origin && x.pathname === y.pathname;
+  } catch {
+    return false;
+  }
+}

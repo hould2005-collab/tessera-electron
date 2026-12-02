@@ -1,0 +1,361 @@
+// The conversation's page (M5): an agent tab's turns, the approval bar and the composer. It
+// runs in a view of its own with no privileges (src/main/conversation-view.ts): what it shows
+// comes from main, and all it can do is ask (src/core/conversation-page.ts).
+
+import { memo, useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { agentTitles, emptyConversation, runningTurn, type Conversation, type Item, type Turn, type Waiting } from '../core/conversation';
+import { agentHTML, settledParts } from '../core/conversation-markdown';
+import { askView, withUnsent, type ConversationBridge, type ConversationHead } from '../core/conversation-page';
+import { applyPatch } from '../core/conversation-patch';
+
+/** Close enough to the end that new text keeps it in view. */
+const stickPx = 40;
+
+/**
+ * Whether what comes next keeps the end in view: measured as each change arrives, before it is
+ * drawn, since a fold opened or the composer grown since the last scroll may have moved the
+ * end away.
+ */
+function atEnd(): boolean {
+  const el = document.querySelector('.c-scroll');
+  return el === null || el.scrollHeight - el.scrollTop - el.clientHeight < stickPx;
+}
+
+export function ConversationPage({ bridge }: { bridge: ConversationBridge }): React.JSX.Element | null {
+  const [head, setHead] = useState<ConversationHead | null>(null);
+  const [conv, setConv] = useState<Conversation>(emptyConversation);
+  const had = useRef<{ seq: number; conv: Conversation; tab: string | null }>({ seq: 0, conv: emptyConversation, tab: null });
+  /** Kept at the end while it was there; left where the person scrolled to otherwise. */
+  const stick = useRef(true);
+  useEffect(() => {
+    const stop = bridge.onShow((m) => {
+      switch (m.kind) {
+        case 'none':
+          had.current = { seq: 0, conv: emptyConversation, tab: null };
+          setHead(null);
+          setConv(emptyConversation);
+          break;
+        case 'show':
+          // Another tab starts at its end.
+          stick.current = m.head.tab !== had.current.tab || atEnd();
+          had.current = { seq: m.seq, conv: m.conversation, tab: m.head.tab };
+          setHead(m.head);
+          setConv(m.conversation);
+          break;
+        case 'head': if (m.head.tab === had.current.tab) setHead(m.head); break;
+        case 'unsent': unsent(m.tab, m.text); break;
+        case 'patch': {
+          const next = m.seq === had.current.seq + 1 ? applyPatch(had.current.conv, m.patch) : null;
+          // Lost track: the whole of it again.
+          if (next === null) { had.current = { ...had.current, seq: -1 }; bridge.ask({ kind: 'ready' }); break; }
+          had.current = { ...had.current, seq: m.seq, conv: next };
+          stick.current = atEnd();
+          setConv(next);
+          break;
+        }
+      }
+    });
+    bridge.ask({ kind: 'ready' });
+    return stop;
+  }, [bridge]);
+  if (head === null) return null;
+  return <Shown key={head.tab} head={head} conv={conv} bridge={bridge} stick={stick} />;
+}
+
+function Shown({ head, conv, bridge, stick }: {
+  head: ConversationHead; conv: Conversation; bridge: ConversationBridge; stick: React.RefObject<boolean>;
+}): React.JSX.Element {
+  const tab = head.tab;
+  const agent = agentTitles[head.kind];
+  const working = runningTurn(conv) !== undefined;
+  const first = conv.waiting[0];
+  const send = useCallback((text: string) => { bridge.ask({ kind: 'send', tab, text }); }, [bridge, tab]);
+  const interrupt = useCallback(() => { bridge.ask({ kind: 'interrupt', tab }); }, [bridge, tab]);
+
+  // Esc or ⌘. stops the turn, wherever the keys are in the page; not while an input method composes.
+  useEffect(() => {
+    const keys = (e: KeyboardEvent): void => {
+      if (e.isComposing || e.defaultPrevented) return;
+      const esc = e.key === 'Escape' && !e.metaKey && !e.ctrlKey && !e.altKey && !e.shiftKey;
+      const dot = e.key === '.' && e.metaKey && !e.ctrlKey && !e.altKey;
+      if (!esc && !dot) return;
+      e.preventDefault();
+      if (working) interrupt();
+    };
+    window.addEventListener('keydown', keys);
+    return () => { window.removeEventListener('keydown', keys); };
+  }, [working, interrupt]);
+
+  const scroller = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
+    const el = scroller.current;
+    if (el !== null && stick.current) el.scrollTop = el.scrollHeight;
+  }, [conv, stick]);
+
+  const clicked = (e: React.MouseEvent): void => {
+    const a = e.target instanceof Element ? e.target.closest('a') : null;
+    if (a === null) return;
+    e.preventDefault();
+    const href = a.getAttribute('href');
+    if (href !== null && e.button === 0) bridge.ask({ kind: 'link', tab, href });
+  };
+
+  return (
+    <div className="c-page">
+      <header className="c-head">
+        <div className="c-title">{head.title === '' ? `New ${agent} conversation` : head.title}</div>
+        <div className="c-where">{`${agent} · ${head.folder} · ${head.host}`}</div>
+      </header>
+      {head.link === null ? null : <div className="c-link" role="status">{head.link}</div>}
+      <div className="c-scroll" ref={scroller} onClick={clicked} onAuxClick={clicked}>
+        <div className="c-turns">
+          {conv.dropped > 0 ? <div className="c-dropped">{`${String(conv.dropped)} earlier ${conv.dropped === 1 ? 'item' : 'items'} left out`}</div> : null}
+          {conv.turns.length === 0 ? <div className="c-empty">{`Ask ${agent} to do something in ${head.folder}.`}</div> : null}
+          {conv.turns.map((t) => <TurnView key={t.id} turn={t} send={send} />)}
+        </div>
+      </div>
+      {first === undefined ? null : (
+        // One question at a time, each in a bar of its own: a new one starts at its top, its
+        // buttons waiting a moment, never with the last one's scroll.
+        <div className="c-asks" key={first.key}>
+          <AskBar waiting={first} host={head.host} answer={(approve) => { bridge.ask({ kind: 'answer', tab, key: first.key, approve }); }} />
+          {conv.waiting.length > 1 ? <div className="c-ask-more">{`${String(conv.waiting.length - 1)} more waiting`}</div> : null}
+        </div>
+      )}
+      <Composer key={tab} tab={tab} agent={agent} working={working} send={send} interrupt={interrupt} />
+    </div>
+  );
+}
+
+/** Drafts kept while another tab is shown. */
+const drafts = new Map<string, string>();
+/** The composer on screen, told of a prompt that didn't go. */
+const composers = new Map<string, (text: string) => void>();
+
+/** A prompt main couldn't send goes back to its tab's composer, before what is there now. */
+function unsent(tab: string, text: string): void {
+  const shown = composers.get(tab);
+  if (shown !== undefined) shown(text);
+  else drafts.set(tab, withUnsent(drafts.get(tab) ?? '', text));
+}
+
+function Composer({ tab, agent, working, send, interrupt }: {
+  tab: string; agent: string; working: boolean; send: (text: string) => void; interrupt: () => void;
+}): React.JSX.Element {
+  const [text, setText] = useState(() => drafts.get(tab) ?? '');
+  const box = useRef<HTMLTextAreaElement>(null);
+  useEffect(() => { box.current?.focus(); }, []);
+  useEffect(() => { if (text === '') drafts.delete(tab); else drafts.set(tab, text); }, [tab, text]);
+  useEffect(() => {
+    composers.set(tab, (back) => { setText((now) => withUnsent(now, back)); });
+    return () => { composers.delete(tab); };
+  }, [tab]);
+  // As tall as its text, up to a third of the page.
+  useLayoutEffect(() => {
+    const el = box.current;
+    if (el === null) return;
+    el.style.height = 'auto';
+    el.style.height = `${String(Math.min(el.scrollHeight, Math.round(window.innerHeight / 3)))}px`;
+  }, [text]);
+  const go = (): void => {
+    if (text.trim() === '') return;
+    send(text);
+    setText('');
+  };
+  return (
+    <div className="c-composer">
+      <textarea ref={box} className="c-input" rows={1} value={text} spellCheck={false}
+        placeholder={working ? `Add to what ${agent} is doing` : `Ask ${agent}`}
+        onChange={(e) => { setText(e.target.value); }}
+        onKeyDown={(e) => {
+          // Return sends; ⇧Return is a new line; an input method composing keeps its Return.
+          if (e.key !== 'Enter' || e.shiftKey || e.altKey || e.metaKey || e.ctrlKey || e.nativeEvent.isComposing) return;
+          e.preventDefault();
+          go();
+        }} />
+      {working ? <button type="button" className="c-stop" title="Stop (Esc)" onClick={interrupt}>Stop</button> : null}
+      <button type="button" className="c-send" title="Send (Return)" disabled={text.trim() === ''} onClick={go}>Send</button>
+    </div>
+  );
+}
+
+const TurnView = memo(function TurnView({ turn, send }: { turn: Turn; send: (text: string) => void }): React.JSX.Element {
+  const prompt = turn.items.find((i) => i.kind === 'user');
+  return (
+    <section className="c-turn">
+      {turn.items.map((i) => <ItemView key={i.id} item={i} />)}
+      {turn.state === 'running' ? <div className="c-working"><span className="mini-spinner" />Working…</div> : null}
+      {turn.state === 'interrupted' ? <div className="c-end">Stopped.</div> : null}
+      {turn.state === 'failed' ? <div className="c-end error">{turn.error ?? 'It failed.'}</div> : null}
+      {turn.state === 'cutOff' ? (
+        <div className="c-end error">
+          Cut off: the connection went.
+          {/* Not a prompt cut short to fit: that isn't what was sent. */}
+          {prompt?.kind === 'user' && prompt.cut === 0 && prompt.text.trim() !== ''
+            ? <button type="button" className="c-again" onClick={() => { send(prompt.text); }}>Send Again</button> : null}
+        </div>
+      ) : null}
+    </section>
+  );
+});
+
+/** "123 characters left out above." */
+function Cut({ n }: { n: number }): React.JSX.Element | null {
+  return n > 0 ? <div className="c-cut">{`${n.toLocaleString('en-US')} characters left out above.`}</div> : null;
+}
+
+const statusWords = { running: 'running', done: '', failed: 'failed', declined: 'declined' } as const;
+
+const ItemView = memo(function ItemView({ item }: { item: Item }): React.JSX.Element | null {
+  switch (item.kind) {
+    case 'user':
+      return <div className="c-user"><Cut n={item.cut} />{item.text}</div>;
+    case 'agent':
+      return (
+        <div className="c-agent">
+          <Cut n={item.cut} />
+          <AgentText text={item.text} running={item.status === 'running'} />
+        </div>
+      );
+    case 'reasoning':
+      return item.text.trim() === '' ? null : <Fold summary="Thinking" className="c-reasoning"><Cut n={item.cut} /><div className="c-text">{item.text}</div></Fold>;
+    case 'command': {
+      const end = item.status === 'running' ? 'running' : item.exitCode === null ? statusWords[item.status] : `exit ${String(item.exitCode)}`;
+      return (
+        <Fold className="c-command" status={item.status} summary={<><code className="c-code">{firstLine(item.command)}</code><span className="c-status">{end}</span></>}>
+          <div className="c-meta">{item.cwd}</div>
+          <pre className="c-full">{item.command}</pre>
+          <Cut n={item.cut} />
+          {item.output === '' ? null : <pre className="c-output">{item.output}</pre>}
+        </Fold>
+      );
+    }
+    case 'fileChange': {
+      const names = item.changes.map((c) => c.path.split('/').at(-1) ?? c.path).join(', ');
+      return (
+        <Fold className="c-files" status={item.status} summary={<><span>{`Changed ${item.changes.length === 1 ? names : `${String(item.changes.length)} files: ${names}`}`}</span><span className="c-status">{statusWords[item.status]}</span></>}>
+          <Cut n={item.cut} />
+          {item.changes.map((c, n) => (
+            <div key={`${String(n)}:${c.path}`} className="c-file">
+              <div className="c-meta">{`${c.change === 'add' ? 'Added' : c.change === 'delete' ? 'Deleted' : 'Changed'} ${c.path}${c.movedTo === null ? '' : ` → ${c.movedTo}`}`}</div>
+              <Diff text={c.diff} />
+            </div>
+          ))}
+        </Fold>
+      );
+    }
+    case 'tool':
+      return (
+        <Fold className="c-tool" status={item.status} summary={<><span>{item.name}</span><span className="c-status">{statusWords[item.status]}</span></>}>
+          {item.detail === '' ? null : <pre className="c-full">{item.detail}</pre>}
+          <Cut n={item.cut} />
+          {item.output === '' ? null : <pre className="c-output">{item.output}</pre>}
+        </Fold>
+      );
+    case 'plan':
+      return (
+        <div className="c-plan">
+          {item.text === '' ? null : <div className="c-text">{item.text}</div>}
+          <ul>{item.steps.map((s, n) => <li key={String(n)} className={s.status}>{s.step}</li>)}</ul>
+        </div>
+      );
+    case 'note':
+      return <div className={`c-note${item.error ? ' error' : ''}`}>{item.text}</div>;
+  }
+});
+
+/**
+ * The agent's Markdown. Raw HTML in it is escaped, and images aren't loaded
+ * (conversation-markdown.ts). While it is written, what has settled is drawn once and kept, so
+ * it can be selected and isn't drawn again with every word; only the rest is.
+ */
+function AgentText({ text, running }: { text: string; running: boolean }): React.JSX.Element {
+  if (!running) return <div className="c-md" dangerouslySetInnerHTML={{ __html: agentHTML(text) }} />;
+  const { parts, rest } = settledParts(text);
+  return (
+    <div className="c-md">
+      {parts.map((p, n) => <SettledPart key={String(n)} text={p} />)}
+      <div className="c-md-part" dangerouslySetInnerHTML={{ __html: agentHTML(rest) }} />
+    </div>
+  );
+}
+
+/** A block that has ended: drawn once, its nodes kept as words come after it. */
+const SettledPart = memo(function SettledPart({ text }: { text: string }): React.JSX.Element {
+  return <div className="c-md-part" dangerouslySetInnerHTML={{ __html: agentHTML(text) }} />;
+});
+
+/** Folded until opened; what is in it is drawn only while open. */
+function Fold({ summary, className, status, children }: {
+  summary: React.ReactNode; className: string; status?: string; children: React.ReactNode;
+}): React.JSX.Element {
+  const [open, setOpen] = useState(false);
+  return (
+    <details className={`c-fold ${className}${status === undefined ? '' : ` ${status}`}`} open={open}
+      onToggle={(e) => { setOpen(e.currentTarget.open); }}>
+      <summary>{summary}</summary>
+      {open ? <div className="c-fold-body">{children}</div> : null}
+    </details>
+  );
+}
+
+/** The most lines of a diff drawn before "Show All". */
+const diffLines = 2000;
+
+function Diff({ text }: { text: string }): React.JSX.Element {
+  const [all, setAll] = useState(false);
+  const lines = text.split('\n');
+  const shown = all ? lines : lines.slice(0, diffLines);
+  return (
+    <pre className="c-diff">
+      {shown.map((l, n) => <span key={String(n)} className={diffClass(l)}>{`${l}\n`}</span>)}
+      {shown.length < lines.length
+        ? <button type="button" className="c-more" onClick={() => { setAll(true); }}>{`Show ${String(lines.length - shown.length)} More Lines`}</button> : null}
+    </pre>
+  );
+}
+
+function diffClass(line: string): string | undefined {
+  if (line.startsWith('+++') || line.startsWith('---')) return 'meta';
+  if (line.startsWith('+')) return 'add';
+  if (line.startsWith('-')) return 'del';
+  if (line.startsWith('@@')) return 'hunk';
+  return undefined;
+}
+
+/** How long a new question's buttons wait: a second click meant for the last one doesn't answer it unread. */
+const armMs = 600;
+
+function AskBar({ waiting, host, answer }: { waiting: Waiting; host: string; answer: (approve: boolean) => void }): React.JSX.Element {
+  // The agent's words, shown as text: never Markdown, controls and bidi marks made visible. The
+  // body in full, before the buttons: what is approved is never out of sight below them.
+  const v = askView(waiting.ask, host);
+  const [armed, setArmed] = useState(false);
+  useEffect(() => {
+    const t = setTimeout(() => { setArmed(true); }, armMs);
+    return () => { clearTimeout(t); };
+  }, []);
+  return (
+    <div className="c-ask" role="group" aria-label={v.title}>
+      <div className="c-ask-head">
+        <div className="c-ask-title">{v.title}</div>
+        {v.extent === null ? null : <div className="c-ask-extent">{v.extent}</div>}
+      </div>
+      {v.body === null ? null : <pre className="c-ask-body">{v.body}</pre>}
+      {v.rows.length === 0 ? null : (
+        <dl className="c-ask-rows">
+          {v.rows.map((r) => <div key={r.label}><dt>{r.label}</dt><dd>{r.value}</dd></div>)}
+        </dl>
+      )}
+      <div className="c-ask-buttons">
+        <button type="button" className="c-deny" disabled={!armed} onClick={() => { answer(false); }}>Deny</button>
+        <button type="button" className="primary c-approve" disabled={!armed} onClick={() => { answer(true); }}>Approve Once</button>
+      </div>
+    </div>
+  );
+}
+
+function firstLine(s: string): string {
+  const line = s.trim().split('\n')[0] ?? '';
+  return line.length > 200 ? `${line.slice(0, 199)}…` : line;
+}

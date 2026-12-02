@@ -1,5 +1,6 @@
 // The detail's states (0.2's Detail, SessionDetail, HostStatusView, ZellijMissingView and
-// RefusedPanel). The terminal itself is a view main puts here, in the `terminal` state.
+// RefusedPanel). The terminal itself is a view main puts here, in the `terminal` state, and the
+// conversation's view in `agentTab`.
 
 import { useEffect, useState } from 'react';
 import type { HostRow } from '../core/api';
@@ -21,6 +22,7 @@ export function Detail({ state, page }: { state: DetailState; page: Page }): Rea
     case 'ending':
       return <div className="panel"><div className="spinner" /><div className="panel-detail">{state.doing}</div></div>;
     case 'terminal':
+    case 'agentTab':
       return null;
     case 'start': {
       const ref = { host: state.host.id, name: state.name };

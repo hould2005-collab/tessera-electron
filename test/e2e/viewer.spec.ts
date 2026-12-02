@@ -66,12 +66,12 @@ const open = async (input: string) => {
   expect(await a().app.evaluate((_e, input) => (globalThis as unknown as { tesseraTest: TesseraTest }).tesseraTest.store.ask({ kind: 'openFile', input }), input)).toBeNull();
 };
 
-/** The viewer's view and the terminals' (their address, bounds, whether shown), and the layout. */
+/** The viewer's view and the terminals' (their address, bounds, whether shown; not a conversation's), and the layout. */
 const views = () => a().app.evaluate(() => {
   const tt = (globalThis as unknown as { tesseraTest: TesseraTest }).tesseraTest;
   const of = (v: Electron.WebContentsView) => ({ url: v.webContents.getURL(), bounds: v.getBounds(), visible: v.getVisible(), focused: v.webContents.isFocused() });
   const terminals = tt.window.win.contentView.children.flatMap((c) => ('webContents' in c ? [c as Electron.WebContentsView] : []))
-    .filter((v) => v !== tt.viewer.view && !v.webContents.getURL().includes('index.html#')).map(of);
+    .filter((v) => v !== tt.viewer.view && !v.webContents.getURL().includes('index.html#') && !v.webContents.getURL().endsWith('/conversation.html')).map(of);
   return { viewer: of(tt.viewer.view), terminals, layout: tt.window.layout(), size: tt.window.win.getContentSize(), windowFocused: tt.window.win.isFocused() };
 });
 

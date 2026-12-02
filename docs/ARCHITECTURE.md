@@ -12,7 +12,7 @@ How Tessera 1.0 is built. 0.2's behaviour, which 1.0 matches, is in
 | M2 | `src/host` and `src/app`: connections, polling, transfers, the store, and `tessera`'s isolation and pane verbs | done |
 | M3 | The Electron app at parity, and the features asked for since | on `feat/m3`: step 0's checks are in TESTING.md; the window's decisions are in `src/core` (step 1); main's shell, the app's pages and the demo (step 2); the terminal views, keys, paste and drop (step 3); the sidebar, the detail's panels and the menus (step 4); the palette, the sheets, the questions and the transfer panel (step 5); the viewer, hover previews and the Mac's side of files (step 6); attention on screen (step 7); the Host menu (step 8); favourites and order, Copy as Plain Text, Open in Editor and LazyVim (step 9); the e2e filled out, with pictures of the real window (step 10). Left: the checks by hand, and the merge into `main` ([HANDOFF.md](HANDOFF.md)) |
 | M4 | Switch: the standard profile, install and rollback, checks by hand | on `feat/m4` ([M4-PLAN.md](M4-PLAN.md)): settings in UserDefaults (step 1); the standard profile in a packaged build (step 2); the build, install and rollback, and the packaged e2e (step 3); the owner's notes for the switch, [SWITCH.md](SWITCH.md) (step 4) |
-| M5 | Codex and agy GUI | on `feat/m5` ([M5-PLAN.md](M5-PLAN.md)): the checks it rests on, with the real Codex and a stand-in model (step 0); the conversation and Codex's events, in `src/core` (step 1); the Codex connection: JSON-RPC, the client, starting `codex app-server` on a host (step 2); one link a host, reconnecting (step 3); the tabs in the store, and attention (step 4) |
+| M5 | Codex and agy GUI | on `feat/m5` ([M5-PLAN.md](M5-PLAN.md)): the checks it rests on, with the real Codex and a stand-in model (step 0); the conversation and Codex's events, in `src/core` (step 1); the Codex connection: JSON-RPC, the client, starting `codex app-server` on a host (step 2); one link a host, reconnecting (step 3); the tabs in the store, and attention (step 4); the conversation's view, page and preload (step 5) |
 
 Parts below marked *(planned)* aren't built yet.
 
@@ -874,6 +874,61 @@ session's panes ([M5-PLAN.md](M5-PLAN.md)).
   - Nothing about a tab goes to zellij: it isn't marked seen there, and going to one (⌘J, a
     notification) shows it rather than focusing a pane. Going to a pane brings the terminal
     back in front of a tab.
+- **The conversation's view** (`src/main/conversation-view.ts`, `src/preload/conversation.ts`,
+  `src/renderer/ConversationPage.tsx`, `conversation.html`): one view at the detail's place,
+  shown when the selected session shows one of its tabs (the detail's `agentTab` state, which
+  needs the host, not the session running). Unlike a terminal it has no smallest size.
+  - The page is the app's own but has no privileges: a partition of its own with every
+    permission refused, no navigating away, no new windows, and a preload that passes only the
+    conversation in and four asks out (send, interrupt, answer, follow a link). Main checks
+    each ask (`parseFromPage`) and acts only for the tab it shows (`askAllowed`): one page
+    draws every host's agents in turn, so one agent's text can't prompt or approve on another
+    host's tab. A prompt sent as the tab changed goes back to its composer. Its policy is
+    `default-src 'none'` (and `base-uri`, `form-action` none), with only its own scripts and
+    styles; behind it the partition refuses every request but the page's own files, or its
+    dev server's (`pageRequestAllowed`). Under `npm run dev` only, Vite's server loosens the
+    policy for its inline styles and its reload socket (`devPolicy` in
+    `electron.vite.config.ts`, which fails if that policy is reworded). A link is followed only
+    within a second of a click (its press or release) or a key in
+    the page, while the view isn't covered, and at most one each 500 ms (`linkAllowed`); a web
+    address only up to 2,048 characters, with no name before its host and nothing in it that
+    reads one way and goes another. A page that crashes, or fails to load, is loaded again,
+    after a wait that grows if it keeps happening.
+  - Under the viewer filling the window it is hidden and keeps its tab (`viewerFills`); it
+    doesn't take the keys while covered, and takes them back when the fill ends.
+  - A prompt that didn't go (Codex gone, the tab closed) is put back in the composer, before
+    what is there (`withUnsent`); the store says why.
+  - The agent's Markdown (`conversation-markdown.ts`): raw HTML is shown as text, an image as
+    its words and address (never loaded), and a link kept only to a web page, mail or a file
+    (`x.ts:12` and `x.ts:12-20` are a file and its line; `http:80` is no file). A table's
+    alignment is a class, since the policy refuses style attributes. A message being written is
+    drawn as the blocks that have ended, each once (`settledParts`: where markdown-it starts a
+    top-level block after a blank line, reading only finished lines, so never inside a fence or
+    a list), so they stay selectable, and only the rest again with each word. Until the message
+    ends, a reference link whose definition is in another part shows as text, or goes where a
+    second definition of its name says. (A definition is a block of its own only from
+    markdown-it 15, which the parts rely on: a test says so.)
+    A click asks main, which sends a web page or mail to the browser and opens a file in the
+    viewer on the tab's host (a relative path in the tab's folder, `path:line` and `#L12`
+    kept). Past 200,000 characters a text is shown as it is.
+  - The conversation is sent whole when a tab is shown or the page loads, then as patches
+    (`conversation-patch.ts`), at most one a frame: the turns and items that changed, and text
+    that only grew as what was added. They are numbered; a page that misses one asks for the
+    whole again. Never in the store's snapshots.
+  - Commands, file changes, tools and thinking are folded, drawn only when opened; a diff past
+    2,000 lines asks before drawing the rest. A cut-off turn offers its prompt again.
+  - The approval bar is outside the Markdown, one question at a time (with how many more
+    wait): what it asks as plain text, the command in full before the buttons (the bar scrolls
+    as a whole and starts at its top for each question; the body has no scroll of its own to
+    hide the end in, and a tab is 2 columns), its length when that is more than its first line,
+    its folder and host. Controls,
+    bidi marks, zero widths, spaces other than the plain one and the like are shown as
+    `⟨U+202E⟩` (`visibleControls`), and runs of blank lines or spaces are said
+    (`⟨11 blank lines⟩`). Approve Once and Deny, which wait 600 ms after a question comes, so a
+    click meant for the last one doesn't answer it; nothing for the session.
+  - The composer: Return sends (a steer while a turn runs), ⇧Return is a new line, an input
+    method's Return stays its own; Esc or ⌘. stops the turn. Each tab keeps its draft while
+    another is shown.
 
 ## Milestones after M0
 

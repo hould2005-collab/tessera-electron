@@ -1,0 +1,132 @@
+// Agent tabs in the real app, on This Mac in the test profile, with the fake app-server as
+// `codex` (test/support/fake-codex.mjs) put first on the test HOME's PATH: never a real Codex,
+// never a model. A tab made, shown in place of the terminal; a prompt sent and answered; an
+// approval clicked; a turn interrupted; the terminal back.
+
+import { randomUUID } from 'node:crypto';
+import { chmodSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { expect, test, type Page } from '@playwright/test';
+import type { Store } from '../../src/app/store';
+import { nameForDisplayPath } from '../../src/core/session-name';
+import type { ConversationView } from '../../src/main/conversation-view';
+import { launchApp, printLogsOnFailure, type TestApp } from './app';
+import { until } from './throwaway-zellij';
+
+const MAC = randomUUID().toUpperCase();
+const fake = join(import.meta.dirname, '../support/fake-codex.mjs');
+interface TesseraTest { store: Store; conversation: ConversationView }
+let t: TestApp | undefined;
+printLogsOnFailure(() => t);
+const a = (): TestApp => { if (t === undefined) throw new Error('not launched'); return t; };
+const proj = nameForDisplayPath('~/proj');
+const ref = { host: MAC, name: proj };
+
+/** The fake as `codex`, first on the PATH the app's shell finds, keeping its threads in the test HOME. */
+function withFakeCodex(home: string): void {
+  mkdirSync(join(home, 'fakebin'));
+  mkdirSync(join(home, 'proj'));
+  writeFileSync(join(home, 'proj/notes.md'), '# Notes\n');
+  writeFileSync(join(home, 'fakebin/codex'), [
+    '#!/bin/sh',
+    'export FAKE_CODEX_STATE="$HOME/codex-threads.json" FAKE_CODEX_LOG="$HOME/codex.log" FAKE_CODEX_VERSION=0.0.0-fake',
+    `exec ${JSON.stringify(process.execPath)} ${JSON.stringify(fake)} "$@"`,
+    '',
+  ].join('\n'));
+  chmodSync(join(home, 'fakebin/codex'), 0o755);
+  writeFileSync(join(home, '.zshrc'), 'export PATH="$HOME/fakebin:$PATH"\n');
+  writeFileSync(join(home, '.bashrc'), 'export PATH="$HOME/fakebin:$PATH"\n');
+}
+
+test.describe.configure({ mode: 'serial' });
+test.beforeAll(async () => {
+  test.setTimeout(120_000);
+  t = await launchApp({
+    state: JSON.stringify({ hosts: [{ id: MAC, name: 'This Mac', kind: 'local' }], folders: { [MAC]: [{ path: '~/proj', lastOpened: null }] } }),
+    prepareHome: withFakeCodex,
+  });
+  await until('This Mac ready', () => a().app.evaluate(() =>
+    (globalThis as unknown as { tesseraTest: TesseraTest }).tesseraTest.store.hosts[0]?.state.kind === 'ready'), 60_000);
+});
+test.afterAll(async () => { await t?.close(); });
+
+const dispatch = (i: unknown) => a().app.evaluate(async (_e, x) => {
+  await (globalThis as unknown as { tesseraTest: TesseraTest }).tesseraTest.store.dispatch(x as Parameters<Store['dispatch']>[0]);
+}, i);
+const row = () => a().app.evaluate((_e, r) => {
+  const s = (globalThis as unknown as { tesseraTest: TesseraTest }).tesseraTest.store.snapshot();
+  const found = s.hosts.find((h) => h.id === r.host)?.sessions.find((x) => x.ref.name === r.name);
+  return { tabs: found?.agentTabs ?? [], shownTab: found?.shownTab ?? null, alert: s.alert, selection: s.selection };
+}, ref);
+const viewShown = () => a().app.evaluate(() => (globalThis as unknown as { tesseraTest: TesseraTest }).tesseraTest.conversation.view.getVisible());
+
+async function conversationPage(): Promise<Page> {
+  let p: Page | undefined;
+  await until('the conversation page', () => { p = a().app.windows().find((w) => w.url().endsWith('/conversation.html')); return p !== undefined; }, 20_000);
+  if (p === undefined) throw new Error('no conversation page');
+  return p;
+}
+
+test('a Codex tab: made in the session, shown in place of its terminal, the fake answering', async () => {
+  test.setTimeout(90_000);
+  await dispatch({ kind: 'newConversation', ref, agent: 'codex' });
+  expect((await row()).alert).toBeNull();
+  expect(await row()).toMatchObject({ tabs: [{ number: 1, kind: 'codex', title: '' }], shownTab: 1, selection: ref });
+  expect(await viewShown()).toBe(true);
+  const page = await conversationPage();
+  await expect(page.locator('.c-title')).toHaveText('New Codex conversation');
+  await expect(page.locator('.c-where')).toHaveText('Codex · ~/proj · This Mac');
+  // The fake, not a real Codex: its log has the app's messages.
+  expect(existsSync(join(a().home, 'codex.log')) && readFileSync(join(a().home, 'codex.log'), 'utf8').includes('"method":"thread/start"')).toBe(true);
+
+  const box = page.locator('.c-input');
+  await box.pressSequentially('hello');
+  await box.press('Enter');
+  await expect(page.locator('.c-md').last()).toHaveText('Hello from the fake.');
+  await expect(page.locator('.c-title')).toHaveText('hello');
+  expect((await row()).tabs[0]?.title).toBe('hello');
+});
+
+test('an approval asked, approved once in the bar; a turn stopped with Esc', async () => {
+  test.setTimeout(90_000);
+  const page = await conversationPage();
+  const box = page.locator('.c-input');
+  await box.pressSequentially('run: touch made-by-test');
+  await box.press('Enter');
+  const bar = page.locator('.c-ask');
+  await expect(bar.locator('.c-ask-title')).toHaveText('Run touch made-by-test?');
+  await expect(bar.locator('dl')).toContainText('HostThis Mac');
+  expect((await row()).tabs[0]).toMatchObject({ waiting: true, state: 'needsYou' });
+  await bar.getByRole('button', { name: 'Approve Once' }).click();
+  await expect(page.locator('.c-md').last()).toHaveText('Ran it.');
+  await expect(bar).toHaveCount(0);
+
+  await box.pressSequentially('slow');
+  await box.press('Enter');
+  await expect(page.locator('.c-md').last()).toContainText('Tick 1.');
+  await box.press('Escape');
+  await expect(page.locator('.c-end').last()).toHaveText('Stopped.');
+});
+
+test('the terminal back in front: the conversation view hides; the tab stays under its session', async () => {
+  await dispatch({ kind: 'showAgentTab', ref, number: null });
+  expect(await viewShown()).toBe(false);
+  expect(await row()).toMatchObject({ tabs: [{ number: 1 }], shownTab: null });
+  await dispatch({ kind: 'showAgentTab', ref, number: 1 });
+  expect(await viewShown()).toBe(true);
+  const page = await conversationPage();
+  // Shown again, it is sent whole: the turns are all there.
+  await expect(page.locator('.c-turn')).toHaveCount(3);
+});
+
+test('the viewer filling the window covers the conversation, which keeps its tab and comes back after', async () => {
+  await dispatch({ kind: 'file', action: 'view', file: { host: MAC, path: join(a().home, 'proj/notes.md'), line: null } });
+  await until('the viewer open', () => a().app.evaluate(() => (globalThis as unknown as { tesseraTest: TesseraTest }).tesseraTest.store.snapshot().viewer.shown));
+  expect(await viewShown()).toBe(true);
+  await dispatch({ kind: 'viewer', action: 'fill' });
+  await until('the conversation hidden', async () => !(await viewShown()));
+  expect((await row()).shownTab).toBe(1);
+  await dispatch({ kind: 'viewer', action: 'unfill' });
+  await until('the conversation back', () => viewShown());
+  await dispatch({ kind: 'viewer', action: 'closeAll' });
+});

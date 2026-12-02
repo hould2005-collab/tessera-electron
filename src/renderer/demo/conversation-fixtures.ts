@@ -1,0 +1,76 @@
+// A conversation for the page's demo and its tests: every kind of item, Markdown with raw HTML
+// and an image (both to be shown inert) and an aligned table, a cut-off turn, a running one,
+// and a question whose command hides a bidi override.
+
+import { makeItem, type Conversation } from '../../core/conversation';
+import type { ConversationHead, FromPage, ToPage } from '../../core/conversation-page';
+
+/** `window.__convDemo`: what the demo page asked, and messages as main would send them. */
+export interface ConversationDemo {
+  asked: FromPage[];
+  /** The number of the last whole conversation sent: a patch after it is `seq + 1`. */
+  seq: number;
+  show(m: ToPage): void;
+}
+
+declare global {
+  interface Window { __convDemo?: ConversationDemo }
+}
+
+export const demoHead: ConversationHead = {
+  tab: 'demo-host\n~∕code∕api\n1', kind: 'codex', title: 'Fix the failing test', host: 'This Mac', folder: '~/code/api', link: null,
+};
+
+export const demoMarkdown = [
+  'The test fails because `parse` drops the last line. See [src/parse.ts](src/parse.ts:42) and [the docs](https://example.com/docs).',
+  '',
+  '<img src="x" onerror="window.__pwned = 1"> <script>window.__pwned = 2</script> <b>not bold</b>',
+  '',
+  '![the logo](https://example.com/logo.png)',
+  '',
+  '```ts',
+  'const lines = text.split("\\n");',
+  '```',
+  '',
+  '| Case | Lines |',
+  '|:-----|------:|',
+  '| empty | 0 |',
+].join('\n');
+
+export function demoConversation(): Conversation {
+  return {
+    turns: [
+      {
+        id: 't1', state: 'cutOff', error: null,
+        items: [
+          makeItem('u1', { kind: 'user', text: 'Run the tests' }, 'done'),
+          makeItem('a1', { kind: 'agent', text: 'Running them now' }, 'failed'),
+        ],
+      },
+      {
+        id: 't2', state: 'done', error: null,
+        items: [
+          makeItem('u2', { kind: 'user', text: 'Why does parse fail?' }, 'done'),
+          makeItem('r2', { kind: 'reasoning', text: 'Looking at parse.ts' }, 'done'),
+          makeItem('c2', { kind: 'command', command: 'npm test', cwd: '/Users/me/code/api', output: 'FAIL parse.test.ts\n  expected 3 lines, got 2\n', exitCode: 1 }, 'failed'),
+          makeItem('f2', { kind: 'fileChange', changes: [{ path: '/Users/me/code/api/src/parse.ts', change: 'update', movedTo: null, diff: '@@ -40,3 +40,3 @@\n-  return lines.slice(0, -1);\n+  return lines;\n' }] }, 'done'),
+          makeItem('p2', { kind: 'plan', text: '', steps: [{ step: 'Find the cause', status: 'completed' }, { step: 'Fix it', status: 'inProgress' }] }, 'done'),
+          makeItem('a2', { kind: 'agent', text: demoMarkdown }, 'done'),
+          makeItem('n2', { kind: 'note', text: 'Codex is 0.137.0 on This Mac; the app was made with 0.136.0.', error: false, app: true }, 'done'),
+        ],
+      },
+      {
+        id: 't3', state: 'running', error: null,
+        items: [
+          makeItem('u3', { kind: 'user', text: 'Now run them again' }, 'done'),
+          makeItem('c3', { kind: 'command', command: 'npm test', cwd: '/Users/me/code/api', output: '', exitCode: null }),
+        ],
+      },
+    ],
+    waiting: [{
+      key: 'k1', turnId: 't3', itemId: 'c3', approve: 'accept', deny: 'decline',
+      ask: { kind: 'command', command: 'rm -rf build ‮txt.exe', cwd: '/Users/me/code/api', reason: 'Clean the old build first', network: null },
+    }],
+    dropped: 0, droppedTurn: null, made: 1,
+  };
+}

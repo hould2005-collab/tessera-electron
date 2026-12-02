@@ -74,6 +74,20 @@ ported, their checks move here.
     turn in Codex's record no news; a session with no row left out of attention, and its tabs
     gone when its host lists; a new tab shown only if the person stayed; a forgotten folder and
     a removed host taking their tabs.
+  - **The conversation's page, in core (M5)** (`test/core/conversation-patch.test.ts`,
+    `conversation-page.test.ts`): patches round-tripped through plain data (a word streamed
+    sent as what was added, a command's output and its exit, a text past the limit whole,
+    questions, a drop, the oldest items left out), what didn't change kept as the same object,
+    and a patch for what the page hasn't got refused; every ask the page may send, and what it
+    may not; where a link goes (web, mail, a path with its line in the tab's folder, `~`,
+    `file:`, `x.ts:12` as a file, and nowhere for the rest: an address with a backslash, a
+    hidden character or past 2,048 characters, a path with a control in it); links no faster
+    than one each 500 ms; controls, bidi marks, odd spaces and lone surrogates made visible,
+    runs of blank lines and spaces said; the approval bar's text and its length; a prompt that
+    didn't go put back; the page's requests (its own files, no `..`, or its dev server's); the
+    wait before loading a crashed page again; the Markdown's raw HTML, images, links and table
+    alignment, and where a text being written has settled. The detail's `agentTab` state and
+    `viewerFills` in `detail.test.ts`.
   - **Agents on the Docker hosts (M5)** (`test/hosts/agents.test.ts`): `startAgent` through the
     master with a stand-in codex in sh (no codex; one in `~/.local/bin`; two at most, and one
     ending giving its session back).
@@ -354,6 +368,19 @@ the one check that needs macOS's tar (sending files into a folder) is skipped; a
   under its button, a tab's own menu, Hide and the strip's button back; Fill Window covers the
   sidebar and leaves room for the window's buttons, and the button or a double-click on the
   tab bar leaves it; the divider's drag, held to the terminal's 320 and the viewer's 300.
+  `conversation.spec.ts` (M5), an agent tab's page alone (`conversation-demo.html`, with the
+  page's own policy and a stand-in for its preload): its styles load under the policy; the
+  agent's raw HTML is text, an image its words, and nothing in it runs; a link is asked of
+  main and the page stays; Return sends, ⇧Return is a new line, an input method's Return
+  isn't sent, nor spaces alone; Esc, ⌘. and Stop interrupt only while a turn runs; the
+  approval bar outside the Markdown, a bidi override shown as `⟨U+202E⟩`, its folder, reason
+  and host, then Approve Once and Deny; a command with a dozen blank lines shown whole before
+  the buttons, its length said, the buttons waiting a moment; a table's alignment under the
+  policy; a prompt main couldn't send back in the composer; a message being written keeping
+  what has settled as the same nodes, as one block and then another ends; questions one at a
+  time, the next at its top with its buttons waiting again; commands folded until opened; a
+  cut-off turn's Send Again; patches added, one out of order asking for the whole, the head
+  changed, and none, and no head drawn after it.
 - **The packaged app** (`test/packaged/packaged.spec.ts`, `npm run e2e:packaged`): built by
   `scripts/build.sh` with the test bundle id `local.zellij-manager.test` in `dist/test`, never
   with 0.2's, and launched as the e2e's app is, with its settings in its UserDefaults
@@ -361,7 +388,8 @@ the one check that needs macOS's tar (sending files into a folder) is skipped; a
   `build-info.json`; `codesign --verify --deep --strict` (nothing changed after signing); no
   `default_app.asar`, and `spawn-helper` executable; `app.isPackaged`, and the stamp with the
   build's number and commit; node-pty from `app.asar.unpacked` running a pty; This Mac
-  connecting and a session's terminal hooked by the shims from the asar; settings changed in
+  connecting and a session's terminal hooked by the shims from the asar; the conversation's
+  page (M5) loading from the asar under its request filter, its script running; settings changed in
   the window found in the domain by `defaults read`, read by 0.2's own calls (a Swift program
   compiled for the test, where Xcode's tools are), and read again by the app started anew.
   Afterwards the domain is deleted and the app unregistered from LaunchServices.
@@ -413,6 +441,12 @@ the one check that needs macOS's tar (sending files into a folder) is skipped; a
     shows the hidden window and goes to its session, and brings a minimised window out of the
     Dock. Electron's `resume` and the network coming back each check the host once, after the
     store's wait, and it stays ready.
+  - `agent-tabs.spec.ts` (M5), with This Mac and the fake app-server as `codex`, first on the
+    test HOME's PATH (its log shows it, not a real Codex, was asked): a Codex tab made in a
+    session and shown in place of its terminal; a prompt answered and naming the tab; an
+    approval approved in the bar; a slow turn stopped with Esc; the terminal back in front
+    hiding the view, and the tab shown again sent whole; the viewer filling the window hiding
+    the view, which keeps its tab and shows again after.
     In a session on screen zellij counts a new pane as seen, so its notification never comes;
     the tests use background sessions for that reason.
   - `host-menu.spec.ts`, with This Mac, the Host menu's items clicked as macOS clicks them
@@ -827,6 +861,14 @@ not with the user's. On an ssh host, ending the app's ssh client is taken to end
 not yet for the real one. Nor has an agent's own session been refused by a host with a low
 MaxSessions, nor an agent's wait for a session ending at the agents' limit (`SessionBudget`'s
 part is in Vitest; `Host.session` and `allowsFewer` aren't).
+
+From M5 step 5: the conversation's view by hand. `npm run dev` with its page: Vite's dev
+server was checked to serve it with the looser dev policy (`devPolicy`), but the page wasn't
+looked at in the dev app, its styles and reload included; a real Return from an input method
+composing (the e2e sends a keydown that says so); a real click on a link in it reaching the
+browser or the viewer, which now needs a real click or key in the page first (the e2e reads
+the asks; `linkAllowed` is checked in core); a link followed with VoiceOver, whose press may
+raise no input event and so be refused; a page that fails to load being loaded again.
 
 From M5 step 3: the link against the fake only. Whether a real Codex asks its approvals for a
 sub-agent's work (`collabAgentToolCall`) under the sub-agent's own thread: if so, the link

@@ -8,7 +8,8 @@ import type { AgentPane, AgentState } from '../core/agents';
 import { agentTitle } from '../core/agents';
 import { linkNote } from '../core/agent-link';
 import * as AT from '../core/agent-tabs';
-import { agentTitles, type AgentKind } from '../core/conversation';
+import { agentTitles, type AgentKind, type Conversation } from '../core/conversation';
+import { conversationLink } from '../core/conversation-page';
 import { cannotType, editorFolder, editorSession, isAFolder, noSessionForEditor } from '../core/editor-tab';
 import type { PreviewCard } from '../core/hover-preview';
 import type { AgentRow, AgentTabRow, Answers, AnswerTo, Confirm, FileAction, FileRef, HostCheck, HostRow, Intent, Overlay, Query, ScreenPath, SessionRow, Snapshot } from '../core/api';
@@ -354,7 +355,7 @@ export class Store {
       case 'newTabWithLastAgent': await this.newTabWithLastAgent(); break;
       case 'newConversation': this.say(await this.newConversation(i.ref, i.agent)); break;
       case 'showAgentTab': this.showTab(i.ref, i.number); break;
-      case 'agentSend': this.say(await this.conversations.send(i.tab, i.text)); break;
+      case 'agentSend': await this.sendPrompt(i.tab, i.text); break;
       case 'agentInterrupt': this.say(await this.conversations.interrupt(i.tab)); break;
       case 'agentAnswer': this.say(this.conversations.answer(i.tab, i.key, i.approve)); break;
       case 'closeAgentTab': this.closeTab(i.tab); break;
@@ -1182,6 +1183,26 @@ export class Store {
     return () => { this.conversationWatchers.delete(f); };
   }
 
+  /** The tab's conversation as the app has it, or null when there's no such tab. */
+  conversationOf(tab: AT.TabRef): Conversation | null {
+    const t = this.conversations.find(tab);
+    return t === undefined ? null : this.conversations.conversation(t);
+  }
+
+  /**
+   * A link clicked in the tab's conversation: a file opens in the viewer, on the tab's host and
+   * in its folder. Returns a web address for the browser.
+   */
+  followAgentLink(tab: AT.TabRef, href: string): string | null {
+    const t = this.conversations.find(tab);
+    const h = t === undefined ? undefined : this.host(t.host);
+    if (t === undefined || h === undefined) return null;
+    const to = conversationLink(href, t.folder, h.home);
+    if (to?.kind === 'external') return to.url;
+    if (to?.kind === 'file') this.viewer.open(t.host, to.path, to.line, t.session);
+    return null;
+  }
+
   /**
    * A conversation with the agent in a new tab of the session, working in its folder; shown,
    * unless the person went elsewhere while it started.
@@ -1205,6 +1226,13 @@ export class Store {
     this.shownTabs.set(key(ref), tab.number);
     this.changed();
     return null;
+  }
+
+  /** Sends a prompt to an agent tab; what went wrong, if it didn't go, is said and returned. */
+  async sendPrompt(tab: AT.TabRef, text: string): Promise<string | null> {
+    const problem = await this.conversations.send(tab, text);
+    this.say(problem);
+    return problem;
   }
 
   /** Shows the session's terminal, not one of its agent tabs, and opens the session. */

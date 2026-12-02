@@ -108,6 +108,11 @@ test("This Mac connects, and a session's terminal loads, with the shims from the
   await until("the client's terminal, hooked by the shims", () => page.evaluate(() => (window as unknown as { term?: XtermTerminal }).term?.__zmHooked === true), 30_000);
 });
 
+test("the conversation's page loads from the asar under its request filter, and its script runs", async () => {
+  await until('the conversation page ready', () => a().app.evaluate(() =>
+    (globalThis as unknown as { tesseraTest: { conversation: { pageReady: boolean } } }).tesseraTest.conversation.pageReady), 30_000);
+});
+
 test("the settings are kept in the bundle's UserDefaults, as 0.2 reads them, and read again at launch", async () => {
   test.setTimeout(120_000);
   await dispatch({ kind: 'sidebar', width: 333, hidden: true });

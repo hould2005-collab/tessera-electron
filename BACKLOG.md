@@ -7,6 +7,14 @@ Known problems and work not started, most useful first. Take an item off when it
 
 ## Found in 1.0
 
+- **A link to a path with `#` in it is cut at the `#`** (M5 step 5). In an agent's text,
+  `[x](C#/x.cs)` opens `C`: what follows `#` is taken for a place in the file, as in a web
+  address. A link to `C%23/x.cs` works.
+
+- **A prompt sent as its session is renamed can be lost** (M5 step 5). The view turns it away
+  as sent to a tab no longer shown, and answers `unsent` under the tab's old id, whose composer
+  the page no longer shows.
+
 - **0.2 started while 1.0 runs isn't stopped** (M4 step 2). 1.0 won't start while 0.2 runs,
   but 0.2 checks nothing: it takes `mac.sock` (so `tessera` on This Mac reaches 0.2), and both
   write `state.json` and the settings, the last to quit winning. Only one should be open at a

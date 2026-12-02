@@ -1,8 +1,8 @@
 // What the detail shows for the selection (0.2's Detail and SessionDetail), and the window's
-// title. The terminal view is shown only in the `terminal` state; the others are drawn by the
-// window's page in the same place.
+// title. The terminal view is shown only in the `terminal` state, and the conversation's view
+// only in `agentTab`; the others are drawn by the window's page in the same place.
 
-import type { HostRow, SessionRow, Snapshot } from './api';
+import type { AgentTabRow, HostRow, SessionRow, Snapshot } from './api';
 import { displayPathForName } from './session-name';
 
 export type DetailState =
@@ -13,6 +13,8 @@ export type DetailState =
   | { kind: 'host'; host: HostRow }
   | { kind: 'refused'; host: HostRow; session: SessionRow }
   | { kind: 'terminal'; host: HostRow; name: string }
+  /** One of the session's agent tabs (M5): it needs the host, not the session running. */
+  | { kind: 'agentTab'; host: HostRow; session: SessionRow; tab: AgentTabRow }
   /** Start (closed) or Resume (exited). */
   | { kind: 'start'; host: HostRow; name: string; path: string; exited: boolean };
 
@@ -32,11 +34,16 @@ export function detailState(s: Snapshot): DetailState {
   }
   const row = host.sessions.find((r) => r.item.name === ref.name);
   if (row?.ending != null) return { kind: 'ending', doing: row.ending };
+  const tab = row?.shownTab == null ? undefined : row.agentTabs.find((t) => t.number === row.shownTab);
+  if (row !== undefined && tab !== undefined) return { kind: 'agentTab', host, session: row, tab };
   if (host.state.kind !== 'ready' && !host.sessions.some((r) => r.attached)) return { kind: 'host', host };
   if (row?.refused === true) return { kind: 'refused', host, session: row };
   if (row !== undefined && (row.item.status === 'running' || row.attached)) return { kind: 'terminal', host, name: ref.name };
   return { kind: 'start', host, name: ref.name, path: displayPathForName(ref.name) ?? ref.name, exited: row?.item.status === 'exited' };
 }
+
+/** The viewer fills the window: the detail's views (a terminal, a conversation) are hidden under it and keep their keys from it. */
+export const viewerFills = (s: Pick<Snapshot, 'viewer'>): boolean => s.viewer.tabs.length > 0 && s.viewer.shown && s.viewer.filling;
 
 /** "~/code/api — server", or "Tessera": the Window menu and Mission Control show it. */
 export function windowTitle(s: Snapshot): string {

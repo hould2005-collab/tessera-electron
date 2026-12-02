@@ -15,6 +15,7 @@ import { standardConflict } from '../core/standard-conflict';
 import { buildStamp, infoPlistString, parseBuildInfo, type BuildInfo } from '../core/build-info';
 import { appKitFrameKeys } from '../core/window-frame';
 import { runningExecutables, socketAnswers } from '../host/standard-check';
+import { ConversationView } from './conversation-view';
 import { connectPages } from './ipc';
 import { watchKeys } from './keys';
 import { Menus } from './menu';
@@ -119,12 +120,13 @@ async function start(): Promise<void> {
   watchKeys(window, s, log);
   const menus = new Menus({ store: s, window, terminals, record: profile.name === 'test', log });
   const viewer = new ViewerView({ store: s, window, menus, openExternal: (url) => { platform.openExternal(url); }, log });
+  const conversation = new ConversationView({ store: s, window, openExternal: (url) => { platform.openExternal(url); }, log });
   const overlays = new Overlays(window);
   connectPages(s, window, { menus, terminals, overlays, log });
   watchMac(s, window);
   if (profile.name === 'test') {
     // What Playwright reads and drives through `electronApp.evaluate`.
-    Object.assign(globalThis, { tesseraTest: { store: s, window, terminals, menus, viewer, recorded: platform.recorded, platform, settings } });
+    Object.assign(globalThis, { tesseraTest: { store: s, window, terminals, menus, viewer, conversation, recorded: platform.recorded, platform, settings } });
   }
 }
 

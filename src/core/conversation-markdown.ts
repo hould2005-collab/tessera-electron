@@ -1,0 +1,81 @@
+// An agent's Markdown as HTML for the conversation's page. Its raw HTML is shown as text, an
+// image as its words and address (never loaded), and a link is kept only to a web page, mail
+// or a file; where a link goes is decided in main (`conversationLink`) when it is clicked.
+
+import MarkdownIt, { type Token } from 'markdown-it';
+import { linkScheme } from './conversation-page';
+
+/** Past this, a text is shown as it is, not as Markdown: drawing it again on every word would be slow. */
+export const markdownLimit = 200_000;
+
+const md = new MarkdownIt({ html: false, linkify: false });
+const escape = md.utils.escapeHtml;
+
+md.validateLink = (url: string): boolean => {
+  const scheme = linkScheme(url);
+  return scheme === undefined || scheme === 'http' || scheme === 'https' || scheme === 'mailto' || scheme === 'file';
+};
+
+// A table's column alignment as a class: the page's policy allows no style attributes.
+for (const cell of ['th_open', 'td_open'] as const) {
+  md.renderer.rules[cell] = (tokens, i, options, _env, self) => {
+    const t = tokens[i];
+    const align = /^text-align:(left|center|right)$/.exec(String(t?.attrGet('style') ?? ''))?.[1];
+    if (t !== undefined && t.attrs !== null) t.attrs = t.attrs.filter(([k]) => k !== 'style');
+    if (align !== undefined) t?.attrJoin('class', `c-align-${align}`);
+    return self.renderToken(tokens, i, options);
+  };
+}
+
+md.renderer.rules.image = (tokens, i) => {
+  const t = tokens[i];
+  const src = String(t?.attrGet('src') ?? '');
+  const alt = t?.content ?? '';
+  return `<span class="c-image" title="${escape(src)}">[image: ${escape(alt === '' ? src : alt)}]</span>`;
+};
+
+const linkOpen = md.renderer.rules.link_open;
+md.renderer.rules.link_open = (tokens, i, options, env, self) => {
+  // Where it goes, on hover: the words may say otherwise.
+  const href = tokens[i]?.attrGet('href');
+  if (href != null) tokens[i]?.attrSet('title', href);
+  return linkOpen ? linkOpen(tokens, i, options, env, self) : self.renderToken(tokens, i, options);
+};
+
+/** The HTML for an agent's text. */
+export function agentHTML(text: string): string {
+  if (text.length > markdownLimit) return `<pre class="c-plain">${escape(text)}</pre>`;
+  return md.render(text);
+}
+
+/**
+ * A text still being written, as the blocks that have ended for good and the rest. markdown-it
+ * itself says where its top-level blocks start, so a part never ends inside a fence or a list
+ * that the whole text's drawing would keep together. Only finished lines are read, and a part
+ * ends only where a block starts after a blank line: what comes before is then settled, as
+ * nothing later can join it. More text never changes a part, so each is drawn once and stays
+ * (a selection in it stays too); only the rest is drawn again as words come. Past the limit,
+ * where the whole is shown as it is, there are no parts.
+ */
+export function settledParts(text: string): { parts: string[]; rest: string } {
+  if (text.length > markdownLimit) return { parts: [], rest: text };
+  // Where each line starts, with markdown-it's line ends (\r\n, \r or \n).
+  const starts = [0];
+  for (const m of text.matchAll(/\r\n?|\n/g)) starts.push(m.index + m[0].length);
+  // The last line may still grow ("2" becoming "2. b" continues a list): not read yet.
+  const finished = starts.length - 1;
+  if (finished < 2) return { parts: [], rest: text };
+  const lines = text.slice(0, starts[finished]).replace(/\r\n?/g, '\n').replaceAll('\0', '\ufffd');
+  const tokens: Token[] = [];
+  md.block.parse(lines, md, {}, tokens);
+  const blank = (n: number): boolean => /^[ \t]*(?:\r\n?|\n)?$/.test(text.slice(starts[n], starts[n + 1]));
+  const parts: string[] = [];
+  let from = 0;
+  for (const t of tokens) {
+    const line = t.map?.[0];
+    if (t.level !== 0 || t.nesting === -1 || line === undefined || line === 0 || !blank(line - 1)) continue;
+    const at = starts[line] ?? from;
+    if (at > from) { parts.push(text.slice(from, at)); from = at; }
+  }
+  return { parts, rest: text.slice(from) };
+}

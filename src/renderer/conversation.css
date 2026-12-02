@@ -1,0 +1,111 @@
+/* The conversation's page: an agent tab's turns, its questions and the composer, on the
+   terminal's colours (velvet.css). Its classes start with c-. */
+
+.c-page { display: flex; flex-direction: column; height: 100%; background: var(--background); }
+
+.c-head { padding: 10px 20px 8px; border-bottom: 1px solid color-mix(in srgb, var(--raised) 60%, transparent); }
+.c-title { font-size: 14px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.c-where { font-size: 11px; color: var(--comment); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.c-link { padding: 6px 20px; font-size: 12px; color: var(--orange); background: color-mix(in srgb, var(--orange) 10%, transparent); }
+
+.c-scroll { flex: 1; overflow-y: auto; }
+.c-turns { max-width: 860px; margin: 0 auto; padding: 12px 20px 24px; user-select: text; -webkit-user-select: text; }
+.c-empty, .c-dropped { color: var(--comment); text-align: center; padding: 24px 0; }
+.c-dropped { padding: 4px 0 12px; font-size: 11px; }
+
+.c-turn { display: flex; flex-direction: column; gap: 8px; padding: 10px 0; }
+.c-turn + .c-turn { border-top: 1px solid color-mix(in srgb, var(--raised) 40%, transparent); }
+
+.c-user {
+  align-self: flex-end; max-width: 80%; padding: 7px 11px; border-radius: 10px;
+  background: var(--raised); white-space: pre-wrap; overflow-wrap: anywhere;
+}
+.c-text { white-space: pre-wrap; overflow-wrap: anywhere; color: var(--dim); }
+.c-cut { font-size: 11px; color: var(--comment); font-style: italic; }
+
+/* The agent's Markdown. */
+.c-md { line-height: 1.5; overflow-wrap: anywhere; }
+.c-md > :first-child, .c-md > .c-md-part:first-child > :first-child { margin-top: 0; }
+.c-md > :last-child, .c-md > .c-md-part:last-child > :last-child { margin-bottom: 0; }
+.c-md p, .c-md ul, .c-md ol, .c-md pre, .c-md blockquote, .c-md table { margin: 0 0 8px; }
+.c-md a { color: var(--cyan); text-decoration: none; cursor: pointer; }
+.c-md a:hover { text-decoration: underline; }
+.c-md code { font: 12px var(--mono); background: color-mix(in srgb, var(--raised) 60%, transparent); padding: 1px 4px; border-radius: 4px; }
+.c-md pre { background: var(--sidebar); padding: 8px 10px; border-radius: 6px; overflow-x: auto; }
+.c-md pre code { background: none; padding: 0; }
+.c-md blockquote { border-left: 3px solid var(--raised); padding-left: 10px; color: var(--dim); }
+.c-md table { border-collapse: collapse; }
+.c-md th, .c-md td { border: 1px solid var(--raised); padding: 3px 8px; }
+.c-md .c-align-left { text-align: left; }
+.c-md .c-align-center { text-align: center; }
+.c-md .c-align-right { text-align: right; }
+.c-image { color: var(--comment); font-style: italic; }
+.c-plain { white-space: pre-wrap; font: 12px var(--mono); }
+
+/* Commands, file changes, tools and thinking: folded. */
+.c-fold { border-radius: 6px; background: color-mix(in srgb, var(--sidebar) 70%, transparent); }
+.c-fold > summary {
+  display: flex; gap: 8px; align-items: baseline; padding: 5px 10px; cursor: pointer;
+  color: var(--dim); font-size: 12px; list-style-position: inside; white-space: nowrap; overflow: hidden;
+}
+.c-fold > summary > :first-child { overflow: hidden; text-overflow: ellipsis; }
+.c-code { font: 12px var(--mono); color: var(--text); }
+.c-status { margin-left: auto; flex: none; color: var(--comment); }
+.c-fold.failed .c-status, .c-fold.declined .c-status { color: var(--red); }
+.c-fold-body { padding: 0 10px 8px; display: flex; flex-direction: column; gap: 6px; }
+.c-meta { font-size: 11px; color: var(--comment); overflow-wrap: anywhere; }
+.c-full, .c-output, .c-diff {
+  margin: 0; padding: 6px 8px; border-radius: 4px; background: var(--sidebar);
+  font: 11.5px/1.4 var(--mono); white-space: pre-wrap; overflow-wrap: anywhere; max-height: 420px; overflow-y: auto;
+}
+.c-output { color: var(--dim); }
+.c-diff .add { color: var(--green); }
+.c-diff .del { color: var(--red); }
+.c-diff .hunk { color: var(--cyan); }
+.c-diff .meta { color: var(--comment); }
+.c-more { display: block; margin-top: 6px; }
+
+.c-plan ul { margin: 4px 0 0; padding-left: 20px; }
+.c-plan li.completed { color: var(--comment); text-decoration: line-through; }
+.c-plan li.inProgress { color: var(--purple); }
+
+.c-note { font-size: 12px; color: var(--comment); }
+.c-note.error, .c-end.error { color: var(--red); }
+.c-end { font-size: 12px; color: var(--comment); display: flex; gap: 10px; align-items: center; }
+.c-working { font-size: 12px; color: var(--comment); display: flex; gap: 8px; align-items: center; }
+.c-again, .c-more, .c-deny, .c-stop {
+  padding: 3px 10px; border: 1px solid var(--raised); border-radius: 6px; background: transparent; color: var(--text); cursor: pointer;
+}
+
+/* The questions: the agent's words as plain text, outside its Markdown. */
+.c-asks { max-height: 45%; overflow-y: auto; border-top: 1px solid color-mix(in srgb, var(--orange) 50%, transparent); }
+.c-ask { padding: 10px 20px; display: flex; flex-direction: column; gap: 6px; background: color-mix(in srgb, var(--orange) 7%, transparent); }
+.c-ask-more { padding: 0 20px 8px; font-size: 12px; color: var(--comment); background: color-mix(in srgb, var(--orange) 7%, transparent); }
+.c-ask-head { display: flex; gap: 12px; align-items: baseline; }
+.c-ask-title { font-weight: 600; color: var(--orange); overflow-wrap: anywhere; }
+.c-ask-extent { flex: none; margin-left: auto; font-size: 12px; color: var(--comment); }
+/* No scroll of its own: the bar scrolls as a whole, and the buttons come after all of it. */
+.c-ask-body {
+  margin: 0; padding: 6px 8px; border-radius: 4px; background: var(--sidebar);
+  font: 12px/1.4 var(--mono); white-space: pre-wrap; overflow-wrap: anywhere; user-select: text; -webkit-user-select: text;
+  /* Tabs can't push the rest of a line far out of sight. */
+  tab-size: 2;
+}
+.c-ask-rows { margin: 0; display: grid; gap: 2px; font-size: 12px; }
+.c-ask-rows > div { display: flex; gap: 8px; }
+.c-ask-rows dt { flex: none; width: 84px; color: var(--comment); }
+.c-ask-rows dd { margin: 0; overflow-wrap: anywhere; user-select: text; -webkit-user-select: text; }
+.c-ask-buttons { display: flex; gap: 8px; justify-content: flex-end; }
+.c-approve { min-width: 120px; }
+
+.c-composer { display: flex; gap: 8px; align-items: flex-end; padding: 10px 20px 14px; border-top: 1px solid color-mix(in srgb, var(--raised) 60%, transparent); }
+.c-input {
+  flex: 1; resize: none; box-sizing: border-box; min-height: 32px; padding: 7px 10px; border: 1px solid var(--raised); border-radius: 8px;
+  background: var(--sidebar); color: var(--text); font: 13px/1.35 -apple-system, BlinkMacSystemFont, system-ui, sans-serif; outline: none;
+}
+.c-input:focus { border-color: var(--purple); }
+.c-send {
+  height: 32px; padding: 0 14px; border: 0; border-radius: 8px; background: var(--purple); color: var(--background); font-weight: 600; cursor: pointer;
+}
+.c-send:disabled { opacity: 0.4; cursor: default; }
+.c-stop { height: 32px; }
