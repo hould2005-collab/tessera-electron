@@ -18,6 +18,8 @@ export interface Profile {
     caches: string;
     temp: string;
   };
+  /** Where Download puts a host's files: the person's own Downloads, not the app's, or a test's. */
+  downloads: string;
   /** The app's folder on this Mac and on every host, relative to the home folder. */
   hostFolder: string;
   /** The zellij web server's port, written into config.kdl. null leaves zellij's own, 8082. */
@@ -57,6 +59,7 @@ export function standardProfile(home: string, tmp: string): Profile {
     name: 'standard',
     bundleId: 'local.zellij-manager',
     folders: macFolders(home, tmp, 'ZellijManager'),
+    downloads: `${home}/Downloads`,
     hostFolder: '.config/zellij-manager',
     webPort: null,
     zellijSocketDir: null,
@@ -74,6 +77,7 @@ export function devProfile(home: string, tmp: string): Profile {
     name: 'dev',
     bundleId: 'local.zellij-manager.dev',
     folders: macFolders(home, tmp, 'ZellijManager-dev'),
+    downloads: `${home}/Downloads`,
     hostFolder: '.config/zellij-manager-dev',
     webPort: 8182,
     zellijSocketDir: `${trimSlash(tmp)}/zm-dev`,
@@ -89,6 +93,7 @@ export function testProfile(root: string, webPort: number): Profile {
     name: 'test',
     bundleId: 'local.zellij-manager.test',
     folders: { support: `${r}/support`, chromium: `${r}/chromium`, logs: `${r}/logs`, caches: `${r}/caches`, temp: `${r}/temp` },
+    downloads: `${r}/downloads`,
     hostFolder: '.config/zellij-manager-test',
     webPort,
     zellijSocketDir: `${r}/zellij`,

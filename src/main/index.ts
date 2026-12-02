@@ -57,7 +57,7 @@ const log = (line: string): void => { if (store !== null) store.note(line); else
 const terminals = new TerminalPool({ platform: () => platform, log, pasteboard: launch.pasteboard });
 
 const platform: MainPlatform = electronPlatform({
-  settings, terminals, record: profile.name === 'test',
+  settings, terminals, record: profile.name === 'test', pasteboard: launch.pasteboard, temp: profile.folders.temp,
   window: () => window?.win ?? null,
   dispatch: (i) => { void store?.dispatch(i); },
   log,

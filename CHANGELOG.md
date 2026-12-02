@@ -23,6 +23,7 @@ Versions before 1.0 were built in Swift. Their changes are in that repository's 
   name or choose Keep Open. 0.2 added a tab for every file and never closed one.
 - The viewer can fill the window: its button, ⇧⌘\, or a double-click on its tab bar. Esc or
   the same again leaves it.
+- Hover previews, Open on This Mac, Show in Finder, Copy “name” and Download, as in 0.2.
 
 ### Changed
 - A file opened from a folder in the viewer opens beside the folder, which stays.

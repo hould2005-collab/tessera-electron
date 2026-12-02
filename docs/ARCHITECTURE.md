@@ -10,7 +10,7 @@ How Tessera 1.0 is built. 0.2's behaviour, which 1.0 matches, is in
 | M0 | Scaffold, `npm run check`, two spikes (zellij isolation; zellij's page in Electron) | done: results in [TESTING.md](TESTING.md) |
 | M1 | `src/core`: ZMCore and the app layer's decisions, with every zm-check case | ZMCore done, the shims included. The app layer's decisions come over with the code that uses them, in M2 and M3 |
 | M2 | `src/host` and `src/app`: connections, polling, transfers, the store, and `tessera`'s isolation and pane verbs | done |
-| M3 | The Electron app at parity, and the features asked for since | on `feat/m3`: step 0's checks are in TESTING.md; the window's decisions are in `src/core` (step 1); main's shell, the app's pages and the demo (step 2); the terminal views, keys, paste and drop (step 3); the sidebar, the detail's panels and the menus (step 4); the palette, the sheets, the questions and the transfer panel (step 5); the viewer (step 6, without hover previews and the Mac's side of files). What is left: [HANDOFF.md](HANDOFF.md) |
+| M3 | The Electron app at parity, and the features asked for since | on `feat/m3`: step 0's checks are in TESTING.md; the window's decisions are in `src/core` (step 1); main's shell, the app's pages and the demo (step 2); the terminal views, keys, paste and drop (step 3); the sidebar, the detail's panels and the menus (step 4); the palette, the sheets, the questions and the transfer panel (step 5); the viewer, hover previews and the Mac's side of files (step 6). What is left: [HANDOFF.md](HANDOFF.md) |
 | M4 | Switch: the standard profile, install and rollback, checks by hand | not started |
 | M5 | Codex and agy GUI | not started |
 
@@ -277,6 +277,16 @@ first), 98 for `web_server_bus`. Test roots are under `/tmp/zmT.*` for this reas
   file, a folder's entries, and a file an HTML page loads. That one must be inside the page's
   folder once links are followed, and not hidden. Reads go in an ssh session of their own, so a
   big file doesn't hold up a channel; on This Mac they read the file directly.
+  - **Hover previews** (`src/app/hover-preview.ts`, decisions in `src/core/hover-preview.ts`):
+    0.2's `HostRuntime.preview`, from the terminal's own host. A text file's lines come from
+    `linesScript` (`readLines`), a folder's entries from `listFolder`, and a picture's bytes,
+    within `path-preview.ts`' limits, from `readFile`. A file that may hold secrets is never
+    read. Pictures are made small on this Mac by `Platform.thumbnail`: QuickLook
+    (`nativeImage.createThumbnailFromPath`) draws a copy in the profile's temp folder, and JXA
+    reads its pixels or pages (`src/app/pictures.ts`); 0.2 used ImageIO and PDFKit. The
+    picture is at most 0.2's 720 pixels (a PDF's page 560×720), whatever the screen's scale,
+    and a small one isn't made bigger. Bytes the Mac can't read as a picture, and a locked or
+    empty PDF, give a note, not QuickLook's icon.
   - **Paths on screen** (`src/core/paths-on-screen.ts`): the page sends the words of some rows;
     a relative one is tried in the panes at its spot, the session's folder, then the other
     panes' folders (six at most), all in one round trip, and no more than 600 paths. An OSC 8
@@ -288,6 +298,17 @@ first), 98 for `web_server_bus`. Test roots are under `/tmp/zmT.*` for this reas
   100 ms, and its cancel ends both. On an ssh host a transfer is one of the connection's
   sessions; on This Mac a fetch is a copy.
   - An item that is gone fails before anything is sent; 0.2 sent a link to nothing.
+  - **A host's files on this Mac** (`src/app/mac-files.ts`, `store.macFiles`): 0.2's MacFiles.
+    Open on This Mac, Copy “name” (the file on the clipboard as Finder's Copy puts it, a
+    picture's data too) and Download. An ssh host's file comes to the cache first
+    (`<caches>/files/<host>/<key>/<name>`, up to 200 MB, kept a week, keyed by path, size and
+    time; folders each time), under a hidden name until whole, so a fetch cut short is never
+    taken for the file; 0.2 fetched to the name itself. A second ask while one comes waits for
+    it, and copies older than a week go before the first use in a run, so neither takes away
+    a copy in use. Too big: a download is offered (the
+    question `download`). A download goes to the profile's Downloads folder (a test's own in
+    the test profile) under a free name, written hidden beside it and renamed, then bounces
+    Downloads in the Dock. Show in Finder is This Mac's only.
 - **Installs** (`src/host/installs.ts`, decisions in `src/core/installs.ts`) run over an ssh
   connection of their own, so a reconnect meanwhile doesn't cut them off. zellij: the host
   downloads the release itself; when it can't (exit 7), this Mac gets it into the relay folder
@@ -331,8 +352,9 @@ first), 98 for `web_server_bus`. Test roots are under `/tmp/zmT.*` for this reas
   tick). The settings are 0.2's UserDefaults keys (`settingsDefaults`).
   - Electron's pieces come in as `Platform` (`src/app/platform.ts`): each host's cookie jar,
     the terminal views (drop, reload, the look), notifications and the badge, beep,
-    opening a file, the clipboard, the settings, the clock, fetch, a free port, and whether the
-    app is in front with a window shown. The terminals' events come back as methods:
+    opening a file, showing one in Finder, the clipboard (text, and a file as Finder copies
+    it), a preview's picture, the Dock's downloads, the settings, the clock, fetch, a free
+    port, and whether the app is in front with a window shown. The terminals' events come back as methods:
     `terminalSwitched`, `terminalEnded`, `terminalRefused`, `mayReload` (a page reloading
     itself, allowed only while its session runs), `focusChanged`, `woke` and `networkChanged`
     (each host is checked, and a failed one tries again).
@@ -401,7 +423,10 @@ tests:
     at the same address (`?page=N`), so links and pictures beside it resolve.
   - `navigation()`: a link to a file is followed by the viewer, a web or mail link goes to
     the browser, and only after a click or a key in the view; a page's own script sends the
-    view nowhere. The page loading itself again is allowed.
+    view nowhere. The page loading itself again is allowed. A file the viewer doesn't show
+    has 0.2's Open on This Mac on its note (`?mac=1`). Main allows it only while that note is
+    on screen, for its own file: a document (an HTML page's script, a Markdown link) can't
+    open a file with its Mac app, which could run it outside the viewer's rules.
   - The limits (text 8 MB, a PDF or a page's file 80 MB), folders sorted folders first, types
     by extension, and whether an unknown file reads as text.
 - **`editor-tab.ts`:** Open in Editor: a new tab named after the file, in its folder, given
@@ -430,8 +455,10 @@ tests:
   most 4 s. Sleep and the network come to the store as 0.2 heard them: `resume`, and the
   network coming back (`net.isOnline`, looked at every 5 s, since Electron has no event).
 - **`platform.ts`:** the store's `Platform`. Each host's cookies are its partition's
-  (`hostPartition`). In the test profile the clipboard, notifications, the badge, beeps and
-  opened files are recorded instead (`tesseraTest.recorded`). An unsigned build's notification
+  (`hostPartition`). In the test profile the clipboard, notifications, the badge, beeps,
+  opened and revealed files and the Dock's downloads are recorded instead
+  (`tesseraTest.recorded`), and Copy “name” writes the test's own pasteboard
+  (`zm-test-<port>`), through JXA (`src/app/pasteboard.ts`). An unsigned build's notification
   fails, which is logged.
 - **Settings** in the dev and test profiles are a JSON file in the support folder
   (`src/app/file-settings.ts`), written whole a moment after a change and at quit; one that
@@ -470,8 +497,9 @@ tests:
     returns. Otherwise the detail shows the terminal again, and its page connecting makes
     zellij's web server start the session again: CI caught that in about half the runs of
     Quit Session right after Turn On Sharing.
-  - What the page sends (`terminalMessage`, `pathRequest`) is taken from the main frame of a
-    view of the pool only, and tied to that view's host and session. Links go to the browser
+  - What the page sends (`terminalMessage`, `pathRequest`, `previewRequest`) is taken from the
+    main frame of a view of the pool only, and tied to that view's host and session: a hover
+    preview is always of the view's own host (`store.preview`), none while it isn't connected. Links go to the browser
     (logged with where they came from) or, for `file:`, to the viewer.
   - Retiring a view closes its page (`webContents.close()`), so it lets go of its session.
   - Live resizes of the window (`will-resize` to `resized`, with a safety timeout) and divider

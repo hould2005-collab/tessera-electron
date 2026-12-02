@@ -2,9 +2,10 @@
 // the decisions in its Clipboard, without AppKit. The list is told the time rather than keeping
 // timers: the store asks `nextChange` when to look again.
 
-import { lastPathComponent, standardizingPath } from './ns-path';
+import { lastPathComponent, pathExtension, standardizingPath } from './ns-path';
 import { abbreviate } from './session-name';
 import { copyLimit, pasteAskAbove, placeFor, type FocusedPane, type Place } from './transfer';
+import { fileKind } from './viewer';
 
 export type TransferState = 'running' | 'finished' | 'failed';
 
@@ -177,6 +178,16 @@ export function displayName(path: string): string {
 }
 
 export const couldNotRead = (name: string, hostName: string): string => `Couldn't read ${name} on ${hostName}.`;
+export const couldNotCopy = (name: string): string => `Couldn't copy ${name}.`;
+
+/**
+ * Copy “name” of a picture puts the picture there too, so apps that take pictures paste it:
+ * under 50 MB, as PNG data when it is a PNG (and as TIFF always). null: the file alone.
+ */
+export function copyPicture(path: string, isDirectory: boolean, size: number | null): { png: boolean } | null {
+  if (isDirectory || size === null || size >= 50 << 20 || fileKind(path).kind !== 'image') return null;
+  return { png: pathExtension(lastPathComponent(path).toLowerCase()) === 'png' };
+}
 
 /** Too big for the clipboard or the cache: offered as a download instead. */
 export function offerDownload(name: string, size: number, purpose: 'copy' | 'open'): { message: string; detail: string } {

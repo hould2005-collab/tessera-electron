@@ -5,7 +5,7 @@ import * as D from '../../src/core/viewer-doc';
 const TAB = '3c1f7a52-9d0b-4e2a-8f61-2b7c9e0d4a13';
 const doc = (path: string, kind: FileKind, content: D.DocContent = { kind: 'url' }, version = 3): D.Doc =>
   ({ id: TAB, host: 'H', path, line: null, kind, content, stamp: '', version });
-const req = (path: string, o: Partial<D.FileRequest> = {}): D.FileRequest => ({ tab: TAB, path, page: false, line: null, ...o });
+const req = (path: string, o: Partial<D.FileRequest> = {}): D.FileRequest => ({ tab: TAB, path, page: false, line: null, mac: false, ...o });
 const strict = (b: Uint8Array): string | null => { try { return new TextDecoder('utf-8', { fatal: true }).decode(b); } catch { return null; } };
 
 describe('addresses', () => {
@@ -16,8 +16,9 @@ describe('addresses', () => {
     expect(D.folderURL(TAB, '/')).toBe(`zmfile://${TAB}/`);
   });
   test('read back', () => {
-    expect(D.parseFileURL(D.fileURL(TAB, '/a b/c#1/é?.md', 'page=4'))).toEqual({ tab: TAB, path: '/a b/c#1/é?.md', page: true, line: null });
-    expect(D.parseFileURL(`zmfile://${TAB.toUpperCase()}/src/a.ts?v=1#L42`)).toEqual({ tab: TAB, path: '/src/a.ts', page: false, line: 42 });
+    expect(D.parseFileURL(D.fileURL(TAB, '/a b/c#1/é?.md', 'page=4'))).toEqual({ tab: TAB, path: '/a b/c#1/é?.md', page: true, line: null, mac: false });
+    expect(D.parseFileURL(`zmfile://${TAB.toUpperCase()}/src/a.ts?v=1#L42`)).toEqual({ tab: TAB, path: '/src/a.ts', page: false, line: 42, mac: false });
+    expect(D.parseFileURL(`zmfile://${TAB}/w/a.zip?mac=1`)?.mac).toBe(true);
     expect(D.parseFileURL(`zmfile://${TAB}/docs/`)?.path).toBe('/docs');
     expect(D.parseFileURL(`zmfile://${TAB}/`)?.path).toBe('/');
   });
@@ -124,7 +125,9 @@ describe('what a doc shows', () => {
   });
   test('the other pages', () => {
     expect(D.docPage(doc('/w/a.png', { kind: 'image' }), 'a.png', 'n0')).toContain(`src="zmfile://${TAB}/w/a.png?v=3"`);
-    expect(D.docPage(doc('/w/a.zip', { kind: 'binary' }, { kind: 'binary', size: 1_300_000 }), 'a.zip', 'n0')).toContain('1.3 MB — not something the viewer shows.');
+    const binary = D.docPage(doc('/w/a.zip', { kind: 'binary' }, { kind: 'binary', size: 1_300_000 }), 'a.zip', 'n0');
+    expect(binary).toContain('1.3 MB — not something the viewer shows.');
+    expect(binary).toContain(`<a class="action" href="zmfile://${TAB}/w/a.zip?mac=1">Open on This Mac</a>`);
     const failed = D.docPage(doc('/w/a.md', { kind: 'markdown' }, { kind: 'failed', message: D.texts.gone('~/a.md', 'server') }), 'a.md', 'n0');
     expect(failed).toContain('<h1>Can\'t show a.md</h1><p>~/a.md is not on server any more.</p>');
     expect(failed).toContain(`<a class="action" href="zmfile://${TAB}/w/a.md">Try Again</a>`);
@@ -136,7 +139,7 @@ describe('what a doc shows', () => {
 
 describe('links', () => {
   const current = `zmfile://${TAB}/w/a.md?page=2`;
-  const go = (url: string, clicked = true) => D.navigation(url, { tab: TAB, current, clicked });
+  const go = (url: string, clicked = true, note: string | null = null) => D.navigation(url, { tab: TAB, current, clicked, note });
   test('the page loading itself again is its own to do', () => {
     expect(go(current, false)).toEqual({ kind: 'allow' });
   });
@@ -146,6 +149,14 @@ describe('links', () => {
     expect(go(`zmfile://${TAB}/w/src/`)).toEqual({ kind: 'follow', path: '/w/src', line: null, isDirectory: true });
     // Try Again: the doc's own address, without the page's number.
     expect(go(`zmfile://${TAB}/w/a.md`)).toEqual({ kind: 'follow', path: '/w/a.md', line: null, isDirectory: false });
+  });
+  test("the note's Open on This Mac: only from the note, for its own file, and only clicked", () => {
+    expect(go(`zmfile://${TAB}/w/a.zip?mac=1`, true, '/w/a.zip')).toEqual({ kind: 'openOnMac', path: '/w/a.zip' });
+    expect(go(`zmfile://${TAB}/w/run.command?mac=1`, true, '/w/a.zip')).toEqual({ kind: 'cancel' });
+    expect(go(`zmfile://${TAB}/w/a.zip?mac=1`, false, '/w/a.zip')).toEqual({ kind: 'cancel' });
+    expect(go(`zmfile://another-tab/w/a.zip?mac=1`, true, '/w/a.zip')).toEqual({ kind: 'cancel' });
+    // A document asking for itself (an HTML page's script, a Markdown link): no note on screen.
+    expect(go(`zmfile://${TAB}/w/a.md?mac=1`)).toEqual({ kind: 'cancel' });
   });
   test('web pages and mail go to the browser', () => {
     expect(go('https://example.com/x?y')).toEqual({ kind: 'external', url: 'https://example.com/x?y' });

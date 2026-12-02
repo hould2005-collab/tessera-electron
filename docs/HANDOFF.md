@@ -88,7 +88,7 @@ The plan is [M3-PLAN.md](M3-PLAN.md), as approved. Its "Order of work" numbers t
 | 3 | Terminal views, keys, paste and drop | done |
 | 4 | The sidebar, the detail's panels, the menu bar and context menus | done; not yet looked at in the app by hand |
 | 5 | Overlays: the palette, the sheets, the alerts, the transfer panel; Add Host's check | done; looked at in the demo's pictures, not in the app by hand |
-| 6 | The viewer, hover previews, MacFiles | the viewer done, with the preview tab and Fill Window; hover previews and MacFiles next |
+| 6 | The viewer, hover previews, MacFiles | done, with the preview tab and Fill Window |
 | 7 | Attention: notifications, the badge, ⌘J, power and network | not started |
 | 8 | The Host menu: installs, the setup prompt, Full Access, Reconnect, Remove Host | not started (Add Host's check came with step 5) |
 | 9 | Favourites and order, the preview tab and Fill Window, Copy as Plain Text, Open in Editor, LazyVim | the decisions are in `src/core` (step 1); the preview tab and Fill Window came with step 6; the rest not started |
@@ -102,8 +102,7 @@ real window in its main states instead, and leaves what only real keys and the r
 show (TESTING.md's "Not yet checked by hand") to the checks by hand.
 
 Left for later steps on purpose:
-- The ⋯ and path menus' Open on This Mac, Show in Finder, Copy, Download, Copy as Plain Text
-  and Open in Editor do nothing until MacFiles (step 6's second part) and step 9.
+- The ⋯ and path menus' Copy as Plain Text and Open in Editor do nothing until step 9.
 - `:edit` answers "Opening files in your editor isn't built yet." until Open in Editor
   (step 9) replaces `problems.noEditor` in `src/core/palette.ts`.
 - Keys typed between ⌘K and the palette drawing go nowhere: in [BACKLOG.md](../BACKLOG.md).

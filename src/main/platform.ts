@@ -1,10 +1,17 @@
 // The store's Electron pieces (src/app/platform.ts). In the test profile the clipboard,
-// notifications, the badge, beeps and opening files are recorded instead, so tests never touch
-// the user's clipboard or Notification Center; Playwright reads them from `tesseraTest`.
+// notifications, the badge, beeps, opening files and the Dock's downloads are recorded instead,
+// and files copied go to a pasteboard of the test's own, so tests never touch the user's
+// clipboard or Notification Center; Playwright reads them from `tesseraTest`.
 
+import { randomUUID } from 'node:crypto';
+import { mkdir, rm, writeFile } from 'node:fs/promises';
 import { createServer, type AddressInfo } from 'node:net';
-import { app, BrowserWindow, clipboard, net, Notification, session, shell } from 'electron';
-import type { Platform, Settings, Terminals } from '../app/platform';
+import { join } from 'node:path';
+import { app, BrowserWindow, clipboard, nativeImage, net, Notification, session, shell } from 'electron';
+import { putItem } from '../app/pasteboard';
+import { pictureWhat } from '../app/pictures';
+import type { Platform, Settings, Terminals, Thumbnail } from '../app/platform';
+import type { Picture } from '../core/hover-preview';
 import type { Notice } from '../core/attention';
 import type { Intent } from '../core/api';
 import { hostPartition } from '../core/terminal-page';
@@ -20,6 +27,8 @@ export interface Recorded {
   opened: string[];
   /** Files that would have been shown in Finder. */
   revealed: string[];
+  /** Downloads that would have bounced the Dock. */
+  downloaded: string[];
 }
 
 export interface MainPlatformDeps {
@@ -31,6 +40,10 @@ export interface MainPlatformDeps {
   dispatch(i: Intent): void;
   log(line: string): void;
   record: boolean;
+  /** The pasteboard Copy “name” writes: null is the Mac's own; tests name one of their own. */
+  pasteboard: string | null;
+  /** The profile's temp folder, where a preview's picture is drawn from. */
+  temp: string;
 }
 
 export interface MainPlatform extends Platform {
@@ -47,9 +60,35 @@ export async function freePort(): Promise<number> {
   return port;
 }
 
+/**
+ * QuickLook's picture of the bytes, drawn from a copy in `folder`: any image format the Mac
+ * reads, and a PDF's first page. 0.2 drew them with ImageIO and PDFKit at these sizes.
+ */
+async function thumbnail(folder: string, data: Uint8Array, picture: Picture, ext: string): Promise<Thumbnail | null> {
+  const file = join(folder, `${randomUUID()}.${ext}`);
+  try {
+    await mkdir(folder, { recursive: true });
+    await writeFile(file, data);
+    const box = picture === 'pdf' ? { width: 560, height: 720 } : { width: 720, height: 720 };
+    const [image, what] = await Promise.all([nativeImage.createThumbnailFromPath(file, box), pictureWhat(picture, file)]);
+    // Not read as a picture: QuickLook may still give the file's icon, which isn't a preview.
+    if (what === null || image.isEmpty()) return null;
+    // QuickLook draws at the screen's scale (1440 pixels on a Retina Mac); 0.2's limits are pixels.
+    const drawn = nativeImage.createFromBuffer(image.toPNG());
+    const { width, height } = drawn.getSize();
+    const k = Math.min(1, box.width / width, box.height / height);
+    const out = k < 1 ? drawn.resize({ width: Math.round(width * k), height: Math.round(height * k), quality: 'best' }) : drawn;
+    return { png: out.toPNG(), what };
+  } catch {
+    return null;
+  } finally {
+    await rm(file, { force: true });
+  }
+}
+
 export function electronPlatform(d: MainPlatformDeps): MainPlatform {
   const recorded: Recorded | null = d.record
-    ? { clipboard: [], external: [], posted: [], withdrawn: [], badges: [], beeps: 0, opened: [], revealed: [] }
+    ? { clipboard: [], external: [], posted: [], withdrawn: [], badges: [], beeps: 0, opened: [], revealed: [], downloaded: [] }
     : null;
   // Kept so a notification isn't collected while it is on screen, and its click still arrives.
   const shown = new Map<string, Notification>();
@@ -110,6 +149,9 @@ export function electronPlatform(d: MainPlatformDeps): MainPlatform {
       return (await shell.openPath(path)) === '';
     },
     reveal: (path) => { if (recorded !== null) recorded.revealed.push(path); else shell.showItemInFolder(path); },
+    downloadFinished: (path) => { if (recorded !== null) recorded.downloaded.push(path); else app.dock?.downloadFinished(path); },
+    copyItem: (path, isDirectory, picture) => putItem(d.pasteboard, path, isDirectory, picture),
+    thumbnail: (data, picture, ext) => thumbnail(join(d.temp, 'previews'), data, picture, ext),
     writeClipboard: (text) => {
       if (recorded !== null) { recorded.clipboard.push(text); return; }
       clipboard.writeText(text).catch((e: unknown) => { d.log(`couldn't write the clipboard: ${String(e)}`); });

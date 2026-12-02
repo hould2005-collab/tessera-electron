@@ -391,6 +391,19 @@ describe('the viewer', () => {
     expect(p.rec.clipboard).toEqual(['/srv/a b.md']);
     expect(s.snapshot().viewer.tabs).toEqual([]);
   });
+  test("the Mac's side: Show in Finder only for This Mac's files, Open on This Mac only for files", async () => {
+    const { s, p } = await store({ state: twoHosts });
+    await s.dispatch({ kind: 'file', action: 'reveal', file: f('/srv/a.md') });
+    await s.dispatch({ kind: 'file', action: 'openOnMac', file: { ...f('/srv/p'), isDirectory: true } });
+    await new Promise((r) => setTimeout(r, 10));
+    expect([p.rec.revealed, p.rec.opened, p.rec.items]).toEqual([[], [], []]);
+  });
+  test("a hover preview needs its host connected", async () => {
+    const { s, p } = await store({ state: twoHosts });
+    expect(await s.preview(H1, '/srv/a.md', false, null)).toBeNull();
+    expect(await s.preview('nowhere', '/srv/a.md', false, null)).toBeNull();
+    expect(p.rec.thumbnails).toEqual([]);
+  });
   test('a removed host\'s tabs go with it', async () => {
     const { s } = await store({ state: twoHosts });
     await s.dispatch({ kind: 'file', action: 'view', file: f('/srv/a.md') });

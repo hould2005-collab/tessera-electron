@@ -54,6 +54,11 @@ export function filesSuite(label: string, open: () => Promise<Place>, o: { overS
       expect(await h.diskSize(root)).toBeGreaterThan(0);
     });
 
+    test('lines of a file, for a hover preview', async () => {
+      expect(text(await h.readLines(`${root}/a.txt`, [1, 14]))).toBe('hello world\n');
+      expect(text(await h.readLines(`${root}/a.txt`, [2, 15]))).toBe('');
+    });
+
     test('what an HTML page may load: inside its folder once links are followed, and nothing hidden', async () => {
       expect(text(await h.readFileWithin(`${root}/sub/inner.txt`, 100, root))).toBe('in\n');
       expect(text(await h.readFileWithin(`${root}/in-link`, 100, root))).toBe('in\n');

@@ -68,6 +68,7 @@ export function question(s: Snapshot): Question | null {
       };
     }
     case 'paste': return { title: c.title, message: c.message, yes: yes('Paste'), no };
+    case 'download': return { title: c.title, message: c.message, yes: yes('Download'), no };
   }
 }
 

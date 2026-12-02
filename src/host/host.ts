@@ -18,6 +18,7 @@ import { agentInstalled, zellijOutdated } from '../core/installs';
 import { installAgent, parseTools, prepareSocket, socketPath, tools, zellijTarget, zellijVersion, type Agent, type ToolState } from '../core/host-setup';
 import { installEntry } from '../core/logs';
 import { lastPathComponent, standardizingPath } from '../core/ns-path';
+import { linesScript } from '../core/path-preview';
 import { pathHits, pathTries, type PathHit, type ScreenRow } from '../core/paths-on-screen';
 import { abbreviate, displayPathForName, expand, nameForDisplayPath, problemWithDisplayPath } from '../core/session-name';
 import { ShownTabs } from '../core/tabs';
@@ -778,6 +779,12 @@ export class Host {
       return readLocal(real, limit);
     }
     const r = await this.runDirect(readWithinScript(path, root, limit), { timeoutMs: 300_000, rerun: true });
+    return succeeded(r) ? r.data : null;
+  }
+
+  /** Lines `range` of a text file, for a hover preview (path-preview.ts). */
+  async readLines(path: string, range: [number, number]): Promise<Uint8Array | null> {
+    const r = await this.run(linesScript(path, range), { timeoutMs: 10_000, rerun: true });
     return succeeded(r) ? r.data : null;
   }
 

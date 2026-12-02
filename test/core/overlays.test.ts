@@ -53,7 +53,7 @@ describe('the question on top', () => {
     expect(O.question(world({ confirmInstall: { host: 'gone', agent: null } }))).toBeNull();
   });
 
-  test('Remove Host and full access are destructive; a paste says what it copies', () => {
+  test('Remove Host and full access are destructive; a paste says what it copies, a download offer why', () => {
     const r = some(O.question(world({ confirm: { kind: 'removeHost', host: GPU } })));
     expect([r.title, r.yes.label, r.yes.destructive]).toEqual(['Remove gpu?', 'Remove Host', true]);
     expect(r.message).toBe('Its sessions keep running on the host. The folders remembered for it are forgotten.');
@@ -62,5 +62,7 @@ describe('the question on top', () => {
     expect([f.title, f.yes.label, f.yes.destructive]).toEqual(['Give This Mac full access?', 'Give Full Access', true]);
     const p = some(O.question(world({ confirm: { kind: 'paste', id: 'x', title: 'Paste “a.bin” (120 MB) into gpu?', message: 'They are copied into ~/data.' } })));
     expect([p.title, p.message, p.yes.label, p.yes.destructive]).toEqual(['Paste “a.bin” (120 MB) into gpu?', 'They are copied into ~/data.', 'Paste', false]);
+    const d = some(O.question(world({ confirm: { kind: 'download', id: 'y', title: '“big.iso” is 4.7 GB', message: 'Download it instead?' } })));
+    expect([d.title, d.message, d.yes.label, d.yes.destructive, d.no?.label]).toEqual(['“big.iso” is 4.7 GB', 'Download it instead?', 'Download', false, 'Cancel']);
   });
 });

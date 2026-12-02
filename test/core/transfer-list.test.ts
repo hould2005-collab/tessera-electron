@@ -128,6 +128,17 @@ describe("a host's files on this Mac", () => {
     });
     expect(T.offerDownload('big.iso', 4_700_000_000, 'open').detail).toBe('Files bigger than 200 MB are downloaded first. Download it to your Downloads folder instead?');
     expect(T.couldNotRead('x', 'server')).toBe("Couldn't read x on server.");
+    expect(T.couldNotCopy('x')).toBe("Couldn't copy x.");
+  });
+  test('Copy “name” of a picture puts the picture too: under 50 MB, PNG data only of a PNG', () => {
+    expect(T.copyPicture('/a/b.PNG', false, 1000)).toEqual({ png: true });
+    expect(T.copyPicture('/a/b.jpg', false, 1000)).toEqual({ png: false });
+    expect(T.copyPicture('/a/b.jpg', false, (50 << 20) - 1)).toEqual({ png: false });
+    expect(T.copyPicture('/a/b.jpg', false, 50 << 20)).toBeNull();
+    expect(T.copyPicture('/a/b.jpg', false, null)).toBeNull();
+    expect(T.copyPicture('/a/b.png', true, 1000)).toBeNull();
+    expect(T.copyPicture('/a/b.txt', false, 1000)).toBeNull();
+    expect(T.copyPicture('/a/b.pdf', false, 1000)).toBeNull();
   });
   test('the cache and downloads', () => {
     expect(T.cacheKeyText('/a b', 12, '1700000000')).toBe('/a b\n12\n1700000000');

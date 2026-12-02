@@ -154,12 +154,20 @@ export class ViewerView {
 
   /** A navigation the page asks for: true when it is its own to make (loading itself again). */
   private go(url: string): boolean {
-    const tab = this.loaded?.id;
-    if (tab === undefined) return false;
-    const n = navigation(url, { tab, current: this.wc.getURL(), clicked: this.clicked() });
+    const l = this.loaded;
+    if (l === null) return false;
+    const tab = l.id;
+    const doc = this.d.store.viewer.doc(tab);
+    const note = doc?.path === l.path && doc.content.kind === 'binary' ? l.path : null;
+    const n = navigation(url, { tab, current: this.wc.getURL(), clicked: this.clicked(), note });
     switch (n.kind) {
       case 'allow': return true;
       case 'follow': this.d.store.viewer.follow(tab, n.path, n.line, n.isDirectory); return false;
+      case 'openOnMac': {
+        const t = this.d.store.viewer.tabs.tabs.find((x) => x.id === tab);
+        if (t !== undefined) void this.d.store.dispatch({ kind: 'file', action: 'openOnMac', file: { host: t.host, path: n.path, line: null, isDirectory: false, session: t.session } });
+        return false;
+      }
       case 'external': this.d.openExternal(n.url); return false;
       case 'cancel': return false;
     }
@@ -168,7 +176,7 @@ export class ViewerView {
   /** A right-click on a link to a file (a folder's row): the path's menu, for this tab's own host. */
   private linkMenu(link: string): void {
     const tab = this.d.store.viewer.tabs.tabs.find((t) => t.id === this.loaded?.id);
-    const n = tab === undefined ? null : navigation(link, { tab: tab.id, current: '', clicked: true });
+    const n = tab === undefined ? null : navigation(link, { tab: tab.id, current: '', clicked: true, note: null });
     if (tab === undefined || n?.kind !== 'follow') return;
     this.d.menus.showFile({ host: tab.host, path: n.path, line: n.line, isDirectory: n.isDirectory, session: tab.session });
   }

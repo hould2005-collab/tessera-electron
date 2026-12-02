@@ -111,7 +111,7 @@ export type Overlay =
 export type Confirm =
   | { kind: 'removeHost'; host: string }
   | { kind: 'fullAccess'; host: string }
-  | { kind: 'paste'; id: string; title: string; message: string };
+  | { kind: 'paste' | 'download'; id: string; title: string; message: string };
 
 export interface Snapshot {
   hosts: HostRow[];

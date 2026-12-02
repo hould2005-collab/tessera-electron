@@ -52,6 +52,7 @@ export const texts = {
   binary: (size: number): string => `${byteCount(size)} — not something the viewer shows.`,
   crashed: 'Its page crashed.',
   tryAgain: 'Try Again',
+  openOnMac: 'Open on This Mac',
   emptyFolder: 'Empty folder',
 } as const;
 
@@ -98,6 +99,8 @@ export interface FileRequest {
   page: boolean;
   /** "#L42". */
   line: number | null;
+  /** "?mac=1": the note's Open on This Mac, never loaded. */
+  mac: boolean;
 }
 
 export function parseFileURL(url: string): FileRequest | null {
@@ -109,10 +112,12 @@ export function parseFileURL(url: string): FileRequest | null {
   if (path.length > 1 && path.endsWith('/')) path = path.slice(0, -1);
   if (path.includes('\0') || path.split('/').includes('..')) return null;
   const line = /^L(\d+)$/.exec(m[4] ?? '');
+  const query = (m[3] ?? '').split('&');
   return {
     tab: lowercased(m[1] ?? ''), path,
-    page: (m[3] ?? '').split('&').some((p) => p.startsWith('page=')),
+    page: query.some((p) => p.startsWith('page=')),
     line: line ? Number(line[1]) : null,
+    mac: query.includes('mac=1'),
   };
 }
 
@@ -191,7 +196,7 @@ export function docPage(d: Doc, name: string, nonce: string): string {
         empty: texts.emptyFolder,
       }, nonce);
     }
-    case 'binary': return notePage({ title: name, detail: texts.binary(c.size), action: null }, nonce);
+    case 'binary': return notePage({ title: name, detail: texts.binary(c.size), action: { title: texts.openOnMac, href: fileURL(d.id, d.path, 'mac=1') } }, nonce);
     case 'failed': return notePage({ title: texts.cantShow(name), detail: c.message, action: { title: texts.tryAgain, href: fileURL(d.id, d.path) } }, nonce);
   }
 }
@@ -203,6 +208,8 @@ export type Navigation =
   | { kind: 'allow' }
   /** A link to a file or folder of the doc's host: the viewer opens it. */
   | { kind: 'follow'; path: string; line: number | null; isDirectory: boolean }
+  /** The note's Open on This Mac: the doc's own file, with its Mac app. */
+  | { kind: 'openOnMac'; path: string }
   /** A web page or mail link, for the browser. */
   | { kind: 'external'; url: string }
   | { kind: 'cancel' };
@@ -210,9 +217,10 @@ export type Navigation =
 /**
  * Where a page's navigation (a link, `location =`, `window.open`) goes. `current` is the
  * address the view shows. `clicked`: the person just clicked or pressed a key in the view; a
- * page's own script gets to send it nowhere.
+ * page's own script gets to send it nowhere. `note`: the view shows the app's note for a file
+ * it doesn't show, whose file is `path`.
  */
-export function navigation(url: string, o: { tab: string; current: string; clicked: boolean }): Navigation {
+export function navigation(url: string, o: { tab: string; current: string; clicked: boolean; note: string | null }): Navigation {
   if (url === o.current) return { kind: 'allow' };
   if (!o.clicked) return { kind: 'cancel' };
   const scheme = /^([a-z][a-z0-9+.-]*):/i.exec(url)?.[1]?.toLowerCase();
@@ -220,6 +228,9 @@ export function navigation(url: string, o: { tab: string; current: string; click
     case zmfileScheme: {
       const r = parseFileURL(url);
       if (r?.tab !== o.tab) return { kind: 'cancel' };
+      // Only from the app's note, for its own file: a document (an HTML page's script, a
+      // Markdown link) can't open a file with its Mac app, which could run it.
+      if (r.mac) return r.path === o.note ? { kind: 'openOnMac', path: r.path } : { kind: 'cancel' };
       return { kind: 'follow', path: r.path, line: r.line, isDirectory: /^[^?#]*\/(?:[?#]|$)/.test(url) };
     }
     case 'http': case 'https': return /^https?:\/\/[^\s/?#]+/i.test(url) ? { kind: 'external', url } : { kind: 'cancel' };

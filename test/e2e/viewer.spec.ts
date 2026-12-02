@@ -13,6 +13,7 @@ import type { Recorded } from '../../src/main/platform';
 import type { ViewerView } from '../../src/main/viewer';
 import type { AppWindow } from '../../src/main/window';
 import { launchApp, printLogsOnFailure, type TestApp } from './app';
+import { png, tinyPDF } from './files';
 import { until } from './throwaway-zellij';
 
 const MAC = randomUUID().toUpperCase();
@@ -20,28 +21,6 @@ interface TesseraTest { store: Store; window: AppWindow; menus: Menus; viewer: V
 let t: TestApp | undefined;
 printLogsOnFailure(() => t);
 let docs = '';
-
-/** A one-page PDF, offsets worked out as it is written. */
-function tinyPDF(): Buffer {
-  const text = 'BT /F1 24 Tf 40 100 Td (Tessera PDF check) Tj ET';
-  const objects = [
-    '<< /Type /Catalog /Pages 2 0 R >>',
-    '<< /Type /Pages /Kids [3 0 R] /Count 1 >>',
-    '<< /Type /Page /Parent 2 0 R /MediaBox [0 0 300 200] /Contents 4 0 R /Resources << /Font << /F1 5 0 R >> >> >>',
-    `<< /Length ${String(text.length)} >>\nstream\n${text}\nendstream`,
-    '<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>',
-  ];
-  let out = '%PDF-1.4\n';
-  const offsets: number[] = [];
-  objects.forEach((o, i) => { offsets.push(out.length); out += `${String(i + 1)} 0 obj\n${o}\nendobj\n`; });
-  const xref = out.length;
-  out += `xref\n0 ${String(objects.length + 1)}\n0000000000 65535 f \n`;
-  for (const o of offsets) out += `${String(o).padStart(10, '0')} 00000 n \n`;
-  out += `trailer\n<< /Size ${String(objects.length + 1)} /Root 1 0 R >>\nstartxref\n${String(xref)}\n%%EOF\n`;
-  return Buffer.from(out, 'latin1');
-}
-
-const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAIAAAADCAYAAAC56t6BAAAAEUlEQVR4nGP4z8DwH4QZMBgAoXkL9U3EmgcAAAAASUVORK5CYII=', 'base64');
 
 /** What the HTML page tried to load, written where the test reads it. */
 const siteScript = `
@@ -70,6 +49,7 @@ test.beforeAll(async () => {
   writeFileSync(join(docs, 'site/data.txt'), 'inside\n');
   writeFileSync(join(docs, 'site/.env'), 'KEY=1\n');
   symlinkSync(join(docs, 'secret.txt'), join(docs, 'site/link-out.txt'));
+  writeFileSync(join(t.home, 'blob.zip'), Buffer.from([80, 75, 3, 4, 0, 0, 1, 2]));
   await until('This Mac ready', () => a().app.evaluate(() =>
     (globalThis as unknown as { tesseraTest: TesseraTest }).tesseraTest.store.hosts[0]?.state.kind === 'ready'), 60_000);
 });
@@ -78,6 +58,7 @@ test.afterAll(async () => { await t?.close(); });
 const a = (): TestApp => { if (t === undefined) throw new Error('not launched'); return t; };
 const dispatch = (i: Parameters<Store['dispatch']>[0]) =>
   a().app.evaluate((_e, i) => (globalThis as unknown as { tesseraTest: TesseraTest }).tesseraTest.store.dispatch(i), i);
+const recorded = () => a().app.evaluate(() => (globalThis as unknown as { tesseraTest: TesseraTest }).tesseraTest.recorded);
 const viewerRow = () => a().app.evaluate(() => (globalThis as unknown as { tesseraTest: TesseraTest }).tesseraTest.store.snapshot().viewer);
 const tabs = async () => (await viewerRow()).tabs.map((x) => `${x.name}${x.preview ? ' (preview)' : ''}`);
 /** Opens a path as Open File does, relative to home. */
@@ -160,6 +141,19 @@ test('a PDF opens in Chromium\'s PDF viewer', async () => {
   expect(await tabs()).toEqual(['b.ts', 'doc.pdf (preview)']);
 });
 
+test("a file the viewer doesn't show says so, and its button opens it on this Mac", async () => {
+  await open('~/blob.zip');
+  const page = await shows(/\/blob\.zip\?page=1$/);
+  await expect(page.locator('p')).toHaveText('8 bytes — not something the viewer shows.');
+  // The mouse itself: nothing loads after the click, which a locator's click would wait for.
+  const box = await page.getByRole('link', { name: 'Open on This Mac' }).boundingBox();
+  if (box === null) throw new Error('no button');
+  await page.mouse.click(box.x + box.width / 2, box.y + box.height / 2);
+  await until('opened', async () => (await recorded()).opened.includes(join(a().home, 'blob.zip')));
+  // The view stays on the note.
+  expect(decodeURIComponent(page.url())).toMatch(/\/blob\.zip\?page=1$/);
+});
+
 test('a folder lists folders first; a folder in it opens in place and the tab is kept; a file opens beside it', async () => {
   await open('~/docs');
   const page = await shows(/\/docs\?page=1$/);
@@ -220,6 +214,18 @@ test('an HTML page runs, and loads only what is in its folder; its script sends 
   await new Promise((r) => setTimeout(r, 500));
   expect(await inMain('location.href + " " + document.getElementById("p").textContent')).toMatch(/index\.html\?v=1 a page$/);
   expect(await a().app.evaluate(() => (globalThis as unknown as { tesseraTest: TesseraTest }).tesseraTest.recorded.external)).toEqual([]);
+  // Nor, on a click, can it have itself opened on this Mac as the note's button does: in the
+  // browser it would run outside the viewer's rules.
+  await inMain("document.addEventListener('click', () => { document.body.dataset.clicked = '1'; location.search = '?mac=1'; }); 0");
+  const at = JSON.parse(await inMain('JSON.stringify(document.getElementById("p").getBoundingClientRect())') as string) as { x: number; y: number };
+  await a().app.evaluate((_e, at) => {
+    const wc = (globalThis as unknown as { tesseraTest: TesseraTest }).tesseraTest.viewer.view.webContents;
+    for (const type of ['mouseDown', 'mouseUp'] as const) wc.sendInputEvent({ type, x: Math.round(at.x) + 2, y: Math.round(at.y) + 2, button: 'left', clickCount: 1 });
+  }, at);
+  expect(await inMain('new Promise((r) => setTimeout(() => r(1), 300))')).toBe(1);
+  expect(await inMain('document.body.dataset.clicked')).toBe('1');
+  expect((await recorded()).opened).not.toContain(join(docs, 'site/index.html'));
+  expect(await inMain('location.href')).toMatch(/index\.html\?v=1$/);
 });
 
 test('Fill Window hides the terminal views, which keep their size; Esc leaves it', async () => {

@@ -6,6 +6,7 @@ import { randomUUID } from 'node:crypto';
 import { chmod, mkdir, readFile, rename, writeFile } from 'node:fs/promises';
 import type { AgentPane, AgentState } from '../core/agents';
 import { agentTitle } from '../core/agents';
+import type { PreviewCard } from '../core/hover-preview';
 import type { AgentRow, Answers, AnswerTo, Confirm, FileAction, FileRef, HostCheck, HostRow, Intent, Overlay, Query, ScreenPath, SessionRow, Snapshot } from '../core/api';
 import { Attention, merge, nextJump, onScreen, waitingOrder, attentionKey, type AttentionOut, type HostAgents } from '../core/attention';
 import { via } from '../core/cli';
@@ -40,6 +41,8 @@ import { appLogs, type Logs } from '../host/logs';
 import { itemName, localSize, TransferJob, type PasteItem } from '../host/transfers';
 import { writeAttachFile } from '../host/attach-terminal';
 import { runCLI } from './cli-runner';
+import { hoverPreview } from './hover-preview';
+import { MacFiles } from './mac-files';
 import type { Platform } from './platform';
 import { Viewer } from './viewer';
 
@@ -93,6 +96,8 @@ export class Store {
   private hints = false;
   /** The files open beside the terminal. */
   readonly viewer: Viewer;
+  /** A host's files on this Mac: Open on This Mac, Copy “name”, Download. */
+  private readonly macFiles: MacFiles;
   readonly transfers = new TransferList();
   private readonly jobs = new Map<string, TransferJob>();
   private transferTimer: NodeJS.Timeout | null = null;
@@ -124,6 +129,19 @@ export class Store {
     this.order = S.parseRefLines(s.get('SessionOrder'));
     this.logs = appLogs(o.profile.folders.logs, o.home);
     this.viewer = new Viewer({ host: (id) => this.host(id), changed: () => { this.changed(); }, watchMs: o.timing?.viewerMs });
+    this.macFiles = new MacFiles({
+      cacheRoot: `${o.profile.folders.caches}/files`, downloads: o.profile.downloads,
+      openPath: (path) => this.p.openPath(path),
+      copyItem: (path, isDirectory, picture) => this.p.copyItem(path, isDirectory, picture),
+      downloadFinished: (path) => { this.p.downloadFinished(path); },
+      say: (m) => { this.say(m); },
+      offerDownload: (title, message) => this.question('download', title, message),
+      begin: (title, total, job) => this.beginTransfer(title, total, job),
+      progress: (id, done) => { this.transferProgress(id, done); },
+      finish: (id, title, detail, f) => { this.finishTransfer(id, title, detail, f); },
+      fail: (id, message, cancelled) => { this.failTransfer(id, message, cancelled); },
+      now: () => this.p.now(),
+    });
     this.server = new CommandServer((a) => runCLI(this, a), { log: (l) => { this.note(l); } });
   }
 
@@ -642,9 +660,9 @@ export class Store {
     const c = this.confirm;
     this.confirm = null;
     this.changed();
-    if (c?.kind === 'paste') {
-      this.pasteAnswers.get(c.id)?.(yes);
-      this.pasteAnswers.delete(c.id);
+    if (c?.kind === 'paste' || c?.kind === 'download') {
+      this.answers.get(c.id)?.(yes);
+      this.answers.delete(c.id);
       return;
     }
     if (!yes || c === null) return;
@@ -654,19 +672,20 @@ export class Store {
     }
   }
 
-  /** A paste waiting for the person's OK, by its question's id. */
-  private readonly pasteAnswers = new Map<string, (yes: boolean) => void>();
+  /** A paste or download waiting for the person's OK, by its question's id. */
+  private readonly answers = new Map<string, (yes: boolean) => void>();
 
-  private askPaste(title: string, message: string): Promise<boolean> {
+  private question(kind: 'paste' | 'download', title: string, message: string): Promise<boolean> {
     const id = randomUUID();
     return new Promise((resolve) => {
       // A newer question replaces an older one, which counts as No.
-      if (this.confirm?.kind === 'paste') {
-        this.pasteAnswers.get(this.confirm.id)?.(false);
-        this.pasteAnswers.delete(this.confirm.id);
+      const c = this.confirm;
+      if (c?.kind === 'paste' || c?.kind === 'download') {
+        this.answers.get(c.id)?.(false);
+        this.answers.delete(c.id);
       }
-      this.pasteAnswers.set(id, resolve);
-      this.confirm = { kind: 'paste', id, title, message };
+      this.answers.set(id, resolve);
+      this.confirm = { kind, id, title, message };
       this.changed();
     });
   }
@@ -849,7 +868,7 @@ export class Store {
     const size = await localSize(o.items);
     const what = T.pasteWhat(o.items.map(itemName));
     const ask = T.pasteAsk(what, size, h.name, place, h.home);
-    if (ask !== null && !(await this.askPaste(ask.message, ask.detail))) return;
+    if (ask !== null && !(await this.question('paste', ask.message, ask.detail))) return;
     const job = new TransferJob();
     const id = this.beginTransfer(T.pasteTitle(h.isLocal, what, place, h.home, h.name), size, job);
     const r = await h.sendFiles(o.items, place, job, (n) => { this.transferProgress(id, n); });
@@ -1074,10 +1093,29 @@ export class Store {
       case 'view': this.viewer.open(f.host, f.path, f.line, f.session); break;
       case 'copyPath': this.p.writeClipboard(f.path); break;
       case 'copyPathWithTilde': this.p.writeClipboard(abbreviate(f.path, h.home)); break;
-      // Open in Editor and Copy as Plain Text come in step 9; the Mac's side of files
-      // (Open on This Mac, Show in Finder, Copy, Download) with MacFiles, later in step 6.
-      case 'edit': case 'copyText': case 'openOnMac': case 'reveal': case 'copyItem': case 'download': break;
+      case 'openOnMac': if (!f.isDirectory) this.onMac(this.macFiles.open(h, f.path)); break;
+      // Only This Mac's: another host's path names nothing here.
+      case 'reveal': if (h.isLocal) this.p.reveal(f.path); break;
+      case 'copyItem': this.onMac(this.macFiles.copy(h, f.path, f.isDirectory)); break;
+      case 'download': this.onMac(this.macFiles.download(h, f.path, f.isDirectory)); break;
+      // Open in Editor and Copy as Plain Text come in step 9.
+      case 'edit': case 'copyText': break;
     }
+  }
+
+  /** MacFiles says what went wrong itself; anything it didn't expect is said here. */
+  private onMac(work: Promise<void>): void {
+    work.catch((e: unknown) => { this.say(e instanceof Error ? e.message : String(e)); });
+  }
+
+  /**
+   * A hover preview for a terminal's page, from that terminal's host: `host` is the view's,
+   * never one the page names. null while the host isn't connected.
+   */
+  async preview(host: string, path: string, isDirectory: boolean, line: number | null): Promise<PreviewCard | null> {
+    const h = this.host(host);
+    if (h === undefined || !isReady(h.state)) return null;
+    return hoverPreview(h, (data, picture, ext) => this.p.thumbnail(data, picture, ext), path, isDirectory, line);
   }
 
   // MARK: Installs and the setup prompt

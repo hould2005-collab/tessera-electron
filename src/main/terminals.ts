@@ -12,6 +12,7 @@ import type { Snapshot } from '../core/api';
 import { isReady } from '../core/connection';
 import { detailState } from '../core/detail';
 import type { Layout, Rect } from '../core/layout';
+import { previewRequest } from '../core/hover-preview';
 import { modeScript } from '../core/path-preview';
 import type { ScreenRow } from '../core/paths-on-screen';
 import {
@@ -84,8 +85,7 @@ export class TerminalPool implements Terminals {
     });
     ipcMain.on(channel.message, (e, body: unknown) => { this.message(e, body); });
     ipcMain.handle(channel.paths, (e, body: unknown) => this.paths(e, body));
-    // Hover previews come with the viewer (M3 step 6).
-    ipcMain.handle(channel.preview, () => null);
+    ipcMain.handle(channel.preview, (e, body: unknown) => this.preview(e, body));
     ipcMain.on(channel.drop, (e, body: unknown) => { this.dropped(e, body); });
   }
 
@@ -307,6 +307,14 @@ export class TerminalPool implements Terminals {
     const h = v === undefined ? undefined : this.store?.host(v.host);
     if (v === undefined || req === null || h === undefined) return [];
     return h.resolvePaths(v.name, [req]).catch(() => []);
+  }
+
+  /** A hover preview, from the view's own host. */
+  private async preview(e: IpcMainInvokeEvent, body: unknown): Promise<unknown> {
+    const v = this.sender(e);
+    const req = previewRequest(body);
+    if (v === undefined || req === null || this.store === null) return null;
+    return this.store.preview(v.host, req.path, req.isDirectory, req.line).catch(() => null);
   }
 
   async screenRows(host: string, session: string): Promise<ScreenRow[]> {
