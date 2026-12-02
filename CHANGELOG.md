@@ -62,6 +62,11 @@ Versions before 1.0 were built in Swift. Their changes are in that repository's 
   command claimed to come from somewhere else.
 
 ### Fixed
+- Downloading a folder from a host no longer sometimes says “Couldn't write the data”
+  when it worked: the rest of the archive after its end is read too.
+- A host with a lower ssh session limit is no longer sometimes taken to allow fewer still: a
+  session given up for a download or a large read is counted as free only once it has ended.
+- A file or folder opened in the viewer is no longer sometimes loaded twice.
 - File names in the terminal are found when Chinese punctuation touches them
   (`见：docs/a.md。`), and when they have spaces and end in a known extension (PDF, ZIP and
   others) or are in quotes. Line numbers still work.
