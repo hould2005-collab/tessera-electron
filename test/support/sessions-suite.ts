@@ -47,8 +47,9 @@ export function sessionsSuite(label: string, open: () => Promise<Place>): void {
       expect(await h.startSession('~/proj x')).toBeNull();
       expect(h.status(name)).toBe('running');
       expect(await h.killSession(name)).toBeNull();
-      // zellij lists it as ended a moment later, or not at all when it hadn't saved it yet.
-      await until(() => h.status(name) !== 'running', 10_000);
+      // Listed as ended, or not at all when zellij hadn't saved it yet; never still running,
+      // which zellij says for a moment after kill-session returns (the app would open it again).
+      expect(h.status(name)).not.toBe('running');
       if (h.status(name) === 'exited') expect(await h.deleteSession(name)).toBeNull();
       expect(h.status(name)).toBe('closed');
     });

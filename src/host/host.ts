@@ -117,6 +117,9 @@ export interface HostRunOptions {
   rerun?: boolean;
 }
 
+/** How many more times `untilEnded` lists the sessions, 200 ms apart, before giving up. */
+const endedChecks = 25;
+
 export class Host {
   readonly id: string;
   home = '';
@@ -513,14 +516,27 @@ export class Host {
 
   async killSession(name: string): Promise<string | null> {
     const r = await this.runZellij(killSession(this.zellijPath, name));
-    await this.refreshSessions();
-    return succeeded(r) ? null : summary(r);
+    if (!succeeded(r)) { await this.refreshSessions(); return summary(r); }
+    await this.untilEnded(name);
+    return null;
   }
 
   async deleteSession(name: string): Promise<string | null> {
     const r = await this.runZellij(deleteSession(this.zellijPath, name));
-    await this.refreshSessions();
-    return succeeded(r) ? null : summary(r);
+    if (!succeeded(r)) { await this.refreshSessions(); return summary(r); }
+    await this.untilEnded(name);
+    return null;
+  }
+
+  /**
+   * zellij lists a session it has just ended as running for a moment longer. Meanwhile the app
+   * would show its terminal again, and that page would make zellij's web server start it again.
+   */
+  private async untilEnded(name: string): Promise<void> {
+    for (let i = 0; ; i++) {
+      if (!(await this.refreshSessions()) || this.status(name) !== 'running' || i >= endedChecks) return;
+      await new Promise((r) => setTimeout(r, 200));
+    }
   }
 
   status(name: string): 'running' | 'exited' | 'closed' {

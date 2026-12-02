@@ -140,7 +140,7 @@ sessions and web server are stopped, its port and 8082 are checked, and its root
   running.
 - **Sessions and agents** (`sessions.test.ts`, the suite in `test/support/sessions-suite.ts`
   that `check:hosts` runs on Debian and Alpine too): a folder found and listed, a session for
-  it started, quit and deleted; an agent found by the poll and needing you, then marked seen;
+  it started, quit (no longer listed as running once Quit returns) and deleted; an agent found by the poll and needing you, then marked seen;
   a new agent tab in a session nobody is attached to (a hidden client opens it, then goes);
   sharing turned on for a session started without it. The agent is a stand-in that zellij
   takes for Claude Code by its command's name, and whose desktop notification (OSC 9) makes it
