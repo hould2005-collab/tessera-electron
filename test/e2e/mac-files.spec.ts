@@ -102,15 +102,18 @@ test('the app answers each kind of path from the terminal\'s own host', async ()
   expect(await ask({ path: bad, dir: false, line: 0 })).toEqual({ kind: 'note', display: '~/proj/bad.png', text: "Can't show this image (13 bytes)." });
 });
 
-/** Where on the page the last row showing `word` has it: its middle. */
+/**
+ * Where on the page the row that is `word` alone (the command's output, not the line typed,
+ * which `clear` then takes away) has it: its middle.
+ */
 const spot = (word: string) => page.evaluate((w) => {
   const term = (window as unknown as { term: XtermTerminal & { element?: HTMLElement } }).term;
   const screen = term.element?.querySelector('.xterm-screen')?.getBoundingClientRect();
   if (screen === undefined) return null;
   for (let y = term.rows - 1; y >= 0; y--) {
     const text = term.buffer.active.getLine(term.buffer.active.viewportY + y)?.translateToString(true) ?? '';
-    const x = text.lastIndexOf(w);
-    if (x < 0) continue;
+    if (text.trim() !== w) continue;
+    const x = text.indexOf(w);
     const cw = screen.width / term.cols, ch = screen.height / term.rows;
     return { x: screen.left + (x + w.length / 2) * cw, y: screen.top + (y + 0.5) * ch };
   }
