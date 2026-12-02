@@ -75,6 +75,7 @@ Versions before 1.0 were built in Swift. Their changes are in that repository's 
 - A file or folder opened in the viewer is no longer sometimes loaded twice.
 - A failed upload's message is the host's own, no longer sometimes run into another
   program's ("tar: No room here.").
+- Text typed just as the palette or a sheet comes up reaches its field; some was lost.
 - File names in the terminal are found when Chinese punctuation touches them
   (`见：docs/a.md。`), and when they have spaces and end in a known extension (PDF, ZIP and
   others) or are in quotes. Line numbers still work.

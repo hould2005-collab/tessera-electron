@@ -21,6 +21,9 @@ Known problems and work not started, most useful first. Take an item off when it
 - **Keys typed between ⌘K and the palette drawing go nowhere** (M3 step 5). Main gives the
   overlay view the keys as soon as the snapshot has a palette; its field exists a frame or two
   later. Keeping the palette drawn while the view is hidden would fix it, if it shows up in use.
+  - Just after, as the view is shown and given the keys, its field can lose its focus for a
+    moment (why isn't known; seen in `overlays.spec.ts`). Text typed then goes to the field
+    (`strayKeyForField`); Return, Tab, Esc and the arrows are lost, as is a question's first key.
 
 - **The viewer, against 0.2** (M3 step 6):
   - HEIC and TIFF pictures don't show: Chromium can't draw them, where 0.2's WebKit could. The

@@ -9,6 +9,21 @@ import { shSyntaxError } from './sh-syntax';
 const probeOut = (o: Record<string, string>): string => Object.entries(o).map(([k, v]) => `${k}=${v}\n`).join('');
 const good = { home: '/home/me', system: 'Linux x86_64', zsh: '/usr/bin/zsh', zellij: '/home/me/.local/bin/zellij', version: 'zellij 0.46.1', web: 'yes', hostname: 'gpu-1' };
 
+describe('a key that reached a sheet with nothing focused', () => {
+  const k = (key: string, mods: Partial<{ meta: boolean; ctrl: boolean; alt: boolean; composing: boolean }> = {}) =>
+    Sh.strayKeyForField({ key, meta: false, ctrl: false, alt: false, composing: false, ...mods });
+  test('text goes to the field', () => {
+    for (const key of ['z', 'Z', ':', ' ', '中', '😀', '👩‍👩‍👧']) expect(k(key)).toBe(true);
+  });
+  test('shortcuts and keys that act on the sheet stay where they are', () => {
+    for (const key of ['Enter', 'Tab', 'Escape', 'ArrowDown', 'Meta', 'Shift', 'Process', 'Backspace']) expect(k(key)).toBe(false);
+    expect(k('c', { meta: true })).toBe(false);
+    expect(k('n', { ctrl: true })).toBe(false);
+    expect(k('å', { alt: true })).toBe(false);
+    expect(k('a', { composing: true })).toBe(false);
+  });
+});
+
 describe('Add Host', () => {
   const hosts = [{ kind: 'local' as const, target: null }, { kind: 'ssh' as const, target: 'gpu' }];
   test('refused before anything runs', () => {
