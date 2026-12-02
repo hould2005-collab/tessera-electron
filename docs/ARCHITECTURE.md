@@ -11,7 +11,7 @@ How Tessera 1.0 is built. 0.2's behaviour, which 1.0 matches, is in
 | M1 | `src/core`: ZMCore and the app layer's decisions, with every zm-check case | ZMCore done, the shims included. The app layer's decisions come over with the code that uses them, in M2 and M3 |
 | M2 | `src/host` and `src/app`: connections, polling, transfers, the store, and `tessera`'s isolation and pane verbs | done |
 | M3 | The Electron app at parity, and the features asked for since | on `feat/m3`: step 0's checks are in TESTING.md; the window's decisions are in `src/core` (step 1); main's shell, the app's pages and the demo (step 2); the terminal views, keys, paste and drop (step 3); the sidebar, the detail's panels and the menus (step 4); the palette, the sheets, the questions and the transfer panel (step 5); the viewer, hover previews and the Mac's side of files (step 6); attention on screen (step 7); the Host menu (step 8); favourites and order, Copy as Plain Text, Open in Editor and LazyVim (step 9); the e2e filled out, with pictures of the real window (step 10). Left: the checks by hand, and the merge into `main` ([HANDOFF.md](HANDOFF.md)) |
-| M4 | Switch: the standard profile, install and rollback, checks by hand | not started |
+| M4 | Switch: the standard profile, install and rollback, checks by hand | on `feat/m4` ([M4-PLAN.md](M4-PLAN.md)): settings in UserDefaults (step 1) |
 | M5 | Codex and agy GUI | not started |
 
 Parts below marked *(planned)* aren't built yet.
@@ -472,8 +472,12 @@ tests:
 - **`detail.ts`:** which of the detail's states the selection shows (0.2's Detail: the
   placeholder, quitting, the host's state, refused, the terminal, Start or Resume), and the
   window's title. Only the terminal state shows a terminal view.
-- **`window-frame.ts`:** where the window opens: the saved frame while its top is on a
-  screen's work area, else 1280×800 (or less) centred. Kept as `WindowFrame` in the settings.
+- **`window-frame.ts`:** where the window opens (`openingFrame`): the saved frame while its top
+  is on a screen's work area; else 0.2's, the first time 1.0 runs in its place; else 1280×800
+  (or less) centred. Kept as `WindowFrame` in the settings. 0.2's is AppKit's frame autosave,
+  `NSWindow Frame main` (or `main-AppWindow-1`) in its UserDefaults: "x y width height" from
+  the bottom left of the main screen, flipped with the primary display's height. 1.0 never
+  writes AppKit's, so 0.2 finds its own after a rollback.
 
 **Main** (`src/main`):
 - **`index.ts`:** the profile from the environment (`chooseProfile`: `TESSERA_PROFILE=test`
@@ -490,9 +494,19 @@ tests:
   (`tesseraTest.recorded`), and Copy “name” writes the test's own pasteboard
   (`zm-test-<port>`), through JXA (`src/app/pasteboard.ts`). An unsigned build's notification
   fails, which is logged.
-- **Settings** in the dev and test profiles are a JSON file in the support folder
-  (`src/app/file-settings.ts`), written whole a moment after a change and at quit; one that
-  can't be read is set aside. The standard profile reads 0.2's UserDefaults (M4).
+- **Settings** (`Launch.settings`, from `chooseProfile`):
+  - The standard profile's are UserDefaults in the bundle's domain, which is 0.2's
+    (`src/app/defaults-settings.ts`, over Electron's `systemPreferences`). Each key is written
+    in the type 0.2 reads it as (`src/core/defaults-keys.ts`), and a value of another type isn't
+    written. UserDefaults reads a missing key as its type's zero, never as missing, so 0.2's own
+    defaults (`SidebarWidth`, `LastAgent`, `HoverPreviewMode`) are registered before the store
+    reads anything. 1.0's own keys (`FavoriteSessions`, `SessionOrder`, `WindowFrame`) are kept
+    there too; 0.2 doesn't read them.
+  - The dev and test profiles' are a JSON file in the support folder
+    (`src/app/file-settings.ts`), written whole a moment after a change and at quit; one that
+    can't be read is set aside.
+  - A packaged test build (its own bundle id) takes UserDefaults with `TESSERA_TEST_DEFAULTS=1`,
+    so the packaged e2e tries them. Unpackaged, that is refused: the domain would be Electron's.
 - **`window.ts`:** the window (hidden title bar, at least 760×440) and its page. ⌘W and the
   red button only hide it. Views are placed from `layout()` on every resize and snapshot. Main
   keeps which view should have focus and gives it back when the window becomes key (step 0),

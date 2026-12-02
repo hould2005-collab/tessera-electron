@@ -53,6 +53,22 @@ describe('profiles', () => {
     expect(chooseProfile({ TESSERA_PROFILE: 'test', TESSERA_TEST_ROOT: '/r', TESSERA_TEST_PORT: '9000', TESSERA_TEST_HOME: '/h' }, o)).toMatchObject({ home: '/h', ssh: null });
     expect(chooseProfile({}, o)).toMatchObject({ home, ssh: null, pasteboard: null });
   });
+  test('the settings: UserDefaults for standard, a file for dev and test unless a packaged test build asks', () => {
+    const o = { home, tmp, packaged: true, bundleId: 'local.zellij-manager.test' };
+    const test = { TESSERA_PROFILE: 'test', TESSERA_TEST_ROOT: '/r', TESSERA_TEST_PORT: '9000' };
+    const settings = (env: Record<string, string>, packaged = true, bundleId: string | null = o.bundleId) => {
+      const l = chooseProfile(env, { ...o, packaged, bundleId });
+      return typeof l === 'string' ? l : l.settings;
+    };
+    expect([settings({}), settings({ TESSERA_PROFILE: 'dev' }), settings(test), settings({ ...test, TESSERA_TEST_DEFAULTS: '1' })])
+      .toEqual(['defaults', 'file', 'file', 'defaults']);
+    expect(settings({ ...test, TESSERA_TEST_DEFAULTS: '0' })).toBe('file');
+    // Never 0.2's domain (a release build run as test), nor Electron's own (unpackaged).
+    const refused = 'TESSERA_TEST_DEFAULTS needs a packaged build with a test bundle id.';
+    expect(settings({ ...test, TESSERA_TEST_DEFAULTS: '1' }, true, 'local.zellij-manager')).toBe(refused);
+    expect(settings({ ...test, TESSERA_TEST_DEFAULTS: '1' }, true, null)).toBe(refused);
+    expect(settings({ ...test, TESSERA_TEST_DEFAULTS: '1' }, false, null)).toBe(refused);
+  });
   test('test puts everything under its folder', () => {
     const t = testProfile('/tmp/zm-t1/', 18300);
     expect(Object.values(t.folders).every((f) => f.startsWith('/tmp/zm-t1/'))).toBe(true);

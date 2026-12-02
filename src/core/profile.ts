@@ -133,32 +133,44 @@ export interface Launch {
    * (`TESSERA_TEST_PASTEBOARD`), so a test never reads the person's clipboard.
    */
   pasteboard: string | null;
+  /**
+   * Where the settings are kept. 'defaults' is UserDefaults, in the bundle's domain: 0.2's for
+   * the standard profile. 'file' is a JSON file in the support folder, for dev and test, unless
+   * `TESSERA_TEST_DEFAULTS=1` asks a packaged build with a test bundle id for UserDefaults.
+   */
+  settings: 'defaults' | 'file';
 }
 
 /**
  * The profile from the environment: `TESSERA_PROFILE=test` with `TESSERA_TEST_ROOT` and
- * `TESSERA_TEST_PORT` (and optionally `TESSERA_TEST_HOME`, `TESSERA_TEST_PASTEBOARD` and
- * `TESSERA_TEST_SSH`, a folder with `config`, `known_hosts` and `id`); `dev`; or, unset, dev for an unpackaged build and
- * standard for a packaged one. A string is the problem.
+ * `TESSERA_TEST_PORT` (and optionally `TESSERA_TEST_HOME`, `TESSERA_TEST_PASTEBOARD`,
+ * `TESSERA_TEST_DEFAULTS` and `TESSERA_TEST_SSH`, a folder with `config`, `known_hosts` and
+ * `id`); `dev`; or, unset, dev for an unpackaged build and standard for a packaged one.
+ * `bundleId` is a packaged build's (null unpackaged). A string is the problem.
  */
 export function chooseProfile(
   env: Readonly<Record<string, string | undefined>>,
-  o: { home: string; tmp: string; packaged: boolean },
+  o: { home: string; tmp: string; packaged: boolean; bundleId?: string | null },
 ): Launch | string {
   const name = env.TESSERA_PROFILE ?? (o.packaged ? 'standard' : 'dev');
   switch (name) {
-    case 'standard': return { profile: standardProfile(o.home, o.tmp), home: o.home, ssh: null, pasteboard: null };
-    case 'dev': return { profile: devProfile(o.home, o.tmp), home: o.home, ssh: null, pasteboard: null };
+    case 'standard': return { profile: standardProfile(o.home, o.tmp), home: o.home, ssh: null, pasteboard: null, settings: 'defaults' };
+    case 'dev': return { profile: devProfile(o.home, o.tmp), home: o.home, ssh: null, pasteboard: null, settings: 'file' };
     case 'test': {
       const root = env.TESSERA_TEST_ROOT ?? '', port = Number(env.TESSERA_TEST_PORT ?? '');
       if (!root.startsWith('/')) return 'TESSERA_TEST_ROOT must be an absolute folder.';
       if (!Number.isInteger(port) || port < 1024 || port > 65535) return 'TESSERA_TEST_PORT must be a port above 1023.';
       const ssh = env.TESSERA_TEST_SSH;
+      const defaults = env.TESSERA_TEST_DEFAULTS === '1';
+      // The domain is the bundle's: never 0.2's (a release build run as test), nor Electron's own
+      // (unpackaged).
+      if (defaults && !(o.packaged && (o.bundleId ?? '').endsWith('.test'))) return 'TESSERA_TEST_DEFAULTS needs a packaged build with a test bundle id.';
       return {
         profile: testProfile(root, port),
         home: env.TESSERA_TEST_HOME ?? `${trimSlash(root)}/home`,
         ssh: ssh === undefined ? null : { config: `${ssh}/config`, knownHosts: `${ssh}/known_hosts`, identity: `${ssh}/id` },
         pasteboard: env.TESSERA_TEST_PASTEBOARD ?? `zm-test-${String(port)}`,
+        settings: defaults ? 'defaults' : 'file',
       };
     }
     default: return `TESSERA_PROFILE is ${name}: it can be dev or test.`;

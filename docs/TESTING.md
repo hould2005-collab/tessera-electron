@@ -670,6 +670,16 @@ accessibility.
 
 ## Not yet checked by hand
 
+From M4, the switch, which only the owner's Mac can show (this one has no 0.2 and no
+`local.zellij-manager` defaults, and nothing runs with that bundle id here):
+- 0.2's settings read by 1.0 in the standard profile: the sidebar's width and whether it is
+  hidden, the font size, hover previews, ⌘T's agent and the recent sessions; and 1.0's read by
+  0.2 after a rollback. The types are checked against a stand-in that reads as Electron was seen
+  to (a missing key as its type's zero), not against 0.2's own domain.
+- 0.2's window frame: which key AppKit saved it under (`defaults read local.zellij-manager`,
+  `NSWindow Frame main` or `NSWindow Frame main-AppWindow-1`). With neither, 1.0's first window
+  opens centred.
+
 From M3 step 10, the checks the plan gave to computer use on the dev app, none of them done:
 this Mac hasn't given the Claude app Accessibility and Screen Recording, so it can't press real
 keys or see the screen. The e2e drives the real app instead (its keys sent with

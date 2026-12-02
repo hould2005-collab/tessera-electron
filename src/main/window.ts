@@ -9,7 +9,7 @@ import type { Snapshot } from '../core/api';
 import type { PageKind } from '../core/app-page';
 import { windowTitle } from '../core/detail';
 import { layout, type Layout, type LayoutInput } from '../core/layout';
-import { centredFrame, frameKey, restoredFrame, smallestWindow } from '../core/window-frame';
+import { frameKey, openingFrame, smallestWindow } from '../core/window-frame';
 
 const background = '#282a36';
 
@@ -52,9 +52,13 @@ export class AppWindow {
   private readonly contentsHooks: ((wc: WebContents) => void)[] = [];
   private saveTimer: NodeJS.Timeout | null = null;
 
-  constructor(private readonly settings: Settings) {
-    const frame = restoredFrame(settings.get(frameKey), screen.getAllDisplays().map((d) => d.workArea))
-      ?? centredFrame(screen.getPrimaryDisplay().workArea);
+  /** `appKitFrames`: 0.2's saved frames, read from its UserDefaults (the standard profile's). */
+  constructor(private readonly settings: Settings, appKitFrames: readonly string[] = []) {
+    const primary = screen.getPrimaryDisplay();
+    const frame = openingFrame({
+      saved: settings.get(frameKey), appKit: appKitFrames, mainHeight: primary.bounds.height,
+      screens: screen.getAllDisplays().map((d) => d.workArea), primary: primary.workArea,
+    });
     this.win = new BrowserWindow({
       ...frame,
       minWidth: smallestWindow.width, minHeight: smallestWindow.height,

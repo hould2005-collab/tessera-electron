@@ -313,7 +313,7 @@ export class Store {
       case 'previewMode': this.setPreviewMode(i.mode); break;
       case 'sidebar':
         if (i.hidden !== undefined) { this.sidebarHidden = i.hidden; this.p.settings.set('SidebarHidden', i.hidden); }
-        if (i.width !== undefined) { this.sidebarWidth = R.clamp(i.width, R.sidebarWidths); this.p.settings.set('SidebarWidth', this.sidebarWidth); }
+        if (i.width !== undefined && Number.isFinite(i.width)) { this.sidebarWidth = R.clamp(i.width, R.sidebarWidths); this.p.settings.set('SidebarWidth', this.sidebarWidth); }
         this.changed();
         break;
       case 'dismissAlert': this.alert = null; this.changed(); break;
@@ -1208,8 +1208,9 @@ export class Store {
   // MARK: View settings
 
   private setFontDelta(d: number): void {
-    const next = R.clamp(d, R.fontDeltas);
-    if (next === this.fontDelta) return;
+    // Whole steps, as 0.2 kept it (an integer).
+    const next = R.clamp(Math.trunc(d), R.fontDeltas);
+    if (!Number.isFinite(next) || next === this.fontDelta) return;
     this.fontDelta = next;
     this.p.settings.set('TerminalFontDelta', next);
     this.p.terminals.look({ fontDelta: next, previewMode: this.previewMode });

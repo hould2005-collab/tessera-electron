@@ -1,13 +1,16 @@
 // The app's entry: the profile, the store with Electron's pieces, the window, and quitting.
 
-import { mkdirSync } from 'node:fs';
+import { mkdirSync, readFileSync } from 'node:fs';
 import { homedir, tmpdir } from 'node:os';
-import { join } from 'node:path';
-import { app, dialog, net, powerMonitor } from 'electron';
+import { dirname, join } from 'node:path';
+import { app, dialog, net, powerMonitor, systemPreferences } from 'electron';
+import { DefaultsSettings } from '../app/defaults-settings';
 import { FileSettings } from '../app/file-settings';
 import { Store } from '../app/store';
 import { localEnvironment } from '../core/environment';
 import { chooseProfile, type Launch } from '../core/profile';
+import { infoPlistString } from '../core/build-info';
+import { appKitFrameKeys } from '../core/window-frame';
 import { connectPages } from './ipc';
 import { watchKeys } from './keys';
 import { Menus } from './menu';
@@ -30,7 +33,17 @@ function fail(message: string): never {
   throw new Error(message);
 }
 
-const chosen = chooseProfile(process.env, { home: homedir(), tmp: tmpdir(), packaged: app.isPackaged });
+/** A packaged build's bundle id, which is its UserDefaults domain. */
+function bundleId(): string | null {
+  if (!app.isPackaged) return null;
+  try {
+    return infoPlistString(readFileSync(join(dirname(process.execPath), '../Info.plist'), 'utf8'), 'CFBundleIdentifier');
+  } catch {
+    return null;
+  }
+}
+
+const chosen = chooseProfile(process.env, { home: homedir(), tmp: tmpdir(), packaged: app.isPackaged, bundleId: bundleId() });
 const launch: Launch = typeof chosen === 'string' ? fail(chosen) : chosen;
 const { profile } = launch;
 // The standard profile reads 0.2's state and settings, which comes in M4. Until then a build
@@ -48,10 +61,16 @@ if (!app.requestSingleInstanceLock()) {
   app.exit(0);
 }
 
-const settings = new FileSettings(join(profile.folders.support, 'settings.json'));
 let store: Store | null = null;
 let window: AppWindow | null = null;
 const log = (line: string): void => { if (store !== null) store.note(line); else process.stderr.write(`${line}\n`); };
+const settings = launch.settings === 'defaults'
+  ? new DefaultsSettings(systemPreferences, log)
+  : new FileSettings(join(profile.folders.support, 'settings.json'));
+/** 0.2's window frames, from its UserDefaults: where the window opens until 1.0 has saved its own. */
+const appKitFrames = (): string[] => launch.settings === 'defaults'
+  ? appKitFrameKeys.map((k) => systemPreferences.getUserDefault(k, 'string')).filter((f) => f !== '')
+  : [];
 
 // Made before the store, which tells it the look as it starts; it gets the store and the window then.
 const terminals = new TerminalPool({ platform: () => platform, log, pasteboard: launch.pasteboard });
@@ -75,9 +94,9 @@ async function start(): Promise<void> {
   } catch (e) {
     fail(`Tessera couldn't start: ${e instanceof Error ? e.message : String(e)}`);
   }
-  if (settings.problem !== null) log(settings.problem);
+  if (settings instanceof FileSettings && settings.problem !== null) log(settings.problem);
   const s = store;
-  window = new AppWindow(settings);
+  window = new AppWindow(settings, appKitFrames());
   terminals.attach(s, window);
   watchKeys(window, s, log);
   const menus = new Menus({ store: s, window, terminals, record: profile.name === 'test', log });
