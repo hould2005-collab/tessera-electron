@@ -24,6 +24,8 @@ Versions before 1.0 were built in Swift. Their changes are in that repository's 
 - The viewer can fill the window: its button, ⇧⌘\, or a double-click on its tab bar. Esc or
   the same again leaves it.
 - Hover previews, Open on This Mac, Show in Finder, Copy “name” and Download, as in 0.2.
+- Copy as Plain Text, in a path's menu, the viewer's ⋯ menu and a folder's rows, puts a text
+  file's text on the clipboard, up to 8 MB.
 
 ### Changed
 - A file opened from a folder in the viewer opens beside the folder, which stays.

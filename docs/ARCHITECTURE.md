@@ -309,6 +309,10 @@ first), 98 for `web_server_bus`. Test roots are under `/tmp/zmT.*` for this reas
     question `download`). A download goes to the profile's Downloads folder (a test's own in
     the test profile) under a free name, written hidden beside it and renamed, then bounces
     Downloads in the Dock. Show in Finder is This Mac's only.
+  - **Copy as Plain Text** (`src/app/copy-text.ts`, decisions in `src/core/copy-text.ts`): the
+    file's size is asked of its host first, so a file too big is never read; then its bytes,
+    one over the limit so a file that grew meanwhile is refused rather than cut short. What
+    isn't UTF-8 text is said instead of copied.
 - **Installs** (`src/host/installs.ts`, decisions in `src/core/installs.ts`) run over an ssh
   connection of their own, so a reconnect meanwhile doesn't cut them off. zellij: the host
   downloads the release itself; when it can't (exit 7), this Mac gets it into the relay folder

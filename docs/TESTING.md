@@ -356,7 +356,8 @@ the one check that needs macOS's tar (sending files into a folder) is skipped; a
     secrets, a picture and a PDF that QuickLook drew (they load in zellij's page, a big
     picture at 720 pixels and a 2×3 one as it is), and bytes that aren't a picture; resting the pointer on `notes.txt:42` and on `pic.png` on screen
     shows their cards. Copy “name” puts a picture and a folder on the test's pasteboard as
-    Finder's Copy does; Open on This Mac and Show in Finder are recorded.
+    Finder's Copy does; Open on This Mac and Show in Finder are recorded. Copy as Plain Text
+    puts a text file's text on the recorded clipboard, and says a picture isn't text.
 - **The terminal page** (`terminal-page.spec.ts`). The built terminal preload in zellij's real
   page, against a throwaway zellij (`throwaway-zellij.ts`: its own socket folder, web server and
   free port). It checks:

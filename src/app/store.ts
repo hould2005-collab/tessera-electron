@@ -41,6 +41,7 @@ import { appLogs, type Logs } from '../host/logs';
 import { itemName, localSize, TransferJob, type PasteItem } from '../host/transfers';
 import { writeAttachFile } from '../host/attach-terminal';
 import { runCLI } from './cli-runner';
+import { plainText } from './copy-text';
 import { hoverPreview } from './hover-preview';
 import { MacFiles } from './mac-files';
 import type { Platform } from './platform';
@@ -1109,9 +1110,15 @@ export class Store {
       case 'reveal': if (h.isLocal) this.p.reveal(f.path); break;
       case 'copyItem': this.onMac(this.macFiles.copy(h, f.path, f.isDirectory)); break;
       case 'download': this.onMac(this.macFiles.download(h, f.path, f.isDirectory)); break;
-      // Open in Editor and Copy as Plain Text come in step 9.
-      case 'edit': case 'copyText': break;
+      case 'copyText': void this.copyText(h, f.path); break;
+      // Open in Editor comes in step 9.
+      case 'edit': break;
     }
+  }
+
+  private async copyText(h: Host, path: string): Promise<void> {
+    const r = await plainText(h, path);
+    if ('problem' in r) this.say(r.problem); else this.p.writeClipboard(r.text);
   }
 
   /** MacFiles says what went wrong itself; anything it didn't expect is said here. */

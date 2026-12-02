@@ -91,7 +91,7 @@ The plan is [M3-PLAN.md](M3-PLAN.md), as approved. Its "Order of work" numbers t
 | 6 | The viewer, hover previews, MacFiles | done, with the preview tab and Fill Window |
 | 7 | Attention: notifications, the badge, ⌘J, power and network | done; Notification Center, the Dock and real sleep not tried by hand |
 | 8 | The Host menu: installs, the setup prompt, Full Access, Reconnect, Remove Host | done (Add Host's check came with step 5); an install from the menu not run by hand |
-| 9 | Favourites and order, the preview tab and Fill Window, Copy as Plain Text, Open in Editor, LazyVim | the decisions are in `src/core` (step 1); the preview tab and Fill Window came with step 6; the rest not started |
+| 9 | Favourites and order, the preview tab and Fill Window, Copy as Plain Text, Open in Editor, LazyVim | the decisions are in `src/core` (step 1); the preview tab and Fill Window came with step 6; Copy as Plain Text done; the rest not started |
 | 10 | The e2e suite, checks by hand, docs, then the merge | not started |
 
 Steps 4 to 6 were not looked at in the dev app (`npm run dev`) by hand. The checks by hand go
@@ -102,7 +102,7 @@ real window in its main states instead, and leaves what only real keys and the r
 show (TESTING.md's "Not yet checked by hand") to the checks by hand.
 
 Left for later steps on purpose:
-- The ⋯ and path menus' Copy as Plain Text and Open in Editor do nothing until step 9.
+- The path menu's Open in Editor and the viewer's Edit do nothing until step 9.
 - `:edit` answers "Opening files in your editor isn't built yet." until Open in Editor
   (step 9) replaces `problems.noEditor` in `src/core/palette.ts`.
 - Keys typed between ⌘K and the palette drawing go nowhere: in [BACKLOG.md](../BACKLOG.md).
