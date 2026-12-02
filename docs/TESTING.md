@@ -963,6 +963,20 @@ count); a tab that is over as the real store and link show it (its tests are the
 and `tessera` over a stand-in link); the 30 s after Stop on a real clock (the tests use
 150 ms); `tessera wait` over the real script and socket.
 
+From M5, what needs a real model or an ssh host, none of it done here: no test calls a model,
+and no ssh host was connected (step 0 ran the real `codex app-server` with a stand-in model).
+- A real Codex turn with a model: streamed text and Markdown, a command approved and one
+  denied, a file change, Stop, a prompt while it works (`turn/steer`), and the app quit and
+  started again with the conversation back.
+- A real Codex on an ssh host: `codex` found through the login shell, its sign-in there, and
+  its approvals in the app.
+- A real agy, on This Mac and on a host (step 8's list).
+- An ssh connection dropped mid-turn (the network cut, the Mac asleep): the turn shown cut off,
+  the approval it waited on gone with a note, and the conversation back when the host is.
+- The app quit with a turn running: after the restart it shows as the agent's record has it
+  (Codex's as stopped, agy's replay as done). The e2e quits with finished turns only.
+- The conversation's page looked at in the app (steps 5 and 6).
+
 From M5 step 3: the link against the fake only. Whether a real Codex asks its approvals for a
 sub-agent's work (`collabAgentToolCall`) under the sub-agent's own thread: if so, the link
 denies them as a thread no tab has (the log says so), and the tab shows nothing. And an ssh

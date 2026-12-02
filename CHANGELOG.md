@@ -18,7 +18,8 @@ Versions before 1.0 were built in Swift. Their changes are in that repository's 
   in a bar under it: Approve Once or Deny. One waiting on you is in Waiting on you, the badge,
   ⌘J and a notification, as an agent in a pane is. Close Conversation (`:close`) forgets it in
   the app; Codex keeps the thread. Conversations are kept across restarts. They need Codex on
-  the host.
+  the host. A turn running when the connection goes is lost: it shows as cut off, with Send
+  Again, and the conversation comes back with the host.
 - Conversations with Antigravity (`agy`), beside Codex's: New Antigravity Conversation in the
   same menus (on a host that has agy), `:chat agy` in ⌘K, and `tessera new --agent agy FOLDER`;
   ids end in `@agy-N`. `:chat` now asks which agent. Approve Once and Deny are Antigravity's

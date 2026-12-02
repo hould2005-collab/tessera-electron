@@ -6,7 +6,7 @@ For someone joining on their own Mac. Read [AGENTS.md](../AGENTS.md) first: its 
 
 | Repository | What | State |
 |---|---|---|
-| [tessera-electron](https://github.com/hould2005-collab/tessera-electron) (this one) | Tessera 1.0: Electron and TypeScript | M3's last steps in pull requests into `feat/m3`; M4 on `feat/m4`, from step 10 |
+| [tessera-electron](https://github.com/hould2005-collab/tessera-electron) (this one) | Tessera 1.0: Electron and TypeScript | M3's last steps in pull requests into `feat/m3`; M4 on `feat/m4`, from step 10; M5 on `feat/m5`, from `feat/m4` |
 | [tessera](https://github.com/hould2005-collab/tessera) | Tessera 0.2: the Swift app, in daily use | Bug fixes only. 1.0 has to match what it does |
 
 Clone them side by side, under the same folder:
@@ -64,6 +64,11 @@ when you add tests:
   containers labelled `tessera-test`.
 - Downloads in tests: zellij's Linux builds, checked against `test/hosts/zellij.sha256`, and the
   Debian, Alpine and shellcheck images. Don't add the real agent installers to a test.
+- The conversations' tests (M5) run stand-ins first on the test HOME's PATH:
+  `test/support/fake-codex.mjs` as `codex` and `test/support/fake-acp.mjs` as `agy`. No real
+  agent and no model is ever called, and nothing writes `~/.codex` or `~/.gemini`. Only M5's
+  step 0 ran the real `codex app-server`, in a `CODEX_HOME` of its own, against a stand-in
+  model on 127.0.0.1 (TESTING.md, "Checks before M5").
 
 ## How to work
 
@@ -126,6 +131,29 @@ The plan is [M4-PLAN.md](M4-PLAN.md). `feat/m4` starts from `feat/m3-step10`.
 Nothing here runs as `local.zellij-manager` or installs into `/Applications`: the packaged e2e
 builds with `local.zellij-manager.test` into `dist/test`, and build.sh's tests install stand-ins
 into temporary folders. The switch itself is the owner's, on their Mac (SWITCH.md).
+
+## Where M5 stands
+
+The plan is [M5-PLAN.md](M5-PLAN.md): Codex and agy conversations the app draws itself, beside
+a session's terminal. `feat/m5` starts from `feat/m4`, and takes `feat/m4`'s fixes by merging.
+
+| Step | What | State |
+|---|---|---|
+| 0 | The checks it rests on, with the real Codex and a stand-in model | done |
+| 1 | The conversation and Codex's events, in `src/core` | done |
+| 2 | The Codex connection: JSON-RPC, the client, starting `codex app-server` on a host | done |
+| 3 | One link a host, reconnecting | done |
+| 4 | The tabs in the store, and attention | done |
+| 5 | The conversation's view, page and preload | done |
+| 6 | The sidebar, menus and palette | done |
+| 7 | `tessera`'s verbs for conversations | done |
+| 8 | agy, over ACP: its events, client and stand-in, one link for both agents | done |
+| 9 | The docs, and the checks by hand listed | done; the checks by hand wait for a real model, a real agy and an ssh host |
+
+What is left is in TESTING.md's "Not yet checked by hand" (from M5): a real Codex turn with a
+model, a real Codex and a real agy on a host, an ssh connection dropped mid-turn, and the
+conversation's page looked at by eye. Keeping a turn running through a drop is the owner's
+decision (BACKLOG.md).
 
 ## Where to look
 

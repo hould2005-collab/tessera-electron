@@ -103,7 +103,7 @@ Each is a commit on `feat/m5` (from `feat/m4`), with its docs, reviewed before i
 - `generate-ts` and `generate-json-schema` for that version go in with the steps that use them
   (`src/core/codex/` in step 1, the schema in step 2).
 
-### 1. The conversation, in `src/core`
+### 1. The conversation, in `src/core` *(done)*
 - **`conversation.ts`:** one model for both agents: turns, each with items (the user's message,
   the agent's text as it streams, reasoning, a command and its output, a file change and its
   diff, a tool call, a plan, an error), the turn's state (running, done, interrupted, failed,
@@ -117,7 +117,7 @@ Each is a commit on `feat/m5` (from `feat/m4`), with its docs, reviewed before i
 - **Vitest:** step 0's recordings through it; deltas joined; an item started then completed;
   approvals asked and resolved; a resume after a drop; the limits.
 
-### 2. The Codex connection, in `src/host`
+### 2. The Codex connection, in `src/host` *(done)*
 - **`json-rpc.ts`:** requests with ids and their answers, notifications, and requests from the
   other side, over a child's stdio, one message a line, with the line limit; a request still
   waiting when the child exits fails; an unknown request from the other side gets an error.
@@ -129,13 +129,13 @@ Each is a commit on `feat/m5` (from `feat/m4`), with its docs, reviewed before i
 - **Tests (`test/host`):** the client against the fake on This Mac: a turn streamed and
   completed; an approval answered; an unknown request answered with an error.
 
-### 3. Reconnecting
+### 3. Reconnecting *(done)*
 - A drop (the process gone, the host disconnected) marks the running turn cut off and its
   waiting approval lost; when the host is back, app-server starts again and each open tab's
   thread is resumed.
 - **Tests:** the fake killed mid-turn; the client reconnecting; the thread resumed and merged.
 
-### 4. The store and the tabs
+### 4. The store and the tabs *(done)*
 - **`src/app`:** agent tabs per session, kept in `agent-tabs.json`; `newConversation` (zellij
   tabs already have `newAgentTab`), `showAgentTab`, `agentSend`, `agentInterrupt`,
   `agentAnswer`, `closeAgentTab` intents; each tab's summary in the snapshot
@@ -144,7 +144,7 @@ Each is a commit on `feat/m5` (from `feat/m4`), with its docs, reviewed before i
   ⌘J, a notification); a turn done counts as a pane's agent done.
 - **Vitest:** the store with fake clients.
 
-### 5. The conversation view
+### 5. The conversation view *(done)*
 - One view at the terminal's place (`layout.terminal`, without the terminal's smallest-size
   rule), showing the chosen tab: the turns, the agent's Markdown, commands and diffs folded, a
   composer (Return sends, ⇧Return a new line, input methods composing aren't sent, Esc or ⌘.
@@ -152,7 +152,7 @@ Each is a commit on `feat/m5` (from `feat/m4`), with its docs, reviewed before i
 - **e2e:** the page alone with a demo conversation (the renderer project): Markdown with raw
   HTML and an image shown inert; the composer's keys; the approval bar.
 
-### 6. The sidebar, menus and palette
+### 6. The sidebar, menus and palette *(done)*
 - A session's agent tabs under it, as its agent panes are, with their state; New Codex Tab in
   the session's menu and in ⌘K; Close Tab. (Built as New Codex Conversation and Close
   Conversation: "New Codex Tab" already names a zellij tab running Codex's TUI.)
@@ -160,7 +160,7 @@ Each is a commit on `feat/m5` (from `feat/m4`), with its docs, reviewed before i
   an approval clicked, interrupt, the app quit and started again with the tab and its
   conversation back.
 
-### 7. `tessera` verbs
+### 7. `tessera` verbs *(done)*
 - `tessera new --agent codex FOLDER` makes a tab and prints its id.
 - `tessera read ID` (Markdown; `--json`), `tessera send ID TEXT`, `tessera wait ID` (until the
   turn ends or the user is needed, as for panes), `tessera approve ID KEY` / `deny ID KEY`
@@ -169,12 +169,12 @@ Each is a commit on `feat/m5` (from `feat/m4`), with its docs, reviewed before i
 - In `namedBy` and `resolveFor`, so scope holds as for panes. Vitest in `cli.test.ts` and the
   runner's tests; the script end to end against the store.
 
-### 8. agy
+### 8. agy *(done)*
 - **`acp-events.ts`** (`session/update`s and `session/request_permission` into the model),
   **`acp-client.ts`**, the fake ACP agent, reconnecting with `session/load`; New Antigravity Conversation,
   `:chat agy` and `--agent agy`. The same tests as for Codex, against the fake.
 
-### 9. Docs and the checks by hand
+### 9. Docs and the checks by hand *(done; the checks by hand are in TESTING.md)*
 - ARCHITECTURE (the agents' connections, the conversation model, the view), TESTING ("Not yet
   checked by hand": a real Codex turn with a model, a real Codex on a host, a real agy, an ssh
   drop mid-turn), BACKLOG (keeping a turn through a drop), CHANGELOG, HANDOFF.
