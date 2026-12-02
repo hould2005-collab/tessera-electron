@@ -40,6 +40,8 @@ export interface FakePlatform extends Platform {
   clock: { at: number | null };
   /** What `thumbnail` answers. */
   picture: { answer: Thumbnail | null };
+  /** What `openPath` answers: false when no app opens the file. */
+  opens: { answer: boolean };
 }
 
 const noDownloads: Fetch = () => Promise.reject(new Error('no downloads in tests'));
@@ -53,8 +55,9 @@ export function fakePlatform(o: { settings?: Record<string, unknown>; fetch?: Fe
   const screen = { active: false, windowShown: true };
   const clock: { at: number | null } = { at: null };
   const screens = new Map<string, ScreenRow[]>();
+  const opens = { answer: true };
   return {
-    rec, values, screen, clock, screens, picture,
+    rec, values, screen, clock, screens, picture, opens,
     cookies: (host) => ({
       replace: (c) => { rec.cookies.set(host, c); return Promise.resolve(); },
       clear: () => { rec.cookies.set(host, null); return Promise.resolve(); },
@@ -73,7 +76,8 @@ export function fakePlatform(o: { settings?: Record<string, unknown>; fetch?: Fe
       badge: (n) => { if (rec.badges.at(-1) !== n) rec.badges.push(n); },
     },
     beep: () => { rec.beeps += 1; },
-    openPath: (path) => { rec.opened.push(path); return Promise.resolve(true); },
+    openPath: (path) => { rec.opened.push(path); return Promise.resolve(opens.answer); },
+    openWith: (path, app) => { rec.opened.push(`${app}: ${path}`); return Promise.resolve(true); },
     writeClipboard: (text) => { rec.clipboard.push(text); },
     reveal: (path) => { rec.revealed.push(path); },
     copyItem: (path, isDirectory, pic) => { rec.items.push({ path, isDirectory, picture: pic }); return Promise.resolve(true); },

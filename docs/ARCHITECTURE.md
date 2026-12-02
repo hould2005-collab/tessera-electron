@@ -10,7 +10,7 @@ How Tessera 1.0 is built. 0.2's behaviour, which 1.0 matches, is in
 | M0 | Scaffold, `npm run check`, two spikes (zellij isolation; zellij's page in Electron) | done: results in [TESTING.md](TESTING.md) |
 | M1 | `src/core`: ZMCore and the app layer's decisions, with every zm-check case | ZMCore done, the shims included. The app layer's decisions come over with the code that uses them, in M2 and M3 |
 | M2 | `src/host` and `src/app`: connections, polling, transfers, the store, and `tessera`'s isolation and pane verbs | done |
-| M3 | The Electron app at parity, and the features asked for since | on `feat/m3`: step 0's checks are in TESTING.md; the window's decisions are in `src/core` (step 1); main's shell, the app's pages and the demo (step 2); the terminal views, keys, paste and drop (step 3); the sidebar, the detail's panels and the menus (step 4); the palette, the sheets, the questions and the transfer panel (step 5); the viewer, hover previews and the Mac's side of files (step 6); attention on screen (step 7). What is left: [HANDOFF.md](HANDOFF.md) |
+| M3 | The Electron app at parity, and the features asked for since | on `feat/m3`: step 0's checks are in TESTING.md; the window's decisions are in `src/core` (step 1); main's shell, the app's pages and the demo (step 2); the terminal views, keys, paste and drop (step 3); the sidebar, the detail's panels and the menus (step 4); the palette, the sheets, the questions and the transfer panel (step 5); the viewer, hover previews and the Mac's side of files (step 6); attention on screen (step 7); the Host menu (step 8). What is left: [HANDOFF.md](HANDOFF.md) |
 | M4 | Switch: the standard profile, install and rollback, checks by hand | not started |
 | M5 | Codex and agy GUI | not started |
 
@@ -351,12 +351,13 @@ first), 98 for `web_server_bus`. Test roots are under `/tmp/zmT.*` for this reas
   and the setup prompt's file and messages.
 - **The store** (`src/app/store.ts`): 0.2's AppModel. It holds the hosts (a `Host` each, in
   the saved order), the selection and history, the sessions being quit, refused or shared, the
-  alert, the install waiting for an OK, the transfers, and the view settings, and carries out
-  the intents of `src/core/api.ts`. Whatever shows it subscribes to snapshots (at most one a
+  alert, the install waiting for an OK, the question up (one at a time: a newer one counts as
+  No for a paste or download waiting on the older), the transfers, and the view settings, and
+  carries out the intents of `src/core/api.ts`. Removing a host takes its questions with it. Whatever shows it subscribes to snapshots (at most one a
   tick). The settings are 0.2's UserDefaults keys (`settingsDefaults`).
   - Electron's pieces come in as `Platform` (`src/app/platform.ts`): each host's cookie jar,
     the terminal views (drop, reload, the look), notifications and the badge, beep,
-    opening a file, showing one in Finder, the clipboard (text, and a file as Finder copies
+    opening a file (Edit Shell Setup Prompt falls back to TextEdit, as 0.2's did), showing one in Finder, the clipboard (text, and a file as Finder copies
     it), a preview's picture, the Dock's downloads, the settings, the clock, fetch, a free
     port, and whether the app is in front with a window shown. The terminals' events come back as methods:
     `terminalSwitched`, `terminalEnded`, `terminalRefused`, `mayReload` (a page reloading
@@ -547,7 +548,8 @@ tests:
   ⌘=, Esc while the viewer fills the window, and ⌘ held alone for 450 ms, which shows the rows'
   ⌘1–9 hints until ⌘ comes up or the window loses focus.
 - **`menu.ts`:** the menu bar and the context menus from `menus.ts`. The menu bar is built again
-  only when its data changes. A click dispatches the item's intent or runs main's own action
+  only when its data changes, so a checkbox's click puts back the tick Electron flipped: Full
+  Access asks first, and stays unticked until it is given. A click dispatches the item's intent or runs main's own action
   (About, Close Window, the three pastes: ⌘V into a terminal goes to the pool, anywhere else
   it is the page's paste). The window's page asks for a context menu by name (`ContextMenu`
   in `app-page.ts`); a path's menu comes from the pool, with the terminal's own host and

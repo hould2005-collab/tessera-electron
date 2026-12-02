@@ -309,6 +309,16 @@ the one check that needs macOS's tar (sending files into a folder) is skipped; a
     store's wait, and it stays ready.
     In a session on screen zellij counts a new pane as seen, so its notification never comes;
     the tests use background sessions for that reason.
+  - `host-menu.spec.ts`, with This Mac, the Host menu's items clicked as macOS clicks them
+    (Electron's own `MenuItem.click`, which ticks a checkbox before the app hears of it): Full
+    Access asks first, Esc leaves it off and unticked, Give Full Access turns it on, ticked
+    and saved in state.json, and a second click turns it off without asking; an agent's
+    install asks and Cancel runs nothing (skipped on a Mac where Claude Code, Codex and
+    Antigravity are all on PATH, as the app keeps the PATH it was started with; CI has none);
+    Edit Shell Setup Prompt opens the file it made, and Copy puts the edited prompt, filled in
+    for This Mac, on the clipboard without the file's note; Reconnect connects again; Remove
+    Host, from the host's ⋯ menu, asks (Cancel keeps it), then removes it and its remembered
+    folders from the hosts and state.json, leaving the Host menu's "Select a session" item.
   - `sidebar-menus.spec.ts`, with This Mac: a session started outside the app (the app's zellij
     and web server, `web_sharing "off"`) is turned away by zellij's web client, and its row
     shows the refused panel and the lock; the panel's Copy records the attach command and
@@ -631,6 +641,11 @@ From M3 step 7: a notification in Notification Center and a click on it there (t
 records them, and the click is called as Electron's would be; an unsigned build may not post at
 all, step 0); the Dock's badge; a real sleep and wake, and the network going and coming back
 (`net.isOnline` isn't faked); ⌘J pressed on the keyboard; a real agent's notification.
+
+From M3 step 8: the Host menu as macOS draws it, and clicked with the pointer (the tests click
+Electron's items); an install run from the menu, on This Mac or an ssh host (the installs
+themselves are `test/hosts/installs.test.ts`', with a fake installer); the setup prompt opened
+in the person's own editor.
 
 From M2 step 5: installing zellij from GitHub and the real agents' installers (the tests use
 the relay and a fake installer, and download nothing); the relay through Electron's
