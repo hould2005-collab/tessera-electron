@@ -99,7 +99,8 @@ export class TransferJob {
     progress(total);
     const [s, k] = await Promise.all([srcDone, sinkDone]);
     this.running = [];
-    const stderr = s.err + (k?.err ?? '');
+    // On lines of their own: a source stopped mid-line would run into the host's message.
+    const stderr = [s.err, k?.err ?? ''].filter((e) => e !== '').join('\n');
     if (sessionWasRefused(stderr)) this.wasRefused = true;
     const cancelled = this.stoppedNow();
     const ok = !cancelled && !writeFailed && s.status === 0 && (k === null || k.status === 0);
