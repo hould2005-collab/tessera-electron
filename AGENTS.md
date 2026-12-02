@@ -20,7 +20,8 @@ This repository is Tessera 1.0, built with Electron and TypeScript. It replaces 
 | `src/shims` | The JavaScript run in zellij's page. |
 | `src/renderer` | React: sidebar, palette, sheets, viewer, transfer panel. |
 | `assets/` | Texts kept as files: in `host/`, zellij's `config.kdl` and the fixed sh scripts; the setup prompt. `src/core` imports them with `?raw`. |
-| `test/` | Vitest (`core`, `host`), Playwright (`e2e`), Docker hosts (`hosts`). |
+| `scripts/` | `build.sh` (build, install, roll back) and `release.sh`, with electron-builder's hooks. |
+| `test/` | Vitest (`core`, `host`, `app`, `shims`, `scripts`; `thismac` in `test:host`), Playwright (`renderer`, `e2e`, `packaged`), Docker hosts (`hosts`), 0.2's outputs to match (`oracle`). |
 | `docs/`, `BACKLOG.md`, `CHANGELOG.md`, `VERSION` | The documents. |
 
 Each `src` folder has its own tsconfig, and `eslint.config.js` sets which folders may import which. That is how `src/core` stays free of Node and the DOM. Don't loosen a boundary to make an import work; move the code instead.
@@ -28,13 +29,16 @@ Each `src` folder has its own tsconfig, and `eslint.config.js` sets which folder
 ## Commands
 
 - Check: `npm run check` (typecheck each folder, lint, Vitest).
-- The app in Playwright: `npm run e2e`.
+- The app in Playwright: `npm run e2e`. The packaged app, built with a test bundle id:
+  `npm run e2e:packaged`.
+- Build and install: `scripts/build.sh` (`--install`, `--rollback`); releases:
+  `scripts/release.sh`. Installing is the owner's: it replaces the app they use.
 - Hosts: `npm run test:host` (zellij on this Mac, in a test's own HOME and socket folder) and
   `npm run check:hosts` (Docker hosts through OrbStack, and shellcheck). Both are needed from
   M2 on, as well as `npm run check`.
 - Run the dev app: `npm run dev`. It uses the dev profile: its own zellij, folders and port.
 - Which zellij a profile sees: `ZELLIJ_SOCKET_DIR=<its socket folder> zellij list-sessions`.
-- CI (`.github/workflows/ci.yml`) runs `check`, `test:host` and `e2e` on a macOS runner, and
+- CI (`.github/workflows/ci.yml`) runs `check`, `test:host`, `e2e` and `e2e:packaged` on a macOS runner, and
   `check:hosts` on Linux, where Docker is, on every push and pull request.
 
 ## Rules

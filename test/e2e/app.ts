@@ -30,8 +30,14 @@ export interface TestApp {
   close(afterQuit?: () => void): Promise<void>;
 }
 
-/** `prepareHome`: writes into the test's HOME before the app starts (an rc file, a tool). */
-export async function launchApp(o: { settings?: Record<string, unknown>; state?: string; prepareHome?: (home: string) => void } = {}): Promise<TestApp> {
+/**
+ * `prepareHome`: writes into the test's HOME before the app starts (an rc file, a tool).
+ * `executable`: a packaged test build's binary (`Tessera.app/Contents/MacOS/Tessera`) in place
+ * of `out/main/index.js` under the repository's Electron, in the test profile all the same, with
+ * Chromium's mock keychain so the login keychain is never asked. `defaults`: its settings in
+ * its UserDefaults (`TESSERA_TEST_DEFAULTS`), which only a test bundle id is let have.
+ */
+export async function launchApp(o: { settings?: Record<string, unknown>; state?: string; prepareHome?: (home: string) => void; executable?: string; defaults?: boolean } = {}): Promise<TestApp> {
   const userServer = listeners(8082);
   const root = mkdtempSync('/tmp/zmT.');
   const home = join(root, 'home');
@@ -41,18 +47,58 @@ export async function launchApp(o: { settings?: Record<string, unknown>; state?:
   if (o.settings !== undefined) writeFileSync(join(root, 'support/settings.json'), JSON.stringify(o.settings));
   if (o.state !== undefined) writeFileSync(join(root, 'support/state.json'), o.state);
   const port = await freePort();
-  const app = await electron.launch({
-    args: [join(repo, 'out/main/index.js')],
-    env: {
-      ...localEnvironment(process.env, home),
-      HOME: home, TESSERA_PROFILE: 'test', TESSERA_TEST_ROOT: root, TESSERA_TEST_PORT: String(port),
-    },
-  });
-  // The window, the overlay and the corner all load the app's page; the hash says which.
-  const find = (kind: string) => app.windows().find((p) => p.url().endsWith(`index.html#${kind}`));
-  await until('the window\'s page', () => find('window') !== undefined, 30_000);
-  const page = find('window');
-  if (page === undefined) throw new Error('no window page');
+  /** The test's sessions and web server, which outlive the app as they should, then its folder. */
+  const clear = () => {
+    const socketDir = testProfile(root, port).zellijSocketDir;
+    if (socketDir !== null && existsSync(socketDir)) {
+      const env = { ...localEnvironment(process.env, home, socketDir), HOME: home };
+      const zellij = (...args: string[]) => spawnSync('zellij', args, { env, encoding: 'utf8', timeout: 20_000, stdio: ['ignore', 'pipe', 'pipe'] });
+      const listed = zellij('list-sessions', '--short', '--no-formatting');
+      if (listed.status === 0) for (const s of listed.stdout.split('\n').filter((l) => l !== '')) { zellij('kill-session', s); zellij('delete-session', '--force', s); }
+      const stop = zellij('web', '--stop');
+      if (stop.status !== 0) process.stderr.write(`zellij web --stop: ${String(stop.status)} ${stop.stdout}${stop.stderr}\n`);
+      for (let i = 0; i < 15 && listeners(port) !== ''; i++) spawnSync('sleep', ['0.2']);
+    }
+    // Found by the root in their environment (E), named by pid and command only: the
+    // environment carries whatever secrets the shell running the tests has.
+    const ours = () => spawnSync('ps', ['-axwwE', '-o', 'pid=,command='], { encoding: 'utf8' }).stdout.split('\n')
+      .filter((l) => l.includes(root) && !l.includes('ps -axwwE')).map((l) => l.trim().split(/\s+/)[0] ?? '');
+    for (let i = 0; i < 50 && ours().length > 0; i++) spawnSync('sleep', ['0.2']);
+    const left = ours().map((pid) => `${pid} ${spawnSync('ps', ['-o', 'command=', '-p', pid], { encoding: 'utf8' }).stdout.trim()}`);
+    rmSync(root, { recursive: true, force: true });
+    return left;
+  };
+  let app: ElectronApplication | undefined;
+  let page: Page | undefined;
+  try {
+    app = await electron.launch({
+      ...(o.executable === undefined ? { args: [join(repo, 'out/main/index.js')] } : { executablePath: o.executable, args: ['--use-mock-keychain'] }),
+      env: {
+        ...localEnvironment(process.env, home),
+        HOME: home, TESSERA_PROFILE: 'test', TESSERA_TEST_ROOT: root, TESSERA_TEST_PORT: String(port),
+        ...(o.defaults === true ? { TESSERA_TEST_DEFAULTS: '1' } : {}),
+        // Playwright's loader can't go into a packaged app: the app waits for Playwright itself.
+        ...(o.executable === undefined ? {} : { TESSERA_TEST_PLAYWRIGHT: '1' }),
+      },
+      timeout: 30_000,
+    });
+    const a = app;
+    // The window, the overlay and the corner all load the app's page; the hash says which.
+    const found = (kind: string) => a.windows().find((p) => p.url().endsWith(`index.html#${kind}`));
+    await until('the window\'s page', () => found('window') !== undefined, 30_000);
+    page = found('window');
+    if (page === undefined) throw new Error('no window page');
+  } catch (e) {
+    // What the app logged goes with its folder: on CI it's seen nowhere else.
+    const logs = join(root, 'logs');
+    if (existsSync(logs)) for (const f of readdirSync(logs)) process.stderr.write(`--- ${f} (a launch that failed) ---\n${readFileSync(join(logs, f), 'utf8').split('\n').slice(-60).join('\n')}\n`);
+    // A launch that failed leaves nothing behind either: the app, its zellij, its folder.
+    await app?.close().catch(() => undefined);
+    clear();
+    throw e;
+  }
+  const a = app;
+  const find = (kind: string) => a.windows().find((p) => p.url().endsWith(`index.html#${kind}`));
   const appPage = async (kind: 'overlay' | 'corner') => {
     await until(`the ${kind}'s page`, () => find(kind) !== undefined, 30_000);
     const p = find(kind);
@@ -60,28 +106,14 @@ export async function launchApp(o: { settings?: Record<string, unknown>; state?:
     return p;
   };
   const close = async (afterQuit?: () => void) => {
-    await app.close();
+    await a.close();
     afterQuit?.();
-    // Sessions outlive the app, as they should: the test's go now, with its web server.
-    const socketDir = testProfile(root, port).zellijSocketDir;
-    if (socketDir !== null && existsSync(socketDir)) {
-      const env = { ...localEnvironment(process.env, home, socketDir), HOME: home };
-      const zellij = (...args: string[]) => spawnSync('zellij', args, { env, encoding: 'utf8', timeout: 20_000, stdio: ['ignore', 'pipe', 'pipe'] });
-      const listed = zellij('list-sessions', '--short', '--no-formatting');
-      if (listed.status === 0) for (const s of listed.stdout.split('\n').filter((l) => l !== '')) { zellij('kill-session', s); zellij('delete-session', '--force', s); }
-      zellij('web', '--stop');
-      for (let i = 0; i < 15 && listeners(port) !== ''; i++) spawnSync('sleep', ['0.2']);
-    }
-    const ours = () => spawnSync('ps', ['-axwwE', '-o', 'pid=,command='], { encoding: 'utf8' }).stdout.split('\n')
-      .filter((l) => l.includes(root) && !l.includes('ps -axwwE'));
-    for (let i = 0; i < 50 && ours().length > 0; i++) spawnSync('sleep', ['0.2']);
-    const left = ours();
-    rmSync(root, { recursive: true, force: true });
-    if (left.length > 0) throw new Error(`still running: ${left.map((l) => l.trim()).join('\n')}`);
+    const left = clear();
+    if (left.length > 0) throw new Error(`still running: ${left.join('\n')}`);
     if (listeners(port) !== '') throw new Error(`the test web server on ${String(port)} is still running`);
     if (listeners(8082) !== userServer) throw new Error('the web server on 8082 changed');
   };
-  return { app, page, appPage, root, home, port, close };
+  return { app: a, page, appPage, root, home, port, close };
 }
 
 /** A failed test prints the end of the app's logs, which go with its root: on CI they're seen nowhere else. */

@@ -38,6 +38,7 @@ npm ci
 npm run check        # typecheck each folder, lint, Vitest
 npm run test:host    # zellij on this Mac, in a test HOME and socket folder of its own
 npm run e2e          # the built app in Playwright, test profile, against a throwaway zellij
+npm run e2e:packaged # the packaged app, with a test bundle id, in the test profile
 npm run check:hosts  # Debian and Alpine hosts in Docker, and shellcheck
 npm run dev          # the dev app: its own zellij, folders and port 8182
 ```

@@ -14,6 +14,8 @@ Versions before 1.0 were built in Swift. Their changes are in that repository's 
   state, and keeps them where 0.2 reads them. It won't start while 0.2 runs, and says so.
   About and each host's config say which build it is, as 0.2's did ("Tessera 1.0.0 (build
   412, 1a2b3c4)").
+- `scripts/build.sh --install` puts the app in /Applications in 0.2's place, as 0.2's
+  `build.sh` did, keeping the app it replaces; `--rollback` puts that one back.
 - `tessera keys` presses keys in a pane (`Esc`, `Up`, `"Ctrl c"`), `tessera type` types text
   without pressing Return, and `tessera write` writes bytes as they are, from stdin.
 - `tessera read --full` adds the scrollback, and `--ansi` the colours and styles.

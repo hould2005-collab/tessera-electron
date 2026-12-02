@@ -30,7 +30,8 @@
 - **Nothing is installed into /Applications by me.** The scripts are tested against temporary
   folders, with stand-ins for `osascript`, `pgrep`, `pkill` and `open`.
 - **Ad-hoc signed, as 0.2,** by electron-builder itself (`identity: "-"`, no hardened runtime,
-  no entitlements), with everything put in before it signs. A Developer ID and notarisation
+  so its default entitlements do nothing), with everything put in before it signs: an
+  afterPack hook takes out Electron's `default_app.asar` first. A Developer ID and notarisation
   are not part of M4.
 - **One version:** `VERSION`. `package.json`'s version follows it (a check says so), and the
   build passes it to electron-builder.
@@ -121,10 +122,11 @@ committed.
     install into an empty folder; install over an app, which is kept; an app running is quit
     and opened again; rollback, and rollback again; rollback with nothing kept fails with its
     message. `sh -n` and `dash -n`.
-  - `test/e2e/packaged.spec.ts`, `npm run e2e:packaged`: builds the test app
+  - `test/packaged/packaged.spec.ts`, `npm run e2e:packaged`: builds the test app
     (`local.zellij-manager.test`, in `dist/test/`) and launches it in the test profile, with
     `--use-mock-keychain`: its Info.plist and `build-info.json`, `codesign --verify --deep
-    --strict`; About's version and the stamp are the build's; This Mac connects and a
+    --strict`; the stamp (the app's name, as About and the Written by line give it) is the
+    build's; This Mac connects and a
     session's terminal loads (the preloads and shims from the asar); node-pty from
     `app.asar.unpacked` runs a pty; settings in UserDefaults (step 1); quitting leaves nothing
     running. Afterwards the test app is unregistered from LaunchServices and its defaults

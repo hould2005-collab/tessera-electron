@@ -1,5 +1,6 @@
 # Every push and pull request. The jobs match what AGENTS.md asks before a merge:
-# `npm run check`, `npm run test:host`, `npm run e2e` and `npm run check:hosts`.
+# `npm run check`, `npm run test:host`, `npm run e2e`, `npm run e2e:packaged` and
+# `npm run check:hosts`.
 name: CI
 
 on:
@@ -35,7 +36,7 @@ jobs:
   this-mac:
     name: zellij on This Mac, and the app in Playwright
     runs-on: macos-15
-    timeout-minutes: 40
+    timeout-minutes: 50
     steps:
       - uses: actions/checkout@v5
       - uses: actions/setup-node@v5
@@ -64,6 +65,8 @@ jobs:
           zellij --version
       - run: npm run test:host
       - run: npm run e2e
+      # The app as scripts/build.sh packages it, with a test bundle id (dist/test).
+      - run: npm run e2e:packaged
       # pictures.spec.ts's pictures of the real window, for a person to look at.
       - name: Pictures of the window
         if: always()

@@ -56,7 +56,8 @@ test('Quit revokes the login token the app made, removes its socket, and leaves 
     after = tokens();
     socketAfter = existsSync(socket);
     for (let i = 0; i < 50 && notZellij().length > 0; i++) spawnSync('sleep', ['0.2']);
-    left = notZellij().map((l) => l.trim().slice(0, 200));
+    // pid and executable only: past them the line is the environment, secrets and all.
+    left = notZellij().map((l) => l.trim().split(/\s+/).slice(0, 2).join(' '));
   });
   expect(after.ok).toBe(true);
   expect(after.out).not.toContain(name);

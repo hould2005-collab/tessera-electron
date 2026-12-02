@@ -311,6 +311,34 @@ the one check that needs macOS's tar (sending files into a folder) is skipped; a
   under its button, a tab's own menu, Hide and the strip's button back; Fill Window covers the
   sidebar and leaves room for the window's buttons, and the button or a double-click on the
   tab bar leaves it; the divider's drag, held to the terminal's 320 and the viewer's 300.
+- **The packaged app** (`test/packaged/packaged.spec.ts`, `npm run e2e:packaged`): built by
+  `scripts/build.sh` with the test bundle id `local.zellij-manager.test` in `dist/test`, never
+  with 0.2's, and launched as the e2e's app is, with its settings in its UserDefaults
+  (`TESSERA_TEST_DEFAULTS`) and Chromium's mock keychain. The Info.plist's keys and
+  `build-info.json`; `codesign --verify --deep --strict` (nothing changed after signing); no
+  `default_app.asar`, and `spawn-helper` executable; `app.isPackaged`, and the stamp with the
+  build's number and commit; node-pty from `app.asar.unpacked` running a pty; This Mac
+  connecting and a session's terminal hooked by the shims from the asar; settings changed in
+  the window found in the domain by `defaults read`, read by 0.2's own calls (a Swift program
+  compiled for the test, where Xcode's tools are), and read again by the app started anew.
+  Afterwards the domain is deleted and the app unregistered from LaunchServices.
+- **`scripts/build.sh`'s install and rollback** (`test/scripts/build.test.ts`, in `npm run
+  check`): stand-in apps in temporary folders (`TESSERA_BUILT`, `TESSERA_APPLICATIONS`,
+  `TESSERA_KEEP`), and stand-ins for `osascript`, `pgrep`, `pkill` and `open` that write down
+  their calls. Installing into an empty folder, over an app (kept), over a running one (told
+  to quit by bundle id, opened again), over one that won't quit (ended after 10 s); rollback
+  and rollback again; rollback with nothing kept, and with nothing installed; an app that
+  isn't there; a relative `TESSERA_BUILT`; a mistyped flag; a test bundle id refused without
+  `TESSERA_APPLICATIONS`, which goes only with `TESSERA_KEEP`; a third install replacing the
+  kept app only once the new one is in place; what a failed run left (`swap.app`, `old.app`)
+  named and kept. electron-builder's config keeps 1.10 and a commit such as 12345e1 as
+  strings. Both scripts under `sh -n` and `dash -n`, and shellcheck in `check:hosts`;
+  `package.json`'s version is `VERSION`'s. Not tried: a copy or a move that fails part way
+  (the put-back paths), and the refusal of an app whose own bundle id isn't 0.2's when no
+  `TESSERA_APPLICATIONS` is given: a test of it would have only `/Applications` to stop at.
+- **The packaged app's hold** (`src/main/playwright-hold.ts`): Playwright calls
+  `__playwright_run()` once. Were the hook not yet defined then, the call would fail quietly
+  and the launch would wait out its 30 s, not fail at once.
 - **The app itself** (`test/e2e/app.ts`): `out/main/index.js` in the test profile, under a
   `/tmp/zmT.*` root with a temp HOME and a free port. The clipboard, notifications, the badge,
   beeps and opened files are recorded in main (`tesseraTest.recorded`), not real. Quitting goes

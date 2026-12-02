@@ -1,5 +1,7 @@
 // The app's entry: the profile, the store with Electron's pieces, the window, and quitting.
 
+// First: see the module.
+import { playwrightAttached } from './playwright-hold';
 import { mkdirSync, readFileSync } from 'node:fs';
 import { homedir, tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
@@ -165,4 +167,4 @@ app.on('before-quit', (e) => {
 });
 
 // A refusal in start() has shown its message and exited; its throw only stops start().
-void app.whenReady().then(start).catch((e: unknown) => { process.stderr.write(`Tessera: ${String(e)}\n`); });
+void Promise.all([app.whenReady(), playwrightAttached]).then(start).catch((e: unknown) => { process.stderr.write(`Tessera: ${String(e)}\n`); });

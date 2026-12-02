@@ -9,5 +9,7 @@ export default defineConfig({
     { name: 'renderer', testDir: 'test/renderer' },
     // The real app in the test profile, and zellij's page.
     { name: 'app', testDir: 'test/e2e' },
+    // The packaged app, with a test bundle id: `npm run e2e:packaged` builds it first.
+    { name: 'packaged', testDir: 'test/packaged' },
   ],
 });

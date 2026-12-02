@@ -11,7 +11,7 @@ How Tessera 1.0 is built. 0.2's behaviour, which 1.0 matches, is in
 | M1 | `src/core`: ZMCore and the app layer's decisions, with every zm-check case | ZMCore done, the shims included. The app layer's decisions come over with the code that uses them, in M2 and M3 |
 | M2 | `src/host` and `src/app`: connections, polling, transfers, the store, and `tessera`'s isolation and pane verbs | done |
 | M3 | The Electron app at parity, and the features asked for since | on `feat/m3`: step 0's checks are in TESTING.md; the window's decisions are in `src/core` (step 1); main's shell, the app's pages and the demo (step 2); the terminal views, keys, paste and drop (step 3); the sidebar, the detail's panels and the menus (step 4); the palette, the sheets, the questions and the transfer panel (step 5); the viewer, hover previews and the Mac's side of files (step 6); attention on screen (step 7); the Host menu (step 8); favourites and order, Copy as Plain Text, Open in Editor and LazyVim (step 9); the e2e filled out, with pictures of the real window (step 10). Left: the checks by hand, and the merge into `main` ([HANDOFF.md](HANDOFF.md)) |
-| M4 | Switch: the standard profile, install and rollback, checks by hand | on `feat/m4` ([M4-PLAN.md](M4-PLAN.md)): settings in UserDefaults (step 1); the standard profile in a packaged build (step 2) |
+| M4 | Switch: the standard profile, install and rollback, checks by hand | on `feat/m4` ([M4-PLAN.md](M4-PLAN.md)): settings in UserDefaults (step 1); the standard profile in a packaged build (step 2); the build, install and rollback, and the packaged e2e (step 3) |
 | M5 | Codex and agy GUI | not started |
 
 Parts below marked *(planned)* aren't built yet.
@@ -702,6 +702,39 @@ buttons. Edit is shown for a file, not a folder. `demo.html` is the same pages w
     reader has gone, and a tick can't be printed, so `watch … | head -1` ends at the pane's next
     change; curl then notices at the next tick. The help says so, and points to `wait --match`.
   - commands.log writes the line as the stream ends: `→ 200, then exit 0: <message>`.
+
+## The build *(M4)*
+
+`scripts/build.sh` does what 0.2's `build.sh` does, with the same paths, so either app replaces
+the other and rolls back to it:
+- **Build:** `electron-vite build`, then electron-builder (`electron-builder.json`, `--mac
+  --dir`): bundle id `local.zellij-manager`, executable Tessera, 0.2's icon, Electron from
+  `node_modules` (no download, no rebuild), node-pty unpacked from the asar. The version (from
+  `VERSION`, which `package.json` follows), the build number (commits on the branch) and the
+  commit (with `-dirty`) go into the Info.plist (`CFBundleShortVersionString`,
+  `CFBundleVersion`, `TesseraCommit`) and `Contents/Resources/build-info.json`. They reach
+  electron-builder in a config written for the build (`scripts/builder-config.mjs`, to
+  `out/electron-builder.json`), not as `-c.x=y`, whose parser takes 1.10 for 1.1. It signs
+  last, ad hoc (no hardened runtime, so its default entitlements do nothing). An afterPack hook
+  takes out Electron's `default_app.asar` before it signs. `dist/Tessera.app`.
+- **`--install`:** copies the new app in beside the installed one (`Tessera.app.new`), quits the
+  installed app (by bundle id, only when its process runs; ended after 10 s, then waited for,
+  since 1.0 refuses to start while 0.2 is still there), moves it to
+  `~/Library/Application Support/ZellijManager/Previous/Tessera.app`, moves the new one into
+  place, and opens it again if it was running. The app kept before goes only once the new one
+  is in place. A step that fails puts back what it moved and opens the app again; what it
+  couldn't put back (`swap.app`, `old.app` in the keep folder) is named, and the next run
+  stops until it is dealt with. **`--rollback`** swaps the two, the same way. Any other
+  argument is refused.
+- **For the tests:** `TESSERA_BUNDLE_ID` and `TESSERA_DIST` build with another bundle id
+  elsewhere (`npm run e2e:packaged`: `local.zellij-manager.test` in `dist/test`);
+  `TESSERA_APPLICATIONS`, `TESSERA_KEEP` and `TESSERA_BUILT` install a stand-in into
+  temporary folders (`TESSERA_APPLICATIONS` and `TESSERA_KEEP` go together). Only an app
+  whose Info.plist says `local.zellij-manager` is installed in `/Applications`, and a build
+  with another `TESSERA_BUNDLE_ID` is refused there too.
+
+`scripts/release.sh`, as 0.2's: from a clean `main` with the version's CHANGELOG section, the
+four suites that run on a Mac, `build.sh --install`, and the tag.
 
 ## Milestones after M0
 

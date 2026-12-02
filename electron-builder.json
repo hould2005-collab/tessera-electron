@@ -1,0 +1,22 @@
+{
+  "appId": "local.zellij-manager",
+  "productName": "Tessera",
+  "directories": { "output": "dist/electron-builder", "buildResources": "assets" },
+  "files": ["out/main/**", "out/preload/**", "out/renderer/index.html", "out/renderer/assets/**", "package.json"],
+  "extraResources": [{ "from": "out/build-info.json", "to": "build-info.json" }],
+  "asarUnpack": ["node_modules/node-pty/**"],
+  "npmRebuild": false,
+  "electronDist": "node_modules/electron/dist",
+  "electronLanguages": ["en"],
+  "afterPack": "./scripts/after-pack.mjs",
+  "mac": {
+    "target": ["dir"],
+    "icon": "assets/AppIcon.icns",
+    "identity": "-",
+    "hardenedRuntime": false,
+    "gatekeeperAssess": false,
+    "category": "public.app-category.developer-tools",
+    "minimumSystemVersion": "14.0",
+    "extendInfo": { "NSSupportsAutomaticTermination": false }
+  }
+}
