@@ -10,7 +10,7 @@ How Tessera 1.0 is built. 0.2's behaviour, which 1.0 matches, is in
 | M0 | Scaffold, `npm run check`, two spikes (zellij isolation; zellij's page in Electron) | done: results in [TESTING.md](TESTING.md) |
 | M1 | `src/core`: ZMCore and the app layer's decisions, with every zm-check case | ZMCore done, the shims included. The app layer's decisions come over with the code that uses them, in M2 and M3 |
 | M2 | `src/host` and `src/app`: connections, polling, transfers, the store, and `tessera`'s isolation and pane verbs | done |
-| M3 | The Electron app at parity, and the features asked for since | on `feat/m3`: step 0's checks are in TESTING.md; the window's decisions are in `src/core` (step 1); main's shell, the app's pages and the demo (step 2); the terminal views, keys, paste and drop (step 3); the sidebar, the detail's panels and the menus (step 4, built but without e2e tests yet). What is left: [HANDOFF.md](HANDOFF.md) |
+| M3 | The Electron app at parity, and the features asked for since | on `feat/m3`: step 0's checks are in TESTING.md; the window's decisions are in `src/core` (step 1); main's shell, the app's pages and the demo (step 2); the terminal views, keys, paste and drop (step 3); the sidebar, the detail's panels and the menus (step 4). What is left: [HANDOFF.md](HANDOFF.md) |
 | M4 | Switch: the standard profile, install and rollback, checks by hand | not started |
 | M5 | Codex and agy GUI | not started |
 

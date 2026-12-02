@@ -230,7 +230,12 @@ the one check that needs macOS's tar (sending files into a folder) is skipped; a
   that records intents, in Electron's Chromium with no app behind it (`demo-main.mjs`; no
   browser to download). The detail's states (Start, Resume, the placeholders, a host that
   can't be reached, a running session leaving its place to the terminal) and the sidebar's
-  toggle.
+  toggle. `sidebar-panels.spec.ts`: a row's click selects it and gives focus back, a
+  right-click asks for its menu (a row, an agent's line, a host's header), and a host's ⋯ asks
+  for it below the button; Waiting on you goes to the agent, and only a finished one has
+  Dismiss; a host without zellij: Install, its progress, and a system with no build (Retry
+  Now); the refused panel: Turn On Sharing, then by hand, Open in Terminal, Copy and its
+  "Copied", Try Again, the busy button, "still off", and the steps when a terminal is attached.
 - **The app itself** (`test/e2e/app.ts`): `out/main/index.js` in the test profile, under a
   `/tmp/zmT.*` root with a temp HOME and a free port. The clipboard, notifications, the badge,
   beeps and opened files are recorded in main (`tesseraTest.recorded`), not real. Quitting goes
@@ -250,6 +255,14 @@ the one check that needs macOS's tar (sending files into a folder) is skipped; a
     session closes its view. ⌘ held alone is pressed again if the window loses focus to
     another app within the 450 ms, which cancels the hints, as it should: the Mac is in use
     while the tests run.
+  - `sidebar-menus.spec.ts`, with This Mac: a session started outside the app (the app's zellij
+    and web server, `web_sharing "off"`) is turned away by zellij's web client, and its row
+    shows the refused panel and the lock; the panel's Copy records the attach command and
+    shows "Copied", and Open in Terminal records a `.command` file in the profile's temp folder
+    that runs it; Turn On Sharing brings up its terminal. A right-click on its row keeps the
+    session's menu, whose items are clicked by id (`tesseraTest.menus.click`): Add to
+    Favourites, then the Session menu's item takes it out; a disabled item and Electron's own
+    items can't be clicked; Quit Session ends it and its terminal goes.
 - **The terminal page** (`terminal-page.spec.ts`). The built terminal preload in zellij's real
   page, against a throwaway zellij (`throwaway-zellij.ts`: its own socket folder, web server and
   free port). It checks:
@@ -556,7 +569,7 @@ from the menu (the menu comes in step 4; the e2e calls the pool); a live resize 
 holding zellij's resizes; a page that crashes; a host whose pages reload after a reconnect,
 in the app's windows.
 
-From M3 step 4 (committed as work in progress): the sidebar, the panels and the menus are
-checked only by `menus.test.ts`, `sidebar.test.ts` and pictures of the demo page. No e2e test
-yet clicks a context menu, the menu bar, Install or Turn On Sharing; none of it was tried in the
-app by hand.
+From M3 step 4: context menus and the menu bar shown by Electron (the test profile keeps them
+and clicks by id); Install run from the panel, which would download zellij for the Mac (the
+host's side is `check:hosts`' installs, the panel is the demo's); the sidebar's look with real
+agents; none of it was tried in the app by hand.

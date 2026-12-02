@@ -83,7 +83,7 @@ The plan is [M3-PLAN.md](M3-PLAN.md), as approved. Its "Order of work" numbers t
 | 1 | `src/core`: layout, menus, palette, sheets, viewer tabs, sidebar order, editor tab, copy text | done |
 | 2 | Main's shell, the app's pages, Velvet, the demo backend | done |
 | 3 | Terminal views, keys, paste and drop | done |
-| 4 | The sidebar, the detail's panels, the menu bar and context menus | committed as work in progress (below) |
+| 4 | The sidebar, the detail's panels, the menu bar and context menus | done; not yet looked at in the app by hand |
 | 5 | Overlays: the palette, the sheets, the alerts, the transfer panel | not started |
 | 6 | The viewer, hover previews, MacFiles | not started |
 | 7 | Attention: notifications, the badge, ⌘J, power and network | not started |
@@ -91,11 +91,8 @@ The plan is [M3-PLAN.md](M3-PLAN.md), as approved. Its "Order of work" numbers t
 | 9 | Favourites and order, the preview tab and Fill Window, Copy as Plain Text, Open in Editor, LazyVim | the decisions are in `src/core` (step 1); the rest not started |
 | 10 | The e2e suite, checks by hand, docs, then the merge | not started |
 
-What step 4 still needs:
-- e2e tests in `test/e2e`: a context menu clicked by id (`tesseraTest.menus.click`), Install on
-  a host without zellij, Turn On Sharing, Open in Terminal (its `.command` file is recorded),
-  Copy with its "Copied".
-- A look at it in the dev app.
+Step 4 was not looked at in the dev app (`npm run dev`) by hand: do that while working on step
+5, and note what you find in [TESTING.md](TESTING.md).
 
 0.2's files for each step are under the Swift repository's `Sources/ZellijManager`, and its
 behaviour is described in [0.2/ARCHITECTURE.md](0.2/ARCHITECTURE.md).

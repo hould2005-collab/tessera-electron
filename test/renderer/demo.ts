@@ -1,11 +1,12 @@
 // The window's page with 0.2's demo data (src/renderer/demo.tsx), in Electron's Chromium with
-// no app behind it: what it shows, and the intents it sends (`window.__zmDemo`).
+// no app behind it: what it shows, and the intents and requests it sends (`window.__zmDemo`).
 
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { _electron as electron, type ElectronApplication, type Page } from '@playwright/test';
 import type { Intent, Snapshot } from '../../src/core/api';
+import type { PageRequest } from '../../src/core/app-page';
 // Brings in `window.__zmDemo`'s type.
 import type { Demo } from '../../src/renderer/demo/fake-backend';
 
@@ -18,6 +19,8 @@ export interface DemoApp {
   /** Loads the page again with these query parameters (`state`, `select`). */
   open(query?: Record<string, string>): Promise<void>;
   sent(): Promise<Intent[]>;
+  /** What the page asked of the window: menus, focus back, Turn On Sharing. */
+  requests(): Promise<PageRequest[]>;
   snapshot(): Promise<Snapshot>;
   set(s: Snapshot): Promise<void>;
   close(): Promise<void>;
@@ -38,6 +41,7 @@ export async function launchDemo(): Promise<DemoApp> {
       await page.waitForFunction(() => window.__zmDemo !== undefined);
     },
     sent: () => page.evaluate(() => window.__zmDemo?.sent ?? []),
+    requests: () => page.evaluate(() => window.__zmDemo?.requests ?? []),
     snapshot: () => page.evaluate(() => { const d: Demo | undefined = window.__zmDemo; if (d === undefined) throw new Error('no demo'); return d.snapshot; }),
     set: (s) => page.evaluate((x) => { window.__zmDemo?.set(x); }, s),
     close: async () => { await app.close(); rmSync(data, { recursive: true, force: true }); },
