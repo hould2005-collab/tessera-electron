@@ -681,7 +681,11 @@ Docker on this Mac), so Debian's bash and Alpine's busybox sh are checked by CI 
 by a real hand: with a trackpad, onto rows of other heights (the selected one with its agents),
 in a sidebar long enough to scroll; the first favourite's drag, as Favourites comes up and
 moves the row (whether the drag goes on, and how it feels); a drag let go over a terminal or
-with Esc; a host moved last.
+with Esc; a host moved last. The setup prompt's LazyVim item run by an agent, on This Mac and
+on an ssh host (one without internet too); there, a copy in nvim reaching the Mac's clipboard
+through zellij's web client, `p` pasting nvim's last copy without hanging, and ⌘V pasting the
+Mac's clipboard. The block was tried in a headless neovim 0.12 here: `p`, `"+p`, `"*p`, a
+blockwise yank and paste, `getreg` and `setreg` of `+`; its OSC 52 copy needs a terminal.
 
 From M2 step 5: installing zellij from GitHub and the real agents' installers (the tests use
 the relay and a fake installer, and download nothing); the relay through Electron's

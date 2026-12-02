@@ -705,5 +705,16 @@ Their plans are written when they're reached. The outline:
       on), and ⌘V pastes from it.
     - Decided: nvim's `p` doesn't read the Mac clipboard; it pastes what nvim copied last. No
       program on a host can read the Mac clipboard, since any program there could then read it.
+    - In the prompt: item 7, neovim 0.11.2 or newer, the starter in `~/.config/nvim` (kept
+      when it has `lazyvim.json`, so the prompt can run again; another config asked about, then
+      moved aside with nvim's data, state and cache under the prompt's backup names), the
+      plugins synced once (for an offline host, on the Mac with nvim's XDG folders in the
+      temporary folder, and only `lazy/` copied over), the clipboard block in
+      `lua/config/options.lua` over ssh only, written in a file and copied over, and
+      `nvim --headless +qa` in the checks at the end. The block's copy remembers what it sent,
+      and its paste gives that back, so `p`, `"+p` and `getreg('+')` all work without asking
+      the terminal. The oracle's `fillSetupPrompt` cases with the built-in text are
+      `fixedIn10`, and each field filled alone is checked against them instead; a template of
+      the user's own is filled as 0.2 filled it.
 - **M4:** the standard profile, reading 0.2's `state.json` and settings, with install and rollback.
 - **M5:** Codex through `codex app-server` (its daemon, over ssh) and agy through `agy acp`.

@@ -91,7 +91,7 @@ The plan is [M3-PLAN.md](M3-PLAN.md), as approved. Its "Order of work" numbers t
 | 6 | The viewer, hover previews, MacFiles | done, with the preview tab and Fill Window |
 | 7 | Attention: notifications, the badge, ⌘J, power and network | done; Notification Center, the Dock and real sleep not tried by hand |
 | 8 | The Host menu: installs, the setup prompt, Full Access, Reconnect, Remove Host | done (Add Host's check came with step 5); an install from the menu not run by hand |
-| 9 | Favourites and order, the preview tab and Fill Window, Copy as Plain Text, Open in Editor, LazyVim | the decisions are in `src/core` (step 1); the preview tab and Fill Window came with step 6; Copy as Plain Text, Open in Editor, favourites and drag order done; LazyVim not started |
+| 9 | Favourites and order, the preview tab and Fill Window, Copy as Plain Text, Open in Editor, LazyVim | done (the preview tab and Fill Window came with step 6); the drags by hand and LazyVim on a host not tried |
 | 10 | The e2e suite, checks by hand, docs, then the merge | not started |
 
 Steps 4 to 6 were not looked at in the dev app (`npm run dev`) by hand. The checks by hand go

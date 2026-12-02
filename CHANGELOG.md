@@ -36,6 +36,10 @@ Versions before 1.0 were built in Swift. Their changes are in that repository's 
   at its line for editors that take `+N` (vi, vim, nvim, nano, emacs and others). The tab
   closes when the editor quits. The menus name the editor ("Open in nvim"). `:edit` also takes
   a new file in a folder that is there.
+- The Shell Setup Prompt sets up neovim with LazyVim: the starter config (a config already
+  there is asked about, then moved aside), its plugins, and on ssh hosts copies that reach
+  the Mac's clipboard. A `Setup Prompt.md` you made yourself keeps its own text, so it
+  doesn't have this until you add it.
 
 ### Changed
 - A new agent tab opened from a menu or ⌘T is the one the session's terminal shows, also when

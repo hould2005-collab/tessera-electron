@@ -223,6 +223,10 @@ const fixedIn10: Record<string, { why: string; skip: (args: unknown[]) => boolea
     why: "0.2 took the newest tab of the name, which is an older one when the new tab isn't listed yet; and `--name -x` is refused (agents.test.ts)",
     skip: () => true,
   },
+  fillSetupPrompt: {
+    why: "1.0's built-in prompt sets up neovim with LazyVim (setup-prompt.test.ts); a Setup Prompt.md of the user's own is filled as 0.2 filled it",
+    skip: ([template]) => template === null,
+  },
   placeScript: {
     why: "0.2's mktemp template had four X's, which busybox refuses: pastes to the temporary place failed there",
     skip: ([folder]) => folder === null,
@@ -278,5 +282,16 @@ describe("the scripts that carry 1.0's tessera script", () => {
       const written = want.slice(0, want.lastIndexOf('\nZ=') + 1).replace(String(old), () => String(now));
       const f = ported[fn] as (...a: unknown[]) => unknown;
       expect(String(f(...c.args)).startsWith(`${written}${webInspection}Z=`)).toBe(true);
+    });
+});
+
+// The built-in prompt's text is 1.0's own (fixedIn10), but what fills each field is still
+// 0.2's: each field alone, filled for 0.2's cases, is in 0.2's filled prompt.
+describe("the setup prompt's fields, as 0.2 filled them", () => {
+  const fields = ['{{REACH}}', '{{HOST}}', '{{SYSTEM}}', '{{ZSH}}', '{{P10K}}', '{{CONFIG}}'];
+  test.each(cases.filter((c) => c.fn === 'fillSetupPrompt' && c.args[0] === null).map((c) => [JSON.stringify(c.args.slice(1)), c] as const))(
+    '%s', (_label, c) => {
+      const f = ported.fillSetupPrompt as (...a: unknown[]) => unknown;
+      for (const field of fields) expect(String(c.want)).toContain(String(f(field, ...c.args.slice(1))));
     });
 });

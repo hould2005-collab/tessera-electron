@@ -37,12 +37,35 @@ The standard
    Keep `newline` as the first item of `POWERLEVEL9K_RIGHT_PROMPT_ELEMENTS`, so the right-hand items sit on the second prompt line: items on the first line leave a broken copy of the prompt when a window gets narrower. The icons come from the font on my Mac; nothing to install for them.
 6. The rest of ~/.zshrc:
    - `export PATH="$HOME/.local/bin:$PATH"` (zellij, Atuin, fzf, Claude Code, Codex and Antigravity go there)
-   - `export EDITOR=nvim`, with neovim installed: from the package manager if it's recent, else the release build for {{SYSTEM}} from https://github.com/neovim/neovim/releases unpacked under `~/.local`
+   - `export EDITOR=nvim` (item 7 installs it; Tessera's Open in Editor runs it)
    - aliases: `ll='ls -alF'`, `la='ls -A'`, `py='python3'`, `sz="source ~/.zshrc && echo 'Zsh config reloaded!'"`
    - `ZSH_THEME_TERM_TITLE_IDLE="%1~"` somewhere after Oh My Zsh is sourced (Oh My Zsh sets it while loading). zellij shows the shell's title as the tab's name, and this makes it just the folder's name instead of `user@host:/full/path`.
-7. A UTF-8 locale: `locale` should show UTF-8 (for example `LANG=en_US.UTF-8` or `C.UTF-8`). If none is installed, tell me what to run.
-8. zellij started by hand should use the same config as Tessera: `export ZELLIJ_CONFIG_FILE="$HOME/.config/zellij-manager/config.kdl"` in `~/.zshenv`.
+7. neovim with LazyVim (https://www.lazyvim.org):
+   - neovim 0.11.2 or newer, built with LuaJIT: from the package manager if it has one that new, else the release build for {{SYSTEM}} from https://github.com/neovim/neovim/releases unpacked under `~/.local`, with `nvim` linked into `~/.local/bin`. LazyVim also needs git 2.19 or newer, curl, a C compiler and the `tree-sitter` CLI (for its parsers); if one is missing, give me the command to install it.
+   - If `~/.config/nvim` has a `lazyvim.json`, LazyVim is already set up: keep it, and only check the block below. If `~/.config/nvim` is there otherwise, ask me first; if I say no, leave neovim as it is and skip the rest of this item. Then move it aside (the starter needs the folder empty), with nvim's `~/.local/share/nvim`, `~/.local/state/nvim` and `~/.cache/nvim`, each to its backup name (`<folder>.before-zm-setup-<date>-<time>`).
+   - LazyVim's starter: `git clone --depth=1 https://github.com/LazyVim/starter ~/.config/nvim`, then delete its `.git` folder.
+   - Install the plugins once: `nvim --headless "+Lazy! sync" +qa`. If {{HOST}} is offline, run the same on this Mac instead, with `XDG_CONFIG_HOME`, `XDG_DATA_HOME`, `XDG_STATE_HOME` and `XDG_CACHE_HOME` pointing into the temporary folder (and the starter in its `nvim` folder), so nothing of this Mac's own nvim is touched; then copy only `<XDG_DATA_HOME>/nvim/lazy` to `~/.local/share/nvim/lazy` on {{HOST}}, without `blink.cmp/target` (a build for this Mac). Parsers and Mason's tools are built or downloaded for {{HOST}} when nvim first opens there, so offline they won't be: tell me.
+   - Only when you reach {{HOST}} over ssh: copies in nvim should reach my Mac's clipboard. Add this to the end of `~/.config/nvim/lua/config/options.lua`, writing it in a file in the temporary folder and copying that over, so no shell touches its quotes:
+     ```
+     -- Tessera: copies go to the Mac's clipboard as OSC 52. zellij doesn't answer a request to
+     -- read the clipboard, so a paste gives what nvim copied last; ⌘V pastes the Mac's clipboard.
+     local osc52 = require("vim.ui.clipboard.osc52")
+     local last = { {}, "v" }
+     local function copy(reg)
+       local send = osc52.copy(reg)
+       return function(lines, regtype) last = { lines, regtype }; send(lines, regtype) end
+     end
+     local function paste() return last end
+     vim.opt.clipboard = "unnamedplus"
+     vim.g.clipboard = {
+       name = "OSC 52",
+       copy = { ["+"] = copy("+"), ["*"] = copy("*") },
+       paste = { ["+"] = paste, ["*"] = paste },
+     }
+     ```
+8. A UTF-8 locale: `locale` should show UTF-8 (for example `LANG=en_US.UTF-8` or `C.UTF-8`). If none is installed, tell me what to run.
+9. zellij started by hand should use the same config as Tessera: `export ZELLIJ_CONFIG_FILE="$HOME/.config/zellij-manager/config.kdl"` in `~/.zshenv`.
 
 When you're done
-- Check on {{HOST}} that `zsh -ic exit` prints no errors, that `zsh -ic 'echo $ZSH_THEME; print -l $plugins'` shows the theme and plugins above, and that `zsh -ic 'bindkey "^R"'` names Atuin.
+- Check on {{HOST}} that `zsh -ic exit` prints no errors, that `zsh -ic 'echo $ZSH_THEME; print -l $plugins'` shows the theme and plugins above, that `zsh -ic 'bindkey "^R"'` names Atuin, and that `nvim --headless +qa` prints no errors (a message that something is installing is fine).
 - Tell me what you changed, where the backups are, and what's left for me to do. I'll open a new tab in Tessera to see the new prompt.
