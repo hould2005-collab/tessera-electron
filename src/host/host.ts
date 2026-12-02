@@ -151,6 +151,8 @@ export class Host {
   /** Goes in front of every script on an ssh host (the profile's zellij socket folder there). */
   private readonly prelude: string;
   private channels: ShellChannel[] = [];
+  /** Channels closed whose process hasn't ended yet: their sessions are still sshd's. */
+  private closing = 0;
   private readonly budget = new SessionBudget();
   private readonly waiting: (() => void)[] = [];
   /** Kept in memory only, for the next sign-in; a new one is made when it stops working. */
@@ -1000,10 +1002,18 @@ export class Host {
    */
   private async session(use: SessionUse): Promise<() => void> {
     while (this.budget.check(use) === 'wait') {
-      if (use !== 'channel' && this.closeIdleChannel()) continue;
+      // One idle channel at a time gives way; while it ends, the wait goes on.
+      if (use !== 'channel' && this.closing === 0 && this.closeIdleChannel()) continue;
       await new Promise<void>((r) => {
+        // Woken by a release, or looks again after 250 ms; either way it leaves the queue, so
+        // a later release wakes someone still waiting.
+        const done = (): void => {
+          clearTimeout(t);
+          const i = this.waiting.indexOf(done);
+          if (i >= 0) this.waiting.splice(i, 1);
+          r();
+        };
         const t = setTimeout(done, 250);
-        function done() { clearTimeout(t); r(); }
         this.waiting.push(done);
       });
     }
@@ -1032,10 +1042,16 @@ export class Host {
   }
 
   private dropDeadChannels(): void {
-    const alive = this.channels.filter((c) => !c.isDead);
-    let dead = this.channels.length - alive.length;
-    this.channels = alive;
-    while (dead-- > 0) this.releaseSession('channel');
+    const dead = this.channels.filter((c) => c.isDead);
+    this.channels = this.channels.filter((c) => !c.isDead);
+    // Its session is free once its process has ended: sshd turns away a session asked for
+    // sooner, and the host would seem to allow fewer than it does.
+    for (const c of dead) {
+      // One whose process has ended is free now: `refused()` counts what is in use next.
+      if (c.hasEnded) { this.releaseSession('channel'); continue; }
+      this.closing += 1;
+      void c.ended.then(() => { this.closing -= 1; this.releaseSession('channel'); });
+    }
   }
 
   private closeIdleChannel(): boolean {

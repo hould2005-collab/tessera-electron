@@ -145,8 +145,27 @@ export class Viewer {
     this.d.changed();
   }
 
-  /** Reads a tab's file again. Unless `force`, only when it changed since it was read. */
+  /** Tabs being read: a read that isn't forced leaves them alone. */
+  private readonly reading = new Map<string, number>();
+
+  /**
+   * Reads a tab's file again. Unless `force`, only when it changed since it was read, and not
+   * while it is being read: one begun as the tab opened would find it still loading, read it
+   * again, and load its page twice.
+   */
   async reload(id: string, force = false): Promise<void> {
+    const n = this.reading.get(id) ?? 0;
+    if (!force && n > 0) return;
+    this.reading.set(id, n + 1);
+    try {
+      await this.read(id, force);
+    } finally {
+      const left = (this.reading.get(id) ?? 1) - 1;
+      if (left > 0) this.reading.set(id, left); else this.reading.delete(id);
+    }
+  }
+
+  private async read(id: string, force: boolean): Promise<void> {
     const t = this.v.tabs.find((x) => x.id === id);
     const before = this.states.get(id);
     const h = t === undefined ? undefined : this.d.host(t.host);

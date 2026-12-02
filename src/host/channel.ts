@@ -29,16 +29,28 @@ export class ShellChannel {
   private current: Request | null = null;
   private timer: NodeJS.Timeout | null = null;
   private dead = false;
+  /**
+   * Its process has ended. sshd counts the session until then: closed, the channel is dead at
+   * once, but a new session asked for before this may still be turned away.
+   */
+  readonly ended: Promise<void>;
+  private over = false;
 
   /** `child` runs the loop: ssh's `sh -c '<loop>'`, or a local sh in the tests. */
   constructor(private readonly child: ChildProcessByStdio<Writable, Readable, Readable>) {
     child.stdout.on('data', (b: Buffer) => { this.received(new Uint8Array(b)); });
     child.stderr.resume();
+    this.ended = new Promise((resolve) => {
+      child.once('exit', () => { this.over = true; resolve(); });
+      child.once('error', () => { this.over = true; resolve(); });
+    });
     child.on('exit', () => { this.close(); });
     child.on('error', () => { this.close(); });
   }
 
   get isDead(): boolean { return this.dead; }
+  /** Its process has ended (`ended`, known now). */
+  get hasEnded(): boolean { return this.over; }
   /** Requests not answered yet: the one written and those queued. */
   get pending(): number { return this.queue.length + (this.current ? 1 : 0); }
 
