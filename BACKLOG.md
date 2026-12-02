@@ -10,6 +10,10 @@ Known problems and work not started, most useful first. Take an item off when it
 - **Keys typed between ⌘K and the palette drawing go nowhere** (M3 step 5). Main gives the
   overlay view the keys as soon as the snapshot has a palette; its field exists a frame or two
   later. Keeping the palette drawn while the view is hidden would fix it, if it shows up in use.
+- **Quit Session once took zellij's whole 30 s on CI** (run 46826630416, M3 step 5): in
+  sidebar-menus.spec, after Turn On Sharing, the session was still running when the test gave
+  up; the rerun took 0.4 s. The terminal's web client closing as `kill-session` runs is a
+  guess. The test now prints the store's alert and the app's logs if it happens again.
 
 - `tessera keys` goes through `zellij action send-keys`, which writes a program the legacy
   forms even when it asked for the kitty keyboard protocol (zellij 0.46.1): in Claude Code,
