@@ -86,6 +86,12 @@ describe('favourites', () => {
     expect(S.isFavourite(f, { host: A, name: 'b' })).toBe(true);
     expect(S.isFavourite(f, { host: B, name: 'b' })).toBe(false);
   });
+  test("moved among those shown; one not shown keeps its place, so it's back where it was", () => {
+    const off = { host: B, name: 'off' }, a = { host: A, name: 'a' }, b = { host: A, name: 'b' }, c = { host: A, name: 'c' };
+    expect(S.moveFavourite([a, off, b, c], [a, b, c], 2, 0)).toEqual([c, off, a, b]);
+    expect(S.moveFavourite([off, a, b], [a, b], 0, 1)).toEqual([off, b, a]);
+    expect(S.moveFavourite([a, b], [a, b], 5, 0)).toEqual([a, b]);
+  });
   test('a removed host, a deleted session', () => {
     const f = [{ host: A, name: 'a' }, { host: B, name: 'a' }];
     expect(S.withoutHost(f, A)).toEqual([{ host: B, name: 'a' }]);
@@ -108,4 +114,51 @@ test("a snapshot's order: favourites, then each host's others (⌘1–9's hints)
     hosts: [host(MAC, 'This Mac', [session(MAC, 'a'), session(MAC, 'c')]), host(GPU, 'gpu', [session(GPU, 'a'), fav])],
   });
   expect(S.snapshotOrder(s).map((r) => `${r.host === MAC ? 'mac' : 'gpu'}:${r.name}`)).toEqual(['gpu:b', 'mac:a', 'mac:c', 'gpu:a']);
+});
+
+describe('a drop in the sidebar', () => {
+  const fav = { ...session(GPU, 'f'), favourite: true };
+  const s = snapshot({
+    favourites: [fav.ref, { host: MAC, name: 'm' }],
+    hosts: [
+      host(MAC, 'This Mac', [session(MAC, 'a'), { ...session(MAC, 'm'), favourite: true }, session(MAC, 'b'), session(MAC, 'c')]),
+      host(GPU, 'gpu', [session(GPU, 'x'), fav, session(GPU, 'y')]),
+    ],
+  });
+  const row = (host: string, name: string): S.Dragged => ({ kind: 'session', ref: { host, name } });
+  test("the place a pointer is before: by the rows' middles", () => {
+    expect([0, 9, 10, 25, 31, 99].map((y) => S.insertionIndex([10, 30, 50], y))).toEqual([0, 0, 1, 1, 2, 3]);
+    expect(S.insertionIndex([], 5)).toBe(0);
+  });
+  test("within a host's list (as shown: without its favourites)", () => {
+    expect(S.dropIntents(row(MAC, 'a'), { kind: 'host', host: MAC, index: 3 }, s)).toEqual([{ kind: 'moveSession', host: MAC, from: 0, to: 2 }]);
+    expect(S.dropIntents(row(MAC, 'c'), { kind: 'host', host: MAC, index: 0 }, s)).toEqual([{ kind: 'moveSession', host: MAC, from: 2, to: 0 }]);
+    // Where it was: just before itself, or just after.
+    expect(S.dropIntents(row(MAC, 'b'), { kind: 'host', host: MAC, index: 1 }, s)).toEqual([]);
+    expect(S.dropIntents(row(MAC, 'b'), { kind: 'host', host: MAC, index: 2 }, s)).toEqual([]);
+  });
+  test('onto another host: nothing', () => {
+    expect(S.dropIntents(row(MAC, 'a'), { kind: 'host', host: GPU, index: 0 }, s)).toEqual([]);
+    expect(S.dropIntents(row(GPU, 'f'), { kind: 'host', host: MAC, index: 0 }, s)).toEqual([]);
+  });
+  test('into Favourites: a session becomes one there; a favourite moves among them', () => {
+    expect(S.dropIntents(row(GPU, 'x'), { kind: 'favourites', index: 1 }, s)).toEqual([{ kind: 'favourite', ref: { host: GPU, name: 'x' }, on: true, at: 1 }]);
+    expect(S.dropIntents(row(GPU, 'f'), { kind: 'favourites', index: 2 }, s)).toEqual([{ kind: 'moveFavourite', from: 0, to: 1 }]);
+    expect(S.dropIntents(row(MAC, 'm'), { kind: 'favourites', index: 0 }, s)).toEqual([{ kind: 'moveFavourite', from: 1, to: 0 }]);
+    expect(S.dropIntents(row(GPU, 'f'), { kind: 'favourites', index: 1 }, s)).toEqual([]);
+  });
+  test("a favourite dropped in its host's list leaves Favourites and goes where it was dropped", () => {
+    // Once it leaves, This Mac's list is a m b c: m is at 1.
+    expect(S.dropIntents(row(MAC, 'm'), { kind: 'host', host: MAC, index: 3 }, s)).toEqual([
+      { kind: 'favourite', ref: { host: MAC, name: 'm' }, on: false }, { kind: 'moveSession', host: MAC, from: 1, to: 3 },
+    ]);
+    expect(S.dropIntents(row(MAC, 'm'), { kind: 'host', host: MAC, index: 1 }, s)).toEqual([{ kind: 'favourite', ref: { host: MAC, name: 'm' }, on: false }]);
+  });
+  test('a host among the hosts, and nowhere else', () => {
+    expect(S.dropIntents({ kind: 'host', host: MAC }, { kind: 'hosts', index: 2 }, s)).toEqual([{ kind: 'moveHost', from: 0, to: 1 }]);
+    expect(S.dropIntents({ kind: 'host', host: GPU }, { kind: 'hosts', index: 0 }, s)).toEqual([{ kind: 'moveHost', from: 1, to: 0 }]);
+    expect(S.dropIntents({ kind: 'host', host: GPU }, { kind: 'hosts', index: 1 }, s)).toEqual([]);
+    expect(S.dropIntents({ kind: 'host', host: GPU }, { kind: 'favourites', index: 0 }, s)).toEqual([]);
+    expect(S.dropIntents(row(MAC, 'a'), { kind: 'hosts', index: 0 }, s)).toEqual([]);
+  });
 });

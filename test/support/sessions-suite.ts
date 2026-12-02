@@ -23,7 +23,17 @@ sleep 600
 EOF
 chmod 755 "$HOME/bin/claude"`;
 
-export function sessionsSuite(label: string, open: () => Promise<Place>): void {
+// A stand-in editor, named vim so it is given the line, that notes where it ran and what it was
+// given, then quits. The sessions' shell is told of it in its rc files.
+const fakeEditor = `mkdir -p "$HOME/bin" "$HOME/edit me" && printf 'x\\n' > "$HOME/edit me/a b.txt" && cat > "$HOME/bin/vim" <<'EOF'
+#!/bin/sh
+{ pwd -P; printf '%s\\n' "$@"; } > "$HOME/zm-edited.part" && mv "$HOME/zm-edited.part" "$HOME/zm-edited"
+EOF
+chmod 755 "$HOME/bin/vim"
+for f in .zshrc .bashrc; do printf 'export EDITOR="$HOME/bin/vim"\\n' >> "$HOME/$f"; done`;
+
+/** `shellRC`: the sessions' shell reads an rc file when interactive (busybox's sh reads none). */
+export function sessionsSuite(label: string, open: () => Promise<Place>, o: { shellRC: boolean } = { shellRC: true }): void {
   describe(label, () => {
     let p: Place, h: Host;
     const until = (f: () => boolean, ms?: number) => p.kit.until(f, ms);
@@ -76,6 +86,23 @@ export function sessionsSuite(label: string, open: () => Promise<Place>): void {
       const tabs = asObjects(parseJSON(p.sh('zellij --session zm-agents action list-tabs --json').out)) ?? [];
       expect(tabs.map((t) => asString(t.name))).toContain('codex');
       await until(() => p.sh('zellij --session zm-agents action list-clients').out.trim().split('\n').length === 1, 10_000);
+    });
+
+    test("the editor: the shell's own, run in a new tab of a session on the file, which goes when it quits", async () => {
+      expect(p.sh(fakeEditor).ok).toBe(true);
+      const vim = `${h.home}/bin/vim`;
+      expect(await h.refreshEditor()).toBe(o.shellRC ? vim : 'vi');
+      h.editor = vim;
+      const file = `${h.home}/edit me/a b.txt`;
+      const r = await h.newEditorTab('zm-agents', file, 7);
+      expect(r.ok).toBe(true);
+      await until(() => p.sh('cat "$HOME/zm-edited"').ok, 15_000);
+      const folder = p.sh('cd "$HOME/edit me" && pwd -P').out.trim();
+      expect(p.sh('cat "$HOME/zm-edited"').out).toBe(`${folder}\n+7\n${file}\n`);
+      const tabs = () => (asObjects(parseJSON(p.sh('zellij --session zm-agents action list-tabs --json').out)) ?? []).map((t) => asString(t.name));
+      // It quit normally, so its tab went (`&& exit`).
+      await until(() => !tabs().includes('a b.txt'), 10_000);
+      expect(tabs()).toContain('codex');
     });
 
     test('sharing turned on for a session started without it', async () => {

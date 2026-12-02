@@ -415,8 +415,7 @@ export const problems = {
   noHostAtAll: 'No host.',
   noFolder: 'This session has no folder.',
   cantForget: 'Only a folder with no session can be forgotten.',
-  // Open in Editor comes with M3's new features (step 9).
-  noEditor: "Opening files in your editor isn't built yet.",
+  whichFile: 'Which file?',
 } as const;
 
 /** What a command does: an intent, or one of the store's actions that answers a problem. */
@@ -425,6 +424,7 @@ export type PaletteRun =
   | { kind: 'newSession'; host: string; folder: string }
   | { kind: 'agentTab'; ref: SessionRef; command: string }
   | { kind: 'openFile'; input: string }
+  | { kind: 'editFile'; input: string }
   | { kind: 'problem'; text: string };
 
 /** Runs `name` (a command's full name, from `submit`) with its argument, against the snapshot. */
@@ -442,7 +442,7 @@ export function paletteRun(s: Snapshot, name: string, arg: string): PaletteRun {
       return host === null ? problem(problems.noHost) : { kind: 'newSession', host: host.id, folder: path };
     }
     case 'open': return arg === '' ? intent({ kind: 'sheet', sheet: 'openFile' }) : { kind: 'openFile', input: arg };
-    case 'edit': return problem(problems.noEditor);
+    case 'edit': return arg === '' ? problem(problems.whichFile) : { kind: 'editFile', input: arg };
     case 'agent': return launchable.some((a) => a.command === arg) ? agentTab(arg) : problem(problems.whichAgent);
     case 'quit': return sel !== null && status === 'running' ? intent({ kind: 'quit', ref: sel }) : problem(problems.noRunning);
     case 'delete': return sel !== null && status !== null && status !== 'closed' ? intent({ kind: 'delete', ref: sel }) : problem(problems.noSession);

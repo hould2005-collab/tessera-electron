@@ -111,6 +111,11 @@ button { font: inherit; color: inherit; -webkit-app-region: no-drag; }
 .session { padding: 3px 0; border-radius: 8px; }
 .session:hover { background: color-mix(in srgb, var(--raised) 32%, transparent); }
 .session.selected { background: color-mix(in srgb, var(--raised) 75%, transparent); }
+/* Where a dragged row or host would land. */
+.session.drop-before, .section.host.drop-before { box-shadow: inset 0 2px 0 var(--purple); }
+.session.drop-after, .section.host.drop-after { box-shadow: inset 0 -2px 0 var(--purple); }
+.section.drop-into { outline: 1px dashed var(--purple); outline-offset: -2px; border-radius: 8px; }
+.drop-hint { color: var(--comment); font-size: 12px; padding: 4px 8px 6px; }
 .name-line, .summary-line, .agent-line { display: flex; align-items: center; padding-right: 8px; min-width: 0; white-space: nowrap; }
 .name-line { height: 24px; }
 .state-column { flex: none; display: grid; place-items: center; width: 28px; height: 14px; }

@@ -170,6 +170,11 @@ describe('context menus', () => {
     ]);
     expect(titles(M.viewerMenu(v, 't2'))).toEqual(['Copy “x”', 'Download', 'Copy Path', 'Copy Path as ~', '—', 'Close', 'Close All']);
     expect(M.viewerMenu(v, 'nope')).toEqual([]);
+    // Copy as Plain Text acts on the tab's own file, on its own host.
+    expect(M.allItems(M.viewerMenu(v, 't1')).find((e) => e.id === 'ctx.viewer.copyText')?.intent)
+      .toEqual({ kind: 'file', action: 'copyText', file: { host: GPU, path: '/x/a.md', line: null, isDirectory: false, session: null } });
+    expect(M.allItems(M.pathMenu(s, f(GPU, '/x/a.md'))).find((e) => e.id === 'ctx.path.copyText')?.intent)
+      .toEqual({ kind: 'file', action: 'copyText', file: f(GPU, '/x/a.md') });
   });
   test('no separators left at the ends or doubled', () => {
     expect(M.tidy(['separator', some(M.allItems(M.addMenu(s))[0]), 'separator', 'separator', 'separator'])).toHaveLength(1);

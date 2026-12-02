@@ -29,11 +29,13 @@ export interface TestApp {
   close(): Promise<void>;
 }
 
-export async function launchApp(o: { settings?: Record<string, unknown>; state?: string } = {}): Promise<TestApp> {
+/** `prepareHome`: writes into the test's HOME before the app starts (an rc file, a tool). */
+export async function launchApp(o: { settings?: Record<string, unknown>; state?: string; prepareHome?: (home: string) => void } = {}): Promise<TestApp> {
   const userServer = listeners(8082);
   const root = mkdtempSync('/tmp/zmT.');
   const home = join(root, 'home');
   mkdirSync(home);
+  o.prepareHome?.(home);
   mkdirSync(join(root, 'support'));
   if (o.settings !== undefined) writeFileSync(join(root, 'support/settings.json'), JSON.stringify(o.settings));
   if (o.state !== undefined) writeFileSync(join(root, 'support/state.json'), o.state);

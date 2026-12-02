@@ -3,7 +3,7 @@
 // ones never placed, in 0.2's order. ⌘1–9, ⌥⌘↑↓, the palette and `tessera` follow this order.
 
 import type { AgentState } from './agents';
-import type { Snapshot } from './api';
+import type { Intent, Snapshot } from './api';
 import { expand } from './session-name';
 import { parseRecent, refKey, sameRef, type SessionItem, type SessionRef, type SessionStatus } from './store-rules';
 
@@ -123,6 +123,17 @@ export function moveSession(order: readonly SessionRef[], host: string, names: r
   return [...others, ...placed, ...hidden];
 }
 
+/**
+ * The favourites after the shown one at `from` was dragged to `to` among those shown. The ones
+ * not shown (their host offline, their folder gone) keep their places.
+ */
+export function moveFavourite(favourites: readonly SessionRef[], shown: readonly SessionRef[], from: number, to: number): SessionRef[] {
+  const order = moved(shown, from, to);
+  const isShown = new Set(shown.map(refKey));
+  let i = 0;
+  return favourites.map((f) => (isShown.has(refKey(f)) ? order[i++] ?? f : f));
+}
+
 /** Adds `ref` to the favourites at `at` (the end without one); moves it there if it is one. */
 export function addFavourite(favourites: readonly SessionRef[], ref: SessionRef, at: number | null = null): SessionRef[] {
   const rest = favourites.filter((f) => !sameRef(f, ref));
@@ -161,4 +172,62 @@ export function parseRefLines(lines: unknown): SessionRef[] {
 /** A snapshot's rows in the sidebar's order (the store's `allRefs`): ⌘1–9's hints go by it. */
 export function snapshotOrder(s: Pick<Snapshot, 'favourites' | 'hosts'>): SessionRef[] {
   return [...s.favourites, ...s.hosts.flatMap((h) => h.sessions.filter((r) => !r.favourite).map((r) => r.ref))];
+}
+
+// MARK: Dragging
+
+/** What is being dragged in the sidebar: a session's row, or a host by its header. */
+export type Dragged = { kind: 'session'; ref: SessionRef } | { kind: 'host'; host: string };
+
+/**
+ * Where it would land: before the row at `index` of Favourites or of a host's list (as shown,
+ * the dragged row among them), or before the host at `index`.
+ */
+export type DropPlace = { kind: 'favourites'; index: number } | { kind: 'host'; host: string; index: number } | { kind: 'hosts'; index: number };
+
+/** The place among rows whose middles are at `mids`, top to bottom, that a pointer at `y` is before. */
+export function insertionIndex(mids: readonly number[], y: number): number {
+  const i = mids.findIndex((m) => y < m);
+  return i < 0 ? mids.length : i;
+}
+
+/** Its index once moved, for the element at `from` put before the one at `before`. */
+const landing = (from: number, before: number): number => (from < before ? before - 1 : before);
+
+/**
+ * What a drop does, as intents: none where it can't go (a session onto another host, a host
+ * among sessions) or when it lands where it was.
+ * - In Favourites: a favourite moves among them; another session becomes one, there.
+ * - In its host's list: the row moves; a favourite leaves Favourites and goes there.
+ * - A host among the hosts.
+ */
+export function dropIntents(d: Dragged, place: DropPlace, s: Pick<Snapshot, 'favourites' | 'hosts'>): Intent[] {
+  if (d.kind === 'host') {
+    const from = s.hosts.findIndex((h) => h.id === d.host);
+    if (place.kind !== 'hosts' || from < 0) return [];
+    const to = landing(from, place.index);
+    return to === from ? [] : [{ kind: 'moveHost', from, to }];
+  }
+  if (place.kind === 'hosts') return [];
+  if (place.kind === 'favourites') {
+    const from = s.favourites.findIndex((f) => sameRef(f, d.ref));
+    if (from < 0) return [{ kind: 'favourite', ref: d.ref, on: true, at: place.index }];
+    const to = landing(from, place.index);
+    return to === from ? [] : [{ kind: 'moveFavourite', from, to }];
+  }
+  const h = s.hosts.find((x) => x.id === place.host);
+  if (place.host !== d.ref.host || h === undefined) return [];
+  const shown = h.sessions.filter((r) => !r.favourite).map((r) => r.ref.name);
+  const from = shown.indexOf(d.ref.name);
+  if (from >= 0) {
+    const to = landing(from, place.index);
+    return to === from ? [] : [{ kind: 'moveSession', host: h.id, from, to }];
+  }
+  // A favourite: once it leaves Favourites the host's list has it at `was`, and the rows the
+  // place counted are the others.
+  const names = h.sessions.filter((r) => !r.favourite || sameRef(r.ref, d.ref)).map((r) => r.ref.name);
+  const was = names.indexOf(d.ref.name);
+  if (was < 0) return [];
+  const off: Intent = { kind: 'favourite', ref: d.ref, on: false };
+  return was === place.index ? [off] : [off, { kind: 'moveSession', host: h.id, from: was, to: place.index }];
 }

@@ -2,7 +2,8 @@
 // profile: resting the pointer on a path in a terminal shows its card (text around a line, a
 // picture QuickLook drew, a PDF's first page, a folder); Copy “name” puts the file on the test's
 // own pasteboard (`zm-test-<port>`) as Finder's Copy does; Open on This Mac and Show in Finder
-// are recorded, not done. An ssh host's cache and Download are test/app/mac-files.test.ts'.
+// are recorded, not done; Copy as Plain Text puts a file's text on the recorded clipboard. An
+// ssh host's cache and Download are test/app/mac-files.test.ts'.
 
 import { execFileSync } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
@@ -179,4 +180,17 @@ test('Copy “name” puts the file on the pasteboard as Finder does; Open on Th
   await until('opened and shown', async () => (await recorded()).revealed.length === 1, 5000);
   const r = await recorded();
   expect([r.opened, r.revealed, r.clipboard]).toEqual([[join(proj, 'notes.txt')], [join(proj, 'notes.txt')], []]);
+});
+
+test('Copy as Plain Text puts a file\'s text on the clipboard, and says why not for a picture', async () => {
+  const f = (path: string) => ({ host: MAC, path, line: null, isDirectory: false, session: null });
+  const alert = () => a().app.evaluate(() => (globalThis as unknown as { tesseraTest: TesseraTest }).tesseraTest.store.snapshot().alert);
+  await dispatch({ kind: 'file', action: 'copyText', file: f(join(proj, 'notes.txt')) });
+  await until('copied', async () => (await recorded()).clipboard.length === 1, 5000);
+  expect((await recorded()).clipboard[0]).toBe(Array.from({ length: 60 }, (_, i) => `line ${String(i + 1)}`).join('\n'));
+  await dispatch({ kind: 'file', action: 'copyText', file: f(join(proj, 'pic.png')) });
+  await until('said', async () => (await alert()) !== null, 5000);
+  expect(await alert()).toBe("“pic.png” isn't text, so it can't be copied as text.");
+  await dispatch({ kind: 'dismissAlert' });
+  expect((await recorded()).clipboard).toHaveLength(1);
 });

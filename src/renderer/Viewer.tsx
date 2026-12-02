@@ -6,7 +6,8 @@ import type { FileKind } from '../core/viewer';
 import type { ViewerTabRow } from '../core/api';
 import { draggedViewer, trafficLightsWidth, viewerHandle, type Layout, type Rect } from '../core/layout';
 import type { Page } from './bridge';
-import { Close, Code, Doc, DocText, Ellipsis, Expand, Folder, Globe, Photo, Reload, Shrink, SidebarRight } from './icons';
+import { openInTitle } from '../core/editor-tab';
+import { Close, Code, Doc, DocText, Ellipsis, Expand, Folder, Globe, Pencil, Photo, Reload, Shrink, SidebarRight } from './icons';
 
 const at = (r: Rect): React.CSSProperties => ({ left: r.x, top: r.y, width: r.width, height: r.height });
 
@@ -25,7 +26,8 @@ export function Viewer({ page, l }: { page: Page; l: Layout }): React.JSX.Elemen
   const v = page.snapshot.viewer;
   if (l.viewer === null) return null;
   const tab = v.tabs.find((t) => t.id === v.current);
-  const hostName = page.snapshot.hosts.find((h) => h.id === tab?.host)?.name ?? '';
+  const host = page.snapshot.hosts.find((h) => h.id === tab?.host);
+  const hostName = host?.name ?? '';
   /** A click in the chrome acts, then gives the keys back to the view that had them. */
   const act = (f: () => void) => () => { f(); page.request({ kind: 'restoreFocus' }); };
   const viewer = (action: 'hide' | 'fill') => act(() => { page.send({ kind: 'viewer', action }); });
@@ -47,6 +49,10 @@ export function Viewer({ page, l }: { page: Page; l: Layout }): React.JSX.Elemen
               <div className="viewer-path selectable" title={tab.path}>{tab.display}{tab.line === null ? '' : `:${String(tab.line)}`}</div>
               <div className="viewer-host">{hostName}</div>
             </div>
+            {tab.kind !== 'directory' && (
+              <button type="button" className="viewer-button" aria-label="Edit" title={`${openInTitle(host?.editor ?? null)}, in a new tab of the session`}
+                onClick={act(() => { page.send({ kind: 'viewerTab', id: tab.id, action: 'edit' }); })}><Pencil /></button>
+            )}
             <button type="button" className="viewer-button" aria-label="Reload" title="Read the file again (it also reloads by itself when it changes)"
               onClick={act(() => { page.send({ kind: 'viewerTab', id: tab.id, action: 'reload' }); })}><Reload /></button>
             <button type="button" className="viewer-button" aria-label="Fill Window" aria-pressed={v.filling}

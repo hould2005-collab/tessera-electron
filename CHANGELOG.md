@@ -24,8 +24,28 @@ Versions before 1.0 were built in Swift. Their changes are in that repository's 
 - The viewer can fill the window: its button, ⇧⌘\, or a double-click on its tab bar. Esc or
   the same again leaves it.
 - Hover previews, Open on This Mac, Show in Finder, Copy “name” and Download, as in 0.2.
+- Favourites: drag a session into the section at the top of the sidebar (it comes up while
+  you drag, even with none in it yet), and drag favourites to order them. Dragged back into its
+  host's list, a favourite leaves Favourites.
+- Drag sessions within their host, and hosts by their headers, to put them in your own order.
+  A line shows where a drop will land. The order is kept across restarts.
+- Copy as Plain Text, in a path's menu, the viewer's ⋯ menu and a folder's rows, puts a text
+  file's text on the clipboard, up to 8 MB.
+- Open in Editor, in a path's menu, as the viewer's Edit and as `:edit`, opens the file in the
+  host's `$EDITOR` (else `$VISUAL`, else vi) in a new tab of the session, named after the file,
+  at its line for editors that take `+N` (vi, vim, nvim, nano, emacs and others). The tab
+  closes when the editor quits. The menus name the editor ("Open in nvim"). `:edit` also takes
+  a new file in a folder that is there.
+- The Shell Setup Prompt sets up neovim with LazyVim: the starter config (a config already
+  there is asked about, then moved aside), its plugins, and on ssh hosts copies that reach
+  the Mac's clipboard. A `Setup Prompt.md` you made yourself keeps its own text, so it
+  doesn't have this until you add it.
 
 ### Changed
+- A new agent tab opened from a menu or ⌘T is the one the session's terminal shows, also when
+  the session wasn't shown yet.
+- The viewer's Edit opens your editor in a new tab of the session, not neovim in a floating
+  pane.
 - A file opened from a folder in the viewer opens beside the folder, which stays.
 - PDFs in the viewer are shown by Chromium's PDF viewer, with its own toolbar.
 - HEIC and TIFF pictures don't show in the viewer yet.

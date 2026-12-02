@@ -159,7 +159,10 @@ sessions and web server are stopped, its port and 8082 are checked, and its root
   that `check:hosts` runs on Debian and Alpine too): a folder found and listed, a session for
   it started, quit (no longer listed as running once Quit returns) and deleted; an agent found by the poll and needing you, then marked seen;
   a new agent tab in a session nobody is attached to (a hidden client opens it, then goes);
-  sharing turned on for a session started without it. The agent is a stand-in that zellij
+  the editor the sessions' shell has (from its rc file; Alpine's busybox sh reads none, so
+  vi), and Open in Editor's tab, which runs a stand-in editor named vim in the file's folder
+  with `+7` and the path (a space in it), and goes when it quits; sharing turned on for a
+  session started without it. The agent is a stand-in that zellij
   takes for Claude Code by its command's name, and whose desktop notification (OSC 9) makes it
   need you.
 - **The store end to end** (`store.test.ts`, the suite in `test/support/store-suite.ts`, which
@@ -258,6 +261,14 @@ the one check that needs macOS's tar (sending files into a folder) is skipped; a
   Dismiss; a host without zellij: Install, its progress, and a system with no build (Retry
   Now); the refused panel: Turn On Sharing, then by hand, Open in Terminal, Copy and its
   "Copied", Try Again, the busy button, "still off", and the steps when a terminal is attached.
+  `sidebar-drag.spec.ts`: a session dragged within its host shows a line where it lands and
+  sends `moveSession`; onto another host, or back where it was, nothing; Favourites comes up
+  during a session's drag and takes it; favourites reorder, and one dropped in its host's list
+  leaves them; a host by its header, among the hosts; let go outside the lists, nothing is
+  sent and the empty Favourites goes; a file's dragover during a row's drag is refused. Not
+  every step of Playwright's drag reaches the page as a dragover, so the tests pause and move
+  the pointer once more where it stays. Playwright stands in for the OS's drag: a real one
+  is checked by hand.
   `overlays.spec.ts`, the overlay's and the corner's pages (`demo.html?page=overlay`, and the
   queries the fake backend answers): the palette goes to a session by Return or a click and to
   an agent; ↑↓, ⌃N ⌃P, ⇧⇥ and ⇥ move; a command's folders are asked for, completed with ⇥ or
@@ -319,6 +330,21 @@ the one check that needs macOS's tar (sending files into a folder) is skipped; a
     for This Mac, on the clipboard without the file's note; Reconnect connects again; Remove
     Host, from the host's ⋯ menu, asks (Cancel keeps it), then removes it and its remembered
     folders from the hosts and state.json, leaving the Host menu's "Select a session" item.
+  - `sidebar-order.spec.ts`, with This Mac's remembered folders and no session: a row
+    dragged above another in the window, and one dragged into Favourites, are in the
+    settings (`SessionOrder`, `FavoriteSessions`), and the app started again with those
+    settings shows the same.
+  - `editor.spec.ts`, with This Mac and a stand-in editor named vim as `$EDITOR` in the test
+    HOME's `~/.zshrc`: the app finds it on connect; with no session running, Open in Editor
+    says to start one; then Open in Editor's intent (the menus' items carry it:
+    `menus.test.ts`), the viewer's Edit button (its title names the editor; a folder has
+    none) and `:edit notes.txt:3` each run it in a new tab of the session, in the file's
+    folder, at the line, and the tab goes when it quits. While it runs, the session's terminal
+    (zellij's `list-clients`) is at the editor's pane, also when the session wasn't shown
+    before. The viewer's Edit uses the file's session, not the one selected. `:edit` takes a
+    new file in a folder that is there, and refuses a folder or a folder that isn't. A new
+    agent tab (a stand-in claude on the test HOME's PATH) for a session not shown before is
+    the one its terminal shows once attached; without the wait for the terminal it is not.
   - `sidebar-menus.spec.ts`, with This Mac: a session started outside the app (the app's zellij
     and web server, `web_sharing "off"`) is turned away by zellij's web client, and its row
     shows the refused panel and the lock; the panel's Copy records the attach command and
@@ -356,7 +382,8 @@ the one check that needs macOS's tar (sending files into a folder) is skipped; a
     secrets, a picture and a PDF that QuickLook drew (they load in zellij's page, a big
     picture at 720 pixels and a 2×3 one as it is), and bytes that aren't a picture; resting the pointer on `notes.txt:42` and on `pic.png` on screen
     shows their cards. Copy “name” puts a picture and a folder on the test's pasteboard as
-    Finder's Copy does; Open on This Mac and Show in Finder are recorded.
+    Finder's Copy does; Open on This Mac and Show in Finder are recorded. Copy as Plain Text
+    puts a text file's text on the recorded clipboard, and says a picture isn't text.
 - **The terminal page** (`terminal-page.spec.ts`). The built terminal preload in zellij's real
   page, against a throwaway zellij (`throwaway-zellij.ts`: its own socket folder, web server and
   free port). It checks:
@@ -646,6 +673,19 @@ From M3 step 8: the Host menu as macOS draws it, and clicked with the pointer (t
 Electron's items); an install run from the menu, on This Mac or an ssh host (the installs
 themselves are `test/hosts/installs.test.ts`', with a fake installer); the setup prompt opened
 in the person's own editor.
+
+From M3 step 9: Copy as Plain Text from the real menus onto the real clipboard, from an ssh
+host; Open in Editor with a real editor (nvim, LazyVim) on This Mac and an ssh host, and the
+keys going to it once its tab opens; `check:hosts` for the editor case was not run here (no
+Docker on this Mac), so Debian's bash and Alpine's busybox sh are checked by CI first. Drags
+by a real hand: with a trackpad, onto rows of other heights (the selected one with its agents),
+in a sidebar long enough to scroll; the first favourite's drag, as Favourites comes up and
+moves the row (whether the drag goes on, and how it feels); a drag let go over a terminal or
+with Esc; a host moved last. The setup prompt's LazyVim item run by an agent, on This Mac and
+on an ssh host (one without internet too); there, a copy in nvim reaching the Mac's clipboard
+through zellij's web client, `p` pasting nvim's last copy without hanging, and ⌘V pasting the
+Mac's clipboard. The block was tried in a headless neovim 0.12 here: `p`, `"+p`, `"*p`, a
+blockwise yank and paste, `getreg` and `setreg` of `+`; its OSC 52 copy needs a terminal.
 
 From M2 step 5: installing zellij from GitHub and the real agents' installers (the tests use
 the relay and a fake installer, and download nothing); the relay through Electron's

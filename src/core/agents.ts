@@ -308,11 +308,40 @@ export function markSeenScript(z: string, session: string, paneID: number): stri
  */
 export function newTabScript(z: string, session: string, name: string, folder: string | null): string {
   const s = `${shq(z)} --session ${shq(session)} action`;
-  const cwd = folder === null ? '' : ` --cwd ${shq(folder)}`;
-  // zellij 0.46 prints the new tab's id; only the pane list may reach stdout.
-  return `out=$(${s} new-tab --name ${shq(name)}${cwd} 2>&1) || { printf '%s\\n' "$out" >&2; exit 3; }
+  // `--name=`: `--name -n.txt` is refused as a missing value.
+  const cwd = folder === null ? '' : ` --cwd=${shq(folder)}`;
+  // The panes before as well as after: the new tab is the one whose id wasn't there before. 0.2
+  // took the newest tab of the name, which is an older one when the new tab isn't listed yet.
+  // zellij 0.46 prints the new tab's id; only the pane lists may reach stdout.
+  return `before=$(${s} list-panes --json --all 2>/dev/null)
+out=$(${s} new-tab --name=${shq(name)}${cwd} 2>&1) || { printf '%s\\n' "$out" >&2; exit 3; }
 sleep 0.4
+printf '%s\\n${afterNewTab}\\n' "$before"
 ${s} list-panes --json --all 2>/dev/null`;
+}
+
+const afterNewTab = '__ZM__NEW_TAB__';
+
+/** newTabScript's output: the panes before the tab was opened, and after. */
+export function newTabOutput(out: string): { before: string; after: string } {
+  const mark = `\n${afterNewTab}\n`;
+  const at = out.indexOf(mark);
+  return at < 0 ? { before: '', after: out } : { before: out.slice(0, at), after: out.slice(at + mark.length) };
+}
+
+/** The shell pane of the tab called `name` that is in `after` and wasn't in `before`. */
+export function newShellPane(name: string, before: string, after: string): number | null {
+  const old = new Set((asObjects(arrayFrom(before)) ?? []).map((p) => asInt(p.tab_id)));
+  const candidates = (asObjects(arrayFrom(after)) ?? []).filter((p) => {
+    const tab = asString(p.tab_name);
+    const id = asInt(p.tab_id);
+    return asBool(p.is_plugin) !== true && tab !== null && same(tab, name) && id !== null && !old.has(id);
+  });
+  const tabs = candidates.map((p) => asInt(p.tab_id) ?? -1);
+  if (tabs.length === 0) return null;
+  const newest = Math.max(...tabs);
+  const ids = candidates.filter((p) => asInt(p.tab_id) === newest).map((p) => asInt(p.id)).filter((i) => i !== null);
+  return ids.length === 0 ? null : Math.min(...ids);
 }
 
 /** The shell pane of the newest tab called `name`, from `list-panes --json --all`. */
