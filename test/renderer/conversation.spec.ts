@@ -231,3 +231,11 @@ test('a patch adds to what is shown; one it can’t place asks for the whole aga
   await page.evaluate((h) => { window.__convDemo?.show({ kind: 'head', head: h }); }, demoHead);
   await expect(page.locator('.c-page')).toHaveCount(0);
 });
+
+test('a picture of the demo conversation, for a person to look at (test-results/pictures)', async () => {
+  await open();
+  await page.locator('.c-turn').first().waitFor();
+  // Its approval's buttons armed, as a person would see them after a moment.
+  await expect(page.locator('.c-ask').getByRole('button', { name: 'Approve Once' })).toBeEnabled();
+  await page.screenshot({ path: join(repo, 'test-results/pictures/conversation-demo.png') });
+});

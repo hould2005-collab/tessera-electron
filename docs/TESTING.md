@@ -439,7 +439,8 @@ the one check that needs macOS's tar (sending files into a folder) is skipped; a
   what has settled as the same nodes, as one block and then another ends; questions one at a
   time, the next at its top with its buttons waiting again; commands folded until opened; a
   cut-off turn's Send Again; patches added, one out of order asking for the whole, the head
-  changed, and none, and no head drawn after it.
+  changed, and none, and no head drawn after it. Last, a picture of the demo conversation in
+  `test-results/pictures/conversation-demo.png`, for a person to look at.
 - **The packaged app** (`test/packaged/packaged.spec.ts`, `npm run e2e:packaged`): built by
   `scripts/build.sh` with the test bundle id `local.zellij-manager.test` in `dist/test`, never
   with 0.2's, and launched as the e2e's app is, with its settings in its UserDefaults
@@ -508,7 +509,8 @@ the one check that needs macOS's tar (sending files into a folder) is skipped; a
     the view, which keeps its tab and shows again after; the tab's line in the sidebar, the
     session's row bringing the terminal back and the line the conversation; the app quit and
     started again on the same root (`launchApp({ again })`), the tab back under its session
-    with Codex's record of its conversation.
+    with Codex's record of its conversation. Pictures of the window, as `pictures.spec.ts`
+    takes them: `conversation-approval.png` with the bar up, `conversation.png` after the stop.
   - `agy-tabs.spec.ts` (M5 step 8), the same with the fake ACP agent as `agy`: an agy tab made
     (the fake's log has the app's `initialize` and `session/new` in the folder); a prompt
     answered; a permission approved in the bar with `allow_once`; during a turn, Return not
@@ -538,7 +540,7 @@ the one check that needs macOS's tar (sending files into a folder) is skipped; a
     Electron and its helpers, only zellij's own are left.
   - `pictures.spec.ts`, with This Mac: pictures of the real window for a person to look at, in
     `test-results/pictures` until the next Playwright run clears that folder, and on CI as the
-    `window-pictures` artifact (not yet run there): a session's terminal beside the sidebar,
+    `window-pictures` artifact, kept before `e2e:packaged`'s run clears it (not yet seen there): a session's terminal beside the sidebar,
     the palette, New Session, a question, a transfer in the corner, a Markdown file in the
     viewer, and Favourites. Each is the window's page with every shown view drawn over it at
     its bounds from its own `capturePage` (`pictures.ts`); a capture that fails or comes back
@@ -929,7 +931,9 @@ not yet for the real one. Nor has an agent's own session been refused by a host 
 MaxSessions, nor an agent's wait for a session ending at the agents' limit (`SessionBudget`'s
 part is in Vitest; `Host.session` and `allowsFewer` aren't).
 
-From M5 step 5: the conversation's view by hand. `npm run dev` with its page: Vite's dev
+From M5 step 5: the conversation's view by hand. Its pictures were looked at (the test
+window's with the fake Codex, and the demo's: Markdown, a table, raw HTML as text, commands,
+the plan, the approval bar, the sidebar's lines). `npm run dev` with its page: Vite's dev
 server was checked to serve it with the looser dev policy (`devPolicy`), but the page wasn't
 looked at in the dev app, its styles and reload included; a real Return from an input method
 composing (the e2e sends a keydown that says so); a real click on a link in it reaching the
@@ -939,7 +943,8 @@ raise no input event and so be refused; a page that fails to load being loaded a
 
 From M5 step 6: a session's menu, its + menu and the Session menu's conversation items are
 checked as data (`menus.test.ts`), not clicked in the app; the e2e dispatches their intents.
-How a tab's line reads beside a Codex pane's in the sidebar hasn't been looked at by eye.
+How a tab's line reads beside a Codex pane's in the sidebar hasn't been looked at by eye (the
+pictures have a tab and no pane).
 
 From M5 step 7: the verbs for conversations through `runCLI`, not the real script on the
 store's sockets (`cli-runner.test.ts` covers the script for panes, and the words are the same
@@ -975,7 +980,8 @@ and no ssh host was connected (step 0 ran the real `codex app-server` with a sta
   the approval it waited on gone with a note, and the conversation back when the host is.
 - The app quit with a turn running: after the restart it shows as the agent's record has it
   (Codex's as stopped, agy's replay as done). The e2e quits with finished turns only.
-- The conversation's page looked at in the app (steps 5 and 6).
+- The conversation's page in the dev app, with a real agent's long output (steps 5 and 6).
+  Its pictures, with the fake and the demo, were looked at.
 
 From M5 step 3: the link against the fake only. Whether a real Codex asks its approvals for a
 sub-agent's work (`collabAgentToolCall`) under the sub-agent's own thread: if so, the link

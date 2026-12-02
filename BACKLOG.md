@@ -17,6 +17,10 @@ Known problems and work not started, most useful first. Take an item off when it
   one (what agy still does for it can't be told from a next turn's). If it never does, the
   conversation is only good for reading: close it and start another.
 
+- **A conversation's line in the sidebar can lose its title** (M5 step 6). At the sidebar's
+  usual width, "Codex conversation" and "needs you" leave the title only "…", so two tabs
+  waiting on you read the same there (Waiting on you shows what each asks).
+
 - **A conversation agy was slow to open waits for agy to start again** (M5 step 8). After a
   load times out, the app doesn't load it again on that connection (its replay may still
   come). agy starts again only when it stops or the last agy tab on the host closes; there is

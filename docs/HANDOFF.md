@@ -152,8 +152,8 @@ a session's terminal. `feat/m5` starts from `feat/m4`, and takes `feat/m4`'s fix
 
 What is left is in TESTING.md's "Not yet checked by hand" (from M5): a real Codex turn with a
 model, a real Codex and a real agy on a host, an ssh connection dropped mid-turn, and the
-conversation's page looked at by eye. Keeping a turn running through a drop is the owner's
-decision (BACKLOG.md).
+conversation's page in the dev app (its pictures, with the fake and the demo, were looked at).
+Keeping a turn running through a drop is the owner's decision (BACKLOG.md).
 
 ## Where to look
 

@@ -1,7 +1,8 @@
 // Agent tabs in the real app, on This Mac in the test profile, with the fake app-server as
 // `codex` (test/support/fake-codex.mjs) put first on the test HOME's PATH: never a real Codex,
 // never a model. A tab made, shown in place of the terminal; a prompt sent and answered; an
-// approval clicked; a turn interrupted; the terminal back.
+// approval clicked; a turn interrupted; the terminal back. Pictures of the window with the
+// approval bar up and after the turn stopped go in test-results/pictures, for a person to look at.
 
 import { randomUUID } from 'node:crypto';
 import { chmodSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
@@ -11,6 +12,7 @@ import type { Store } from '../../src/app/store';
 import { nameForDisplayPath } from '../../src/core/session-name';
 import type { ConversationView } from '../../src/main/conversation-view';
 import { launchApp, printLogsOnFailure, type TestApp } from './app';
+import { picture } from './pictures';
 import { until } from './throwaway-zellij';
 
 const MAC = randomUUID().toUpperCase();
@@ -60,6 +62,20 @@ const row = () => a().app.evaluate((_e, r) => {
 }, ref);
 const viewShown = () => a().app.evaluate(() => (globalThis as unknown as { tesseraTest: TesseraTest }).tesseraTest.conversation.view.getVisible());
 
+/**
+ * The window in front, so its views draw, then its picture (pictures.ts). One that can't be
+ * taken (a screen covered or locked) is noted, not this test's failure: pictures.spec.ts has those.
+ */
+async function shoot(name: string): Promise<void> {
+  await a().app.evaluate(({ BrowserWindow }) => {
+    const w = BrowserWindow.getAllWindows().find((x) => x.webContents.getURL().endsWith('#window'));
+    w?.show(); w?.moveTop();
+  });
+  await new Promise((r) => setTimeout(r, 600));
+  await picture(a().app, join(import.meta.dirname, `../../test-results/pictures/${name}.png`))
+    .catch((e: unknown) => { test.info().annotations.push({ type: 'no picture', description: `${name}: ${String(e)}` }); });
+}
+
 async function conversationPage(): Promise<Page> {
   let p: Page | undefined;
   await until('the conversation page', () => { p = a().app.windows().find((w) => w.url().endsWith('/conversation.html')); return p !== undefined; }, 20_000);
@@ -97,6 +113,7 @@ test('an approval asked, approved once in the bar; a turn stopped with Esc', asy
   await expect(bar.locator('.c-ask-title')).toHaveText('Run touch made-by-test?');
   await expect(bar.locator('dl')).toContainText('HostThis Mac');
   expect((await row()).tabs[0]).toMatchObject({ waiting: true, state: 'needsYou' });
+  await shoot('conversation-approval');
   await bar.getByRole('button', { name: 'Approve Once' }).click();
   await expect(page.locator('.c-md').last()).toHaveText('Ran it.');
   await expect(bar).toHaveCount(0);
@@ -106,6 +123,7 @@ test('an approval asked, approved once in the bar; a turn stopped with Esc', asy
   await expect(page.locator('.c-md').last()).toContainText('Tick 1.');
   await box.press('Escape');
   await expect(page.locator('.c-end').last()).toHaveText('Stopped.');
+  await shoot('conversation');
 });
 
 test('the terminal back in front: the conversation view hides; the tab stays under its session', async () => {
