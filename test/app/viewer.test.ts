@@ -173,6 +173,18 @@ describe('the check for changes', () => {
     expect(v.current()).toMatchObject({ version: 2 });
     expect(v.current()?.content).toMatchObject({ entries: [{ name: 'sub' }, { name: 'a.css' }, { name: 'index.html' }, { name: 'new.txt' }] });
   });
+  test("the check while a tab is first read leaves it alone: its page loads once", async () => {
+    const { v } = setup();
+    v.open('A', '/home/me/site', null, 's1');
+    // The two-second look lands while the opening read is under way.
+    const check = v.check();
+    await settle();
+    await check;
+    expect(v.current()?.version).toBe(1);
+    // A forced read still goes: Reload.
+    await v.reload(v.current()?.id ?? '', true);
+    expect(v.current()?.version).toBe(2);
+  });
   test('a file that went is said once, and comes back when it does', async () => {
     const { v, a, open } = setup();
     await open('/home/me/a.md');

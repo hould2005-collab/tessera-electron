@@ -24,6 +24,17 @@ describe('a shell channel', () => {
     c.close();
   });
 
+  test('closed, it is dead at once; it has ended once its process has', async () => {
+    const c = channel(`trap '' TERM; ${channelLoop}; sleep 0.3`);
+    expect(answer(await c.run('echo up', 5000))?.stdout).toBe('up\n');
+    let ended = false;
+    void c.ended.then(() => { ended = true; });
+    c.close();
+    expect([c.isDead, ended, c.hasEnded]).toEqual([true, false, false]);
+    await c.ended;
+    expect([ended, c.hasEnded]).toEqual([true, true]);
+  });
+
   test("a script's own 255 is the script's, not ssh's", async () => {
     const c = channel();
     const r = answer(await c.run('exit 255', 5000));
