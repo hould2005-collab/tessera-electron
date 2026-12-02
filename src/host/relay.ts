@@ -7,7 +7,8 @@ import { mkdir, readFile, rename, rm, writeFile } from 'node:fs/promises';
 import type { Result } from '../core/cli';
 import { summary, succeeded } from '../core/command-result';
 import { releaseBase } from '../core/host-setup';
-import { relayFileNames, releaseSum } from '../core/installs';
+import { relayFileNames, relayFolder, releaseSum } from '../core/installs';
+import { abbreviate } from '../core/session-name';
 import { fetchProblem } from '../core/web-sign-in';
 import { run } from './process';
 import type { Fetch } from './web-sign-in';
@@ -28,6 +29,12 @@ export interface Relay {
 }
 
 /** The release archive for `target`: the kept one if it passes the check, else downloaded. */
+/** This Mac's relay for a profile: its download cache, shown from home. */
+export function macRelay(o: { caches: string; temp: string; home: string; env: Record<string, string>; fetch: Fetch }): Relay {
+  const folder = relayFolder(o.caches);
+  return { folder, displayFolder: abbreviate(folder, o.home), fetch: o.fetch, env: o.env, temp: o.temp };
+}
+
 export async function zellijPackage(r: Relay, target: string): Promise<Result<ZellijPackage>> {
   const kept = await checked(r, target);
   if (kept.ok) return kept;

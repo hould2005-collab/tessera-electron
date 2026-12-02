@@ -18,6 +18,8 @@ export interface Recorded {
   badges: number[];
   beeps: number;
   opened: string[];
+  /** Files that would have been shown in Finder. */
+  revealed: string[];
   viewer: { host: string; path: string; line: number | null; session: string | null }[];
 }
 
@@ -50,7 +52,7 @@ export async function freePort(): Promise<number> {
 
 export function electronPlatform(d: MainPlatformDeps): MainPlatform {
   const recorded: Recorded | null = d.record
-    ? { clipboard: [], external: [], posted: [], withdrawn: [], badges: [], beeps: 0, opened: [], viewer: [] }
+    ? { clipboard: [], external: [], posted: [], withdrawn: [], badges: [], beeps: 0, opened: [], revealed: [], viewer: [] }
     : null;
   // Kept so a notification isn't collected while it is on screen, and its click still arrives.
   const shown = new Map<string, Notification>();
@@ -114,6 +116,7 @@ export function electronPlatform(d: MainPlatformDeps): MainPlatform {
       if (recorded !== null) { recorded.opened.push(path); return true; }
       return (await shell.openPath(path)) === '';
     },
+    reveal: (path) => { if (recorded !== null) recorded.revealed.push(path); else shell.showItemInFolder(path); },
     writeClipboard: (text) => {
       if (recorded !== null) { recorded.clipboard.push(text); return; }
       clipboard.writeText(text).catch((e: unknown) => { d.log(`couldn't write the clipboard: ${String(e)}`); });

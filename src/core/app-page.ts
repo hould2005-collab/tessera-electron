@@ -1,9 +1,9 @@
 // What passes between main and the app's own pages: the window's (the sidebar and the chrome),
-// and the overlay's and the corner's. Snapshots go out; intents and a page's requests of the
-// window come in. Terminal and viewer pages never reach these channels: their preloads don't
+// and the overlay's and the corner's. Snapshots go out; intents, queries and a page's requests
+// of the window come in. Terminal and viewer pages never reach these channels: their preloads don't
 // expose them, and main answers only its own pages (by `event.sender`).
 
-import type { Intent, Snapshot } from './api';
+import type { AnswerTo, Intent, Query, Snapshot } from './api';
 import type { SessionRef } from './store-rules';
 
 export const appChannels = {
@@ -15,6 +15,8 @@ export const appChannels = {
   intent: 'zm-app:intent',
   /** send: a `PageRequest` for the window. */
   request: 'zm-app:request',
+  /** invoke: a `Query`, answered by the store (`AnswerTo`). */
+  query: 'zm-app:query',
 } as const;
 
 /** The window's own page, the full-window overlay, and the transfer panel's corner. */
@@ -47,7 +49,9 @@ export type PageRequest =
   /** A menu, at a point of the page (a button's corner), or at the pointer when there is none. */
   | { kind: 'menu'; menu: ContextMenu; at?: { x: number; y: number } }
   /** Turn On Sharing, at the size the session's terminal will have: main knows the cell size. */
-  | { kind: 'turnOnSharing'; ref: SessionRef };
+  | { kind: 'turnOnSharing'; ref: SessionRef }
+  /** The corner's page: the size its transfer rows take, which its view is given. */
+  | { kind: 'cornerSize'; width: number; height: number };
 
 /** What the preload gives the app's pages as `window.tessera`. */
 export interface AppBridge {
@@ -56,6 +60,8 @@ export interface AppBridge {
   onSnapshot(f: (s: Snapshot, seq: number) => void): () => void;
   send(i: Intent): void;
   request(r: PageRequest): void;
+  /** A question with an answer: the palette's commands, folders, Add Host's check. */
+  ask<Q extends Query>(q: Q): Promise<AnswerTo<Q>>;
 }
 
 /** An intent or request from a page, checked for its shape before main acts on it. */

@@ -13,8 +13,9 @@ import { isReady } from '../core/connection';
 import { detailState } from '../core/detail';
 import type { Layout, Rect } from '../core/layout';
 import { modeScript } from '../core/path-preview';
+import type { ScreenRow } from '../core/paths-on-screen';
 import {
-  cellFromLog, defaultTerminalValues, hostPartition, linkTarget, navigation, pageCalls, pathRequest, sessionURL,
+  cellFromLog, defaultTerminalValues, hostPartition, linkTarget, navigation, pageCalls, pathRequest, screenRows, sessionURL,
   terminalChannels as channel, terminalGrid, terminalMessage, usableTerminal, type PageHit, type TerminalValues,
 } from '../core/terminal-page';
 import type { PasteMode } from '../core/transfer-list';
@@ -118,7 +119,7 @@ export class TerminalPool implements Terminals {
     this.target = want;
     if (changed && want !== null) {
       const v = this.views.get(want);
-      if (v?.loaded === true) v.wc.focus();
+      if (v?.loaded === true) this.win?.focusView(v.wc);
     }
   }
 
@@ -169,7 +170,7 @@ export class TerminalPool implements Terminals {
     wc.on('did-finish-load', () => {
       if (this.byContents.get(wc.id) !== v || v.failed) return;
       v.loaded = true;
-      if (this.target === v.key) { v.view.setVisible(true); wc.focus(); }
+      if (this.target === v.key) { v.view.setVisible(true); this.win?.focusView(wc); }
       // A page that loads during a hold starts held too.
       if (this.holds.size > 0) void wc.executeJavaScript(pageCalls.resizeHold(true)).catch(() => undefined);
     });
@@ -193,7 +194,7 @@ export class TerminalPool implements Terminals {
       }
     });
     this.win?.win.contentView.addChildView(view, 0);
-    this.win?.addView(wc);
+    this.win?.addView(view);
     this.fit(v);
     this.load(v);
     return v;
@@ -295,6 +296,12 @@ export class TerminalPool implements Terminals {
     const h = v === undefined ? undefined : this.store?.host(v.host);
     if (v === undefined || req === null || h === undefined) return [];
     return h.resolvePaths(v.name, [req]).catch(() => []);
+  }
+
+  async screenRows(host: string, session: string): Promise<ScreenRow[]> {
+    const v = this.views.get(viewKey(host, session));
+    if (v?.loaded !== true) return [];
+    return screenRows(await v.wc.executeJavaScript(pageCalls.screenPaths).catch(() => null));
   }
 
   /** A link from a terminal: web pages and mail to the browser, file links to the viewer. */

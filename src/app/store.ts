@@ -6,7 +6,7 @@ import { randomUUID } from 'node:crypto';
 import { chmod, mkdir, readFile, rename, writeFile } from 'node:fs/promises';
 import type { AgentPane, AgentState } from '../core/agents';
 import { agentTitle } from '../core/agents';
-import type { AgentRow, Confirm, HostRow, Intent, Overlay, SessionRow, Snapshot, ViewerRow } from '../core/api';
+import type { AgentRow, Answers, AnswerTo, Confirm, HostCheck, HostRow, Intent, Overlay, Query, ScreenPath, SessionRow, Snapshot, ViewerRow } from '../core/api';
 import { Attention, merge, nextJump, onScreen, waitingOrder, attentionKey, type AttentionOut, type HostAgents } from '../core/attention';
 import { via } from '../core/cli';
 import { isReady } from '../core/connection';
@@ -22,7 +22,11 @@ import * as T from '../core/transfer-list';
 import { TransferList } from '../core/transfer-list';
 import { focusedPaneScript, parseFocusedPane, typedPaths, type FocusedPane } from '../core/transfer';
 import { attachProblems } from '../core/host-sessions';
-import { isoSeconds, noteLine, webLogLine } from '../core/logs';
+import * as F from '../core/folder-completion';
+import { isoSeconds, logFile, noteLine, webLogLine } from '../core/logs';
+import { paletteRun } from '../core/palette';
+import * as Sh from '../core/sheets';
+import { trimWhitespace } from '../core/text';
 import { NavHistory } from '../core/navigation';
 import { abbreviate, displayPathForName, nameForDisplayPath } from '../core/session-name';
 import * as S from '../core/sidebar';
@@ -33,6 +37,8 @@ import { displayName } from '../core/menus';
 import { callerSocket } from '../core/socket-paths';
 import { CommandServer } from '../host/command-server';
 import { Host, type HostDeps, type HostEvents, type HostTiming } from '../host/host';
+import { installZellij, runOnce } from '../host/installs';
+import { macRelay } from '../host/relay';
 import { appLogs, type Logs } from '../host/logs';
 import { itemName, localSize, TransferJob, type PasteItem } from '../host/transfers';
 import { writeAttachFile } from '../host/attach-terminal';
@@ -220,6 +226,7 @@ export class Store {
       alert: this.alert,
       confirmInstall: this.confirmInstall,
       transfers: this.transfers.shown(now),
+      installLog: abbreviate(logFile(this.o.profile.folders.logs, 'install'), this.o.home),
       settings: { sidebarHidden: this.sidebarHidden, sidebarWidth: this.sidebarWidth, fontDelta: this.fontDelta, previewMode: this.previewMode },
       tabAgent: this.tabAgent(),
       lastAgent: this.lastAgent,
@@ -303,6 +310,11 @@ export class Store {
       case 'dismissAlert': this.alert = null; this.changed(); break;
       case 'cancelTransfer': this.jobs.get(i.id)?.cancel(); break;
       case 'dismissTransfer': this.transfers.dismiss(i.id); this.transfersChanged(); break;
+      case 'revealTransfer': {
+        const path = this.transfers.shown(this.p.now()).find((x) => x.id === i.id)?.reveal ?? null;
+        if (path !== null) this.p.reveal(path);
+        break;
+      }
       case 'palette': this.overlay = { kind: 'palette', seed: i.seed, nonce: ++this.paletteNonce }; this.changed(); break;
       case 'sheet': this.showSheet(i); break;
       case 'closeOverlay': this.overlay = null; this.changed(); break;
@@ -521,6 +533,110 @@ export class Store {
       this.overlay = { kind: i.sheet };
     }
     this.changed();
+  }
+
+  // MARK: Queries
+
+  /** A page's question with an answer: the palette's commands and folders, and the sheets. */
+  async ask<Q extends Query>(q: Q): Promise<AnswerTo<Q>> {
+    return await this.answerQuery(q) as AnswerTo<Q>;
+  }
+
+  private async answerQuery(q: Query): Promise<Answers[keyof Answers]> {
+    switch (q.kind) {
+      case 'run': return this.runCommand(q.command, q.argument);
+      case 'folders': {
+        const h = this.host(q.host);
+        return h === undefined || !isReady(h.state) ? [] : h.folderNames(F.listed(q.parent));
+      }
+      case 'newSession': return this.closingSheet('newSession', await this.newSession(q.host, q.folder));
+      case 'screenPaths': return this.screenPaths();
+      case 'openFile': return this.closingSheet('openFile', await this.openTyped(q.input));
+      case 'checkHost': return this.checkHost(q);
+    }
+  }
+
+  /** A sheet's action is done (no problem): the sheet goes, if it is still up. */
+  private closingSheet(kind: 'newSession' | 'openFile', problem: string | null): string | null {
+    if (problem === null && this.overlay?.kind === kind) { this.overlay = null; this.changed(); }
+    return problem;
+  }
+
+  /** A palette command: its problem, or null once it is done, and the palette goes. */
+  private async runCommand(name: string, arg: string): Promise<string | null> {
+    const before = this.overlay;
+    const r = paletteRun(this.snapshot(), name, arg);
+    let problem: string | null = null;
+    switch (r.kind) {
+      case 'problem': return r.text;
+      case 'intent': await this.dispatch(r.intent); break;
+      case 'newSession': problem = await this.newSession(r.host, r.folder); break;
+      case 'agentTab': {
+        const t = await this.addAgentTab(r.ref, r.command, { remember: true, show: true });
+        if (!t.ok) problem = t.message;
+        break;
+      }
+      case 'openFile': problem = await this.openTyped(r.input); break;
+    }
+    // A command that brought up a sheet (or the palette again) leaves that up.
+    if (problem === null && before?.kind === 'palette' && this.overlay === before) { this.overlay = null; this.changed(); }
+    return problem;
+  }
+
+  /** The files and folders the selected session's terminal shows, newest first (Open File). */
+  private async screenPaths(): Promise<ScreenPath[]> {
+    const ref = this.selection;
+    const h = ref === null ? undefined : this.host(ref.host);
+    if (ref === null || h === undefined || !(this.attached.get(h.id)?.has(ref.name) ?? false)) return [];
+    const rows = await this.p.terminals.screenRows(h.id, ref.name);
+    if (rows.length === 0) return [];
+    return Sh.screenPathList(await h.resolvePaths(ref.name, rows).catch(() => []));
+  }
+
+  /** A path typed in Open File or after ":open": on the selected session's host (else the first one connected), relative to its folder. */
+  private async openTyped(input: string): Promise<string | null> {
+    const id = Sh.openFileHost(this.snapshot());
+    const h = id === null ? undefined : this.host(id);
+    if (h === undefined) return Sh.openFileNote(null, null);
+    const session = this.selection?.host === h.id ? this.selection.name : null;
+    return this.openFile(input, h, R.openFileBase(this.selection, h.id, h.home), session);
+  }
+
+  /** Add Host's check of a new entry (0.2's AddHostSheet), which adds it once it passes. */
+  private async checkHost(q: Extract<Query, { kind: 'checkHost' }>): Promise<HostCheck> {
+    const out: HostCheck = { passed: [], problem: null, warning: null, canInstall: false, added: false };
+    const refusal = Sh.addHostRefusal(q.kindOf, q.target, this.saved.hosts.map((h) => ({ kind: h.kind, target: h.target })));
+    if (refusal !== null) return { ...out, problem: refusal };
+    const target = trimWhitespace(q.target);
+    const setup: SSHSetup | null = q.kindOf === 'local' ? null : { target, controlPath: '', isolated: this.o.isolated };
+    const probe = async () => Sh.addHostReport(q.kindOf, target, await runOnce(setup, this.o.env, Sh.addHostProbe, { timeoutMs: 40_000 }));
+    let report = await probe();
+    if (q.install && report.canInstall) {
+      const f = this.o.profile.folders;
+      const relay = macRelay({ caches: f.caches, temp: f.temp, home: this.o.home, env: this.o.env, fetch: this.p.downloads });
+      const r = await installZellij({ setup, env: this.o.env, system: report.system, place: q.kindOf === 'local' ? 'This Mac' : target },
+        relay, this.logs.install, () => new Date(this.p.now()), () => undefined);
+      if (r.kind === 'failed') return { ...out, passed: report.passed, problem: r.message, canInstall: r.canRetry };
+      report = await probe();
+    }
+    if (report.problem !== null || report.home === null) return { ...out, passed: report.passed, problem: report.problem, canInstall: report.canInstall };
+    if (!q.anyway) {
+      const warning = Sh.sameMachine(report.home, report.hostname, await this.hostnames(report.home));
+      if (warning !== null) return { ...out, passed: report.passed, warning };
+    }
+    let id = randomUUID().toUpperCase();
+    while (Sh.viaTaken(id, this.saved.hosts.map((h) => h.id))) id = randomUUID().toUpperCase();
+    this.addHost({ id, name: Sh.hostName(q.name, q.kindOf, target), kind: q.kindOf, target: q.kindOf === 'local' ? null : target, tokenName: null, fullAccess: false });
+    return { ...out, passed: report.passed, added: true };
+  }
+
+  /** The hosts already added that have this home, and their names for themselves. */
+  private async hostnames(home: string): Promise<{ name: string; home: string; hostname: string | null }[]> {
+    const same = this.hostList.filter((h) => h.home === home && isReady(h.state));
+    return Promise.all(same.map(async (h) => {
+      const r = await h.run(Sh.hostnameScript, { timeoutMs: 10_000 }).catch(() => null);
+      return { name: h.name, home: h.home, hostname: r === null ? null : trimWhitespace(r.stdout) || null };
+    }));
   }
 
   /** The person answered the question in `confirm`. */

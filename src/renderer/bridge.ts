@@ -1,8 +1,8 @@
 // The page's way to main: `window.tessera` from the preload in the app, or the demo's fake
 // backend in plain Chromium (src/renderer/demo).
 
-import { useEffect, useState } from 'react';
-import type { Intent, Snapshot } from '../core/api';
+import { useEffect, useMemo, useState } from 'react';
+import type { AnswerTo, Intent, Query, Snapshot } from '../core/api';
 import type { AppBridge, PageKind, PageRequest } from '../core/app-page';
 
 declare global {
@@ -12,8 +12,11 @@ declare global {
 export interface Page {
   kind: PageKind;
   snapshot: Snapshot;
-  send(i: Intent): void;
-  request(r: PageRequest): void;
+  // Properties, not methods: pages take them apart (`const { ask } = page`).
+  send: (i: Intent) => void;
+  request: (r: PageRequest) => void;
+  /** A question the store answers (a palette command, folders, a sheet's action). */
+  ask: <Q extends Query>(q: Q) => Promise<AnswerTo<Q>>;
 }
 
 /** The page and the latest snapshot, once main has said hello. */
@@ -27,9 +30,15 @@ export function usePage(bridge: AppBridge): Page | null {
     void bridge.hello().then((h) => { if (live) setState((p) => ({ ...newer(p, h.seq, h.snapshot), kind: h.page })); });
     return () => { live = false; stop(); };
   }, [bridge]);
+  // The same functions every render, so effects that ask the store run only when what they ask changes.
+  const calls = useMemo(() => ({
+    send: (i: Intent) => { bridge.send(i); },
+    request: (r: PageRequest) => { bridge.request(r); },
+    ask: <Q extends Query>(q: Q) => bridge.ask(q),
+  }), [bridge]);
   const { kind, snapshot } = state;
   if (kind === null || snapshot === null) return null;
-  return { kind, snapshot, send: (i) => { bridge.send(i); }, request: (r) => { bridge.request(r); } };
+  return { kind, snapshot, ...calls };
 }
 
 /** The window's inner size, kept up to date. */

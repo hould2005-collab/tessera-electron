@@ -32,7 +32,7 @@ export function host(id: string, name: string, sessions: SessionRow[], o: Partia
 
 export function snapshot(o: Partial<Snapshot> = {}): Snapshot {
   return {
-    hosts: [], selection: null, waiting: [], badge: 0, alert: null, confirmInstall: null, transfers: [],
+    hosts: [], selection: null, waiting: [], badge: 0, alert: null, confirmInstall: null, transfers: [], installLog: '~/Library/Logs/ZellijManager/install.log',
     settings: { sidebarHidden: false, sidebarWidth: 260, fontDelta: 0, previewMode: 'automatic' },
     tabAgent: 'claude', lastAgent: 'claude', favourites: [], recent: [],
     viewer: { tabs: [], current: null, shown: false, filling: false, width: 560 }, overlay: null, confirm: null, hints: false, ...o,

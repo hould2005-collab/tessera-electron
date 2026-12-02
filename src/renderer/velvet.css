@@ -188,3 +188,175 @@ button { font: inherit; color: inherit; -webkit-app-region: no-drag; }
 }
 .command-buttons { display: flex; gap: 8px; }
 .steps-action { list-style: none; }
+
+/* The overlay and the corner: views over the window, with nothing behind what they draw. */
+html.clear, html.clear body { background: transparent; }
+html.demo-under { background: var(--background); }
+.overlay-page { position: fixed; inset: 0; }
+.backdrop { position: absolute; inset: 0; background: rgb(0 0 0 / 0.3); }
+.backdrop.over-sheet { background: rgb(0 0 0 / 0.18); }
+.overlay-strip { position: absolute; top: 0; left: 0; right: 0; height: 32px; }
+.sheet-place, .question { position: absolute; top: 40px; left: 50%; transform: translateX(-50%); }
+.sheet {
+  box-sizing: border-box; display: flex; flex-direction: column; gap: 14px; padding: 22px;
+  background: var(--sidebar); border: 1px solid color-mix(in srgb, var(--comment) 35%, transparent); border-radius: 12px;
+  box-shadow: 0 12px 36px rgb(0 0 0 / 0.45); max-height: calc(100vh - 56px);
+}
+.sheet-form { display: flex; flex-direction: column; gap: 16px; }
+.sheet-title { font-size: 17px; font-weight: 600; }
+.sheet-title.small { font-size: 14px; }
+.sheet-note { color: var(--dim); font-size: 12.5px; }
+.sheet-grid { display: grid; grid-template-columns: auto 1fr; gap: 10px 12px; align-items: center; }
+.sheet-grid > label, .grid-label { text-align: right; color: var(--text); }
+.field {
+  box-sizing: border-box; min-width: 0; height: 28px; padding: 0 8px; border-radius: 6px;
+  border: 1px solid var(--raised); background: var(--background); color: var(--text); font: inherit; outline: none;
+}
+.field:focus, .field:focus-within { border-color: var(--purple); }
+.field::placeholder { color: var(--comment); }
+.mono, .mono input { font-family: var(--mono); font-size: 12.5px; }
+.sheet-buttons { display: flex; align-items: center; gap: 10px; }
+.sheet-buttons .primary { min-width: 80px; min-height: 26px; }
+.sheet-buttons .plain { min-height: 26px; }
+.spinner.small { width: 12px; height: 12px; border-width: 1.5px; flex: none; }
+.sheet-problem { display: flex; gap: 6px; align-items: baseline; font-size: 12.5px; }
+.warned { color: var(--orange); }
+
+/* A field with the grey rest of a completion after the caret. */
+.ghost-field { position: relative; display: flex; align-items: center; }
+.ghost-field input { flex: 1; min-width: 0; height: 100%; padding: 0; border: 0; background: transparent; color: var(--text); font: inherit; outline: none; }
+.ghost-field input::placeholder { color: var(--comment); }
+.ghost-layer { position: absolute; inset: 0; display: flex; align-items: center; pointer-events: none; white-space: pre; overflow: hidden; font: inherit; }
+.field .ghost-layer { left: 8px; right: 8px; }
+.ghost-typed { visibility: hidden; }
+.ghost { color: var(--comment); }
+
+/* "⌘J" drawn as a key. */
+.keycap-pair { display: inline-flex; align-items: center; gap: 5px; flex: none; }
+.keycap {
+  font-size: 11px; font-weight: 500; font-variant-numeric: tabular-nums; color: var(--dim);
+  padding: 1.5px 5px; border-radius: 4px; background: color-mix(in srgb, var(--raised) 70%, transparent);
+}
+.keycap-what { font-size: 11px; color: var(--comment); }
+
+/* The palette. */
+.sheet.palette { width: 620px; padding: 0; gap: 0; }
+.palette-line { display: flex; align-items: center; gap: 10px; padding: 13px 16px; }
+.mode-chip {
+  flex: none; font-size: 10.5px; font-weight: 600; letter-spacing: 0.4px; padding: 3px 7px; border-radius: 99px;
+  color: var(--background); background: var(--purple);
+}
+.mode-chip.mode-goTo { color: var(--dim); background: color-mix(in srgb, var(--raised) 80%, transparent); }
+.mode-chip.mode-help { background: var(--cyan); }
+.palette-field { flex: 1; height: 24px; font-size: 17px; }
+.palette-field input::placeholder { font-size: 15px; }
+.rule { height: 1px; background: color-mix(in srgb, var(--raised) 60%, transparent); flex: none; }
+.palette-problem { color: var(--red); font-size: 12px; padding: 8px 16px 0; }
+.palette-list { height: 330px; overflow-y: auto; padding: 6px; display: flex; flex-direction: column; gap: 1px; scrollbar-width: thin; }
+.palette-row {
+  display: flex; align-items: center; flex: none; height: 30px; padding-right: 10px; border-radius: 7px;
+  white-space: pre; min-width: 0; overflow: hidden;
+}
+.palette-row.highlighted { background: color-mix(in srgb, var(--purple) 28%, transparent); }
+.palette-empty { color: var(--comment); font-size: 12px; text-align: center; padding-top: 20px; }
+.p-name { font-size: 13.5px; font-weight: 600; flex: none; }
+.p-name.off { color: var(--dim); }
+.p-quiet { font-size: 12px; color: var(--comment); }
+.p-label { font-size: 13px; color: var(--dim); }
+.p-shrink { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.p-state { flex: none; font-size: 11.5px; font-weight: 500; margin-left: 8px; }
+.p-state.state-working { color: var(--dim); }
+.p-colon { font: 700 13px var(--mono); color: var(--purple); }
+.p-command { font: 600 13.5px var(--mono); flex: none; }
+.p-alias { font: 12px var(--mono); color: var(--comment); flex: none; }
+.p-detail { font-size: 12.5px; color: var(--dim); }
+.p-mono { font: 13.5px var(--mono); }
+.p-folder { color: var(--comment); }
+.p-keys { width: 130px; padding-left: 10px; flex: none; }
+.p-what { font-size: 13px; }
+.tag {
+  flex: none; font-size: 10.5px; font-weight: 500; color: var(--dim); padding: 1px 6px; margin-right: 8px;
+  border-radius: 99px; background: color-mix(in srgb, var(--raised) 80%, transparent);
+}
+.palette-row .spacer { min-width: 8px; }
+.palette-footer { display: flex; align-items: center; gap: 14px; height: 32px; padding: 0 16px; }
+
+/* New Session. */
+.sheet.new-session { width: 520px; }
+.new-session .ghost-field.field { height: 28px; }
+.folder-list {
+  height: 150px; overflow-y: auto; border-radius: 6px; background: rgb(255 255 255 / 0.05);
+  display: flex; flex-direction: column; scrollbar-width: thin;
+}
+.folder-row { display: flex; align-items: center; gap: 6px; padding: 3px 6px; border-radius: 4px; font: 12.5px var(--mono); white-space: pre; flex: none; }
+.folder-row:hover { background: color-mix(in srgb, var(--raised) 40%, transparent); }
+.folder-row.picked { background: color-mix(in srgb, var(--purple) 28%, transparent); }
+.folder-icon { color: var(--purple); flex: none; }
+.folder-empty { color: var(--dim); font-size: 12.5px; padding: 3px 6px; }
+
+/* Add Host. */
+.sheet.add-host { width: 480px; }
+.segments { display: flex; padding: 2px; border-radius: 8px; background: var(--background); border: 1px solid var(--raised); }
+.segment {
+  flex: 1; display: inline-flex; align-items: center; justify-content: center; gap: 6px; height: 26px;
+  border: 0; border-radius: 6px; background: transparent; color: var(--dim);
+}
+.segment.on { background: var(--raised); color: var(--text); }
+.segment:disabled { opacity: 0.6; }
+.check-lines { display: flex; flex-direction: column; gap: 6px; font-size: 12.5px; }
+.check-line { display: flex; gap: 7px; align-items: baseline; }
+.check-line svg { flex: none; position: relative; top: 1px; }
+.check-line.passed { color: var(--green); }
+.check-line.failed svg { color: var(--red); }
+.check-line.failed span { color: var(--text); }
+
+/* Open File. */
+.sheet.open-file { width: 520px; gap: 12px; padding: 20px; }
+.screen-list { display: flex; flex-direction: column; gap: 2px; }
+.screen-head { font-size: 11px; color: var(--dim); padding-bottom: 2px; }
+.screen-row {
+  display: flex; align-items: center; gap: 8px; height: 24px; padding: 0 8px; border-radius: 6px;
+  font: 12.5px var(--mono); white-space: pre; color: var(--text);
+}
+.screen-row svg { flex: none; color: var(--comment); }
+.screen-row.chosen { background: var(--purple); color: var(--background); }
+.screen-row.chosen svg { color: var(--background); }
+.screen-return { color: color-mix(in srgb, var(--background) 70%, transparent); }
+.looking { display: flex; align-items: center; gap: 6px; font-size: 11px; color: var(--dim); }
+
+/* The question on top. */
+.question {
+  box-sizing: border-box; width: 300px; display: flex; flex-direction: column; gap: 8px; padding: 18px 18px 14px;
+  background: var(--background); border: 1px solid color-mix(in srgb, var(--comment) 60%, transparent); border-radius: 12px;
+  box-shadow: 0 12px 36px rgb(0 0 0 / 0.55); text-align: center;
+}
+/* Over a sheet, lower down, so the sheet's title shows above it. */
+.question.over-sheet { top: 76px; }
+.question-title { font-size: 13.5px; font-weight: 600; }
+.question-message { font-size: 12px; color: var(--dim); }
+.question-buttons { display: flex; gap: 8px; margin-top: 8px; }
+.question-buttons button { flex: 1; min-width: 0; min-height: 26px; justify-content: center; }
+.primary.destructive { background: var(--red); color: var(--text); }
+
+/* The transfers, in the corner. */
+.corner-scroll { height: 100vh; overflow-y: auto; scrollbar-width: none; }
+.corner { display: flex; flex-direction: column; align-items: flex-end; gap: 6px; width: max-content; }
+.transfer {
+  box-sizing: border-box; width: 300px; display: flex; align-items: flex-start; gap: 9px; padding: 9px 12px;
+  background: var(--raised); border: 1px solid color-mix(in srgb, var(--comment) 35%, transparent); border-radius: 9px;
+}
+.transfer-symbol { flex: none; display: grid; place-items: center; width: 14px; padding-top: 2px; }
+.transfer-symbol .done { color: var(--green); }
+.transfer-symbol .failed { color: var(--red); }
+.transfer-text { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 4px; align-items: flex-start; }
+.transfer-title { font-size: 12px; font-weight: 500; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+.bar { width: 220px; height: 4px; border-radius: 2px; background: color-mix(in srgb, var(--comment) 40%, transparent); overflow: hidden; }
+.bar > div { height: 100%; background: var(--purple); border-radius: 2px; }
+.bar.unknown > div { width: 30%; animation: sweep 1.2s ease-in-out infinite; }
+@keyframes sweep { from { transform: translateX(-100%); } to { transform: translateX(340%); } }
+.transfer-bytes { font-size: 10.5px; font-variant-numeric: tabular-nums; color: var(--comment); }
+.transfer-detail { font-size: 11px; color: var(--dim); display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
+.transfer-detail.failed { color: var(--red); }
+.link { border: 0; background: none; padding: 0; font-size: 11px; color: var(--purple); }
+.link:hover { text-decoration: underline; }
+.transfer-close { color: var(--comment); width: 16px; height: 16px; }

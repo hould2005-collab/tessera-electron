@@ -11,6 +11,7 @@ import { chooseProfile, type Launch } from '../core/profile';
 import { connectPages } from './ipc';
 import { watchKeys } from './keys';
 import { Menus } from './menu';
+import { Overlays } from './overlays';
 import { electronPlatform, type MainPlatform } from './platform';
 import { TerminalPool } from './terminals';
 import { AppWindow } from './window';
@@ -78,7 +79,8 @@ async function start(): Promise<void> {
   terminals.attach(s, window);
   watchKeys(window, s, log);
   const menus = new Menus({ store: s, window, terminals, record: profile.name === 'test', log });
-  connectPages(s, window, { menus, terminals, log });
+  const overlays = new Overlays(window);
+  connectPages(s, window, { menus, terminals, overlays, log });
   watchMac(s, window);
   if (profile.name === 'test') {
     // What Playwright reads and drives through `electronApp.evaluate`.

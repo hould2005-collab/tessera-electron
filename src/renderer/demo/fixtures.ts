@@ -1,7 +1,7 @@
 // 0.2's demo (Demo.swift): three hosts, a few sessions and agents, for looking at the window
 // without connecting anywhere, and for the renderer's tests in plain Chromium.
 
-import type { AgentRow, HostRow, SessionRow, Snapshot } from '../../core/api';
+import type { AgentRow, HostRow, ScreenPath, SessionRow, Snapshot } from '../../core/api';
 import { nameForDisplayPath } from '../../core/session-name';
 import type { SessionStatus } from '../../core/store-rules';
 
@@ -49,13 +49,27 @@ export function demoSnapshot(now: number, select = '~/data/runs/2026-11'): Snaps
     hosts,
     selection: { host: SERVER, name: nameForDisplayPath(select) },
     waiting: [{ host: SERVER, session: api.ref.name, paneID: 2 }, { host: SERVER, session: zm.ref.name, paneID: 1 }],
-    badge: 2, alert: null, confirmInstall: null, transfers: [],
+    badge: 2, alert: null, confirmInstall: null, transfers: [], installLog: '~/Library/Logs/ZellijManager/install.log',
     settings: { sidebarHidden: false, sidebarWidth: 260, fontDelta: 0, previewMode: 'automatic' },
     tabAgent: 'claude', lastAgent: 'claude', favourites: [], recent: [],
     viewer: { tabs: [], current: null, shown: false, filling: false, width: 560 },
     overlay: null, confirm: null, hints: false,
   };
 }
+
+/** The folders New Session and ":new" list, by the parent typed. */
+export const demoFolders: Readonly<Record<string, readonly string[]>> = {
+  '~/': ['code', 'data', 'notes', 'papers', 'zm-viewer-test', '.config'],
+  '~/code/': ['api', 'tessera', 'zellij-manager'],
+  '~/data/': ['runs'],
+};
+
+/** What Open File finds on the selected terminal's screen, newest first. */
+export const demoScreenPaths: readonly ScreenPath[] = [
+  { path: '/home/me/code/api/src/routes.ts', display: 'src/routes.ts', line: 42, isDirectory: false },
+  { path: '/home/me/code/api/README.md', display: 'README.md', line: null, isDirectory: false },
+  { path: '/home/me/code/api/test', display: 'test', line: null, isDirectory: true },
+];
 
 export function emptySnapshot(): Snapshot {
   return { ...demoSnapshot(0), hosts: [], selection: null, waiting: [], badge: 0 };

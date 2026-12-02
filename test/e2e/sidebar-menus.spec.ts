@@ -63,7 +63,7 @@ const contextIds = () => a().app.evaluate(() => {
 const click = (id: string) => a().app.evaluate((_e, id) => (globalThis as unknown as { tesseraTest: TesseraTest }).tesseraTest.menus.click(id), id);
 /** Whether a terminal view is on screen. */
 const viewShown = () => a().app.evaluate(() => (globalThis as unknown as { tesseraTest: TesseraTest }).tesseraTest.window.win.contentView.children
-  .some((c) => 'webContents' in c && (c as Electron.WebContentsView).getVisible()));
+  .some((c) => 'webContents' in c && (c as Electron.WebContentsView).getVisible() && !(c as Electron.WebContentsView).webContents.getURL().includes('index.html#')));
 
 test('a session started with web sharing off is turned away: the panel, Copy, Open in Terminal', async () => {
   await sidebarRow().click();

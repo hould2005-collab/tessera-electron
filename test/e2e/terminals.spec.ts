@@ -43,11 +43,12 @@ function put(script: string): void {
 const dispatch = (i: Parameters<Store['dispatch']>[0]) =>
   a().app.evaluate((_e, i) => (globalThis as unknown as { tesseraTest: TesseraTest }).tesseraTest.store.dispatch(i), i);
 
-/** The terminal views: their page's address, bounds and whether shown, and where the terminal goes. */
+/** The terminal views (not the overlay's or the corner's): their page's address, bounds and whether shown, and where the terminal goes. */
 const views = () => a().app.evaluate(() => {
   const tt = (globalThis as unknown as { tesseraTest: TesseraTest }).tesseraTest;
   const list = tt.window.win.contentView.children.flatMap((c) => ('webContents' in c ? [c as Electron.WebContentsView] : []))
-    .map((v) => ({ url: v.webContents.getURL(), bounds: v.getBounds(), visible: v.getVisible() }));
+    .map((v) => ({ url: v.webContents.getURL(), bounds: v.getBounds(), visible: v.getVisible() }))
+    .filter((v) => !v.url.includes('index.html#'));
   return { list, terminal: tt.window.layout().terminal };
 });
 

@@ -64,3 +64,9 @@ export const Chevron = ({ size = 10, className }: IconProps): React.JSX.Element 
 
 export const Close = ({ size = 9, className }: IconProps): React.JSX.Element =>
   svg(size, className, <path d="M4 4l8 8M12 4l-8 8" strokeWidth={2} />);
+
+export const Doc = ({ size = 12, className }: IconProps): React.JSX.Element =>
+  svg(size, className, <><path d="M4 1.5h5.5L13 5v9a.5.5 0 0 1-.5.5h-8.5a.5.5 0 0 1-.5-.5v-12a.5.5 0 0 1 .5-.5z" /><path d="M9.5 1.5V5H13" /></>);
+
+export const Laptop = ({ size = 13, className }: IconProps): React.JSX.Element =>
+  svg(size, className, <><rect x="3" y="3.5" width="10" height="7" rx="1" /><path d="M1.5 12.5h13" /></>);

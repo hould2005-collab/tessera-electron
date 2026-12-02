@@ -21,6 +21,8 @@ export interface TestApp {
   app: ElectronApplication;
   /** The window's own page. */
   page: Page;
+  /** The overlay's or the corner's page (`index.html#overlay`), once it has loaded. */
+  appPage(kind: 'overlay' | 'corner'): Promise<Page>;
   root: string;
   home: string;
   port: number;
@@ -43,9 +45,17 @@ export async function launchApp(o: { settings?: Record<string, unknown>; state?:
       HOME: home, TESSERA_PROFILE: 'test', TESSERA_TEST_ROOT: root, TESSERA_TEST_PORT: String(port),
     },
   });
-  await until('the window\'s page', () => app.windows().some((p) => p.url().includes('index.html')), 30_000);
-  const page = app.windows().find((p) => p.url().includes('index.html'));
+  // The window, the overlay and the corner all load the app's page; the hash says which.
+  const find = (kind: string) => app.windows().find((p) => p.url().endsWith(`index.html#${kind}`));
+  await until('the window\'s page', () => find('window') !== undefined, 30_000);
+  const page = find('window');
   if (page === undefined) throw new Error('no window page');
+  const appPage = async (kind: 'overlay' | 'corner') => {
+    await until(`the ${kind}'s page`, () => find(kind) !== undefined, 30_000);
+    const p = find(kind);
+    if (p === undefined) throw new Error(`no ${kind} page`);
+    return p;
+  };
   const close = async () => {
     await app.close();
     // Sessions outlive the app, as they should: the test's go now, with its web server.
@@ -67,5 +77,5 @@ export async function launchApp(o: { settings?: Record<string, unknown>; state?:
     if (listeners(port) !== '') throw new Error(`the test web server on ${String(port)} is still running`);
     if (listeners(8082) !== userServer) throw new Error('the web server on 8082 changed');
   };
-  return { app, page, root, home, port, close };
+  return { app, page, appPage, root, home, port, close };
 }

@@ -176,4 +176,14 @@ export const pageCalls = {
   resizeHold: (on: boolean): string => `window.__zmResizeHold && window.__zmResizeHold(${on ? 'true' : 'false'})`,
   paste: (text: string): string => `window.term && window.term.paste(${JSON.stringify(text)})`,
   cursor: 'window.__zmCursor ? window.__zmCursor() : null',
+  screenPaths: 'window.__zmScreenPaths ? window.__zmScreenPaths() : []',
 } as const;
+
+/** What `__zmScreenPaths` gave (Open File's list): each row checked as a `zmpath` request, at most 200 rows. */
+export function screenRows(raw: unknown): { row: number; tokens: { text: string; column: number; fileLink: boolean }[] }[] {
+  if (!Array.isArray(raw)) return [];
+  return (raw as unknown[]).slice(0, 200).flatMap((r) => {
+    const x = pathRequest(r);
+    return x === null || x.tokens.length === 0 ? [] : [x];
+  });
+}

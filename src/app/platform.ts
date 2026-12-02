@@ -2,6 +2,7 @@
 // windows (test/app/fakes.ts). M3's main process implements them.
 
 import type { Notice } from '../core/attention';
+import type { ScreenRow } from '../core/paths-on-screen';
 import type { PreviewMode } from '../core/path-preview';
 import type { CookieJar } from '../host/host';
 import type { Fetch } from '../host/web-sign-in';
@@ -23,6 +24,8 @@ export interface Terminals {
   look(l: { fontDelta: number; previewMode: PreviewMode }): void;
   /** Text into a session's terminal as a paste (bracketed when the program asked). */
   paste(host: string, session: string, text: string): void;
+  /** The words on screen that could be files, by row (Open File's list); none when it isn't loaded. */
+  screenRows(host: string, session: string): Promise<ScreenRow[]>;
 }
 
 export interface Notifications {
@@ -43,6 +46,8 @@ export interface Platform {
   /** Opens a file of this Mac with its app (Edit Shell Setup Prompt). */
   openPath(path: string): Promise<boolean>;
   writeClipboard(text: string): void;
+  /** Shows a file of this Mac in Finder (a finished download). */
+  reveal(path: string): void;
   settings: Settings;
   now(): number;
   /** To hosts' web servers on 127.0.0.1. */

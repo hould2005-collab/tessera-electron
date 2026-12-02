@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'vitest';
 import * as P from '../../src/core/palette';
-import { GPU, MAC, ref, some, world } from './snapshot-fixture';
+import { GPU, MAC, ref, snapshot, some, world } from './snapshot-fixture';
 
 const state = (text: string, o: Partial<P.PaletteState> = {}): P.PaletteState => ({ text, highlighted: 0, moved: false, folders: null, ...o });
 const show = (rows: P.PaletteRow[]): string[] => rows.map((r) => {
@@ -181,5 +181,53 @@ describe('"?" and the looks', () => {
   test('row ids differ', () => {
     const rows = P.rows(world(), state(''));
     expect(new Set(rows.map(P.rowID)).size).toBe(rows.length);
+  });
+});
+
+describe('running a command', () => {
+  const life = ref(MAC, '~/life-ops');
+  const at = (r: { host: string; name: string } | null) => world({ selection: r });
+  test('the sheets, when nothing is typed after :new or :open', () => {
+    expect(P.paletteRun(at(null), 'new', '')).toEqual({ kind: 'intent', intent: { kind: 'sheet', sheet: 'newSession', host: null } });
+    expect(P.paletteRun(at(null), 'open', '')).toEqual({ kind: 'intent', intent: { kind: 'sheet', sheet: 'openFile' } });
+    expect(P.paletteRun(at(null), 'host', '')).toEqual({ kind: 'intent', intent: { kind: 'sheet', sheet: 'addHost' } });
+  });
+  test(':new starts on the selected session\'s host, or the one named', () => {
+    expect(P.paletteRun(at(life), 'new', '~/x')).toEqual({ kind: 'newSession', host: MAC, folder: '~/x' });
+    expect(P.paletteRun(at(life), 'new', 'gpu:~/y')).toEqual({ kind: 'newSession', host: GPU, folder: '~/y' });
+    expect(P.paletteRun(snapshot(), 'new', '~/x')).toEqual({ kind: 'problem', text: P.problems.noHost });
+    expect(P.paletteRun(at(life), 'open', 'notes.md:3')).toEqual({ kind: 'openFile', input: 'notes.md:3' });
+  });
+  test('the session commands need the right session', () => {
+    expect(P.paletteRun(at(life), 'quit', '')).toEqual({ kind: 'intent', intent: { kind: 'quit', ref: life } });
+    expect(P.paletteRun(at(ref(MAC, '~/zm-viewer-test')), 'quit', '')).toEqual({ kind: 'problem', text: P.problems.noRunning });
+    expect(P.paletteRun(at(ref(MAC, '~/zm-viewer-test')), 'delete', '')).toEqual({ kind: 'problem', text: P.problems.noSession });
+    expect(P.paletteRun(at(ref(GPU, '~/code/api')), 'delete', '')).toEqual({ kind: 'intent', intent: { kind: 'delete', ref: ref(GPU, '~/code/api') } });
+    expect(P.paletteRun(at(null), 'start', '')).toEqual({ kind: 'problem', text: P.problems.chooseSession });
+    expect(P.paletteRun(at(life), 'favourite', '')).toEqual({ kind: 'intent', intent: { kind: 'favourite', ref: life, on: true } });
+    expect(P.paletteRun(world({ selection: life, favourites: [life] }), 'favourite', '')).toEqual({ kind: 'intent', intent: { kind: 'favourite', ref: life, on: false } });
+    expect(P.paletteRun(at(ref(MAC, '~/zm-viewer-test')), 'forget', '')).toEqual({ kind: 'intent', intent: { kind: 'forget', host: MAC, path: '~/zm-viewer-test' } });
+    expect(P.paletteRun(at(life), 'forget', '')).toEqual({ kind: 'problem', text: P.problems.cantForget });
+    expect(P.paletteRun(at({ host: MAC, name: 'dev' }), 'copy-path', '')).toEqual({ kind: 'problem', text: P.problems.noFolder });
+  });
+  test('agent tabs: by name, or :agent with one of them', () => {
+    expect(P.paletteRun(at(life), 'codex', '')).toEqual({ kind: 'agentTab', ref: life, command: 'codex' });
+    expect(P.paletteRun(at(life), 'agent', 'claude')).toEqual({ kind: 'agentTab', ref: life, command: 'claude' });
+    expect(P.paletteRun(at(life), 'agent', 'vim')).toEqual({ kind: 'problem', text: P.problems.whichAgent });
+    expect(P.paletteRun(at(null), 'claude', '')).toEqual({ kind: 'problem', text: P.problems.chooseSession });
+  });
+  test('the rest are intents; the viewer\'s need something open', () => {
+    expect(P.paletteRun(at(life), 'font', '-')).toEqual({ kind: 'intent', intent: { kind: 'fontStep', by: -1 } });
+    expect(P.paletteRun(at(life), 'font', 'x')).toEqual({ kind: 'problem', text: P.problems.font });
+    expect(P.paletteRun(at(life), 'previews', 'off')).toEqual({ kind: 'intent', intent: { kind: 'previewMode', mode: 'off' } });
+    expect(P.paletteRun(at(life), 'sidebar', '')).toEqual({ kind: 'intent', intent: { kind: 'sidebar', hidden: true } });
+    expect(P.paletteRun(at(life), 'viewer', '')).toEqual({ kind: 'problem', text: P.problems.noViewer });
+    expect(P.paletteRun(at(ref(GPU, '~/train')), 'reconnect', '')).toEqual({ kind: 'intent', intent: { kind: 'reconnect', host: GPU } });
+    expect(P.paletteRun(at(null), 'reconnect', '')).toEqual({ kind: 'intent', intent: { kind: 'reconnect', host: MAC } });
+    expect(P.paletteRun(snapshot(), 'reconnect', '')).toEqual({ kind: 'problem', text: P.problems.noHostAtAll });
+    expect(P.paletteRun(at(life), 'nope', '')).toEqual({ kind: 'problem', text: 'No command “:nope”.' });
+  });
+  test('every command has a way to run', () => {
+    for (const c of P.paletteCommands('claude')) expect(P.paletteRun(at(life), c.name, '')).not.toEqual({ kind: 'problem', text: `No command “:${c.name}”.` });
   });
 });

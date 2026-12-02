@@ -1,5 +1,5 @@
 // The app's own pages (the window's, the overlay's, the corner's) get `window.tessera`: the
-// snapshot, and intents and requests to main. Nothing else of Electron's reaches them.
+// snapshot, and intents, queries and requests to main. Nothing else of Electron's reaches them.
 
 import { contextBridge, ipcRenderer, type IpcRendererEvent } from 'electron';
 import type { Intent, Snapshot } from '../core/api';
@@ -14,6 +14,7 @@ const bridge: AppBridge = {
   },
   send: (i: Intent) => { ipcRenderer.send(appChannels.intent, i); },
   request: (r: PageRequest) => { ipcRenderer.send(appChannels.request, r); },
+  ask: (q) => ipcRenderer.invoke(appChannels.query, q) as Promise<never>,
 };
 
 contextBridge.exposeInMainWorld('tessera', bridge);

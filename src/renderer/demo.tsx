@@ -1,4 +1,5 @@
-// The window's page with 0.2's demo data and no main: `demo.html?state=empty&select=~/notes`.
+// The window's page with 0.2's demo data and no main: `demo.html?state=empty&select=~/notes`,
+// or the overlay's and the corner's with `&page=overlay`.
 // The renderer's tests and pictures use it in plain Chromium.
 
 import { StrictMode } from 'react';
@@ -15,6 +16,8 @@ const page = pages.find((p) => p === q.get('page')) ?? 'window';
 const first = q.get('state') === 'empty' ? emptySnapshot() : demoSnapshot(Date.now(), q.get('select') ?? undefined);
 const backend = fakeBackend(first, page);
 window.__zmDemo = backend.demo;
+// Without the window under them, the overlay and the corner show on the window's colour.
+if (page !== 'window') document.documentElement.classList.add('demo-under');
 
 const root = document.getElementById('root');
 if (root !== null) createRoot(root).render(<StrictMode><App bridge={backend} /></StrictMode>);

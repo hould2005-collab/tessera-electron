@@ -207,7 +207,7 @@ function HostStatus({ host }: { host: HostRow }): React.JSX.Element | null {
 }
 
 /** The most urgent of a session's agents, the first of equals. */
-function topAgent(agents: readonly AgentRow[]): AgentRow | null {
+export function topAgent(agents: readonly AgentRow[]): AgentRow | null {
   let top: AgentRow | null = null;
   for (const a of agents) if (top === null || stateRank[a.state] < stateRank[top.state]) top = a;
   return top;

@@ -5,7 +5,7 @@ import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { _electron as electron, type ElectronApplication, type Page } from '@playwright/test';
-import type { Intent, Snapshot } from '../../src/core/api';
+import type { Answers, Intent, Query, Snapshot } from '../../src/core/api';
 import type { PageRequest } from '../../src/core/app-page';
 // Brings in `window.__zmDemo`'s type.
 import type { Demo } from '../../src/renderer/demo/fake-backend';
@@ -16,11 +16,15 @@ const demoPage = join(repo, 'out/renderer/demo.html');
 export interface DemoApp {
   app: ElectronApplication;
   page: Page;
-  /** Loads the page again with these query parameters (`state`, `select`). */
+  /** Loads the page again with these query parameters (`state`, `select`, `page`). */
   open(query?: Record<string, string>): Promise<void>;
   sent(): Promise<Intent[]>;
   /** What the page asked of the window: menus, focus back, Turn On Sharing. */
   requests(): Promise<PageRequest[]>;
+  /** What the page asked the store (a palette command, folders, a sheet's action). */
+  queries(): Promise<Query[]>;
+  /** What the store answers from now on, in place of the demo's own answers. */
+  answer(a: Partial<Answers>): Promise<void>;
   snapshot(): Promise<Snapshot>;
   set(s: Snapshot): Promise<void>;
   close(): Promise<void>;
@@ -42,6 +46,8 @@ export async function launchDemo(): Promise<DemoApp> {
     },
     sent: () => page.evaluate(() => window.__zmDemo?.sent ?? []),
     requests: () => page.evaluate(() => window.__zmDemo?.requests ?? []),
+    queries: () => page.evaluate(() => window.__zmDemo?.queries ?? []),
+    answer: (a) => page.evaluate((x) => { const d = window.__zmDemo; if (d !== undefined) d.answers = x; }, a),
     snapshot: () => page.evaluate(() => { const d: Demo | undefined = window.__zmDemo; if (d === undefined) throw new Error('no demo'); return d.snapshot; }),
     set: (s) => page.evaluate((x) => { window.__zmDemo?.set(x); }, s),
     close: async () => { await app.close(); rmSync(data, { recursive: true, force: true }); },

@@ -6,7 +6,7 @@
 // The commands here are data; the store runs them (`run` queries) and the overlay shows them.
 
 import { launchable } from './agents';
-import type { AgentRow, HostRow, Snapshot } from './api';
+import type { AgentRow, HostRow, Intent, Snapshot } from './api';
 import { isReady } from './connection';
 import * as F from './folder-completion';
 import { fuzzyScore, fuzzyTerms, parsePaletteInput, resolveCommandName, type PaletteInput } from './navigation';
@@ -415,4 +415,74 @@ export const problems = {
   noHostAtAll: 'No host.',
   noFolder: 'This session has no folder.',
   cantForget: 'Only a folder with no session can be forgotten.',
+  // Open in Editor comes with M3's new features (step 9).
+  noEditor: "Opening files in your editor isn't built yet.",
 } as const;
+
+/** What a command does: an intent, or one of the store's actions that answers a problem. */
+export type PaletteRun =
+  | { kind: 'intent'; intent: Intent }
+  | { kind: 'newSession'; host: string; folder: string }
+  | { kind: 'agentTab'; ref: SessionRef; command: string }
+  | { kind: 'openFile'; input: string }
+  | { kind: 'problem'; text: string };
+
+/** Runs `name` (a command's full name, from `submit`) with its argument, against the snapshot. */
+export function paletteRun(s: Snapshot, name: string, arg: string): PaletteRun {
+  const intent = (i: Intent): PaletteRun => ({ kind: 'intent', intent: i });
+  const problem = (text: string): PaletteRun => ({ kind: 'problem', text });
+  const sel = s.selection;
+  const status = sel === null ? null : findSession(s, sel)?.item.status ?? null;
+  const agentTab = (command: string): PaletteRun => (sel === null ? problem(problems.chooseSession) : { kind: 'agentTab', ref: sel, command });
+  const viewer = (action: 'toggle' | 'fill'): PaletteRun => (s.viewer.tabs.length === 0 ? problem(problems.noViewer) : intent({ kind: 'viewer', action }));
+  switch (name) {
+    case 'new': {
+      if (arg === '') return intent({ kind: 'sheet', sheet: 'newSession', host: null });
+      const { host, path } = hostAndPath(arg, s.hosts, fallbackHost(s));
+      return host === null ? problem(problems.noHost) : { kind: 'newSession', host: host.id, folder: path };
+    }
+    case 'open': return arg === '' ? intent({ kind: 'sheet', sheet: 'openFile' }) : { kind: 'openFile', input: arg };
+    case 'edit': return problem(problems.noEditor);
+    case 'agent': return launchable.some((a) => a.command === arg) ? agentTab(arg) : problem(problems.whichAgent);
+    case 'quit': return sel !== null && status === 'running' ? intent({ kind: 'quit', ref: sel }) : problem(problems.noRunning);
+    case 'delete': return sel !== null && status !== null && status !== 'closed' ? intent({ kind: 'delete', ref: sel }) : problem(problems.noSession);
+    case 'start': return sel === null ? problem(problems.chooseSession) : intent({ kind: 'start', ref: sel });
+    case 'favourite':
+      return sel === null || status === null ? problem(problems.chooseSession)
+        : intent({ kind: 'favourite', ref: sel, on: !s.favourites.some((f) => sameRef(f, sel)) });
+    case 'waiting': return intent({ kind: 'nextWaiting' });
+    case 'seen': return intent({ kind: 'markAllSeen' });
+    case 'last': return intent({ kind: 'lastSession' });
+    case 'back': return intent({ kind: 'back' });
+    case 'forward': return intent({ kind: 'forward' });
+    case 'next': return intent({ kind: 'neighbour', delta: 1 });
+    case 'previous': return intent({ kind: 'neighbour', delta: -1 });
+    case 'sidebar': return intent({ kind: 'sidebar', hidden: !s.settings.sidebarHidden });
+    case 'viewer': return viewer('toggle');
+    case 'fill': return viewer('fill');
+    case 'font':
+      switch (arg) {
+        case '+': return intent({ kind: 'fontStep', by: 1 });
+        case '-': return intent({ kind: 'fontStep', by: -1 });
+        case '0': return intent({ kind: 'fontReset' });
+        default: return problem(problems.font);
+      }
+    case 'previews': {
+      const mode = previewModes.find((m) => m === arg);
+      return mode === undefined ? problem(problems.previews) : intent({ kind: 'previewMode', mode });
+    }
+    case 'reconnect': {
+      const h = s.hosts.find((x) => x.id === sel?.host) ?? s.hosts[0];
+      return h === undefined ? problem(problems.noHostAtAll) : intent({ kind: 'reconnect', host: h.id });
+    }
+    case 'host': return intent({ kind: 'sheet', sheet: 'addHost' });
+    case 'copy-path': return sel !== null && displayPathForName(sel.name) !== null ? intent({ kind: 'copySessionPath', ref: sel }) : problem(problems.noFolder);
+    case 'forget': {
+      const path = sel === null ? null : displayPathForName(sel.name);
+      return sel !== null && status === 'closed' && path !== null ? intent({ kind: 'forget', host: sel.host, path }) : problem(problems.cantForget);
+    }
+    case 'help': return intent({ kind: 'palette', seed: '?' });
+    default:
+      return launchable.some((a) => a.command === name) ? agentTab(name) : problem(`No command “:${name}”.`);
+  }
+}

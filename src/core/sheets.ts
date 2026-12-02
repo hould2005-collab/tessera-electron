@@ -9,6 +9,7 @@ import * as F from './folder-completion';
 import { zellijTarget } from './host-setup';
 import { probe } from './host-scripts';
 import { keyValues, version } from './parsing';
+import type { PathHit } from './paths-on-screen';
 import { abbreviate, displayPathForName } from './session-name';
 import { explainSSHFailure, zellijProblem } from './ssh';
 import { hasPrefix, lowercased, trimWhitespace } from './text';
@@ -190,6 +191,21 @@ export const openFileListLimit = 14;
 export function openFileMatches(onScreen: readonly ScreenPath[], typed: string): ScreenPath[] {
   const q = lowercased(trimWhitespace(typed));
   return (q === '' ? onScreen : onScreen.filter((p) => lowercased(screenLabel(p)).includes(q))).slice(0, openFileListLimit);
+}
+
+/** What the host found of the words on screen, as Open File lists them: the lowest row (the newest output) first, left to right, each path and line once. */
+export function screenPathList(hits: readonly PathHit[]): ScreenPath[] {
+  const sorted = [...hits].sort((a, b) => (a.row !== b.row ? b.row - a.row : a.index - b.index));
+  const seen = new Set<string>();
+  const out: ScreenPath[] = [];
+  for (const h of sorted) {
+    const p: ScreenPath = { path: h.path, display: h.display, line: h.line ?? null, isDirectory: h.dir };
+    const id = `${p.path}:${String(p.line ?? 0)}`;
+    if (seen.has(id)) continue;
+    seen.add(id);
+    out.push(p);
+  }
+  return out;
 }
 
 /** ↑↓ go round the list. */

@@ -14,7 +14,7 @@ import { isLocal, sshTarget, type HostConfig } from '../core/host-config';
 import { cp, open, realpath } from 'node:fs/promises';
 import { createSession, deleteSession, ensureWebServer, freshToken, hostZellijEnvironment, killSession, listFolders, listSessions, probe, resolveFolder, revokeToken, shareSession } from '../core/host-scripts';
 import { agentPoll, agentPollSupported, agentsDue, attachCommand, clientCount, hiddenClientCommand, zellijAttach } from '../core/host-sessions';
-import { agentInstalled, relayFolder, zellijOutdated } from '../core/installs';
+import { agentInstalled, zellijOutdated } from '../core/installs';
 import { installAgent, parseTools, prepareSocket, socketPath, tools, zellijTarget, zellijVersion, type Agent, type ToolState } from '../core/host-setup';
 import { installEntry } from '../core/logs';
 import { lastPathComponent, standardizingPath } from '../core/ns-path';
@@ -35,7 +35,7 @@ import { ShellChannel } from './channel';
 import { HiddenClient } from './hidden-client';
 import { installZellij, runOnce } from './installs';
 import type { LogFile } from './logs';
-import type { Relay } from './relay';
+import { macRelay, type Relay } from './relay';
 import { fetchInto, sendItems, type PasteItem, type Progress, type Spawn, type TransferJob } from './transfers';
 import { defaultTimeoutMs, run, start, stopGroup } from './process';
 import type { ChildProcess } from 'node:child_process';
@@ -893,8 +893,8 @@ export class Host {
   private get onceSetup(): SSHSetup | null { return this.master === null ? null : this.setup; }
 
   private get relay(): Relay {
-    const folder = relayFolder(this.deps.profile.folders.caches);
-    return { folder, displayFolder: abbreviate(folder, this.deps.env.HOME ?? ''), fetch: this.deps.downloads, env: this.deps.env, temp: this.deps.profile.folders.temp };
+    const f = this.deps.profile.folders;
+    return macRelay({ caches: f.caches, temp: f.temp, home: this.deps.env.HOME ?? '', env: this.deps.env, fetch: this.deps.downloads });
   }
 
   private setInstalling(what: string | null): void {

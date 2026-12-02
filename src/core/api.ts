@@ -123,6 +123,8 @@ export interface Snapshot {
   /** An install waiting for the person's OK: zellij (agent null) or an agent. */
   confirmInstall: { host: string; agent: string | null } | null;
   transfers: TransferItem[];
+  /** install.log, as the install question names it ("~/Library/Logs/…/install.log"). */
+  installLog: string;
   settings: { sidebarHidden: boolean; sidebarWidth: number; fontDelta: number; previewMode: PreviewMode };
   /** What ⌘T starts in the selected session, or null when its host has no agent. */
   tabAgent: string | null;
@@ -183,6 +185,8 @@ export type Intent =
   | { kind: 'sidebar'; hidden?: boolean; width?: number }
   | { kind: 'dismissAlert' }
   | { kind: 'cancelTransfer'; id: string } | { kind: 'dismissTransfer'; id: string }
+  /** A finished download's file, in Finder. */
+  | { kind: 'revealTransfer'; id: string }
   | { kind: 'palette'; seed: string }
   | { kind: 'sheet'; sheet: 'addHost' | 'openFile' }
   | { kind: 'sheet'; sheet: 'newSession'; host: string | null }

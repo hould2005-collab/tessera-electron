@@ -3,7 +3,7 @@
 // every snapshot, so they always agree with what the page draws.
 
 import { join } from 'node:path';
-import { BrowserWindow, screen, type WebContents } from 'electron';
+import { BrowserWindow, screen, type WebContents, type WebContentsView } from 'electron';
 import type { Settings } from '../app/platform';
 import type { Snapshot } from '../core/api';
 import type { PageKind } from '../core/app-page';
@@ -42,7 +42,13 @@ export class AppWindow {
   private focusOwner: WebContents;
   /** The view (a terminal, the viewer) that last had focus: a click in the sidebar gives it back. */
   private lastView: WebContents | null = null;
+  /** The views, so focus goes back only to one still on screen. */
+  private readonly viewOf = new Map<WebContents, WebContentsView>();
   private readonly placers: ((l: Layout, s: Snapshot | null) => void)[] = [];
+  /** The overlay while it is up: it keeps focus (`setModal`). */
+  private modal: WebContents | null = null;
+  /** The transfer panel's size for a snapshot (`Overlays`). */
+  cornerSize: (s: Snapshot) => { width: number; height: number } | null = () => null;
   private readonly contentsHooks: ((wc: WebContents) => void)[] = [];
   private saveTimer: NodeJS.Timeout | null = null;
 
@@ -83,10 +89,21 @@ export class AppWindow {
   }
 
   /** A view (a terminal, the viewer): focus it gets comes back to it when the window becomes key again. */
-  addView(wc: WebContents): void {
+  addView(view: WebContentsView): void {
+    const wc = view.webContents;
+    this.viewOf.set(wc, view);
     for (const f of this.contentsHooks) f(wc);
     wc.on('focus', () => { this.focusOwner = wc; this.lastView = wc; });
-    wc.once('destroyed', () => { if (this.lastView === wc) this.lastView = null; });
+    wc.once('destroyed', () => { this.viewOf.delete(wc); if (this.lastView === wc) this.lastView = null; });
+  }
+
+  /**
+   * The last view focused, while it is on screen. Switched to a session that isn't running (or
+   * not yet loaded), its terminal is hidden: keys must not go on reaching it there.
+   */
+  private shownLastView(): WebContents | null {
+    const wc = this.lastView;
+    return wc !== null && !wc.isDestroyed() && this.viewOf.get(wc)?.getVisible() === true ? wc : null;
   }
 
   /** What has focus in the window (the app may be in the background). */
@@ -94,13 +111,27 @@ export class AppWindow {
 
   /** After a click in the sidebar: focus goes back to the view that had it. */
   restoreFocus(): void {
-    const wc = this.lastView;
-    if (wc !== null && !wc.isDestroyed() && !wc.isFocused()) wc.focus();
+    const wc = this.shownLastView();
+    if (this.modal === null && wc !== null && !wc.isFocused()) wc.focus();
+  }
+
+  /** A view wants focus (it loaded, or was switched to). While the overlay is up it gets it after. */
+  focusView(wc: WebContents): void {
+    if (this.modal !== null) { this.lastView = wc; return; }
+    if (!wc.isFocused()) wc.focus();
+  }
+
+  /** The overlay came up (it takes focus) or went (the last view gets it back if it is on screen, else the window's page). */
+  setModal(wc: WebContents | null): void {
+    this.modal = wc;
+    if (wc !== null) { wc.focus(); return; }
+    (this.shownLastView() ?? this.win.webContents).focus();
   }
 
   private giveFocus(): void {
-    const wc = this.focusOwner;
-    if (wc.isDestroyed()) { this.focusOwner = this.win.webContents; return; }
+    let wc = this.focusOwner;
+    // A view hidden since (a session switched away from) gives way to the window's page.
+    if (wc.isDestroyed() || this.viewOf.get(wc)?.getVisible() === false) wc = this.focusOwner = this.win.webContents;
     if (!wc.isFocused()) wc.focus();
   }
 
@@ -140,11 +171,14 @@ export class AppWindow {
       sidebarHidden: s?.settings.sidebarHidden ?? false,
       sidebarWidth: s?.settings.sidebarWidth ?? 260,
       viewer: s === null || s.viewer.tabs.length === 0 ? null : { shown: s.viewer.shown, filling: s.viewer.filling, width: s.viewer.width },
-      corner: null,
+      corner: s === null ? null : this.cornerSize(s),
     };
   }
 
   layout(): Layout { return layout(this.layoutInput()); }
+
+  /** Places every view again: what they depend on changed outside a snapshot. */
+  relayout(): void { this.place(); }
 
   private place(): void {
     if (this.win.isDestroyed()) return;

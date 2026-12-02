@@ -195,6 +195,63 @@ describe('the sidebar and getting around', () => {
   });
 });
 
+describe("the overlay's questions (a host that isn't connected)", () => {
+  const a = { host: H1, name: nameForDisplayPath('~/a') };
+  test('a palette command: its problem, or done, and the palette goes; one that brings up a sheet leaves it', async () => {
+    const { s } = await store({ state: twoHosts });
+    await s.dispatch({ kind: 'palette', seed: ':' });
+    expect(await s.ask({ kind: 'run', command: 'quit', argument: '' })).toBe('No running session chosen.');
+    expect(await s.ask({ kind: 'run', command: 'edit', argument: 'x' })).toBe("Opening files in your editor isn't built yet.");
+    expect(s.snapshot().overlay?.kind).toBe('palette');
+    expect(await s.ask({ kind: 'run', command: 'sidebar', argument: '' })).toBeNull();
+    expect(s.snapshot().settings.sidebarHidden).toBe(true);
+    expect(s.snapshot().overlay).toBeNull();
+    await s.dispatch({ kind: 'palette', seed: ':' });
+    expect(await s.ask({ kind: 'run', command: 'new', argument: '' })).toBeNull();
+    expect(s.snapshot().overlay).toEqual({ kind: 'newSession', host: H1 });
+    // Asked again with no palette up, it closes nothing.
+    expect(await s.ask({ kind: 'run', command: 'sidebar', argument: '' })).toBeNull();
+    expect(s.snapshot().overlay).toEqual({ kind: 'newSession', host: H1 });
+  });
+  test("New Session and Open File keep their sheet up with the host's problem; nothing to list or see", async () => {
+    const { s } = await store({ state: twoHosts });
+    await s.dispatch({ kind: 'select', ref: a });
+    expect(await s.ask({ kind: 'folders', host: H1, parent: '~/' })).toEqual([]);
+    expect(await s.ask({ kind: 'screenPaths' })).toEqual([]);
+    await s.dispatch({ kind: 'sheet', sheet: 'newSession', host: null });
+    expect(await s.ask({ kind: 'newSession', host: H1, folder: '~/a' })).toMatch(/gpu/);
+    expect(s.snapshot().overlay?.kind).toBe('newSession');
+    expect(await s.ask({ kind: 'newSession', host: 'gone', folder: '~/a' })).toBe('Unknown host.');
+    await s.dispatch({ kind: 'sheet', sheet: 'openFile' });
+    expect(await s.ask({ kind: 'openFile', input: 'notes.md' })).toMatch(/gpu/);
+    expect(s.snapshot().overlay?.kind).toBe('openFile');
+  });
+  test("Add Host's check: what it refuses before trying, and an ssh host it can't reach", async () => {
+    const { s } = await store({ state: twoHosts });
+    const check = (target: string) => s.ask({ kind: 'checkHost', kindOf: 'ssh', target, name: '', install: false, anyway: false });
+    expect((await check('nowhere')).problem).toBe('nowhere is already added.');
+    expect((await check('-oProxyCommand=x')).problem).toBe('Enter just the destination, such as server or user@host.');
+    // This Mac twice is refused the same way (test/core/sheets.test.ts); a store here mustn't connect to this Mac.
+
+    const { s: fresh } = await store({ state: stateText({ hosts: [], folders: {} }) });
+    const r = await fresh.ask({ kind: 'checkHost', kindOf: 'ssh', target: 'nowhere', name: '', install: false, anyway: false });
+    expect(r.added).toBe(false);
+    expect(r.passed).toEqual([]);
+    expect(r.problem).toMatch(/nowhere/);
+    expect(fresh.snapshot().hosts).toEqual([]);
+  });
+  test('Show in Finder: a finished download that has a file', async () => {
+    const { s, p } = await store();
+    p.clock.at = 0;
+    const id = s.beginTransfer('Downloading “x”', 10, null);
+    s.finishTransfer(id, 'Downloaded “x”', 'In Downloads as “x”', { reveal: '/Users/me/Downloads/x' });
+    p.clock.at = 500;
+    await s.dispatch({ kind: 'revealTransfer', id });
+    await s.dispatch({ kind: 'revealTransfer', id: 'gone' });
+    expect(p.rec.revealed).toEqual(['/Users/me/Downloads/x']);
+  });
+});
+
 describe('settings', () => {
   test("0.2's keys, read and kept in range", async () => {
     const { s, p } = await store({ settings: { TerminalFontDelta: 99, HoverPreviewMode: 'sometimes', SidebarHidden: true, SidebarWidth: 300, LastAgent: 'codex' } });
