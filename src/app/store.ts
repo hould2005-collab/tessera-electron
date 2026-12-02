@@ -333,7 +333,7 @@ export class Store {
       case 'reconnect': this.host(i.host)?.connect(); break;
       case 'favourite': this.setFavourite(i.ref, i.on, i.at ?? null); break;
       case 'moveSession': this.moveSession(i.host, i.from, i.to); break;
-      case 'moveFavourite': this.setFavourites(S.moved(S.shownFavourites(this.favourites, this.hostItems()), i.from, i.to)); break;
+      case 'moveFavourite': this.setFavourites(S.moveFavourite(this.favourites, S.shownFavourites(this.favourites, this.hostItems()), i.from, i.to)); break;
       case 'hints': if (this.hints !== i.shown) { this.hints = i.shown; this.changed(); } break;
       case 'markSeen': {
         const h = this.host(i.host);

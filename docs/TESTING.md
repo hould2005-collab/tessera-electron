@@ -261,6 +261,14 @@ the one check that needs macOS's tar (sending files into a folder) is skipped; a
   Dismiss; a host without zellij: Install, its progress, and a system with no build (Retry
   Now); the refused panel: Turn On Sharing, then by hand, Open in Terminal, Copy and its
   "Copied", Try Again, the busy button, "still off", and the steps when a terminal is attached.
+  `sidebar-drag.spec.ts`: a session dragged within its host shows a line where it lands and
+  sends `moveSession`; onto another host, or back where it was, nothing; Favourites comes up
+  during a session's drag and takes it; favourites reorder, and one dropped in its host's list
+  leaves them; a host by its header, among the hosts; let go outside the lists, nothing is
+  sent and the empty Favourites goes; a file's dragover during a row's drag is refused. Not
+  every step of Playwright's drag reaches the page as a dragover, so the tests pause and move
+  the pointer once more where it stays. Playwright stands in for the OS's drag: a real one
+  is checked by hand.
   `overlays.spec.ts`, the overlay's and the corner's pages (`demo.html?page=overlay`, and the
   queries the fake backend answers): the palette goes to a session by Return or a click and to
   an agent; ↑↓, ⌃N ⌃P, ⇧⇥ and ⇥ move; a command's folders are asked for, completed with ⇥ or
@@ -322,6 +330,10 @@ the one check that needs macOS's tar (sending files into a folder) is skipped; a
     for This Mac, on the clipboard without the file's note; Reconnect connects again; Remove
     Host, from the host's ⋯ menu, asks (Cancel keeps it), then removes it and its remembered
     folders from the hosts and state.json, leaving the Host menu's "Select a session" item.
+  - `sidebar-order.spec.ts`, with This Mac's remembered folders and no session: a row
+    dragged above another in the window, and one dragged into Favourites, are in the
+    settings (`SessionOrder`, `FavoriteSessions`), and the app started again with those
+    settings shows the same.
   - `editor.spec.ts`, with This Mac and a stand-in editor named vim as `$EDITOR` in the test
     HOME's `~/.zshrc`: the app finds it on connect; with no session running, Open in Editor
     says to start one; then Open in Editor's intent (the menus' items carry it:
@@ -665,7 +677,11 @@ in the person's own editor.
 From M3 step 9: Copy as Plain Text from the real menus onto the real clipboard, from an ssh
 host; Open in Editor with a real editor (nvim, LazyVim) on This Mac and an ssh host, and the
 keys going to it once its tab opens; `check:hosts` for the editor case was not run here (no
-Docker on this Mac), so Debian's bash and Alpine's busybox sh are checked by CI first.
+Docker on this Mac), so Debian's bash and Alpine's busybox sh are checked by CI first. Drags
+by a real hand: with a trackpad, onto rows of other heights (the selected one with its agents),
+in a sidebar long enough to scroll; the first favourite's drag, as Favourites comes up and
+moves the row (whether the drag goes on, and how it feels); a drag let go over a terminal or
+with Esc; a host moved last.
 
 From M2 step 5: installing zellij from GitHub and the real agents' installers (the tests use
 the relay and a fake installer, and download nothing); the relay through Electron's

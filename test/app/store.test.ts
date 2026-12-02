@@ -11,6 +11,7 @@ import { testProfile } from '../../src/core/profile';
 import { nameForDisplayPath } from '../../src/core/session-name';
 import { parseState, stateText } from '../../src/core/state-file';
 import * as Sh from '../../src/core/sheets';
+import { dropIntents } from '../../src/core/sidebar';
 import { fakePlatform, type FakePlatform } from './fakes';
 
 // Under /tmp: the store's sockets go in its folder, and a socket path must fit in 104 bytes.
@@ -132,11 +133,25 @@ describe('the sidebar and getting around', () => {
     expect(s.selected).toEqual(b);
     await s.dispatch({ kind: 'moveFavourite', from: 1, to: 0 });
     expect(s.snapshot().favourites).toEqual([x, b]);
+    // One whose row is gone for now keeps its place when the others move.
+    p.values.set('FavoriteSessions', [`${H2}\t${x.name}`, `${H1}\tgone`, `${H1}\t${b.name}`]);
+    const again = (await store({ state: twoHosts, platform: p })).s;
+    await again.dispatch({ kind: 'moveFavourite', from: 1, to: 0 });
+    expect(p.values.get('FavoriteSessions')).toEqual([`${H1}\t${b.name}`, `${H1}\tgone`, `${H2}\t${x.name}`]);
     await s.dispatch({ kind: 'favourite', ref: x, on: false });
     expect(s.snapshot().favourites).toEqual([b]);
     // One that isn't a row isn't added.
     await s.dispatch({ kind: 'favourite', ref: { host: H1, name: 'nope' }, on: true });
     expect(s.snapshot().favourites).toEqual([b]);
+  });
+  test("a favourite dropped in its host's list: the sidebar's intents, sent in turn, put it there", async () => {
+    const { s } = await store({ state: twoHosts });
+    const a = { host: H1, name: nameForDisplayPath('~/a') }, b = { host: H1, name: nameForDisplayPath('~/b') };
+    await s.dispatch({ kind: 'favourite', ref: a, on: true });
+    // Dropped below ~/b, the one row the host shows.
+    for (const i of dropIntents({ kind: 'session', ref: a }, { kind: 'host', host: H1, index: 1 }, s.snapshot())) await s.dispatch(i);
+    expect(s.snapshot().favourites).toEqual([]);
+    expect(s.snapshot().hosts[0]?.sessions.map((r) => r.ref)).toEqual([b, a]);
   });
   test('a dragged order, kept in the settings; a forgotten folder or a removed host leaves both lists', async () => {
     const { s, p } = await store({ state: twoHosts });

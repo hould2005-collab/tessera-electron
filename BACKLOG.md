@@ -39,6 +39,13 @@ Known problems and work not started, most useful first. Take an item off when it
   - Editors without `+N` (code, hx, subl) open at the top. `code -g file:N` and `hx file:N`
     would take the line.
 
+- **Dragging in the sidebar** (M3 step 9):
+  - A host goes last only when dropped on the lower half of the last host's section, and
+    above a tall one only past its middle: the place is by the sections' middles. Their
+    headers would be better marks.
+  - A drop sends places by index, worked out from the snapshot the page has. A session that
+    appears mid-drag can shift it by one. Refs would not.
+
 - **Copy as Plain Text says nothing while it reads** (M3 step 9). Over a slow ssh link the
   read can take seconds; something copied meanwhile is then replaced when it lands, and an
   empty file empties the clipboard without a word. A transfer row, or a short note once it is

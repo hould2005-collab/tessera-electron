@@ -391,7 +391,17 @@ first), 98 for `web_server_bus`. Test roots are under `/tmp/zmT.*` for this reas
     doesn't know, so a rollback and a return (M4) lose neither. A deleted session, a forgotten
     folder and a removed host leave both lists. ⌘1–9, ⌥⌘↑↓, the palette and `tessera`'s rows
     follow the sidebar's order (`src/core/sidebar.ts`): favourites, then each host's rows in
-    the order dragged, then those never placed, in 0.2's order.
+    the order dragged, then those never placed, in 0.2's order. Moving a favourite leaves the
+    ones not shown now (a host offline) where they were.
+  - **Dragging** in the sidebar is plain HTML drag and drop. A row's drag carries only a type
+    of its own, with no data: a terminal's page takes only files, and a drag without the type
+    (a file from Finder) isn't taken for a row. The drag's state is set just after dragstart,
+    since Favourites coming up then moves the row; the first mouse move after a drag clears
+    it, as dragend doesn't come when the row went meanwhile. What a drop does is `dropIntents` (`src/core/sidebar.ts`): within
+    Favourites `moveFavourite`, into it `favourite` at the place, within a host `moveSession`,
+    a favourite back into its host's list `favourite` off and then `moveSession`, a host among
+    the hosts `moveHost`; elsewhere nothing, and the drop is refused. The place is the row whose
+    middle the pointer is above (`insertionIndex`).
 - **The transfers panel and pastes** (`src/core/transfer-list.ts`): the list is told the time
   and says when it next changes (shown after 400 ms; gone 6 s after finishing, 15 s after
   failing; a quiet one nobody saw goes without a word). Also where a paste goes and what it,
@@ -577,7 +587,8 @@ colours are CSS variables (`velvet.css`). The window's page draws the strip (roo
 window's buttons, a drag region whose double click zooms), the sidebar and its divider (a drag
 holds the terminals' resizes, as 0.2's did), and the detail's states, at the same `layout()`
 main places the views at. `Sidebar.tsx` draws the inbox, Favourites, and each host's section
-with its sessions and agents; `Detail.tsx` the host's panels (connecting, can't reach, zellij
+with its sessions and agents, and the drags among them (a line where a drop lands; Favourites
+comes up during a session's drag); `Detail.tsx` the host's panels (connecting, can't reach, zellij
 missing with Install) and the refused panel (Turn On Sharing, the steps by hand, Copy, Try
 Again). `OverlayPage.tsx` is the overlay's page: a dimmed window with the palette (0.2's
 CommandPalette: the mode chip, the line with its ghost, the rows, the keys), New Session, Add
