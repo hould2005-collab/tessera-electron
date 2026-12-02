@@ -64,6 +64,15 @@ jobs:
           zellij --version
       - run: npm run test:host
       - run: npm run e2e
+      # pictures.spec.ts's pictures of the real window, for a person to look at.
+      - name: Pictures of the window
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: window-pictures
+          path: test-results/pictures/
+          if-no-files-found: ignore
+          retention-days: 14
       - name: Keep what the failed tests left
         if: failure()
         uses: actions/upload-artifact@v4

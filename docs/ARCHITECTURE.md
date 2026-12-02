@@ -10,7 +10,7 @@ How Tessera 1.0 is built. 0.2's behaviour, which 1.0 matches, is in
 | M0 | Scaffold, `npm run check`, two spikes (zellij isolation; zellij's page in Electron) | done: results in [TESTING.md](TESTING.md) |
 | M1 | `src/core`: ZMCore and the app layer's decisions, with every zm-check case | ZMCore done, the shims included. The app layer's decisions come over with the code that uses them, in M2 and M3 |
 | M2 | `src/host` and `src/app`: connections, polling, transfers, the store, and `tessera`'s isolation and pane verbs | done |
-| M3 | The Electron app at parity, and the features asked for since | on `feat/m3`: step 0's checks are in TESTING.md; the window's decisions are in `src/core` (step 1); main's shell, the app's pages and the demo (step 2); the terminal views, keys, paste and drop (step 3); the sidebar, the detail's panels and the menus (step 4); the palette, the sheets, the questions and the transfer panel (step 5); the viewer, hover previews and the Mac's side of files (step 6); attention on screen (step 7); the Host menu (step 8). What is left: [HANDOFF.md](HANDOFF.md) |
+| M3 | The Electron app at parity, and the features asked for since | on `feat/m3`: step 0's checks are in TESTING.md; the window's decisions are in `src/core` (step 1); main's shell, the app's pages and the demo (step 2); the terminal views, keys, paste and drop (step 3); the sidebar, the detail's panels and the menus (step 4); the palette, the sheets, the questions and the transfer panel (step 5); the viewer, hover previews and the Mac's side of files (step 6); attention on screen (step 7); the Host menu (step 8); favourites and order, Copy as Plain Text, Open in Editor and LazyVim (step 9); the e2e filled out, with pictures of the real window (step 10). Left: the checks by hand, and the merge into `main` ([HANDOFF.md](HANDOFF.md)) |
 | M4 | Switch: the standard profile, install and rollback, checks by hand | not started |
 | M5 | Codex and agy GUI | not started |
 
@@ -407,7 +407,7 @@ first), 98 for `web_server_bus`. Test roots are under `/tmp/zmT.*` for this reas
   failing; a quiet one nobody saw goes without a word). Also where a paste goes and what it,
   a copy or a download says, and sizes as `ByteCountFormatter` writes them.
 
-## The window *(M3: the decisions are in `src/core`; main and the renderer are being built)*
+## The window *(M3: the decisions are in `src/core`; main and the renderer carry them out)*
 
 Main and the renderer only carry these out. Each is a module with Vitest cases, worked out
 from a snapshot (`src/core/api.ts`), so the same answer reaches the menus, the overlays and the

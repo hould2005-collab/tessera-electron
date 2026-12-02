@@ -1,11 +1,13 @@
 // Favourites and the dragged order in the real app: dragged in the window's sidebar, kept in
-// the settings (FavoriteSessions, SessionOrder), and the same after a restart. The rows are
-// This Mac's remembered folders; no session runs.
+// the settings (FavoriteSessions, SessionOrder), and the same after a restart; ⌘1–9 and the
+// neighbours (⌥⌘↑↓), through the menu bar's items, follow it. The rows are This Mac's
+// remembered folders; no session runs.
 
 import { randomUUID } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { expect, test, type Locator, type Page } from '@playwright/test';
+import type { Store } from '../../src/app/store';
 import { nameForDisplayPath } from '../../src/core/session-name';
 import { launchApp, printLogsOnFailure, type TestApp } from './app';
 import { until } from './throwaway-zellij';
@@ -23,6 +25,14 @@ const a = (): TestApp => { if (t === undefined) throw new Error('not launched');
 const favourites = (p: Page) => p.getByRole('region', { name: 'Favourites' });
 const host = (p: Page) => p.getByRole('region', { name: 'This Mac', exact: true });
 const rows = (l: Locator) => l.locator('.session').evaluateAll((els) => els.map((e) => e.getAttribute('aria-label')));
+/** Clicks the menu bar's item as macOS does on its shortcut. */
+const press = (id: string) => a().app.evaluate(({ Menu }, id) => {
+  const m = Menu.getApplicationMenu()?.getMenuItemById(id);
+  if (m?.enabled !== true) return false;
+  (m.click as () => void)();
+  return true;
+}, id);
+const selected = () => a().app.evaluate(() => (globalThis as unknown as { tesseraTest: { store: Store } }).tesseraTest.store.snapshot().selection?.name ?? null);
 const settings = () => JSON.parse(readFileSync(join(a().root, 'support/settings.json'), 'utf8')) as Record<string, unknown>;
 
 /** A drag in the window, from the middle of `from` to the top edge of `to`. */
@@ -66,4 +76,11 @@ test('a dragged order and a favourite are kept in the settings, and are the same
   await expect(host(q).locator('.session')).toHaveCount(2);
   expect(await rows(favourites(q))).toEqual(['b']);
   expect(await rows(host(q))).toEqual(['c', 'a']);
+  // ⌘1–9 and ⌥⌘↑↓ go by the sidebar's order: Favourites first.
+  const at = async (id: string, path: string) => { expect(await press(id)).toBe(true); await expect.poll(selected).toBe(nameForDisplayPath(path)); };
+  await at('session.place.1', '~/b');
+  await at('session.place.3', '~/a');
+  await at('session.previous', '~/c');
+  await at('session.next', '~/a');
+  await at('session.place.2', '~/c');
 });

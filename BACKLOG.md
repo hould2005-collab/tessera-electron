@@ -51,6 +51,11 @@ Known problems and work not started, most useful first. Take an item off when it
   empty file empties the clipboard without a word. A transfer row, or a short note once it is
   copied, would show it.
 
+- **No e2e on an ssh host** (M3 step 10). The plan had one on a Debian container: a session's
+  view loading over the tunnel with its partition's cookie, and the host's Full Access. It
+  needs Docker where Electron runs, and neither this Mac nor CI's macOS runner has it. A
+  self-hosted Mac runner with OrbStack, or a Linux job running Electron under Xvfb, would.
+
 - **Attention, against 0.2** (M3 step 7):
   - A notification left in Notification Center from an earlier run does nothing when clicked:
     Electron only reports clicks on notifications this run posted. 0.2 put the agent in the

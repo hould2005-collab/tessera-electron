@@ -1,11 +1,12 @@
 // The terminal views on This Mac, in the test profile: the host connects, a new session's
-// terminal loads at the terminal's place, takes typing, paste and a drop from Finder, hides
-// when the detail shows something else, and goes when the session is quit. The pasteboard is
-// the test profile's own (`zm-test-<port>`), never the person's clipboard.
+// terminal loads at the terminal's place, takes typing, paste and a drop from Finder (files
+// into the shell's folder), hides when the detail shows something else, and goes when the
+// session is quit. The pasteboard is the test profile's own (`zm-test-<port>`), never the
+// person's clipboard.
 
 import { execFileSync } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
-import { mkdirSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { expect, test, type Page } from '@playwright/test';
 import type { Store } from '../../src/app/store';
@@ -85,18 +86,33 @@ test('This Mac connects; a new session loads in a view at the terminal\'s place 
   await until('the command ran', async () => (await screen()).includes('zm-42'), 20_000);
 });
 
-test('⌘V pastes text from the pasteboard; files on This Mac are typed as their own paths', async () => {
+const pasteFromClipboard = (mode: 'smart' | 'asPaths') =>
+  a().app.evaluate((_e, mode) => (globalThis as unknown as { tesseraTest: TesseraTest }).tesseraTest.terminals.pasteFromClipboard(mode), mode);
+const transfers = () => a().app.evaluate(() => (globalThis as unknown as { tesseraTest: TesseraTest }).tesseraTest.store.snapshot().transfers
+  .map((x) => ({ id: x.id, title: x.title, detail: x.detail, state: x.state })));
+
+test('⌘V pastes text from the pasteboard, and files at a shell into its folder, shown in the corner; Paste as Paths types their own', async () => {
   put("pb.setStringForType($('zm-pasted-text'), 'public.utf8-plain-text')");
-  await a().app.evaluate(() => (globalThis as unknown as { tesseraTest: TesseraTest }).tesseraTest.terminals.pasteFromClipboard('smart'));
+  await pasteFromClipboard('smart');
   await until('the text', async () => (await screen()).includes('zm-pasted-text'));
   await page.keyboard.press('Control+U');
   const file = join(a().home, 'drop', 'a b.txt');
   mkdirSync(join(a().home, 'drop'), { recursive: true });
   writeFileSync(file, 'x');
   put(`pb.writeObjects($([$.NSURL.fileURLWithPath(${JSON.stringify(file)})]))`);
-  await a().app.evaluate(() => (globalThis as unknown as { tesseraTest: TesseraTest }).tesseraTest.terminals.pasteFromClipboard('smart'));
-  await until('the path', async () => (await screen()).includes('a\\ b.txt'));
+  await pasteFromClipboard('smart');
+  await until('the name', async () => (await screen()).includes('a\\ b.txt'));
   await page.keyboard.press('Control+U');
+  expect(existsSync(join(a().home, 'proj', 'a b.txt'))).toBe(true);
+  // The pane's folder is /private/tmp's, HOME /tmp's, so it isn't shown as ~/proj here.
+  const pasted = await transfers();
+  expect(pasted).toEqual([{ id: expect.any(String) as unknown, title: expect.stringMatching(/^Pasted “a b\.txt” into .*\/proj$/) as unknown, detail: 'a b.txt', state: 'finished' }]);
+  // As paths: This Mac's own file (a temporary copy's path wouldn't end in drop/), and no
+  // transfer begun. The finished one may have gone by now (6 s), so it is left out.
+  await pasteFromClipboard('asPaths');
+  await until('the path', async () => (await screen()).includes('drop/a\\ b.txt'));
+  await page.keyboard.press('Control+U');
+  expect((await transfers()).filter((x) => x.id !== pasted[0]?.id)).toEqual([]);
 });
 
 test('files dropped on the terminal are pasted the same way', async () => {
@@ -105,8 +121,9 @@ test('files dropped on the terminal are pasted the same way', async () => {
   const cdp = await page.context().newCDPSession(page);
   const data = { items: [], files: [file], dragOperationsMask: 1 };
   for (const type of ['dragEnter', 'dragOver', 'drop'] as const) await cdp.send('Input.dispatchDragEvent', { type, x: 200, y: 150, data });
-  await until('the dropped path', async () => (await screen()).includes('dropped.txt'));
+  await until('the dropped name', async () => (await screen()).includes('dropped.txt'));
   await page.keyboard.press('Control+U');
+  expect(existsSync(join(a().home, 'proj', 'dropped.txt'))).toBe(true);
   await cdp.detach();
 });
 

@@ -92,14 +92,18 @@ The plan is [M3-PLAN.md](M3-PLAN.md), as approved. Its "Order of work" numbers t
 | 7 | Attention: notifications, the badge, ⌘J, power and network | done; Notification Center, the Dock and real sleep not tried by hand |
 | 8 | The Host menu: installs, the setup prompt, Full Access, Reconnect, Remove Host | done (Add Host's check came with step 5); an install from the menu not run by hand |
 | 9 | Favourites and order, the preview tab and Fill Window, Copy as Plain Text, Open in Editor, LazyVim | done (the preview tab and Fill Window came with step 6); the drags by hand and LazyVim on a host not tried |
-| 10 | The e2e suite, checks by hand, docs, then the merge | not started |
+| 10 | The e2e suite, checks by hand, docs, then the merge | the e2e filled out (⌘1–9, a paste into a shell's folder, what Quit leaves), pictures of the real window, the demo's screens compared, the docs; not done: the checks by hand, and the e2e on a Docker host (no Docker where Electron runs: BACKLOG.md); the merge waits for the owner's OK |
 
-Steps 4 to 6 were not looked at in the dev app (`npm run dev`) by hand. The checks by hand go
+Steps 4 to 9 were not looked at in the dev app (`npm run dev`) by hand. The checks by hand go
 through computer use, which needs Accessibility and Screen Recording for the Claude app, and
-this Mac hasn't given them. The e2e drives the real app on CI, and step 5's and 6's pages were
-looked at in the demo (`demo.html?page=overlay`, `?viewer=1`). Step 10 takes pictures of the
-real window in its main states instead, and leaves what only real keys and the real screen
-show (TESTING.md's "Not yet checked by hand") to the checks by hand.
+this Mac hasn't given them. The e2e drives the real app on CI instead, `pictures.spec.ts` takes
+pictures of the real window in its main states (`test-results/pictures`, and CI's
+`window-pictures` artifact), and `screens.spec.ts` compares the demo's main screens with
+pictures taken on a Mac. What only real keys and the real screen show is listed in TESTING.md's
+"Not yet checked by hand", first under step 10.
+
+Steps 6 to 10 are each on a branch of their own (`feat/m3-step6` … `feat/m3-step10`), each
+from the one before. They go into `feat/m3` by pull request, in order, once CI passes on each.
 
 Left for later steps on purpose:
 - Keys typed between ⌘K and the palette drawing go nowhere: in [BACKLOG.md](../BACKLOG.md).
