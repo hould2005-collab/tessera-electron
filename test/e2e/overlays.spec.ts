@@ -114,6 +114,7 @@ test('the palette goes to a session, and runs a command through the store', asyn
   await until('the palette gone', async () => !(await overlayShown()));
 
   expect(await click('session.runCommand')).toBe(true);
+  await expect(line).toBeFocused();
   await expect(line).toHaveValue(':');
   await overlay.keyboard.type('sidebar');
   await overlay.keyboard.press('Enter');
@@ -122,6 +123,9 @@ test('the palette goes to a session, and runs a command through the store', asyn
   await dispatch({ kind: 'sidebar', hidden: false });
   // A problem stays in the palette.
   expect(await click('session.runCommand')).toBe(true);
+  // Keys before the field has the focus go nowhere (BACKLOG).
+  await expect(line).toBeFocused();
+  await expect(line).toHaveValue(':');
   await overlay.keyboard.type('zzz');
   await overlay.keyboard.press('Enter');
   await expect(overlay.locator('.palette-problem')).toHaveText('No command “:zzz”.');

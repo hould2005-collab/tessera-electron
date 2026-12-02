@@ -62,6 +62,21 @@ const contextIds = () => a().app.evaluate(() => {
   return m.flatMap((e) => (e === 'separator' ? [] : [e.id]));
 });
 const click = (id: string) => a().app.evaluate((_e, id) => (globalThis as unknown as { tesseraTest: TesseraTest }).tesseraTest.menus.click(id), id);
+/** What is going on when a quit hangs (CI keeps nothing else): the row, the views, and the zellij commands still running. */
+const stuck = async (): Promise<string> => {
+  const app = await a().app.evaluate((_e, name) => {
+    const tt = (globalThis as unknown as { tesseraTest: TesseraTest }).tesseraTest;
+    const r = tt.store.snapshot().hosts[0]?.sessions.find((x) => x.ref.name === name);
+    const views = tt.window.win.contentView.children.flatMap((c) => ('webContents' in c ? [c as Electron.WebContentsView] : []))
+      .map((v) => `${v.getVisible() ? 'shown' : 'hidden'} ${v.webContents.getURL().slice(0, 120)}`);
+    return JSON.stringify({ row: r === undefined ? null : { status: r.item.status, ending: r.ending, attached: r.attached, refused: r.refused }, views }, null, 1);
+  }, NAME);
+  // Command lines only (the environment would go into a public log); the socket folder is under the root.
+  const ps = spawnSync('ps', ['-axww', '-o', 'pid=,etime=,command='], { encoding: 'utf8' }).stdout.split('\n')
+    .filter((l) => l.includes(a().root) && !l.includes('ps -axww'))
+    .map((l) => l.trim().slice(0, 400));
+  return `${app}\nzellij processes:\n${ps.join('\n')}`;
+};
 /** Whether a terminal view is on screen. */
 const viewShown = () => a().app.evaluate(() => (globalThis as unknown as { tesseraTest: TesseraTest }).tesseraTest.window.win.contentView.children
   .some((c) => 'webContents' in c && (c as Electron.WebContentsView).getVisible() && !(c as Electron.WebContentsView).webContents.getURL().includes('index.html#')));
@@ -129,7 +144,12 @@ test('Quit Session from its menu ends it, and its terminal goes', async () => {
   await until('the menu', async () => (await contextIds()).includes('ctx.session.quit'));
   expect(await click('ctx.session.quit')).toBe(true);
   // Past killSession's own time limit, so a failed quit says why in its alert.
-  await until('ended, or an alert', async () => (await row())?.status !== 'running' || (await alert()) !== null, 40_000);
+  try {
+    await until('ended, or an alert', async () => (await row())?.status !== 'running' || (await alert()) !== null, 40_000);
+  } catch (e) {
+    process.stderr.write(`--- Quit Session didn't end it ---\n${await stuck()}\n`);
+    throw e;
+  }
   expect(await alert()).toBeNull();
   await until('no terminal', async () => !(await viewShown()), 15_000);
 });
