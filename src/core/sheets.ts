@@ -12,7 +12,17 @@ import { keyValues, version } from './parsing';
 import type { PathHit } from './paths-on-screen';
 import { abbreviate, displayPathForName } from './session-name';
 import { explainSSHFailure, zellijProblem } from './ssh';
-import { hasPrefix, lowercased, trimWhitespace } from './text';
+import { graphemes, hasPrefix, lowercased, trimWhitespace } from './text';
+
+/**
+ * A key that reached a sheet's page while nothing there had the focus (as the view is shown and
+ * given the keys, the field loses its focus for a moment): text is the field's. Not a shortcut,
+ * which may be for text selected on the sheet (⌘C), nor Return, Tab or Esc, which would act on
+ * the sheet from a field the person never put them in.
+ */
+export function strayKeyForField(k: { key: string; meta: boolean; ctrl: boolean; alt: boolean; composing: boolean }): boolean {
+  return !k.meta && !k.ctrl && !k.alt && !k.composing && graphemes(k.key).length === 1;
+}
 
 // MARK: Add Host
 

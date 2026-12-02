@@ -37,6 +37,16 @@ export function OverlayPage({ page }: { page: Page }): React.JSX.Element {
   useEffect(() => {
     if (!asking) document.querySelector<HTMLElement>('.sheet [data-autofocus]')?.focus();
   }, [sheetKey, asking]);
+  // Text typed as the view is shown can reach the page while its focus is nowhere (`strayKeyForField`).
+  useEffect(() => {
+    const stray = (e: KeyboardEvent): void => {
+      if (asking || e.target !== document.body) return;
+      if (!Sh.strayKeyForField({ key: e.key, meta: e.metaKey, ctrl: e.ctrlKey, alt: e.altKey, composing: e.isComposing })) return;
+      document.querySelector<HTMLElement>('.sheet [data-autofocus]')?.focus();
+    };
+    document.addEventListener('keydown', stray, true);
+    return () => { document.removeEventListener('keydown', stray, true); };
+  }, [asking]);
   let sheet: React.JSX.Element | null = null;
   if (o !== null) {
     switch (o.kind) {

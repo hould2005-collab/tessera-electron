@@ -43,6 +43,18 @@ test.describe('the palette', () => {
     expect(await d.sent()).toEqual([{ kind: 'focusAgent', host: SERVER, session: nameForDisplayPath('~/code/zellij-manager'), paneID: 1 }, close]);
   });
 
+  test('a key that reaches the page while its focus is nowhere goes to the field', async () => {
+    // As main shows the view and gives it the keys, the field can lose its focus for a moment.
+    await show({ overlay: { kind: 'palette', seed: ':', nonce: 1 } });
+    await expect(palette()).toBeFocused();
+    await d.page.evaluate(() => { (document.activeElement as HTMLElement | null)?.blur(); });
+    await expect(palette()).not.toBeFocused();
+    await d.page.keyboard.type('zzz');
+    await expect(palette()).toHaveValue(':zzz');
+    await d.page.keyboard.press('Enter');
+    await expect(d.page.locator('.palette-problem')).toHaveText('No command “:zzz”.');
+  });
+
   test('↑↓ and ⌃N ⌃P move the highlight; Tab moves on when there is nothing to complete', async () => {
     await show({ overlay: { kind: 'palette', seed: '', nonce: 1 } });
     await expect(palette()).toBeFocused();
