@@ -10,7 +10,7 @@ How Tessera 1.0 is built. 0.2's behaviour, which 1.0 matches, is in
 | M0 | Scaffold, `npm run check`, two spikes (zellij isolation; zellij's page in Electron) | done: results in [TESTING.md](TESTING.md) |
 | M1 | `src/core`: ZMCore and the app layer's decisions, with every zm-check case | ZMCore done, the shims included. The app layer's decisions come over with the code that uses them, in M2 and M3 |
 | M2 | `src/host` and `src/app`: connections, polling, transfers, the store, and `tessera`'s isolation and pane verbs | done |
-| M3 | The Electron app at parity, and the features asked for since | on `feat/m3`: step 0's checks are in TESTING.md; the window's decisions are in `src/core` (step 1); main's shell, the app's pages and the demo (step 2); the terminal views, keys, paste and drop (step 3); the sidebar, the detail's panels and the menus (step 4); the palette, the sheets, the questions and the transfer panel (step 5); the viewer, hover previews and the Mac's side of files (step 6). What is left: [HANDOFF.md](HANDOFF.md) |
+| M3 | The Electron app at parity, and the features asked for since | on `feat/m3`: step 0's checks are in TESTING.md; the window's decisions are in `src/core` (step 1); main's shell, the app's pages and the demo (step 2); the terminal views, keys, paste and drop (step 3); the sidebar, the detail's panels and the menus (step 4); the palette, the sheets, the questions and the transfer panel (step 5); the viewer, hover previews and the Mac's side of files (step 6); attention on screen (step 7). What is left: [HANDOFF.md](HANDOFF.md) |
 | M4 | Switch: the standard profile, install and rollback, checks by hand | not started |
 | M5 | Codex and agy GUI | not started |
 
@@ -459,7 +459,8 @@ tests:
   most 4 s. Sleep and the network come to the store as 0.2 heard them: `resume`, and the
   network coming back (`net.isOnline`, looked at every 5 s, since Electron has no event).
 - **`platform.ts`:** the store's `Platform`. Each host's cookies are its partition's
-  (`hostPartition`). In the test profile the clipboard, notifications, the badge, beeps,
+  (`hostPartition`). A notification's click shows the window and goes to its agent
+  (`notificationClicked`). In the test profile the clipboard, notifications, the badge, beeps,
   opened and revealed files and the Dock's downloads are recorded instead
   (`tesseraTest.recorded`), and Copy “name” writes the test's own pasteboard
   (`zm-test-<port>`), through JXA (`src/app/pasteboard.ts`). An unsigned build's notification

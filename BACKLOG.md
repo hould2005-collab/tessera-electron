@@ -36,6 +36,14 @@ Known problems and work not started, most useful first. Take an item off when it
   - A path under a home folder reached through a link (the tests' `/tmp`) is shown whole, not
     with `~`: zellij gives the pane's folder resolved.
 
+- **Attention, against 0.2** (M3 step 7):
+  - A notification left in Notification Center from an earlier run does nothing when clicked:
+    Electron only reports clicks on notifications this run posted. 0.2 put the agent in the
+    notification's `userInfo`, and its delegate got every click.
+  - A network drop shorter than 5 s isn't noticed: main samples `net.isOnline` every 5 s. 0.2
+    was told each change by `NWPathMonitor`. Hosts still reconnect on their own; they are just
+    checked later.
+
 - `tessera keys` goes through `zellij action send-keys`, which writes a program the legacy
   forms even when it asked for the kitty keyboard protocol (zellij 0.46.1): in Claude Code,
   Shift+Enter arrives as Enter. zellij doesn't say which protocol a pane's program asked for,

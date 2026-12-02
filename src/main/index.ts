@@ -59,6 +59,7 @@ const terminals = new TerminalPool({ platform: () => platform, log, pasteboard: 
 const platform: MainPlatform = electronPlatform({
   settings, terminals, record: profile.name === 'test', pasteboard: launch.pasteboard, temp: profile.folders.temp,
   window: () => window?.win ?? null,
+  showWindow: () => { window?.show(); },
   dispatch: (i) => { void store?.dispatch(i); },
   log,
 });
@@ -86,7 +87,7 @@ async function start(): Promise<void> {
   watchMac(s, window);
   if (profile.name === 'test') {
     // What Playwright reads and drives through `electronApp.evaluate`.
-    Object.assign(globalThis, { tesseraTest: { store: s, window, terminals, menus, viewer, recorded: platform.recorded, settings } });
+    Object.assign(globalThis, { tesseraTest: { store: s, window, terminals, menus, viewer, recorded: platform.recorded, platform, settings } });
   }
 }
 

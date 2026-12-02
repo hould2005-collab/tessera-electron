@@ -36,6 +36,8 @@ export interface MainPlatformDeps {
   terminals: Terminals;
   /** The window, once it is made. */
   window(): BrowserWindow | null;
+  /** Brings the window back as the Dock does: out of the Dock if minimised, then in front. */
+  showWindow(): void;
   /** A notification was clicked: the store goes to its agent. */
   dispatch(i: Intent): void;
   log(line: string): void;
@@ -50,6 +52,8 @@ export interface MainPlatform extends Platform {
   recorded: Recorded | null;
   /** A web page or mail link, to the person's browser. */
   openExternal(url: string): void;
+  /** A notification was clicked: the window shows and goes to its agent. Tests call it as a click would. */
+  notificationClicked(n: Notice): void;
 }
 
 export async function freePort(): Promise<number> {
@@ -93,15 +97,18 @@ export function electronPlatform(d: MainPlatformDeps): MainPlatform {
   // Kept so a notification isn't collected while it is on screen, and its click still arrives.
   const shown = new Map<string, Notification>();
 
+  const clicked = (n: Notice): void => {
+    d.showWindow();
+    d.dispatch({ kind: 'focusAgent', host: n.host, session: n.session, paneID: n.paneID });
+  };
+
   const post = (n: Notice): void => {
     if (recorded !== null) { recorded.posted.push(n); return; }
     if (!Notification.isSupported()) return;
     const note = new Notification({ id: n.key, title: n.title, subtitle: n.subtitle, body: n.body, silent: !n.sound });
     note.on('click', () => {
       shown.delete(n.key);
-      const w = d.window();
-      if (w !== null) { w.show(); w.focus(); }
-      d.dispatch({ kind: 'focusAgent', host: n.host, session: n.session, paneID: n.paneID });
+      clicked(n);
     });
     note.on('close', () => { if (shown.get(n.key) === note) shown.delete(n.key); });
     // An unsigned build isn't allowed to post (TESTING.md, step 0): the badge, Waiting on you
@@ -113,6 +120,7 @@ export function electronPlatform(d: MainPlatformDeps): MainPlatform {
 
   return {
     recorded,
+    notificationClicked: clicked,
     openExternal: (url) => {
       if (recorded !== null) { recorded.external.push(url); return; }
       shell.openExternal(url).catch((e: unknown) => { d.log(`couldn't open ${url}: ${String(e)}`); });
