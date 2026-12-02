@@ -93,7 +93,10 @@ test('Markdown: rendered in the viewer\'s view, with its picture, and none of th
   const v = await views();
   expect(v.viewer.visible).toBe(true);
   expect(v.viewer.bounds).toEqual(v.layout.viewerContent);
-  expect(v.layout.viewer?.width).toBe(560);
+  // 560, unless the screen is too small for it and a terminal of 320 (a CI runner's). `detail`
+  // is the terminal's place, beside the viewer and its divider.
+  const whole = v.layout.detail.width + 5 + (v.layout.viewer?.width ?? 0);
+  expect(v.layout.viewer?.width).toBe(Math.min(560, whole - 5 - 320));
   expect(await tabs()).toEqual(['a.md (preview)']);
   await expect(a().page.getByRole('tab', { name: 'a.md' })).toHaveAttribute('aria-selected', 'true');
   await expect(a().page.getByText('~/docs/a.md')).toBeVisible();
