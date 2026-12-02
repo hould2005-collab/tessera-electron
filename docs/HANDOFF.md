@@ -89,7 +89,7 @@ The plan is [M3-PLAN.md](M3-PLAN.md), as approved. Its "Order of work" numbers t
 | 4 | The sidebar, the detail's panels, the menu bar and context menus | done; not yet looked at in the app by hand |
 | 5 | Overlays: the palette, the sheets, the alerts, the transfer panel; Add Host's check | done; looked at in the demo's pictures, not in the app by hand |
 | 6 | The viewer, hover previews, MacFiles | done, with the preview tab and Fill Window |
-| 7 | Attention: notifications, the badge, ⌘J, power and network | not started |
+| 7 | Attention: notifications, the badge, ⌘J, power and network | done; Notification Center, the Dock and real sleep not tried by hand |
 | 8 | The Host menu: installs, the setup prompt, Full Access, Reconnect, Remove Host | not started (Add Host's check came with step 5) |
 | 9 | Favourites and order, the preview tab and Fill Window, Copy as Plain Text, Open in Editor, LazyVim | the decisions are in `src/core` (step 1); the preview tab and Fill Window came with step 6; the rest not started |
 | 10 | The e2e suite, checks by hand, docs, then the merge | not started |

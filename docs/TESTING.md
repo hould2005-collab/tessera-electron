@@ -297,6 +297,18 @@ the one check that needs macOS's tar (sending files into a folder) is skipped; a
     session closes its view. ⌘ held alone is pressed again if the window loses focus to
     another app within the 450 ms, which cancels the hints, as it should: the Mac is in use
     while the tests run.
+  - `attention.spec.ts`, with This Mac and a stand-in for Claude Code (a script named
+    `claude` that sends a desktop notification, OSC 9, once the test says so) in sessions no
+    window shows, shared with the web client: the agent needing you is posted with its words
+    and sound, badged, and shown under Waiting on you; ⌘J (clicked by id, and refused while
+    nobody waits) goes to it, takes its notification back, opens its session in a terminal of
+    the app's own (not turned away), and once zellij marks it seen the badge clears. A
+    notification's click (`platform.notificationClicked`, as Electron's `click` calls it)
+    shows the hidden window and goes to its session, and brings a minimised window out of the
+    Dock. Electron's `resume` and the network coming back each check the host once, after the
+    store's wait, and it stays ready.
+    In a session on screen zellij counts a new pane as seen, so its notification never comes;
+    the tests use background sessions for that reason.
   - `sidebar-menus.spec.ts`, with This Mac: a session started outside the app (the app's zellij
     and web server, `web_sharing "off"`) is turned away by zellij's web client, and its row
     shows the refused panel and the lock; the panel's Copy records the attach command and
@@ -614,6 +626,11 @@ the Docker hosts.
 From M2 steps 6 and 7: the store runs with stand-ins for Electron's pieces. Notifications, the
 badge, ⌘J, the transfers panel and the settings are checked as what the store asks of them, not
 on screen (M3).
+
+From M3 step 7: a notification in Notification Center and a click on it there (the test profile
+records them, and the click is called as Electron's would be; an unsigned build may not post at
+all, step 0); the Dock's badge; a real sleep and wake, and the network going and coming back
+(`net.isOnline` isn't faked); ⌘J pressed on the keyboard; a real agent's notification.
 
 From M2 step 5: installing zellij from GitHub and the real agents' installers (the tests use
 the relay and a fake installer, and download nothing); the relay through Electron's
