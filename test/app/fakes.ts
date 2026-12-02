@@ -53,7 +53,7 @@ export function fakePlatform(o: { settings?: Record<string, unknown>; fetch?: Fe
       clear: () => { rec.cookies.set(host, null); return Promise.resolve(); },
     }),
     terminals: {
-      drop: (host, session) => { rec.drops.push(`${host}\t${session}`); },
+      drop: (host, session) => { rec.drops.push(`${host}\t${session}`); return Promise.resolve(); },
       dropAll: (host) => { rec.dropAll.push(host); },
       reload: (host) => { rec.reloads.push(host); },
       look: (l) => { rec.looks.push(l); },

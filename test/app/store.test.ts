@@ -310,6 +310,26 @@ describe('transfers', () => {
 
 describe('the terminals', () => {
   const ref = { host: H1, name: nameForDisplayPath('~/a') };
+  test("Quit and Delete end the session only once its terminal's page is gone, or the page would start it again", async () => {
+    const { s, p } = await store({ state: twoHosts });
+    const h = s.host(H1);
+    if (h === undefined) throw new Error('no host');
+    const ended: string[] = [];
+    h.killSession = (name) => { ended.push(`kill ${name}`); return Promise.resolve(null); };
+    h.deleteSession = (name) => { ended.push(`delete ${name}`); return Promise.resolve(null); };
+    for (const kind of ['quit', 'delete'] as const) {
+      let gone = (): void => undefined;
+      p.terminals.drop = (host, session) => { p.rec.drops.push(`${host}\t${session}`); return new Promise((r) => { gone = r; }); };
+      const done = s.dispatch({ kind, ref });
+      await new Promise((r) => setTimeout(r, 10));
+      expect(s.snapshot().hosts[0]?.sessions.find((r) => r.item.name === ref.name)?.ending).toBeTruthy();
+      expect(ended).toEqual(kind === 'quit' ? [] : [`kill ${ref.name}`]);
+      gone();
+      await done;
+    }
+    expect(ended).toEqual([`kill ${ref.name}`, `delete ${ref.name}`]);
+    expect(p.rec.drops).toEqual([`${H1}\t${ref.name}`, `${H1}\t${ref.name}`]);
+  });
   test("a paste into a host that isn't connected says so, and pastes nothing", async () => {
     const { s, p } = await store({ state: twoHosts });
     await s.paste({ host: H1, session: ref.name, items: [{ kind: 'file', path: '/tmp/x' }], mode: 'smart', cursor: null });

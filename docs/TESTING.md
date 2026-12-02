@@ -121,7 +121,8 @@ ported, their checks move here.
     palette command's problem, or done and the palette gone (a command that brings up a sheet
     leaves it); New Session and Open File keeping their sheet with the host's problem; Add
     Host's check refusing an entry already there and a destination that isn't one, and an ssh
-    host it can't reach added as nothing.
+    host it can't reach added as nothing. Quit and Delete ending the session only once its
+    terminal's page is gone.
 
 `npm run test:host` (`test/thismac`) runs zellij on this Mac in a test's own namespace
 (`harness.ts`): a HOME under `/tmp/zmT.*`, its own `ZELLIJ_SOCKET_DIR` and a free port. It

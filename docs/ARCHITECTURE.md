@@ -430,6 +430,10 @@ tests:
     Chromium's error page in its place. Reloads, which `will-navigate` doesn't see, are decided
     in the partition's `onBeforeRequest`, which waits for `mayReload`. A crashed page reloads
     through the same check. Permission requests in a host's partition are refused.
+  - Quit and Delete wait for the view's page to be destroyed (`drop`, at most 3 s) before
+    zellij ends the session: `close` only starts that, and a page still open connects again
+    when its session goes, which zellij's web server answers by starting the session again.
+    CI caught it in about half the runs of Quit Session right after Turn On Sharing.
   - What the page sends (`terminalMessage`, `pathRequest`) is taken from the main frame of a
     view of the pool only, and tied to that view's host and session. Links go to the browser
     (logged with where they came from) or, for `file:`, to the viewer.

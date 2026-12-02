@@ -26,6 +26,8 @@ import type { AppWindow } from './window';
 const background = '#282a36';
 /** A live resize that sends no `resized` (or a hold nobody let go of) ends after this. */
 const holdSafetyMs = 1000;
+/** The longest a quit waits for its terminal's page to be destroyed. */
+const retireMs = 3000;
 
 interface View {
   key: string;
@@ -236,13 +238,22 @@ export class TerminalPool implements Terminals {
     return false;
   }
 
-  /** Lets a view go for good: unloaded (its connections closed), and nothing it does reaches the app. */
-  private retire(v: View): void {
+  /**
+   * Lets a view go for good: unloaded (its connections closed), and nothing it does reaches the
+   * app. Done once its page is destroyed, which `close` only starts; at most `retireMs`.
+   */
+  private retire(v: View): Promise<void> {
     if (this.views.get(v.key) === v) this.views.delete(v.key);
     this.byContents.delete(v.wc.id);
     if (this.target === v.key) this.target = null;
     this.win?.win.contentView.removeChildView(v.view);
-    if (!v.wc.isDestroyed()) v.wc.close();
+    if (v.wc.isDestroyed()) return Promise.resolve();
+    const gone = new Promise<void>((resolve) => {
+      const timer = setTimeout(resolve, retireMs);
+      v.wc.once('destroyed', () => { clearTimeout(timer); resolve(); });
+    });
+    v.wc.close();
+    return gone;
   }
 
   // MARK: What the page sends
@@ -281,7 +292,7 @@ export class TerminalPool implements Terminals {
     const from = v.name;
     const k = viewKey(v.host, to);
     const other = this.views.get(k);
-    if (other !== undefined && other !== v) this.retire(other);
+    if (other !== undefined && other !== v) void this.retire(other);
     this.views.delete(v.key);
     if (this.target === v.key) this.target = k;
     v.key = k;
@@ -387,13 +398,13 @@ export class TerminalPool implements Terminals {
 
   // MARK: Terminals (the store's)
 
-  drop(host: string, name: string): void {
+  drop(host: string, name: string): Promise<void> {
     const v = this.views.get(viewKey(host, name));
-    if (v !== undefined) this.retire(v);
+    return v === undefined ? Promise.resolve() : this.retire(v);
   }
 
   dropAll(host: string): void {
-    for (const v of [...this.views.values()]) if (v.host === host) this.retire(v);
+    for (const v of [...this.views.values()]) if (v.host === host) void this.retire(v);
   }
 
   reload(host: string): void {

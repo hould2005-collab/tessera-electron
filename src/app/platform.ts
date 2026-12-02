@@ -15,8 +15,12 @@ export interface Settings {
 
 /** The terminal views (one per open session). */
 export interface Terminals {
-  /** Its view goes: the session ended, was quit, or turned the web client away. */
-  drop(host: string, session: string): void;
+  /**
+   * Its view goes: the session ended, was quit, or turned the web client away. Done once the
+   * page is gone: one still open connects again when its session ends, and zellij's web server
+   * starts a session a page connects to.
+   */
+  drop(host: string, session: string): Promise<void>;
   dropAll(host: string): void;
   /** A host's pages load again: a new tunnel port or cookie. */
   reload(host: string): void;

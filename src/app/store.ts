@@ -377,7 +377,7 @@ export class Store {
       configChanged: (h) => { this.hostConfigChanged(h); },
       reloadPages: (h) => {
         for (const name of R.endedViews(this.attached.get(h.id) ?? [], (n) => h.status(n))) {
-          this.p.terminals.drop(h.id, name);
+          void this.p.terminals.drop(h.id, name);
           this.detach(h.id, name);
         }
         this.p.terminals.reload(h.id);
@@ -791,10 +791,13 @@ export class Store {
 
   private async ended(ref: Ref, label: string, end: () => Promise<string | null>): Promise<string | null> {
     this.ending.set(key(ref), label);
-    this.p.terminals.drop(ref.host, ref.name);
     this.detach(ref.host, ref.name);
     this.changed();
-    try { return await end(); } finally { this.ending.delete(key(ref)); this.changed(); }
+    try {
+      // Its page gone first, or it would start the session again (Terminals.drop).
+      await this.p.terminals.drop(ref.host, ref.name);
+      return await end();
+    } finally { this.ending.delete(key(ref)); this.changed(); }
   }
 
   /** Turns web sharing on for a session started elsewhere, then shows it at that size. */
@@ -879,7 +882,7 @@ export class Store {
   }
 
   terminalEnded(host: string, name: string): void {
-    this.p.terminals.drop(host, name);
+    void this.p.terminals.drop(host, name);
     this.detach(host, name);
     this.changed();
   }
@@ -888,7 +891,7 @@ export class Store {
   terminalRefused(host: string, name: string): void {
     this.refused.add(key({ host, name }));
     void this.countClients({ host, name });
-    this.p.terminals.drop(host, name);
+    void this.p.terminals.drop(host, name);
     this.detach(host, name);
     this.changed();
   }
