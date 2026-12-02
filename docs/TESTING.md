@@ -269,6 +269,16 @@ the one check that needs macOS's tar (sending files into a folder) is skipped; a
   every step of Playwright's drag reaches the page as a dragover, so the tests pause and move
   the pointer once more where it stays. Playwright stands in for the OS's drag: a real one
   is checked by hand.
+  `screens.spec.ts`: the main screens compared with pictures taken on a Mac
+  (`screens.spec.ts-snapshots`, at most 0.2 % of pixels may differ): the window, the palette,
+  New Session, a question, the viewer, the transfers in the corner and Favourites. A change
+  meant to show makes them again with `npx playwright test test/renderer/screens.spec.ts
+  --update-snapshots`, and the new pictures are looked at before they are committed. What the
+  page draws depends on the Mac (its macOS, its display's scale, whether the Nerd Font is
+  installed), so `made-on.txt` beside the pictures says how theirs draws, and on a Mac that
+  draws otherwise, CI's included, the tests are skipped with the reason. They were made on
+  macOS 26 at 2x with JetBrainsMono Nerd Font installed. The skip was tried with another
+  Mac's note in place.
   `overlays.spec.ts`, the overlay's and the corner's pages (`demo.html?page=overlay`, and the
   queries the fake backend answers): the palette goes to a session by Return or a click and to
   an agent; ↑↓, ⌃N ⌃P, ⇧⇥ and ⇥ move; a command's folders are asked for, completed with ⇥ or
@@ -301,8 +311,10 @@ the one check that needs macOS's tar (sending files into a folder) is skipped; a
   - `terminals.spec.ts`, with This Mac as its host (the test's own zellij and web server, which
     `close` stops with the sessions): This Mac connects; a new session's terminal loads in a
     view at the terminal's place, takes typing, and runs a command; ⌘V pastes text from the
-    test profile's own pasteboard, and files on it as their own paths; files dropped on the
-    terminal (CDP's drag events, which are trusted and carry real paths) go the same way; the
+    test profile's own pasteboard, and a file on it, at the shell's prompt, is copied into the
+    shell's folder, its name typed, and the paste shown finished in the corner; Paste as Paths
+    types the file's own path and copies nothing; files dropped on the terminal (CDP's drag
+    events, which are trusted and carry real paths) go into the folder too; the
     view hides while the detail shows something else and comes back on the same page load;
     ⌘= and ⌘ held alone, sent with `sendInputEvent`, reach `before-input-event`; quitting the
     session closes its view. ⌘ held alone is pressed again if the window loses focus to
@@ -333,7 +345,22 @@ the one check that needs macOS's tar (sending files into a folder) is skipped; a
   - `sidebar-order.spec.ts`, with This Mac's remembered folders and no session: a row
     dragged above another in the window, and one dragged into Favourites, are in the
     settings (`SessionOrder`, `FavoriteSessions`), and the app started again with those
-    settings shows the same.
+    settings shows the same. ⌘1–9 and the neighbours (⌥⌘↑↓), the menu bar's items clicked as
+    macOS clicks them, go by that order, Favourites first.
+  - `quit.spec.ts`, with This Mac, checked right after the quit and before `close` stops
+    zellij: the web login token the app made (its name in state.json), listed by `zellij web
+    --list-tokens` while it ran, is gone; its `tessera` socket (`mac.sock` in the test HOME)
+    is gone; and of the processes carrying the test's root, which while it ran included
+    Electron and its helpers, only zellij's own are left.
+  - `pictures.spec.ts`, with This Mac: pictures of the real window for a person to look at, in
+    `test-results/pictures` until the next Playwright run clears that folder, and on CI as the
+    `window-pictures` artifact (not yet run there): a session's terminal beside the sidebar,
+    the palette, New Session, a question, a transfer in the corner, a Markdown file in the
+    viewer, and Favourites. Each is the window's page with every shown view drawn over it at
+    its bounds from its own `capturePage` (`pictures.ts`); a capture that fails or comes back
+    empty is tried again, then fails the test. Nothing compares them: the terminal draws what
+    zellij and the shell draw. The window must be in front, so the test shows it first (step
+    0: a covered window's views don't draw).
   - `editor.spec.ts`, with This Mac and a stand-in editor named vim as `$EDITOR` in the test
     HOME's `~/.zshrc`: the app finds it on connect; with no session running, Open in Editor
     says to start one; then Open in Editor's intent (the menus' items carry it:
@@ -643,26 +670,46 @@ accessibility.
 
 ## Not yet checked by hand
 
+From M3 step 10, the checks the plan gave to computer use on the dev app, none of them done:
+this Mac hasn't given the Claude app Accessibility and Screen Recording, so it can't press real
+keys or see the screen. The e2e drives the real app instead (its keys sent with
+`sendInputEvent`, its menu items clicked as macOS clicks them), and `pictures.spec.ts` shows
+the real window. Left, with real keys and the real screen:
+- ⌘ shortcuts typed in a terminal, ⌃⇥, and ⌘ held alone for the hints;
+- the keys going back to the terminal after the palette, a sheet or a question;
+- the traffic lights and a double-click on the strip, in the app;
+- a notification and the Dock's badge;
+- a drag from Finder onto a terminal.
+
+Also from step 10: the plan's e2e on one Docker host (a session's view loading over the tunnel
+with its partition's cookie, and the host's Full Access) isn't written. It needs Docker where
+Electron runs, and neither this Mac nor CI's macOS runner has it. The tunnel, the cookie and
+Full Access are `check:hosts`' and the store's; the view on a tunnel is not checked. And
+`check:hosts` hasn't run on M3's steps here (no Docker): CI runs it first.
+
+Left for the person, as the plan says: input methods (Squirrel, and the case 0.2 needed
+`shiftedInput` for); how scrolling and resizing feel; the LazyVim prompt run on one of their
+hosts.
+
 From the file targets: real agents' output (Codex's OSC 8 links, Chinese prose) in the app's
-windows, which come in M3. The page's part is checked in node and in zellij's real page.
+windows. The page's part is checked in node and in zellij's real page.
 
 From the web server's environment: a real host whose login shell sets `XDG_RUNTIME_DIR` or
 `ZELLIJ_SOCKET_DIR` differently from the server's (the Docker hosts start the server by hand
-in another folder instead), and terminal pages reloading on a new server (M3). Which views
-go first is checked as a rule (`endedViews`), not through the store.
+in another folder instead), and terminal pages in the app's windows reloading on a new server.
+Which views go first is checked as a rule (`endedViews`), not through the store.
 
 From M2 step 9: the pane verbs are checked on stand-in programs (cat, od, seq), not on a real
 agent's screen. `keys` is checked for the bytes zellij sends, not in a kitty program (where
 Shift+Enter is Enter, BACKLOG.md). `watch` is checked with `docker exec` and a pipe, not in a
 terminal of a real ssh host, where Ctrl-C comes from the tty.
 
-From M2 step 8: full access is set through the store; its place in the host's menu comes in
-M3. `tessera` from a real ssh host, and from a pane of a real agent, is checked only against
-the Docker hosts.
+From M2 step 8: `tessera` from a real ssh host, and from a pane of a real agent, is checked
+only against the Docker hosts. (Full Access in the Host menu came in M3 step 8.)
 
-From M2 steps 6 and 7: the store runs with stand-ins for Electron's pieces. Notifications, the
-badge, ⌘J, the transfers panel and the settings are checked as what the store asks of them, not
-on screen (M3).
+From M2 steps 6 and 7: the transfers panel and the settings are driven in the app by the e2e,
+with the test profile's recorded pieces; what only the screen shows of notifications, the
+badge and ⌘J is under M3 step 7.
 
 From M3 step 7: a notification in Notification Center and a click on it there (the test profile
 records them, and the click is called as Electron's would be; an unsigned build may not post at
@@ -689,14 +736,13 @@ blockwise yank and paste, `getreg` and `setreg` of `+`; its OSC 52 copy needs a 
 
 From M2 step 5: installing zellij from GitHub and the real agents' installers (the tests use
 the relay and a fake installer, and download nothing); the relay through Electron's
-`net.fetch` and the system proxy (M3).
+`net.fetch` and the system proxy (wired in M3, not run).
 
 From M2 step 3: a host's pages loading again after a reconnect is checked only as the event the
-store gets (`reloadPages`); the windows come in M3. Waking the Mac and a network change are
-checked by calling `wake`, not by sleeping a real Mac.
+store gets (`reloadPages`); in the app's windows, it is under M3 step 3. Waking the Mac and a
+network change are checked by calling `wake`, not by sleeping a real Mac.
 
-
-Everything in the app; it has no features yet. Also, from the key input, with real keys:
+From the key input, with real keys:
 - Squirrel's text, punctuation and candidates, in Chromium. The e2e stands in for it with
   Chromium's own input method events and Squirrel's order as 0.2 saw it;
 - where the candidate window comes up (on the cursor);
@@ -719,14 +765,16 @@ host's side is `check:hosts`' installs, the panel is the demo's); the sidebar's 
 agents; none of it was tried in the app by hand.
 
 From M3 step 5: the overlay and the corner on screen by hand (the e2e looks at their views and
-pages, the pictures are the demo's); keys typed in the moment between ⌘K and the palette
+pages; `pictures.spec.ts` shows them in the real window, and `screens.spec.ts` compares the
+demo's); keys typed in the moment between ⌘K and the palette
 drawing, which go nowhere; Add Host for an ssh host, and its install of zellij (the store's
 check is tried against a host it can't reach; the install is M2's, tested on the Docker hosts);
 Open File with a real terminal's paths (the e2e has none on screen; the terminal page's list is
 `terminal-page.spec.ts`'s); a paste question with a real paste.
 
-From M3 step 6 (the viewer): none of it was looked at in the app by hand; the chrome was looked
-at in the demo's picture. Files on an ssh host in the app's viewer (the reads are M2's, on the
+From M3 step 6 (the viewer): none of it was used in the app by hand; a Markdown file in it is
+in `pictures.spec.ts`' pictures of the real window, and the chrome is compared in the demo's
+(`screens.spec.ts`). Files on an ssh host in the app's viewer (the reads are M2's, on the
 Docker hosts; the e2e uses This Mac). A PDF's pages on screen, and where it is after the file
 changes. A real click on a link (the e2e's clicks come through CDP, which `input-event` sees).
 A real Esc while the viewer fills the window, and ⇧⌘\ from the keyboard. The scroll place

@@ -26,7 +26,8 @@ export interface TestApp {
   root: string;
   home: string;
   port: number;
-  close(): Promise<void>;
+  /** `afterQuit` runs once the app has quit, before its sessions and folders are cleared. */
+  close(afterQuit?: () => void): Promise<void>;
 }
 
 /** `prepareHome`: writes into the test's HOME before the app starts (an rc file, a tool). */
@@ -58,8 +59,9 @@ export async function launchApp(o: { settings?: Record<string, unknown>; state?:
     if (p === undefined) throw new Error(`no ${kind} page`);
     return p;
   };
-  const close = async () => {
+  const close = async (afterQuit?: () => void) => {
     await app.close();
+    afterQuit?.();
     // Sessions outlive the app, as they should: the test's go now, with its web server.
     const socketDir = testProfile(root, port).zellijSocketDir;
     if (socketDir !== null && existsSync(socketDir)) {
