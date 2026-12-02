@@ -12,7 +12,7 @@ How Tessera 1.0 is built. 0.2's behaviour, which 1.0 matches, is in
 | M2 | `src/host` and `src/app`: connections, polling, transfers, the store, and `tessera`'s isolation and pane verbs | done |
 | M3 | The Electron app at parity, and the features asked for since | on `feat/m3`: step 0's checks are in TESTING.md; the window's decisions are in `src/core` (step 1); main's shell, the app's pages and the demo (step 2); the terminal views, keys, paste and drop (step 3); the sidebar, the detail's panels and the menus (step 4); the palette, the sheets, the questions and the transfer panel (step 5); the viewer, hover previews and the Mac's side of files (step 6); attention on screen (step 7); the Host menu (step 8); favourites and order, Copy as Plain Text, Open in Editor and LazyVim (step 9); the e2e filled out, with pictures of the real window (step 10). Left: the checks by hand, and the merge into `main` ([HANDOFF.md](HANDOFF.md)) |
 | M4 | Switch: the standard profile, install and rollback, checks by hand | on `feat/m4` ([M4-PLAN.md](M4-PLAN.md)): settings in UserDefaults (step 1); the standard profile in a packaged build (step 2); the build, install and rollback, and the packaged e2e (step 3); the owner's notes for the switch, [SWITCH.md](SWITCH.md) (step 4) |
-| M5 | Codex and agy GUI | on `feat/m5` ([M5-PLAN.md](M5-PLAN.md)): the checks it rests on, with the real Codex and a stand-in model (step 0) |
+| M5 | Codex and agy GUI | on `feat/m5` ([M5-PLAN.md](M5-PLAN.md)): the checks it rests on, with the real Codex and a stand-in model (step 0); the conversation and Codex's events, in `src/core` (step 1) |
 
 Parts below marked *(planned)* aren't built yet.
 
@@ -735,6 +735,57 @@ the other and rolls back to it:
 
 `scripts/release.sh`, as 0.2's: from a clean `main` with the version's CHANGELOG section, the
 four suites that run on a Mac, `build.sh --install`, and the tag.
+
+## Agent tabs *(M5)*
+
+A conversation with Codex or agy that the app draws itself, in a tab of its own beside a
+session's panes ([M5-PLAN.md](M5-PLAN.md)).
+- **The conversation** (`src/core/conversation.ts`) is the same for both agents: turns of items
+  (the user's message, the agent's text, reasoning, a command and its output, a file change, a
+  tool call, the plan, a note), each turn's state (running, done, interrupted, failed, cut off),
+  and the questions waiting on the user, each with the answers to send for Approve (once) and
+  Deny. Events change it: a turn started or ended, an item started or completed, text streamed
+  onto an item, a question asked or resolved, the agent's record after a resume, and the
+  connection dropped (the running turn cut off, what waited lost, with a note saying so).
+  - Only a turn's start (or a note) makes a turn; anything else for a turn the app doesn't have
+    is dropped, so a late event can't bring back a turn left out for the limits. A turn that
+    ends done settles what never said it finished; one that ends otherwise fails it.
+  - A question's key is its JSON-RPC id in the connection's own scope (`a1b2c3-n0`): app-server
+    numbers its requests from 0 each time it starts, so an answer meant for one connection's
+    question never reaches another's.
+  - Limits, counted: 2,000 items and 16 MB of text in all (the oldest items go, a turn with its
+    last one, never the newest item), and 4 MB an item (past it, the start goes down to 3 MB,
+    so streaming onto a long item doesn't copy it each time).
+  - The app's own notes (a connection lost, a request it couldn't answer) are marked as its, with
+    ids from a count that never goes down; the agent's notes (Codex's "compacted") are its items.
+- **A resume** merges the agent's record with what the app saw by turn id, since Codex's item
+  ids change between a live turn and its record.
+  - A turn the app saw keeps its items (the record has no commands) and takes the record's
+    state; one the app saw running that the record calls interrupted was cut off, and one the
+    record calls running still runs. A turn the app has nothing of the agent's in takes the
+    record's items, before the app's notes.
+  - The record is taken from after the last turn the app left out whole for the limits, so
+    those stay out. Turns the record lacks keep their place.
+- **Codex** (`codex-events.ts`): app-server's v2 notifications, its requests that wait on the
+  user, and a thread's turns.
+  - The requests: a command (with the host it asks to reach, when it does), a file change (with
+    the folder it asks to write in), more access (each thing asked: network, each path to read
+    or write). Approve is `accept`, or the network and file access asked for, for this turn
+    only; Deny is `decline`, or none.
+  - Every other request (tool calls, questions, MCP elicitations, sign-in, the v1 approvals) is
+    answered with an error, and the tab says so. `initialize` asks for no experimental methods
+    and no attestation.
+  - An error Codex will try again is a note; one it won't ends the turn, which carries it.
+- **As text** (`conversation-text.ts`): Markdown for `tessera read`, and JSON for `--json`.
+  - The Markdown says who said what, each command with its exit and the last 200 lines of its
+    output, diffs, how each turn ended, and what waits: all of it (a command in full), with how
+    to answer it by the tab's id and the question's key.
+  - Only the app writes at the start of a line. What the user or the agent wrote is quoted, and
+    anything with Markdown of its own fenced, so no text from a conversation passes for the
+    app's. Every line break CommonMark knows (a lone CR too) and the Unicode separators become
+    one before the quoting, and a space in code.
+  - The JSON is the exact record, with each question's key and without the answers the app
+    keeps.
 
 ## Milestones after M0
 

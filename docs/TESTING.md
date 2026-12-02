@@ -34,6 +34,13 @@ ported, their checks move here.
       listed for Open File, and is the file the preview, a ⌘-click and the right-click menu
       take. A link to a web page still goes to the browser.
   - **Keys** (`test/core/keys.test.ts`): the bytes each key press sends.
+  - **Agent tabs' conversations (M5)** (`conversation`, `codex-events`, `conversation-text`):
+    step 0's recordings of the real app-server replayed through the adapter (a turn streamed, a
+    command approved and one declined, an interrupt, the process killed mid-turn and
+    mid-approval and the thread resumed); deltas joined, an item made by its first delta; a turn
+    ended with what ran in it; questions asked, resolved, and lost on a drop with a note; the
+    merge of the agent's record by turn id; the limits; every request the app can't answer;
+    the Markdown and JSON `tessera read` prints.
   - **The switch (M4):**
     - which profile and settings a build runs as (`host-setup`'s profiles): the standard
       profile only in a packaged build with 0.2's bundle id, and UserDefaults for a test build

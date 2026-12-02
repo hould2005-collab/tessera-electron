@@ -63,7 +63,7 @@
   approve (its text in full, control and bidi characters shown escaped, its folder and host)
   are drawn outside the rendered Markdown.
 - **Limits:** a line from an agent is at most 16 MB; a conversation keeps its last 2,000 items
-  and 4 MB of command output each, with the cut marked. Deltas reach the page on their own
+  and 16 MB of text, and 4 MB of text or output an item, with the cut marked. Deltas reach the page on their own
   channel, not in the store's snapshots.
 - **Finding `codex` and `agy` on a host:** as `host-setup.ts` finds zellij (a login shell's
   PATH, then the usual folders), with the path kept per host. The command prints a marker line
@@ -110,8 +110,9 @@ Each is a commit on `feat/m5` (from `feat/m4`), with its docs, reviewed before i
   cut off), and requests waiting on the user (approve a command or a change, answer a question),
   with the limits above.
 - **`codex-events.ts`:** app-server notifications and server requests into it; a resumed
-  thread's turns into it, merged with what is already there by item id (so a reconnect keeps
-  the commands seen live), and a turn that was running marked cut off.
+  thread's turns into it, merged with what is already there by turn id (item ids change
+  between a live turn and Codex's record; a turn seen live keeps its items, so a reconnect
+  keeps the commands), and a turn that was running marked cut off.
 - **`conversation-text.ts`:** the conversation as Markdown (`tessera read`), and as JSON.
 - **Vitest:** step 0's recordings through it; deltas joined; an item started then completed;
   approvals asked and resolved; a resume after a drop; the limits.
@@ -160,8 +161,9 @@ Each is a commit on `feat/m5` (from `feat/m4`), with its docs, reviewed before i
 ### 7. `tessera` verbs
 - `tessera new --agent codex FOLDER` makes a tab and prints its id.
 - `tessera read ID` (Markdown; `--json`), `tessera send ID TEXT`, `tessera wait ID` (until the
-  turn ends or the user is needed, as for panes), `tessera approve ID` / `deny ID`, `tessera
-  interrupt ID`. `tessera agents` lists the tabs too.
+  turn ends or the user is needed, as for panes), `tessera approve ID KEY` / `deny ID KEY`
+  (the question's key, from `read`, so an answer never reaches a question asked since),
+  `tessera interrupt ID`. `tessera agents` lists the tabs too.
 - In `namedBy` and `resolveFor`, so scope holds as for panes. Vitest in `cli.test.ts` and the
   runner's tests; the script end to end against the store.
 
