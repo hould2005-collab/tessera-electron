@@ -38,6 +38,10 @@ describe('sending items', () => {
     const r = await sendItems([{ kind: 'file', path: join(src, 'notes.md') }], sh('echo "No room here." >&2; exit 4'), new TransferJob(), () => undefined, { temp, env });
     expect(r).toEqual({ ok: false, message: 'No room here.' });
   });
+  test("a source stopped mid-line doesn't run into the host's message", async () => {
+    const out = await new TransferJob().run(sh('printf "tar: " >&2; exit 1'), { kind: 'process', spawn: sh('echo "No room here." >&2; exit 4') }, () => undefined);
+    expect([out.ok, out.error]).toEqual([false, 'No room here.']);
+  });
   test('an item that is gone', async () => {
     const r = await sendItems([{ kind: 'file', path: join(src, 'gone.md') }], sh(placeScript({ kind: 'folder', path: dest })), new TransferJob(), () => undefined, { temp, env });
     expect(r).toEqual({ ok: false, message: expect.stringMatching(/^Couldn't prepare gone\.md: ENOENT/) as unknown });
