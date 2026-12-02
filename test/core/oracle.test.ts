@@ -117,13 +117,15 @@ const ported: Record<string, Fn> = {
   },
   httpResponse: (status: number, body: string) => [...cli.httpResponse(cli.reply(status, body))],
   reply: (body: string) => cli.reply(200, body).body,
-  // In 0.2's shape: what 1.0 added to read and wait is left out when it is 0.2's behaviour.
+  // In 0.2's shape: what 1.0 added to read, wait and new is left out when it is 0.2's behaviour.
   parseCLI: (args: string[]) => {
     const r = cli.parseCLI(args);
-    if (!r.ok) return r;
+    // new's usage line names --agent (M5): the rest of the answer is 0.2's.
+    if (!r.ok) return (args[0] ?? '').toLowerCase() === 'new' ? { ...r, message: r.message.replace(' [--agent AGENT]', '') } : r;
     const c = r.value.command;
     if (c.kind === 'read' && !c.ansi) { const { ansi: _a, ...rest } = c; return { ...r, value: { ...r.value, command: rest } }; }
     if (c.kind === 'wait' && c.until.kind === 'agent') { const { until: _u, ...rest } = c; return { ...r, value: { ...r.value, command: rest } }; }
+    if (c.kind === 'new' && c.agent === null) { const { agent: _g, ...rest } = c; return { ...r, value: { ...r.value, command: rest } }; }
     return r;
   },
   helpText: cli.helpText,
@@ -133,8 +135,13 @@ const ported: Record<string, Fn> = {
   splitHost: (text: string, hosts: [string, string][]) => cli.splitHost(text, hosts.map(([name, home]) => ({ name, home }))),
   absolutePath: cli.absolutePath,
   standardize: cli.standardize,
-  resolveTarget: (input: string, hosts: [string, string][], sessions: [number, string][], here: [number | null, string | null, string | null]) =>
-    cli.resolveTarget(input, hosts.map(([name, home]) => ({ name, home })), sessions.map(([host, name]) => ({ host, name })), cli.place(...here)),
+  // An agent tab (M5) is 1.0's: a target naming none is 0.2's.
+  resolveTarget: (input: string, hosts: [string, string][], sessions: [number, string][], here: [number | null, string | null, string | null]) => {
+    const r = cli.resolveTarget(input, hosts.map(([name, home]) => ({ name, home })), sessions.map(([host, name]) => ({ host, name })), cli.place(...here));
+    if (!r.ok || r.value.tab !== null) return r;
+    const { tab: _t, ...rest } = r.value;
+    return { ...r, value: rest };
+  },
   ago: (date: number | null, now: number) => cli.ago(date === null ? null : date * 1000, now * 1000),
   table: cli.table,
   agentsJSON: (rows: Row[]) => cli.prettyJSON(rows.map(agentRow)),
@@ -232,8 +239,8 @@ const fixedIn10: Record<string, { why: string; skip: (args: unknown[]) => boolea
     skip: ([folder]) => folder === null,
   },
   helpText: {
-    why: "1.0's tessera has keys, type, write and watch, and more options for read and wait (cli.test.ts)",
-    skip: ([c]) => c === null || ['nope', 'x', '-h', 'read', 'wait'].includes(c as string),
+    why: "1.0's tessera has keys, type, write and watch, more options for read and wait, and conversations for new and send (cli.test.ts)",
+    skip: ([c]) => c === null || ['nope', 'x', '-h', 'read', 'wait', 'new', 'send'].includes(c as string),
   },
   // The scripts that carry it are checked below: they differ from 0.2's by the script alone.
   cliScript: { why: "1.0's tessera script prints `watch` as it comes (command-server.test.ts)", skip: () => true },

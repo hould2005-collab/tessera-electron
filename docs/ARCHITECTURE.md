@@ -12,7 +12,7 @@ How Tessera 1.0 is built. 0.2's behaviour, which 1.0 matches, is in
 | M2 | `src/host` and `src/app`: connections, polling, transfers, the store, and `tessera`'s isolation and pane verbs | done |
 | M3 | The Electron app at parity, and the features asked for since | on `feat/m3`: step 0's checks are in TESTING.md; the window's decisions are in `src/core` (step 1); main's shell, the app's pages and the demo (step 2); the terminal views, keys, paste and drop (step 3); the sidebar, the detail's panels and the menus (step 4); the palette, the sheets, the questions and the transfer panel (step 5); the viewer, hover previews and the Mac's side of files (step 6); attention on screen (step 7); the Host menu (step 8); favourites and order, Copy as Plain Text, Open in Editor and LazyVim (step 9); the e2e filled out, with pictures of the real window (step 10). Left: the checks by hand, and the merge into `main` ([HANDOFF.md](HANDOFF.md)) |
 | M4 | Switch: the standard profile, install and rollback, checks by hand | on `feat/m4` ([M4-PLAN.md](M4-PLAN.md)): settings in UserDefaults (step 1); the standard profile in a packaged build (step 2); the build, install and rollback, and the packaged e2e (step 3); the owner's notes for the switch, [SWITCH.md](SWITCH.md) (step 4) |
-| M5 | Codex and agy GUI | on `feat/m5` ([M5-PLAN.md](M5-PLAN.md)): the checks it rests on, with the real Codex and a stand-in model (step 0); the conversation and Codex's events, in `src/core` (step 1); the Codex connection: JSON-RPC, the client, starting `codex app-server` on a host (step 2); one link a host, reconnecting (step 3); the tabs in the store, and attention (step 4); the conversation's view, page and preload (step 5); the tabs in the sidebar, menus and palette (step 6) |
+| M5 | Codex and agy GUI | on `feat/m5` ([M5-PLAN.md](M5-PLAN.md)): the checks it rests on, with the real Codex and a stand-in model (step 0); the conversation and Codex's events, in `src/core` (step 1); the Codex connection: JSON-RPC, the client, starting `codex app-server` on a host (step 2); one link a host, reconnecting (step 3); the tabs in the store, and attention (step 4); the conversation's view, page and preload (step 5); the tabs in the sidebar, menus and palette (step 6); the `tessera` verbs for conversations (step 7) |
 
 Parts below marked *(planned)* aren't built yet.
 
@@ -631,7 +631,7 @@ buttons. Edit is shown for a file, not a folder. `demo.html` is the same pages w
 0.2's demo data and a fake backend that answers the queries (`src/renderer/demo`;
 `?page=overlay` or `corner`), for tests and pictures with no app behind it.
 
-## `tessera` *(M2: built, but for the GUI tab verbs, which come with M5)*
+## `tessera` *(M2; its verbs for conversations, M5 step 7)*
 
 - **The command server** (`src/host/command-server.ts`): HTTP over unix sockets, one request a
   connection, in just enough HTTP for curl. One listener per caller: `sockets/mac.sock` for
@@ -695,6 +695,27 @@ buttons. Edit is shown for a file, not a folder. `demo.html` is the same pages w
     fails. zellij's `subscribe` pushes changes only while a client is drawing (TESTING.md).
   - `wait --quiet N` and `--match TEXT` read the same loop and count against the same 3. TEXT
     is plain text, and a line already on screen counts.
+- **Conversations** (M5 step 7). An agent tab's id is its session's with `@codex-N`
+  (`gpu:~/a@codex-1`: `targetID`, `splitTabId`), unless a session's own folder is named so:
+  then the id is that session's, as `sessions` prints it (`resolveTarget`). A conversation
+  needs its host, not its session, so all of these work while the session isn't running.
+  - `agents` lists them after their session's panes (`--json` too, `agent: "codex"`), and
+    `--waiting` those asking.
+  - `read` prints one as Markdown (`conversationMarkdown`), each question waiting with its KEY, or
+    `--json`; `--lines`, `--full` and `--ansi` are for panes, and `--json` for conversations.
+  - `send` sends a prompt (a steer while a turn runs; `-` reads stdin; `--no-enter` is for
+    panes; nothing to send is refused); `wait` waits until its turn ends or it needs the
+    person, counting from its history once that is in, so an old turn brought back isn't one
+    that just ended; `go` shows it in place of the terminal; `seen` marks it looked at.
+  - `approve ID KEY` and `deny ID KEY` answer a question by its key, so an answer never
+    reaches one asked since ("That question isn't waiting any more."). From a host's
+    `tessera` only with full access (`answerNeedsFull` in `checkScope`): an agent there
+    answering its own questions would make them no question at all. `interrupt ID` stops its
+    turn.
+  - `new --agent codex FOLDER` adds a conversation to the folder's row, on a host that is
+    connected, starts no session, and prints its id (`--go` shows it).
+  - A pane's verbs (`keys`, `type`, `write`, `watch`) refuse one ("is a conversation, not a
+    pane"), and `quit`, `delete` and `tab --in` take only a session.
 - **Streamed answers** (`watch`). A request is checked, and its watch started, before anything
   streams, so a problem is answered as any other: on stderr, exit 1, 2 or 124. Then:
   - The answer is a 200 with no length. Its body starts with `ZMSTREAM`, each line of it starts

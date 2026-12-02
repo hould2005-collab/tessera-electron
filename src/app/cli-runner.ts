@@ -8,8 +8,9 @@
 // away or removing the host ends it.
 
 import type { AgentPane } from '../core/agents';
-import { isTabPane } from '../core/agent-tabs';
+import { isTabPane, tabNumberOf, tabPane, type AgentTab, type TabRef } from '../core/agent-tabs';
 import * as C from '../core/cli';
+import { conversationJSON, conversationMarkdown } from '../core/conversation-text';
 import { isReady } from '../core/connection';
 import { commandNote } from '../core/logs';
 import { ScreenWait, watchedScreen, type ScreenUntil } from '../core/pane-watch';
@@ -102,24 +103,41 @@ class Context {
 
   visible(h: Host): boolean { return visibleHosts(this.caller, this.hosts.length).includes(this.hosts.indexOf(h)); }
 
-  id(ref: SessionRef, pane: number | null = null): string {
+  id(ref: SessionRef, pane: number | null = null, tab: C.TabName | null = null): string {
     const i = this.hosts.findIndex((h) => h.id === ref.host);
     const h = this.cliHosts[i];
-    return h === undefined ? ref.name : C.targetID(h, ref.name, pane);
+    return h === undefined ? ref.name : C.targetID(h, ref.name, pane, tab);
   }
 
-  resolve(text: string): { ref: SessionRef; h: Host; pane: number | null } {
+  /** An agent tab's id: "server:~/x@codex-2". */
+  tabID(t: AgentTab): string { return this.id({ host: t.host, name: t.session }, null, { kind: t.kind, number: t.number }); }
+
+  resolve(text: string): { ref: SessionRef; h: Host; pane: number | null; tab: C.TabName | null } {
     const r = resolveFor(this.caller, text, this.cliHosts, this.cliSessions, this.place);
     if (!r.ok) return refuse(C.replyNotFound(r.message));
     const row = this.rows[r.value.session];
     const h = row === undefined ? undefined : this.store.host(row.ref.host);
     if (row === undefined || h === undefined) return refuse(C.replyNotFound('That host is gone.'));
-    return { ref: row.ref, h, pane: r.value.pane };
+    return { ref: row.ref, h, pane: r.value.pane, tab: r.value.tab };
+  }
+
+  /** The agent tab a target names (M5); a pane, or none, is refused. */
+  tab(text: string): { ref: SessionRef; h: Host; tab: AgentTab } {
+    const { ref, h, pane, tab } = this.resolve(text);
+    if (tab === null) return refuse(C.replyUsage(`${this.id(ref, pane)} isn't a conversation: their ids end in @codex-N (\`tessera agents\` lists them).`));
+    return { ref, h, tab: this.tabNamed(ref, tab) };
+  }
+
+  tabNamed(ref: SessionRef, name: C.TabName): AgentTab {
+    const t = this.store.conversations.find({ host: ref.host, session: ref.name, number: name.number });
+    if (t?.kind !== name.kind) return refuse(C.replyNotFound(`${this.id(ref, null, name)} isn't a conversation Tessera has.`));
+    return t;
   }
 
   /** The pane a target means: the one it names, else its session's only agent. */
   pane(text: string): { ref: SessionRef; h: Host; pane: number } {
-    const { ref, h, pane } = this.resolve(text);
+    const { ref, h, pane, tab } = this.resolve(text);
+    if (tab !== null) refuse(C.replyUsage(`${this.id(ref, null, tab)} is a conversation, not a pane: send, read, wait, approve, deny and interrupt take it.`));
     if (!isReady(h.state)) refuse(C.replyFailed(`${h.name} isn't connected.`));
     if (h.status(ref.name) !== 'running') refuse(C.replyFailed(`${this.id(ref)} isn't running.`));
     if (pane !== null) return { ref, h, pane };
@@ -199,19 +217,34 @@ async function run(inv: C.CLIInvocation, c: Context): Promise<Answer> {
     }
 
     case 'agents': {
-      // Agent tabs join `tessera` in M5 step 7; until then, panes only.
-      const rows: C.AgentRow[] = (cmd.waiting ? m.waitingAgents() : m.allAgents()).filter(([a, h]) => c.visible(h) && !isTabPane(a.paneID)).map(([a, h]) => {
+      const row = (a: AgentPane, h: Host, id: string, agent: string): C.AgentRow => {
         const v = m.agentView(h, a);
-        return {
-          id: c.id({ host: h.id, name: a.session }, a.paneID), agent: a.agent, state: C.stateName(v.state),
-          waiting: v.waiting, since: C.iso(v.since), label: a.label, message: a.message,
-        };
-      });
+        return { id, agent, state: C.stateName(v.state), waiting: v.waiting, since: C.iso(v.since), label: a.label, message: a.message };
+      };
+      const tabRow = (t: AgentTab, h: Host): C.AgentRow => row(tabPane(t, m.conversations.conversation(t)), h, c.tabID(t), t.kind);
+      const rows: C.AgentRow[] = [];
+      if (cmd.waiting) {
+        // Panes and conversations together, most urgent first.
+        for (const [a, h] of m.waitingAgents()) {
+          if (!c.visible(h)) continue;
+          const t = isTabPane(a.paneID) ? m.conversations.find({ host: h.id, session: a.session, number: tabNumberOf(a.paneID) }) : undefined;
+          rows.push(t !== undefined ? tabRow(t, h) : row(a, h, c.id({ host: h.id, name: a.session }, a.paneID), a.agent));
+        }
+      } else {
+        // In the sidebar's order: each session's panes, then its conversations (which need no running session).
+        const panes = m.allAgents();
+        for (const r of c.rows) {
+          if (!c.visible(r.h)) continue;
+          for (const [a, h] of panes) if (h === r.h && a.session === r.ref.name) rows.push(row(a, h, c.id(r.ref, a.paneID), a.agent));
+          for (const t of m.conversations.tabsOf(r.h.id, r.ref.name)) rows.push(tabRow(t, r.h));
+        }
+      }
       return C.replyOK(json ? C.prettyJSON(rows) : C.agentsText(rows, m.now()));
     }
 
     case 'go': {
-      const { ref, h, pane } = c.resolve(cmd.target);
+      const { ref, h, pane, tab } = c.resolve(cmd.target);
+      if (tab !== null) { m.showTab(ref, c.tabNamed(ref, tab).number); return C.replyOK(); }
       const problem = await m.startQuietly(ref);
       if (problem !== null) return C.replyFailed(problem);
       const a = pane === null ? undefined : h.agents.get(ref.name)?.find((x) => x.paneID === pane);
@@ -238,6 +271,11 @@ async function run(inv: C.CLIInvocation, c: Context): Promise<Answer> {
       if (!r.ok) return C.replyFailed(r.message);
       const ref = { host: h.id, name: nameForDisplayPath(r.value) };
       m.remember(r.value, h.id, cmd.go);
+      if (cmd.agent !== null) {
+        // A conversation needs the folder's row, not its session running.
+        const t = await m.addConversation(ref, cmd.agent, { show: cmd.go });
+        return t.ok ? C.replyOK(c.id(ref, null, { kind: cmd.agent, number: t.value })) : C.replyFailed(t.message);
+      }
       const problem = await m.startQuietly(ref);
       if (problem !== null) return C.replyFailed(problem);
       if (cmd.go) m.showTerminal(ref);
@@ -247,7 +285,9 @@ async function run(inv: C.CLIInvocation, c: Context): Promise<Answer> {
     case 'tab': {
       let ref: SessionRef, h: Host;
       if (cmd.in !== null) {
-        ({ ref, h } = c.resolve(cmd.in));
+        const named = c.resolve(cmd.in);
+        if (named.tab !== null) return C.replyUsage("tessera tab: that's a conversation; --in takes a session.");
+        ({ ref, h } = named);
       } else {
         const session = c.session;
         if (c.host === null || session === null) return C.replyUsage("tessera tab: this terminal isn't in a session Tessera shows; name one with --in.");
@@ -263,18 +303,38 @@ async function run(inv: C.CLIInvocation, c: Context): Promise<Answer> {
     }
 
     case 'send': {
+      if (c.resolve(cmd.target).tab !== null) {
+        const { tab } = c.tab(cmd.target);
+        if (!cmd.enter) return C.replyUsage("tessera send: --no-enter is for panes; a conversation's prompt always goes.");
+        const text = c.text(cmd.text);
+        if (text.trim() === '') return C.replyUsage('tessera send: nothing to send.');
+        const problem = await m.conversations.send(tab, text);
+        return problem === null ? C.replyOK() : C.replyFailed(problem);
+      }
       const { ref, h, pane } = c.pane(cmd.target);
       const problem = await h.send(c.text(cmd.text), pane, ref.name, cmd.enter);
       return problem === null ? C.replyOK() : C.replyFailed(problem);
     }
 
     case 'read': {
+      if (c.resolve(cmd.target).tab !== null) {
+        const { tab } = c.tab(cmd.target);
+        if (cmd.lines !== null || cmd.full || cmd.ansi) return C.replyUsage('tessera read: --lines, --full and --ansi are for panes.');
+        const conv = m.conversations.conversation(tab);
+        return C.replyOK(json ? C.prettyJSON(conversationJSON(conv)) : conversationMarkdown(conv, tab.kind, { id: c.tabID(tab) }));
+      }
+      if (json) return C.replyUsage('tessera read: --json is for conversations.');
       const { ref, h, pane } = c.pane(cmd.target);
       const r = await h.screen(pane, ref.name, cmd.full, cmd.ansi);
       return r.ok ? C.replyOK(C.screen(r.value, cmd.lines)) : C.replyFailed(r.message);
     }
 
     case 'wait': {
+      if (c.resolve(cmd.target).tab !== null) {
+        const { h, tab } = c.tab(cmd.target);
+        if (cmd.until.kind !== 'agent') return C.replyUsage('tessera wait: --quiet and --match are for panes.');
+        return waitForTab(c, h, tab, cmd.timeout);
+      }
       const { ref, h, pane } = c.pane(cmd.target);
       const until = cmd.until;
       if (until.kind === 'agent') return waitForAgent(c, h, ref, pane, cmd.timeout);
@@ -307,17 +367,30 @@ async function run(inv: C.CLIInvocation, c: Context): Promise<Answer> {
 
     case 'seen': {
       if (cmd.target === null) { m.markAllSeen(c.hosts.filter((h) => c.visible(h))); return C.replyOK(); }
-      const { ref, h, pane } = c.resolve(cmd.target);
+      const { ref, h, pane, tab } = c.resolve(cmd.target);
+      if (tab !== null) { m.markAgentSeen(h, tabPane(c.tabNamed(ref, tab), m.conversations.conversation(c.tabNamed(ref, tab)))); return C.replyOK(); }
       const agents = (h.agents.get(ref.name) ?? []).filter((a) => pane === null || a.paneID === pane);
       if (agents.length === 0) return C.replyNotFound(`${c.id(ref, pane)} has no agent.`);
       for (const a of agents) m.markAgentSeen(h, a);
       return C.replyOK();
     }
 
+    case 'answer': {
+      const { tab } = c.tab(cmd.target);
+      const problem = m.conversations.answer(tab, cmd.key, cmd.approve);
+      return problem === null ? C.replyOK() : C.replyFailed(problem);
+    }
+
+    case 'interrupt': {
+      const { tab } = c.tab(cmd.target);
+      const problem = await m.conversations.interrupt(tab);
+      return problem === null ? C.replyOK() : C.replyFailed(problem);
+    }
+
     case 'quit': case 'delete': {
       const deleting = cmd.kind === 'delete';
-      const { ref, h, pane } = c.resolve(cmd.session);
-      if (pane !== null) return C.replyUsage(`tessera ${cmd.kind}: that's a pane; it takes a session.`);
+      const { ref, h, pane, tab } = c.resolve(cmd.session);
+      if (pane !== null || tab !== null) return C.replyUsage(`tessera ${cmd.kind}: that's ${tab !== null ? 'a conversation' : 'a pane'}; it takes a session.`);
       if (!isReady(h.state)) return C.replyFailed(`${h.name} isn't connected.`);
       if (h.status(ref.name) === 'closed') {
         const path = displayPathForName(ref.name);
@@ -359,6 +432,48 @@ async function waitForAgent(c: Context, h: Host, ref: SessionRef, pane: number, 
     if (m.now() - start >= timeout * 1000) {
       return C.replyTimedOut(`${id} is still ${a === undefined ? 'not an agent' : C.stateName(a.state)} after ${String(timeout)}s.`);
     }
+    if (c.asked.gone()) return C.replyFailed('Nobody is waiting any more.');
+    if (c.asked.closing()) return C.replyFailed('Tessera is quitting.');
+    await sleep(500);
+  }
+}
+
+/**
+ * `wait` on a conversation: until its turn ends or it needs the person, as for a pane. Its
+ * state is the conversation's own; a turn that started and ended between two looks counts as
+ * new, since what the conversation ends with changed.
+ */
+async function waitForTab(c: Context, h: Host, ref: TabRef, timeout: number): Promise<C.CLIReply> {
+  const m = c.store;
+  const first = m.conversations.find(ref);
+  const id = first === undefined ? '' : c.tabID(first);
+  const now = (): { pane: AgentPane; mark: string } | undefined => {
+    const t = m.conversations.find(ref);
+    if (t === undefined) return undefined;
+    const conv = m.conversations.conversation(t);
+    const last = conv.turns.at(-1);
+    return { pane: tabPane(t, conv), mark: JSON.stringify([last?.id ?? null, last?.state ?? null, conv.waiting.map((w) => w.key)]) };
+  };
+  // Measured from its history once that is in (after a start or a reconnect): an old turn
+  // the record brings back isn't one that just ended.
+  const loaded = (): boolean => { const t = m.conversations.find(ref); return t !== undefined && m.conversations.inAttention(t); };
+  const start = m.now();
+  let begun: ReturnType<typeof now> = undefined;
+  let watch: C.AgentWait | null = null;
+  for (;;) {
+    const no = c.stillAllowed(h);
+    if (no !== null) return C.replyRefused(no);
+    const a = now();
+    if (watch === null && (a === undefined || loaded())) { begun = a; watch = new C.AgentWait(m.now(), a?.pane.state ?? null); }
+    const outcome = watch === null ? null : watch.step(a?.pane.state ?? null, a !== undefined && a.mark !== begun?.mark ? m.now() : null, m.now());
+    if (outcome !== null) {
+      switch (outcome.kind) {
+        case 'state': return C.replyOK(C.waitLine(id, outcome.state, a?.pane.message ?? ''));
+        case 'gone': return C.replyFailed(`${id} was closed.`);
+        case 'notAgent': return C.replyFailed(`${id} isn't a conversation Tessera has.`);
+      }
+    }
+    if (m.now() - start >= timeout * 1000) return C.replyTimedOut(`${id} is still ${C.stateName(a?.pane.state ?? 'idle')} after ${String(timeout)}s.`);
     if (c.asked.gone()) return C.replyFailed('Nobody is waiting any more.');
     if (c.asked.closing()) return C.replyFailed('Tessera is quitting.');
     await sleep(500);

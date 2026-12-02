@@ -157,6 +157,16 @@ ported, their checks move here.
     absolute path, and isn't named; a forged `via=mac` changes nothing and is noted in
     commands.log; full access lifts the scope and taking it away brings it back; a removed
     host's socket is gone. commands.log's lines are `test/core/logs.test.ts`.
+  - **`tessera` and the conversations (M5)** (`test/app/cli-conversations.test.ts`, through
+    `runCLI` with stand-in links and two ssh hosts it can't reach): `agents` (and `--json`,
+    `--waiting`) lists them by id after the panes; `read` as Markdown or `--json`, the pane
+    options refused; an id Tessera hasn't is not found; the pane verbs, `quit` and `tab --in`
+    refuse one; a session whose folder ends in `@codex-1` named by its own id; `send` (stdin
+    too) to its thread, and nothing to send refused; `approve`, `deny` (one no longer waiting
+    says so) and `interrupt`; `go` and `seen`; `wait` until the turn ends, not for an old turn
+    its history brings back, for a question, and for the tab closing; `new --agent` needing its host
+    connected, and no agent but codex; a host's `tessera` seeing and sending to its own only,
+    never approving or denying. The words and their checks: `cli.test.ts`, `scope.test.ts`.
   - **Processes and shell channels** (`test/host`), against a local sh: output, status and
     stdin; bytes that aren't UTF-8; a timeout ending the process and what it started; a daemon
     holding the pipes; one request written at a time; a channel that times out or dies (the
@@ -240,7 +250,8 @@ sessions and web server are stopped, its port and 8082 are checked, and its root
   then needing you, is posted ("Claude needs you", with a sound) and counted on the badge; ⌘J
   goes to it, takes its notification back, and once zellij marks it seen it no longer waits;
   quitting keeps the folder's row; a store started again from its state.json and settings
-  shows the session last looked at.
+  shows the session last looked at. `tessera new --agent codex` adds a conversation to the
+  folder's row by its id and starts no session.
   - An agent first seen already needing you is no news, as in 0.2: it waits, but nothing is
     posted.
 - **Files and transfers** (`files.test.ts`, the suite in `test/support/files-suite.ts`, which
@@ -876,6 +887,10 @@ raise no input event and so be refused; a page that fails to load being loaded a
 From M5 step 6: a session's menu, its + menu and the Session menu's conversation items are
 checked as data (`menus.test.ts`), not clicked in the app; the e2e dispatches their intents.
 How a tab's line reads beside a Codex pane's in the sidebar hasn't been looked at by eye.
+
+From M5 step 7: the verbs for conversations through `runCLI`, not the real script on the
+store's sockets (`cli-runner.test.ts` covers the script for panes, and the words are the same
+form fields), and with stand-in links: not against a real Codex on a host.
 
 From M5 step 3: the link against the fake only. Whether a real Codex asks its approvals for a
 sub-agent's work (`collabAgentToolCall`) under the sub-agent's own thread: if so, the link

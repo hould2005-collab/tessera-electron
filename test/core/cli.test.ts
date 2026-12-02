@@ -55,7 +55,13 @@ describe('parsing the command line', () => {
     [['sessions', '--json'], inv({ kind: 'sessions' }, true), 'sessions --json'],
     [['context'], inv({ kind: 'context' }), 'context'],
     [['go', 'server:~/x#3'], inv({ kind: 'go', target: 'server:~/x#3' }), 'go'],
-    [['new', '~/x', '--go'], inv({ kind: 'new', folder: '~/x', go: true }), 'new --go'],
+    [['new', '~/x', '--go'], inv({ kind: 'new', folder: '~/x', go: true, agent: null }), 'new --go'],
+    // M5's conversations.
+    [['new', '--agent', 'codex', '~/x'], inv({ kind: 'new', folder: '~/x', go: false, agent: 'codex' }), 'new --agent'],
+    [['read', '~/x@codex-2', '--json'], inv({ kind: 'read', target: '~/x@codex-2', lines: null, full: false, ansi: false }, true), 'read --json'],
+    [['approve', '~/x@codex-2', 'k1'], inv({ kind: 'answer', target: '~/x@codex-2', key: 'k1', approve: true }), 'approve'],
+    [['deny', '@codex-1', 'k1'], inv({ kind: 'answer', target: '@codex-1', key: 'k1', approve: false }), 'deny'],
+    [['interrupt', '@codex-1'], inv({ kind: 'interrupt', target: '@codex-1' }), 'interrupt'],
     [['tab'], inv({ kind: 'tab', agent: null, in: null, prompt: null, go: false }), "tab with ⌘T's agent"],
     [['tab', 'codex', '--in', 'server:x', '--prompt', 'fix it', '--go'], inv({ kind: 'tab', agent: 'codex', in: 'server:x', prompt: 'fix it', go: true }), 'tab with everything'],
     [['codex', '--prompt=fix it'], inv({ kind: 'tab', agent: 'codex', in: null, prompt: 'fix it', go: false }), 'agent name as command, --flag=value'],
@@ -104,6 +110,10 @@ describe('parsing the command line', () => {
     [['wait', 'x', '--match', ''], '--match needs some text', 'wait: --match with nothing'],
     [['write', '#3'], 'what?', 'write without data'],
     [['watch', 'a', 'b'], 'one pane at a time', 'watch two'],
+    [['new', '--agent', 'claude', '~/x'], 'no conversations with “claude”: codex.', 'new --agent with an agent Tessera can\'t draw'],
+    [['approve', '@codex-1'], 'Its KEY is in read', 'approve without the key'],
+    [['deny'], 'which conversation', 'deny without anything'],
+    [['interrupt'], 'which conversation?', 'interrupt without a target'],
   ])('%j: %s', (args, want, _why) => { expect(message(args)).toContain(want); });
 
   test('help lists the pane verbs', () => {
@@ -113,6 +123,11 @@ describe('parsing the command line', () => {
   });
 
   test('help lists the commands', () => { expect(C.helpText()).toContain('send TARGET TEXT'); });
+  test('help lists the conversation verbs', () => {
+    for (const v of ['approve ID KEY', 'deny ID KEY', 'interrupt ID']) expect(C.helpText()).toContain(v);
+    expect(C.helpText('new')).toContain('--agent AGENT');
+    expect(C.helpText('read')).toContain('--json');
+  });
   test("a command's help", () => { expect(C.helpText('send').startsWith('Usage: tessera send TARGET TEXT [--no-enter]')).toBe(true); });
   test("an agent's help is tab's", () => { expect(C.helpText('codex').startsWith('Usage: tessera tab')).toBe(true); });
 });
@@ -123,6 +138,7 @@ describe('targets', () => {
     { host: 0, name: nameForDisplayPath('~/code/tessera') }, { host: 0, name: nameForDisplayPath('~/proj') },
     { host: 1, name: nameForDisplayPath('~/proj') }, { host: 1, name: nameForDisplayPath('~/work/life-ops') },
     { host: 1, name: 'dev' }, { host: 1, name: nameForDisplayPath('/srv/data') }, { host: 1, name: nameForDisplayPath('~/c#/x') },
+    { host: 1, name: nameForDisplayPath('~/w@codex-1') }, { host: 1, name: nameForDisplayPath('~/w') },
   ];
   const onServer = C.place(1, nameForDisplayPath('~/work/life-ops'), '/home/me/work/life-ops/src');
   const nowhere = C.place(null, '', '');
@@ -130,7 +146,7 @@ describe('targets', () => {
     const r = C.resolveTarget(t, hosts, sessions, here);
     if (!r.ok) return `! ${r.message}`;
     const s = sessions[r.value.session];
-    return s ? C.targetID(hosts[s.host] ?? { name: '', home: '' }, s.name, r.value.pane) : '?';
+    return s ? C.targetID(hosts[s.host] ?? { name: '', home: '' }, s.name, r.value.pane, r.value.tab) : '?';
   };
   test.each<[string, string, string]>([
     ['server:~/proj#3', 'server:~/proj#3', 'full pane id'],
@@ -156,7 +172,20 @@ describe('targets', () => {
     ['server:', 'server:~/work/life-ops', 'this host alone: this session'],
     ['zzzz', '! No session matches “zzzz”. `tessera sessions` lists them.', 'no match'],
     ['.#5', 'server:~/work/life-ops#5', 'a pane of this session, without a #-comment'],
+    // M5's conversations: "@codex-N" after the session.
+    ['server:~/proj@codex-2', 'server:~/proj@codex-2', "a conversation's full id"],
+    ['proj@codex-1', 'server:~/proj@codex-1', 'a conversation of a session by its last part'],
+    ['@codex-3', 'server:~/work/life-ops@codex-3', 'a conversation of this session'],
+    ['~/c#/x@codex-1', 'server:~/c#/x@codex-1', 'a # in the folder, then a conversation'],
+    ['~/proj#2@codex-1', '! “~/proj#2@codex-1” names a pane and an agent tab: one or the other.', 'a pane and a conversation'],
+    ['~/proj@codex-0', '! No session matches “~/proj@codex-0”. `tessera sessions` lists them.', 'no conversation is numbered 0'],
   ])('%s', (t, want, _why) => { expect(target(t)).toBe(want); });
+  test('a folder whose name ends in @codex-1 is named by the id `sessions` prints for it, not taken for a conversation', () => {
+    const at = (t: string) => C.resolveTarget(t, hosts, sessions, onServer);
+    expect(at('~/w@codex-1')).toEqual({ ok: true, value: { session: 7, pane: null, tab: null } });
+    expect(at('server:/home/me/w@codex-1#2')).toEqual({ ok: true, value: { session: 7, pane: 2, tab: null } });
+    expect(at('~/w@codex-2')).toEqual({ ok: true, value: { session: 8, pane: null, tab: { kind: 'codex', number: 2 } } });
+  });
   test('same folder, caller on neither', () => {
     expect(target('~/proj', nowhere).startsWith('! “~/proj” could be any of: thismac:~/proj, server:~/proj')).toBe(true);
   });

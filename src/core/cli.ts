@@ -6,7 +6,9 @@
 // answers in plain text (or JSON) with an HTTP status the script turns into its exit status.
 // This file holds what can be decided without the app: what is asked (`parseCLI`), which
 // session or pane it names (`resolveTarget`), what is printed, and when `wait` is over.
+import { splitTabId, tabSuffix } from './agent-tabs';
 import { launchable, type AgentState } from './agents';
+import type { AgentKind } from './conversation';
 import { waitForClient } from './host-scripts';
 import { fuzzyTerms } from './navigation';
 import { zellijKey } from './pane-keys';
@@ -188,7 +190,8 @@ export type CLICommand =
   | { kind: 'agents'; waiting: boolean }
   | { kind: 'go'; target: string }
   | { kind: 'open'; target: string }
-  | { kind: 'new'; folder: string; go: boolean }
+  /** `agent`: a conversation with it in the folder (M5), not a session. */
+  | { kind: 'new'; folder: string; go: boolean; agent: AgentKind | null }
   /** `agent` null: the one ⌘T would start. `in` null: this terminal's session. */
   | { kind: 'tab'; agent: string | null; in: string | null; prompt: string | null; go: boolean }
   | { kind: 'send'; target: string; text: string; enter: boolean }
@@ -200,7 +203,10 @@ export type CLICommand =
   | { kind: 'watch'; target: string; ansi: boolean }
   | { kind: 'seen'; target: string | null }
   | { kind: 'quit'; session: string }
-  | { kind: 'delete'; session: string };
+  | { kind: 'delete'; session: string }
+  /** `approve` and `deny`: an agent tab's question, by its key (M5). */
+  | { kind: 'answer'; target: string; key: string; approve: boolean }
+  | { kind: 'interrupt'; target: string };
 
 /** What `wait` waits for: the agent's state (0.2's), or the screen (any pane). */
 export type WaitUntil = { kind: 'agent' } | { kind: 'quiet'; seconds: number } | { kind: 'match'; text: string };
@@ -229,8 +235,9 @@ const specs: readonly Spec[] = [
   spec('open', 'FILE[:LINE]', "Open a file in Tessera's viewer",
     { detail: "FILE is ~/x, /x, relative to this terminal's folder, or host:path for another host." }),
   spec('new', 'FOLDER', 'Start a session in a folder and print its id', {
-    flags: [flag('go', 'Show it in Tessera too')],
-    detail: "FOLDER is ~/x, /x, relative to this terminal's folder, or host:path for another host.",
+    flags: [flag('go', 'Show it in Tessera too'), flag('agent', 'Start a conversation with codex there instead, and print its id', 'AGENT')],
+    detail: "FOLDER is ~/x, /x, relative to this terminal's folder, or host:path for another host. "
+      + 'A conversation is drawn by Tessera, beside the session; its id ends in @codex-N.',
   }),
   spec('tab', '[AGENT]', 'Open a tab running an agent and print its pane id', {
     aliases: ['agent'],
@@ -242,7 +249,8 @@ const specs: readonly Spec[] = [
   }),
   spec('send', 'TARGET TEXT', 'Type text into a pane and press Return', {
     flags: [flag('no-enter', "Don't press Return")],
-    detail: 'TEXT "-" is read from stdin. The text is pasted, so line breaks don\'t send it early.',
+    detail: 'TEXT "-" is read from stdin. The text is pasted, so line breaks don\'t send it early. '
+      + "To a conversation (an id ending in @codex-N), TEXT is a prompt; while a turn runs, it joins that turn.",
   }),
   spec('keys', 'TARGET KEY...', 'Press keys in a pane', {
     detail: 'KEY is a character or a key\'s name, after any modifiers: Enter, Esc, Tab, Up, F5, a, "Ctrl c", '
@@ -255,9 +263,11 @@ const specs: readonly Spec[] = [
   spec('write', 'TARGET DATA', 'Write bytes to a pane as they are', {
     detail: 'DATA "-" is read from stdin byte for byte: escape sequences, control characters, text that isn\'t UTF-8.',
   }),
-  spec('read', 'TARGET', 'Print what a pane shows', {
+  spec('read', 'TARGET', 'Print what a pane shows, or a conversation', {
     flags: [flag('lines', 'Only the last N lines', 'N'), flag('full', 'With its scrollback'),
-      flag('ansi', 'With its colours and styles, as escape sequences')],
+      flag('ansi', 'With its colours and styles, as escape sequences'), flag('json', 'A conversation as JSON')],
+    detail: 'A conversation (an id ending in @codex-N) is printed as Markdown, with the KEY of each question '
+      + 'waiting for approve or deny; --lines, --full and --ansi are for panes.',
   }),
   spec('watch', 'TARGET', "Print a pane's screen each time it changes", {
     flags: [flag('ansi', 'With its colours and styles, as escape sequences')],
@@ -270,8 +280,15 @@ const specs: readonly Spec[] = [
       flag('quiet', "Until the screen hasn't changed for this long", 'SECONDS'),
       flag('match', 'Until a line on screen contains TEXT (already there counts)', 'TEXT')],
     detail: "Prints the agent's id and state; with --quiet, the pane's id; with --match, the line. "
-      + 'With --quiet or --match, TARGET is any pane. Exit status 124 when it timed out.',
+      + 'With --quiet or --match, TARGET is any pane. Exit status 124 when it timed out. '
+      + 'A conversation: until its turn ends, or it needs you.',
   }),
+  spec('approve', 'ID KEY', "Approve once what a conversation's agent asks", {
+    detail: 'KEY is the question\'s, from read, so an answer never reaches a question asked since. '
+      + "From a host, only with Full Access for tessera.",
+  }),
+  spec('deny', 'ID KEY', "Deny what a conversation's agent asks", { detail: 'As approve.' }),
+  spec('interrupt', 'ID', "Stop a conversation's turn"),
   spec('seen', '[TARGET]', 'Count finished and failed agents as looked at', { detail: 'Without TARGET, all of them.' }),
   spec('quit', 'SESSION', "End a session's programs; its folder stays"),
   spec('delete', 'SESSION', 'End a session and forget its folder'),
@@ -288,6 +305,12 @@ export function agentNamed(word: string): string | null {
   const w = lowercased(word);
   return launchable.find((a) => same(a.command, w) || same(lowercased(a.title), w)
     || same(lowercased(a.title).replaceAll(' ', '-'), w))?.command ?? null;
+}
+
+/** The agent of a conversation a word names (M5): only those Tessera can draw. */
+export function conversationAgent(word: string): AgentKind | null {
+  const a = agentNamed(word);
+  return a === 'codex' ? 'codex' : null;
 }
 
 export function parseCLI(args: readonly string[]): Result<CLIInvocation> {
@@ -364,9 +387,13 @@ export function parseCLI(args: readonly string[]): Result<CLIInvocation> {
         : name === 'quit' ? { kind: 'quit', session: first } : { kind: 'delete', session: first };
       return ok(invocation(cmd));
     }
-    case 'new':
+    case 'new': {
       if (p.length !== 1) return usage(p.length === 0 ? 'which folder?' : 'one folder at a time.');
-      return ok(invocation({ kind: 'new', folder: first, go: values.has('go') }));
+      const word = values.get('agent');
+      const agent = word === undefined ? null : conversationAgent(word);
+      if (word !== undefined && agent === null) return usage(`no conversations with “${word}”: codex.`);
+      return ok(invocation({ kind: 'new', folder: first, go: values.has('go'), agent }));
+    }
     case 'tab': {
       let agent = named;
       if (named === null && p[0] !== undefined) {
@@ -383,7 +410,7 @@ export function parseCLI(args: readonly string[]): Result<CLIInvocation> {
     case 'read': {
       if (p.length !== 1) return usage(p.length === 0 ? 'which pane?' : 'one pane at a time.');
       const n = number('lines', 1);
-      return n.ok ? ok(invocation({ kind: 'read', target: first, lines: n.value, full: values.has('full'), ansi: values.has('ansi') })) : n;
+      return n.ok ? ok(invocation({ kind: 'read', target: first, lines: n.value, full: values.has('full'), ansi: values.has('ansi') }, json)) : n;
     }
     case 'wait': {
       if (p.length !== 1) return usage(p.length === 0 ? 'which agent?' : 'one agent at a time.');
@@ -418,6 +445,13 @@ export function parseCLI(args: readonly string[]): Result<CLIInvocation> {
     case 'seen':
       if (p.length > 1) return usage('one at a time.');
       return ok(invocation({ kind: 'seen', target: p[0] ?? null }));
+    case 'approve': case 'deny': {
+      if (p.length !== 2) return usage(p.length === 0 ? 'which conversation, and which question?' : p.length === 1 ? "which question? Its KEY is in read's output." : 'one question at a time.');
+      return ok(invocation({ kind: 'answer', target: first, key: p[1] ?? '', approve: name === 'approve' }));
+    }
+    case 'interrupt':
+      if (p.length !== 1) return usage(p.length === 0 ? 'which conversation?' : 'one at a time.');
+      return ok(invocation({ kind: 'interrupt', target: first }));
     default:
       return usage('not done yet.');
   }
@@ -482,15 +516,21 @@ export function place(host: number | null, session: string | null, cwd: string |
   return { host, session: session === '' ? null : session, cwd: cwd === '' ? null : cwd };
 }
 
+/** An agent tab (M5), by its agent and its number in the session. */
+export interface TabName { kind: AgentKind; number: number }
+
 export interface Target {
   /** Index into the sessions. */
   session: number;
   pane: number | null;
+  /** An agent tab: "~/x@codex-2". Never with a pane. */
+  tab: TabName | null;
 }
 
-/** "server:~/code/x#3" */
-export function targetID(host: CLIHost, session: string, pane: number | null = null): string {
-  return `${handle(host.name)}:${displayPathForName(session) ?? session}${pane === null ? '' : `#${String(pane)}`}`;
+/** "server:~/code/x#3", or an agent tab's "server:~/code/x@codex-2". */
+export function targetID(host: CLIHost, session: string, pane: number | null = null, tab: TabName | null = null): string {
+  const suffix = tab !== null ? tabSuffix(tab.kind, tab.number) : pane === null ? '' : `#${String(pane)}`;
+  return `${handle(host.name)}:${displayPathForName(session) ?? session}${suffix}`;
 }
 
 /** Splits "host:rest" when `host` is one of `hosts` (in any case, spaces left out). */
@@ -530,9 +570,24 @@ export function standardize(path: string): string {
  *  - else its folder's last part ("x");
  *  - else the best few-letter match, as in the palette.
  * Where several fit equally, one on the caller's host wins; past that it is ambiguous.
+ * "…@codex-2" names one of the session's agent tabs (M5).
  */
 export function resolveTarget(input: string, hosts: readonly CLIHost[], sessions: readonly CLISession[], here: Place): Result<Target> {
-  let text = trimWhitespace(input);
+  const text = trimWhitespace(input);
+  const t = splitTabId(text);
+  if (t === null) return resolveIn(input, text, null, hosts, sessions, here, false) ?? noMatch(input);
+  // A session whose own folder ends so ("~/a@codex-1") is named by the id `sessions` prints.
+  const whole = resolveIn(input, text, null, hosts, sessions, here, true);
+  if (whole?.ok === true) return whole;
+  return resolveIn(input, t.session, { kind: t.kind, number: t.number }, hosts, sessions, here, false) ?? noMatch(input);
+}
+
+const noMatch = (input: string): Result<Target> => problem(`No session matches “${input}”. \`tessera sessions\` lists them.`);
+
+/** `exactOnly`: a session by its whole name or path, else null. */
+function resolveIn(input: string, from: string, tab: TabName | null, hosts: readonly CLIHost[], sessions: readonly CLISession[], here: Place,
+  exactOnly: boolean): Result<Target> | null {
+  let text = from;
   let pane: number | null = null;
   const hash = lastIndexOfCharacter(text, '#');
   if (hash >= 0) {
@@ -540,6 +595,7 @@ export function resolveTarget(input: string, hosts: readonly CLIHost[], sessions
     const n = /^[0-9]+$/.test(digits) ? swiftInt(digits) : null;
     if (n !== null) { pane = n; text = text.slice(0, hash); }
   }
+  if (pane !== null && tab !== null) return problem(`“${input}” names a pane and an agent tab: one or the other.`);
   const split = splitHost(text, hosts);
   let scope = split.host;
   text = split.rest;
@@ -551,7 +607,7 @@ export function resolveTarget(input: string, hosts: readonly CLIHost[], sessions
     if (h === null || name === null) return problem("This terminal isn't in a session Tessera shows: name one.");
     const i = sessions.findIndex((s) => s.host === h && same(s.name, name));
     if (i < 0) return problem(`Tessera doesn't list this terminal's session (${name}).`);
-    return ok({ session: i, pane });
+    return ok({ session: i, pane, tab });
   }
   if (same(text, '..') || hasPrefix(text, './') || hasPrefix(text, '../')) {
     const h = here.host, cwd = here.cwd;
@@ -566,9 +622,9 @@ export function resolveTarget(input: string, hosts: readonly CLIHost[], sessions
   const candidates = sessions.flatMap((s, i) => (scope === null || s.host === scope ? [i] : []));
   const pick = (hits: number[]): Result<Target> | null => {
     if (hits.length === 0) return null;
-    if (hits.length === 1) return ok({ session: hits[0] ?? 0, pane });
+    if (hits.length === 1) return ok({ session: hits[0] ?? 0, pane, tab });
     const mine = hits.filter((i) => sessions[i]?.host === here.host);
-    if (mine.length === 1) return ok({ session: mine[0] ?? 0, pane });
+    if (mine.length === 1) return ok({ session: mine[0] ?? 0, pane, tab });
     const ids = hits.slice(0, 6).map((i) => {
       const s = sessions[i];
       return s ? targetID(hosts[s.host] ?? { name: '', home: '' }, s.name) : '';
@@ -582,7 +638,7 @@ export function resolveTarget(input: string, hosts: readonly CLIHost[], sessions
     const q = hasPrefix(typed, '/') ? abbreviate(typed, hosts[s.host]?.home ?? '') : typed;
     return same(shown(s), q) || same(s.name, q);
   }));
-  if (exact) return exact;
+  if (exact || exactOnly) return exact;
   const last = (i: number): string => {
     const sh = sessions[i] ? shown(sessions[i]) : '';
     return splitWhere(sh, (c) => c === '/').at(-1) ?? sh;
@@ -599,7 +655,7 @@ export function resolveTarget(input: string, hosts: readonly CLIHost[], sessions
     const r = pick(scored.filter(([, sc]) => sc === best).map(([i]) => i));
     if (r) return r;
   }
-  return problem(`No session matches “${input}”. \`tessera sessions\` lists them.`);
+  return null;
 }
 
 // MARK: Output

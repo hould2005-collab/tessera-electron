@@ -4,13 +4,14 @@
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { afterAll, beforeAll, describe, expect, test } from 'vitest';
+import { runCLI } from '../../src/app/cli-runner';
 import { Store } from '../../src/app/store';
 import type { HostConfig } from '../../src/core/host-config';
 import type { Profile } from '../../src/core/profile';
 import { nameForDisplayPath } from '../../src/core/session-name';
 import type { SSHSetup } from '../../src/core/ssh';
 import { parseState, stateText } from '../../src/core/state-file';
-import { fakePlatform, type FakePlatform } from '../app/fakes';
+import { FakeLink, fakePlatform, type FakePlatform } from '../app/fakes';
 
 export interface StorePlace {
   profile: Profile;
@@ -40,8 +41,11 @@ chmod 755 "$HOME/bin/claude"`;
 export function storeSuite(label: string, open: () => Promise<StorePlace>): void {
   describe(`the store on ${label}`, () => {
     let place: StorePlace, p: FakePlatform, store: Store;
+    // Conversations' links are stand-ins: no agent runs on the host.
+    let link = new FakeLink();
     const start = async () => {
-      store = await Store.start({ profile: place.profile, platform: p, env: place.env, isolated: place.isolated, writtenBy: 'Tessera test', home: place.home });
+      link = new FakeLink();
+      store = await Store.start({ profile: place.profile, platform: p, env: place.env, isolated: place.isolated, writtenBy: 'Tessera test', home: place.home, agentLink: () => link });
       return store;
     };
     const until = async (f: () => boolean, ms = 30_000, what = '') => {
@@ -102,6 +106,18 @@ export function storeSuite(label: string, open: () => Promise<StorePlace>): void
       // zellij marks it seen once the switch is done (it waits up to 10 s for a terminal).
       await until(() => store.snapshot().waiting.length === 0, 40_000, 'the agent to be seen');
       expect(p.rec.badges.at(-1)).toBe(0);
+    });
+
+    test("tessera new --agent: the folder's row with a conversation in it, by its id; no session started", async () => {
+      expect(place.sh('mkdir -p "$HOME/conv y"').ok).toBe(true);
+      const r = await runCLI(store, {
+        socket: 'mac', request: { args: ['new', '--agent', 'codex', '~/conv y'], via: 'mac', session: '', pane: '', cwd: '', stdin: null },
+        gone: () => false, closing: () => false,
+      });
+      expect(r).toMatchObject({ status: 200, body: expect.stringMatching(/:~\/conv y@codex-1$/) as unknown });
+      const conv = nameForDisplayPath('~/conv y');
+      expect([row(conv)?.item.status, row(conv)?.agentTabs.map((t) => t.number)]).toEqual(['closed', [1]]);
+      expect(link.calls.at(-1)).toMatch(/^start \/.*\/conv y$/);
     });
 
     test("quitting a session keeps its folder's row", async () => {

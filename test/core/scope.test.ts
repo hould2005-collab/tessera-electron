@@ -118,9 +118,23 @@ describe('every command is checked', () => {
     ['keys', 'thismac:app#1', 'Enter'], ['type', 'thismac:app#1', 'x'], ['write', 'thismac:app#1', '-'], ['watch', 'thismac:app#1'],
     ['seen', 'thismac:app'], ['quit', 'thismac:app'], ['delete', 'thismac:app'], ['tab', '--in', 'thismac:app'],
     ['open', 'thismac:/etc/hosts'], ['new', 'thismac:~/x'],
+    ['new', '--agent', 'codex', 'thismac:~/x'], ['read', 'thismac:app@codex-1'], ['send', 'thismac:app@codex-1', 'hi'],
+    ['interrupt', 'thismac:app@codex-1'], ['go', 'thismac:app@codex-1'],
   ])('%s', (...args) => {
     expect(sc.checkScope(gpu, cmd(...args), hosts)).toBe(no);
     expect(sc.checkScope(lab, cmd(...args), hosts)).toBeNull();
+  });
+  test("approve and deny: This Mac's tessera, or a host's with full access; never one without, even on its own host", () => {
+    for (const verb of ['approve', 'deny']) {
+      expect(sc.checkScope(gpu, cmd(verb, 'app@codex-1', 'k1'), hosts)).toBe(sc.answerNeedsFull);
+      expect(sc.checkScope(lab, cmd(verb, 'notes@codex-1', 'k1'), hosts)).toBeNull();
+      expect(sc.checkScope(mac, cmd(verb, 'gpu:~/code/app@codex-1', 'k1'), hosts)).toBeNull();
+    }
+  });
+  test('a conversation is found as its session is, within what the caller may name', () => {
+    expect(on(gpu, 'app@codex-2')).toBe(1);
+    expect(sc.resolveFor(gpu, 'app@codex-2', hosts, sessions, here(1))).toMatchObject({ ok: true, value: { tab: { kind: 'codex', number: 2 }, pane: null } });
+    expect(on(gpu, 'notes@codex-1')).toContain('No session matches');
   });
   test('the listings cover every host the caller may see', () => {
     for (const c of [cmd('sessions'), cmd('agents', '--waiting'), cmd('seen')]) expect(sc.namedBy(c).everyHost).toBe(true);

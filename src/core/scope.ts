@@ -128,6 +128,7 @@ export function namedBy(cmd: CLICommand): { targets: string[]; paths: string[]; 
     case 'sessions': case 'agents': return { ...none, everyHost: true };
     case 'seen': return cmd.target === null ? { ...none, everyHost: true } : { ...none, targets: [cmd.target] };
     case 'go': case 'send': case 'read': case 'wait': case 'keys': case 'type': case 'write': case 'watch':
+    case 'answer': case 'interrupt':
       return { ...none, targets: [cmd.target] };
     case 'quit': case 'delete': return { ...none, targets: [cmd.session] };
     case 'tab': return { ...none, targets: cmd.in === null ? [] : [cmd.in] };
@@ -136,8 +137,13 @@ export function namedBy(cmd: CLICommand): { targets: string[]; paths: string[]; 
   }
 }
 
+/** Why a host's `tessera` may not approve or deny: what an agent would run is the person's to allow. */
+export const answerNeedsFull = 'Only This Mac’s tessera, or a host’s with Full Access for tessera, may approve or deny.';
+
 /** Refuses a command up front when any of its arguments reaches past the caller's host. */
 export function checkScope(c: Caller, cmd: CLICommand, hosts: readonly CLIHost[]): string | null {
+  // An agent on a host answering its own questions would be no question at all.
+  if (cmd.kind === 'answer' && !c.full) return answerNeedsFull;
   const n = namedBy(cmd);
   for (const t of [...n.targets, ...n.paths]) {
     const no = refused(c, t, hosts);

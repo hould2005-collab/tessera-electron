@@ -19,6 +19,10 @@ Versions before 1.0 were built in Swift. Their changes are in that repository's 
   ⌘J and a notification, as an agent in a pane is. Close Conversation (`:close`) forgets it in
   the app; Codex keeps the thread. Conversations are kept across restarts. They need Codex on
   the host; agy comes later.
+- `tessera` reaches the conversations too. `agents` lists them (ids like `gpu:~/x@codex-1`),
+  `read` prints one as Markdown or `--json`, `send`, `wait`, `go` and `seen` take them,
+  `approve` and `deny` answer a question by its key (from a host only with Full Access for
+  tessera), `interrupt` stops a turn, and `tessera new --agent codex FOLDER` starts one.
 - A release build runs in 0.2's place, with 0.2's settings, window place, hosts and saved
   state, and keeps them where 0.2 reads them. It won't start while 0.2 runs, and says so.
   About and each host's config say which build it is, as 0.2's did ("Tessera 1.0.0 (build

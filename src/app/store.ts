@@ -1227,24 +1227,36 @@ export class Store {
    * unless the person went elsewhere while it started.
    */
   async newConversation(ref: Ref, agent: AgentKind): Promise<string | null> {
+    const r = await this.addConversation(ref, agent, { show: true });
+    return r.ok ? null : r.message;
+  }
+
+  /**
+   * A new agent tab in a session's folder, with its number. `show`: in place of the terminal
+   * (from the app; `tessera new --agent --go`), and shown only if the person stayed.
+   */
+  async addConversation(ref: Ref, agent: AgentKind, o: { show: boolean }): Promise<{ ok: true; value: number } | { ok: false; message: string }> {
+    const no = (message: string) => ({ ok: false as const, message });
     const h = this.host(ref.host);
-    if (h === undefined) return R.unknownHost;
-    if (agent !== 'codex') return `${agentTitles[agent]} tabs aren’t there yet.`;
+    if (h === undefined) return no(R.unknownHost);
+    if (agent !== 'codex') return no(`${agentTitles[agent]} tabs aren’t there yet.`);
     const folder = AT.tabFolder(ref.name, h.home);
-    if (folder === null) return `${h.name} is not connected.`;
+    if (folder === null) return no(`${h.name} is not connected.`);
     const row = (): boolean => this.items(h).some((it) => it.name === ref.name);
-    if (!row()) return R.noSuchSession(ref.name);
+    if (!row()) return no(R.noSuchSession(ref.name));
     const before = this.selection === null ? null : key(this.selection);
     const r = await this.conversations.newTab(h.id, ref.name, agent, folder);
-    if (!r.ok) return r.message;
+    if (!r.ok) return r;
     const tab = { host: h.id, session: ref.name, number: r.value.number };
     // Deleted or forgotten while it started: the tab has nowhere to be.
-    if (this.host(h.id) !== h || !row()) { this.conversations.close(tab); return R.noSuchSession(ref.name); }
+    if (this.host(h.id) !== h || !row()) { this.conversations.close(tab); return no(R.noSuchSession(ref.name)); }
+    const done = { ok: true as const, value: tab.number };
+    if (!o.show) { this.changed(); return done; }
     const here = this.selection === null ? null : key(this.selection);
-    if (here === before) { this.showTab(ref, tab.number); return null; }
+    if (here === before) { this.showTab(ref, tab.number); return done; }
     this.shownTabs.set(key(ref), tab.number);
     this.changed();
-    return null;
+    return done;
   }
 
   /** Sends a prompt to an agent tab; what went wrong, if it didn't go, is said and returned. */
