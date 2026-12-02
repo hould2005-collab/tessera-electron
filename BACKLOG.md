@@ -7,6 +7,10 @@ Known problems and work not started, most useful first. Take an item off when it
 
 ## Found in 1.0
 
+- **Keys typed between ⌘K and the palette drawing go nowhere** (M3 step 5). Main gives the
+  overlay view the keys as soon as the snapshot has a palette; its field exists a frame or two
+  later. Keeping the palette drawn while the view is hidden would fix it, if it shows up in use.
+
 - `tessera keys` goes through `zellij action send-keys`, which writes a program the legacy
   forms even when it asked for the kitty keyboard protocol (zellij 0.46.1): in Claude Code,
   Shift+Enter arrives as Enter. zellij doesn't say which protocol a pane's program asked for,

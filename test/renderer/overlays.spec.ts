@@ -307,8 +307,10 @@ test.describe('the transfers in the corner', () => {
     await region.getByRole('button', { name: 'Dismiss' }).first().click();
     await region.getByRole('button', { name: 'Show in Finder' }).click();
     expect(await d.sent()).toEqual([{ kind: 'cancelTransfer', id: 'a' }, { kind: 'dismissTransfer', id: 'b' }, { kind: 'revealTransfer', id: 'b' }]);
-    await expect.poll(async () => (await d.requests()).at(-1)).toMatchObject({ kind: 'cornerSize', width: 300 });
-    const last = (await d.requests()).at(-1);
-    expect(last?.kind === 'cornerSize' ? last.height : 0).toBeGreaterThan(150);
+    // Each click gives the keys back to the terminal.
+    expect((await d.requests()).filter((r) => r.kind === 'restoreFocus')).toHaveLength(3);
+    const size = (await d.requests()).filter((r) => r.kind === 'cornerSize').at(-1);
+    expect(size).toMatchObject({ kind: 'cornerSize', width: 300 });
+    expect(size?.kind === 'cornerSize' ? size.height : 0).toBeGreaterThan(150);
   });
 });

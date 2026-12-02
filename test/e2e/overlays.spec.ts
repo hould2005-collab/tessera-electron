@@ -12,11 +12,12 @@ import { nameForDisplayPath } from '../../src/core/session-name';
 import type { Menus } from '../../src/main/menu';
 import type { Recorded } from '../../src/main/platform';
 import type { AppWindow } from '../../src/main/window';
-import { launchApp, type TestApp } from './app';
+import { launchApp, printLogsOnFailure, type TestApp } from './app';
 import { until } from './throwaway-zellij';
 
 interface TesseraTest { store: Store; window: AppWindow; menus: Menus; recorded: Recorded }
 let t: TestApp | undefined;
+printLogsOnFailure(() => t);
 let overlay: Page;
 let corner: Page;
 let mac = '';

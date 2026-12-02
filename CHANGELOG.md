@@ -16,6 +16,8 @@ Versions before 1.0 were built in Swift. Their changes are in that repository's 
 - `tessera watch` prints a pane's screen each time it changes, until the pane closes.
 - `tessera wait --quiet N` waits until a pane's screen has stopped changing for N seconds, and
   `--match TEXT` until a line on it has TEXT. Both work on any pane, not only an agent's.
+- Add Host says when a new host is the same machine as one already added (the same home
+  folder and host name), since a program there could use both; Add Anyway adds it.
 
 ### Changed
 - Tessera is built with Electron and TypeScript instead of Swift. It is not yet at parity with

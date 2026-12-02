@@ -28,13 +28,13 @@ export interface Relay {
   temp: string;
 }
 
-/** The release archive for `target`: the kept one if it passes the check, else downloaded. */
 /** This Mac's relay for a profile: its download cache, shown from home. */
 export function macRelay(o: { caches: string; temp: string; home: string; env: Record<string, string>; fetch: Fetch }): Relay {
   const folder = relayFolder(o.caches);
   return { folder, displayFolder: abbreviate(folder, o.home), fetch: o.fetch, env: o.env, temp: o.temp };
 }
 
+/** The release archive for `target`: the kept one if it passes the check, else downloaded. */
 export async function zellijPackage(r: Relay, target: string): Promise<Result<ZellijPackage>> {
   const kept = await checked(r, target);
   if (kept.ok) return kept;

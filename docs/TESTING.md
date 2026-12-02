@@ -117,7 +117,11 @@ ported, their checks move here.
     0.2 writes it, one it can't read kept aside, full access, the order and a removed host
     saved; remembered folders as closed rows; neighbours, ⌘N, Back, Forward, ⌃⇥ and
     RecentSessions; forgetting a folder; the settings' keys and ranges; the setup prompt copied
-    and edited; the transfers panel's timing.
+    and edited; the transfers panel's timing and Show in Finder. The overlay's queries: a
+    palette command's problem, or done and the palette gone (a command that brings up a sheet
+    leaves it); New Session and Open File keeping their sheet with the host's problem; Add
+    Host's check refusing an entry already there and a destination that isn't one, and an ssh
+    host it can't reach added as nothing.
 
 `npm run test:host` (`test/thismac`) runs zellij on this Mac in a test's own namespace
 (`harness.ts`): a HOME under `/tmp/zmT.*`, its own `ZELLIJ_SOCKET_DIR` and a free port. It
@@ -236,6 +240,20 @@ the one check that needs macOS's tar (sending files into a folder) is skipped; a
   Dismiss; a host without zellij: Install, its progress, and a system with no build (Retry
   Now); the refused panel: Turn On Sharing, then by hand, Open in Terminal, Copy and its
   "Copied", Try Again, the busy button, "still off", and the steps when a terminal is attached.
+  `overlays.spec.ts`, the overlay's and the corner's pages (`demo.html?page=overlay`, and the
+  queries the fake backend answers): the palette goes to a session by Return or a click and to
+  an agent; ↑↓, ⌃N ⌃P, ⇧⇥ and ⇥ move; a command's folders are asked for, completed with ⇥ or
+  → (the ghost) and run through the `run` query, after which the store takes the palette away;
+  a problem, the palette's or the store's, stays until the line changes; a seed, the Keys mode,
+  Esc and a click beside it; a new nonce starts it again. New Session lists the folders,
+  completes, picks with ↓, asks the store to start it, and shows its problem; a host that
+  isn't connected lists and opens nothing. Add Host checks, shows what passed and goes 700 ms
+  later; Install zellij and Add, and Add Anyway for a second entry of the same machine; This
+  Mac. Open File lists the paths on screen, goes round them with ↑↓, and opens one or what is
+  typed. The questions: an alert's OK takes Return, Remove Host's Esc says no, an install's
+  Cancel; over a sheet the sheet is inert and has the keys again after. The corner: a row
+  each with its bar and bytes, ✕ cancels or dismisses, Show in Finder, each click giving the
+  keys back to the terminal, and the page reports its size.
 - **The app itself** (`test/e2e/app.ts`): `out/main/index.js` in the test profile, under a
   `/tmp/zmT.*` root with a temp HOME and a free port. The clipboard, notifications, the badge,
   beeps and opened files are recorded in main (`tesseraTest.recorded`), not real. Quitting goes
@@ -263,6 +281,14 @@ the one check that needs macOS's tar (sending files into a folder) is skipped; a
     session's menu, whose items are clicked by id (`tesseraTest.menus.click`): Add to
     Favourites, then the Session menu's item takes it out; a disabled item and Electron's own
     items can't be clicked; Quit Session ends it and its terminal goes.
+  - `overlays.spec.ts`, starting with no hosts: Add Host (File menu, by id) checks This Mac for
+    real and adds it, and it connects; the overlay view covers the window only while something
+    is up, and has the keys (checked when macOS gives the window the keys). New Session lists
+    This Mac's folders, completes with ⇥ and starts the session; the palette goes to a session,
+    runs `:sidebar` through the store, and keeps a problem; Remove Host's question keeps the
+    host on Esc; an alert takes Return. A transfer shows in the corner view, sized to its row
+    at the layout's corner and never focused; Show in Finder is recorded, and Dismiss hides
+    the view.
 - **The terminal page** (`terminal-page.spec.ts`). The built terminal preload in zellij's real
   page, against a throwaway zellij (`throwaway-zellij.ts`: its own socket folder, web server and
   free port). It checks:
@@ -573,3 +599,10 @@ From M3 step 4: context menus and the menu bar shown by Electron (the test profi
 and clicks by id); Install run from the panel, which would download zellij for the Mac (the
 host's side is `check:hosts`' installs, the panel is the demo's); the sidebar's look with real
 agents; none of it was tried in the app by hand.
+
+From M3 step 5: the overlay and the corner on screen by hand (the e2e looks at their views and
+pages, the pictures are the demo's); keys typed in the moment between ⌘K and the palette
+drawing, which go nowhere; Add Host for an ssh host, and its install of zellij (the store's
+check is tried against a host it can't reach; the install is M2's, tested on the Docker hosts);
+Open File with a real terminal's paths (the e2e has none on screen; the terminal page's list is
+`terminal-page.spec.ts`'s); a paste question with a real paste.

@@ -10,7 +10,7 @@ How Tessera 1.0 is built. 0.2's behaviour, which 1.0 matches, is in
 | M0 | Scaffold, `npm run check`, two spikes (zellij isolation; zellij's page in Electron) | done: results in [TESTING.md](TESTING.md) |
 | M1 | `src/core`: ZMCore and the app layer's decisions, with every zm-check case | ZMCore done, the shims included. The app layer's decisions come over with the code that uses them, in M2 and M3 |
 | M2 | `src/host` and `src/app`: connections, polling, transfers, the store, and `tessera`'s isolation and pane verbs | done |
-| M3 | The Electron app at parity, and the features asked for since | on `feat/m3`: step 0's checks are in TESTING.md; the window's decisions are in `src/core` (step 1); main's shell, the app's pages and the demo (step 2); the terminal views, keys, paste and drop (step 3); the sidebar, the detail's panels and the menus (step 4). What is left: [HANDOFF.md](HANDOFF.md) |
+| M3 | The Electron app at parity, and the features asked for since | on `feat/m3`: step 0's checks are in TESTING.md; the window's decisions are in `src/core` (step 1); main's shell, the app's pages and the demo (step 2); the terminal views, keys, paste and drop (step 3); the sidebar, the detail's panels and the menus (step 4); the palette, the sheets, the questions and the transfer panel (step 5). What is left: [HANDOFF.md](HANDOFF.md) |
 | M4 | Switch: the standard profile, install and rollback, checks by hand | not started |
 | M5 | Codex and agy GUI | not started |
 
@@ -377,6 +377,10 @@ tests:
 - **`copy-text.ts`:** Copy as Plain Text: up to 8 MB (the viewer's text limit), UTF-8 with no
   NUL, else a message.
 - **`sidebar.ts`:** the rows' words and the order above.
+- **`overlays.ts`:** when the overlay view shows (a palette, a sheet or a question is up) and
+  when the corner does (a transfer has something to say), the question on top (an alert first,
+  then an install's OK, then Remove Host, full access or a paste, with 0.2's words) and the
+  corner's size from what its page measured.
 - **`detail.ts`:** which of the detail's states the selection shows (0.2's Detail: the
   placeholder, quitting, the host's state, refused, the terminal, Start or Resume), and the
   window's title. Only the terminal state shows a terminal view.
@@ -401,10 +405,17 @@ tests:
 - **`window.ts`:** the window (hidden title bar, at least 760×440) and its page. ⌘W and the
   red button only hide it. Views are placed from `layout()` on every resize and snapshot. Main
   keeps which view should have focus and gives it back when the window becomes key (step 0),
-  and which view had it last, for a click in the sidebar.
-- **`ipc.ts`:** the app's pages (the window's, later the overlay's and the corner's; one bundle,
-  told which it is by `hello`) get numbered snapshots and send intents and requests
-  (`src/core/app-page.ts`). Main answers only its own pages, by `event.sender`: a terminal or
+  and which view had it last, for a click in the sidebar. Focus goes back only to a view still
+  on screen: switched to a session that isn't running, its terminal is hidden, and the
+  window's page takes the keys instead. While the overlay is up it keeps focus; a view that
+  wants it then (a terminal that loaded, one switched to from the palette) gets it when the
+  overlay goes (`setModal`).
+- **`ipc.ts`:** the app's pages (the window's, the overlay's and the corner's; one bundle, told
+  which it is by `hello`) get numbered snapshots and send intents and requests
+  (`src/core/app-page.ts`). They also ask the store questions with answers (`Query`: a palette
+  command, a folder's folders, New Session, the paths on screen, Open File, Add Host's check),
+  on an invoke channel; the store runs a palette command through `paletteRun` and, once it is
+  done, takes the palette away (a sheet's action takes its sheet away). Main answers only its own pages, by `event.sender`: a terminal or
   viewer page has no preload that reaches these channels, and is never answered on them.
 - **`terminals.ts`:** 0.2's TerminalPool. One `WebContentsView` per open session, in its host's
   partition, with the terminal preload; hidden views stay live and keep receiving.
@@ -434,6 +445,10 @@ tests:
     reach, and only for trusted events, so the page can't make up a drop.
   - `sharingGrid()`: Turn On Sharing's columns and rows, from the terminal's place and the cell
     size the page last reported.
+- **`overlays.ts`:** two views of the app's page above the terminals (which go in beneath
+  them): the overlay, as big as the window, shown while `overlayShown`, and the corner, at the
+  layout's corner, as big as the corner's page measured its rows. Each is hidden otherwise, so
+  clicks reach what is under it. Both are transparent where they draw nothing.
 - **`keys.ts`:** `before-input-event` on every page and view of the window runs `appKey`: ⌃⇥,
   ⌘=, Esc while the viewer fills the window, and ⌘ held alone for 450 ms, which shows the rows'
   ⌘1–9 hints until ⌘ comes up or the window loses focus.
@@ -454,8 +469,14 @@ holds the terminals' resizes, as 0.2's did), and the detail's states, at the sam
 main places the views at. `Sidebar.tsx` draws the inbox, Favourites, and each host's section
 with its sessions and agents; `Detail.tsx` the host's panels (connecting, can't reach, zellij
 missing with Install) and the refused panel (Turn On Sharing, the steps by hand, Copy, Try
-Again). `demo.html` is the same page with 0.2's demo data and a fake backend
-(`src/renderer/demo`), for tests and pictures with no app behind it.
+Again). `OverlayPage.tsx` is the overlay's page: a dimmed window with the palette (0.2's
+CommandPalette: the mode chip, the line with its ghost, the rows, the keys), New Session, Add
+Host or Open File, and the question on top of any of them (Return answers its first button,
+Esc the other). Their decisions are `palette.ts`', `sheets.ts`' and `overlays.ts`'; what needs a
+host is a query. `CornerPage.tsx` is the corner's: the transfer rows, measured with a
+`ResizeObserver` and sent to main as the corner's size. `demo.html` is the same pages with
+0.2's demo data and a fake backend that answers the queries (`src/renderer/demo`;
+`?page=overlay` or `corner`), for tests and pictures with no app behind it.
 
 ## `tessera` *(M2: built, but for the GUI tab verbs, which come with M5)*
 

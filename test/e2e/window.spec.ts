@@ -4,10 +4,11 @@
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { expect, test } from '@playwright/test';
-import { launchApp, type TestApp } from './app';
+import { launchApp, printLogsOnFailure, type TestApp } from './app';
 import { until } from './throwaway-zellij';
 
 let t: TestApp;
+printLogsOnFailure(() => t);
 test.beforeAll(async () => { t = await launchApp({ settings: { SidebarWidth: 300 } }); });
 test.afterAll(async () => { await t.close(); });
 

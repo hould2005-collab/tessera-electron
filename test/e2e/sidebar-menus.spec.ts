@@ -17,13 +17,14 @@ import { testProfile } from '../../src/core/profile';
 import type { Menus } from '../../src/main/menu';
 import type { Recorded } from '../../src/main/platform';
 import type { AppWindow } from '../../src/main/window';
-import { launchApp, type TestApp } from './app';
+import { launchApp, printLogsOnFailure, type TestApp } from './app';
 import { until } from './throwaway-zellij';
 
 const MAC = randomUUID().toUpperCase();
 const NAME = 'zm-unshared';
 interface TesseraTest { store: Store; window: AppWindow; menus: Menus; recorded: Recorded }
 let t: TestApp | undefined;
+printLogsOnFailure(() => t);
 
 test.describe.configure({ mode: 'serial' });
 test.beforeAll(async () => {
@@ -127,7 +128,8 @@ test('Quit Session from its menu ends it, and its terminal goes', async () => {
   await sidebarRow().click({ button: 'right' });
   await until('the menu', async () => (await contextIds()).includes('ctx.session.quit'));
   expect(await click('ctx.session.quit')).toBe(true);
-  await until('ended', async () => (await row())?.status !== 'running', 30_000);
-  await until('no terminal', async () => !(await viewShown()), 15_000);
+  // Past killSession's own time limit, so a failed quit says why in its alert.
+  await until('ended, or an alert', async () => (await row())?.status !== 'running' || (await alert()) !== null, 40_000);
   expect(await alert()).toBeNull();
+  await until('no terminal', async () => !(await viewShown()), 15_000);
 });

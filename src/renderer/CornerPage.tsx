@@ -23,13 +23,14 @@ export function CornerPage({ page }: { page: Page }): React.JSX.Element {
   return (
     <div className="corner-scroll">
       <div className="corner" ref={rows} role="region" aria-label="Transfers">
-        {page.snapshot.transfers.map((t) => <TransferRow key={t.id} item={t} send={send} />)}
+        {page.snapshot.transfers.map((t) => <TransferRow key={t.id} item={t} act={(i) => { send(i); request({ kind: 'restoreFocus' }); }} />)}
       </div>
     </div>
   );
 }
 
-function TransferRow({ item, send }: { item: TransferItem; send: Page['send'] }): React.JSX.Element {
+/** `act` sends an intent and gives the keys back to the terminal, as a click in the sidebar does. */
+function TransferRow({ item, act }: { item: TransferItem; act: Page['send'] }): React.JSX.Element {
   const running = item.state === 'running';
   const share = item.total !== null && item.total > 0 ? Math.min(item.done / item.total, 1) : null;
   return (
@@ -51,11 +52,11 @@ function TransferRow({ item, send }: { item: TransferItem; send: Page['send'] })
           <div className={`transfer-detail selectable${item.state === 'failed' ? ' failed' : ''}`}>{item.detail}</div>
         )}
         {item.reveal !== null && (
-          <button type="button" className="link" onClick={() => { send({ kind: 'revealTransfer', id: item.id }); }}>Show in Finder</button>
+          <button type="button" className="link" onClick={() => { act({ kind: 'revealTransfer', id: item.id }); }}>Show in Finder</button>
         )}
       </div>
       <button type="button" className="icon-button transfer-close" title={running ? 'Cancel' : 'Dismiss'} aria-label={running ? 'Cancel' : 'Dismiss'}
-        onClick={() => { send(running ? { kind: 'cancelTransfer', id: item.id } : { kind: 'dismissTransfer', id: item.id }); }}>
+        onClick={() => { act(running ? { kind: 'cancelTransfer', id: item.id } : { kind: 'dismissTransfer', id: item.id }); }}>
         <Close size={9} />
       </button>
     </div>

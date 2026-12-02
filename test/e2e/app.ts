@@ -4,9 +4,9 @@
 // checks that nothing of it is left running.
 
 import { spawnSync } from 'node:child_process';
-import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { _electron as electron, type ElectronApplication, type Page } from '@playwright/test';
+import { _electron as electron, test, type ElectronApplication, type Page } from '@playwright/test';
 import { localEnvironment } from '../../src/core/environment';
 import { testProfile } from '../../src/core/profile';
 import { freePort, until } from './throwaway-zellij';
@@ -78,4 +78,17 @@ export async function launchApp(o: { settings?: Record<string, unknown>; state?:
     if (listeners(8082) !== userServer) throw new Error('the web server on 8082 changed');
   };
   return { app, page, appPage, root, home, port, close };
+}
+
+/** A failed test prints the end of the app's logs, which go with its root: on CI they're seen nowhere else. */
+export function printLogsOnFailure(get: () => TestApp | undefined): void {
+  test.afterEach(() => {
+    const info = test.info();
+    const root = get()?.root;
+    if (info.status === info.expectedStatus || root === undefined || !existsSync(join(root, 'logs'))) return;
+    for (const f of readdirSync(join(root, 'logs'))) {
+      const lines = readFileSync(join(root, 'logs', f), 'utf8').split('\n');
+      process.stderr.write(`--- ${f} (${info.title}) ---\n${lines.slice(-80).join('\n')}\n`);
+    }
+  });
 }

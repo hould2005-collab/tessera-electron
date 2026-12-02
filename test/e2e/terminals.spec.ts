@@ -12,12 +12,13 @@ import type { Store } from '../../src/app/store';
 import type { TerminalPool } from '../../src/main/terminals';
 import type { AppWindow } from '../../src/main/window';
 import type { XtermTerminal } from '../../src/shims/page';
-import { launchApp, type TestApp } from './app';
+import { launchApp, printLogsOnFailure, type TestApp } from './app';
 import { until } from './throwaway-zellij';
 
 const MAC = randomUUID().toUpperCase();
 interface TesseraTest { store: Store; terminals: TerminalPool; window: AppWindow }
 let t: TestApp | undefined;
+printLogsOnFailure(() => t);
 let page: Page;
 let name = '';
 
