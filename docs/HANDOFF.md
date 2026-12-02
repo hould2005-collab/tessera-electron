@@ -68,6 +68,9 @@ when you add tests:
 
 - Branch from `feat/m3` (`feat/m3-…`, `fix/…`) and open pull requests into `feat/m3`. CI runs
   on every push and pull request (`.github/workflows/ci.yml`).
+- `main` and `feat/m3` are protected on GitHub: a commit goes into them only once CI's three
+  jobs have passed on it, so push it to your own branch first. Neither can be force-pushed or
+  deleted.
 - Each step of the plan is its own commit, with its docs in the same commit (AGENTS.md rule 3).
 - `feat/m3` goes into `main` once, at the end of M3, with the owner's OK.
 - The Swift app changes only for bugs found in daily use. When one is fixed there, port the fix
