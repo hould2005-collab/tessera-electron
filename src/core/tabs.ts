@@ -67,7 +67,11 @@ function sameSet(a: ReadonlySet<number>, b: ReadonlySet<number>): boolean {
   return a.size === b.size && [...a].every((x) => b.has(x));
 }
 
-/** Whether an agent's tab is shown: by the clients' tabs when zellij said, else by its own focus. */
-export function tabShown(tabs: ReadonlySet<number> | undefined, agent: { tabID: number; focused: boolean }): boolean {
+/**
+ * Whether an agent's tab is shown: by the clients' tabs when zellij said, else by its own focus;
+ * never while one of the session's agent tabs (M5) is in front of its terminal.
+ */
+export function tabShown(tabs: ReadonlySet<number> | undefined, agent: { tabID: number; focused: boolean }, conversationShown = false): boolean {
+  if (conversationShown) return false;
   return tabs === undefined ? agent.focused : tabs.has(agent.tabID);
 }

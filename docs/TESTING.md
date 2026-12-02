@@ -446,7 +446,10 @@ the one check that needs macOS's tar (sending files into a folder) is skipped; a
     session and shown in place of its terminal; a prompt answered and naming the tab; an
     approval approved in the bar; a slow turn stopped with Esc; the terminal back in front
     hiding the view, and the tab shown again sent whole; the viewer filling the window hiding
-    the view, which keeps its tab and shows again after.
+    the view, which keeps its tab and shows again after; the tab's line in the sidebar, the
+    session's row bringing the terminal back and the line the conversation; the app quit and
+    started again on the same root (`launchApp({ again })`), the tab back under its session
+    with Codex's record of its conversation.
     In a session on screen zellij counts a new pane as seen, so its notification never comes;
     the tests use background sessions for that reason.
   - `host-menu.spec.ts`, with This Mac, the Host menu's items clicked as macOS clicks them
@@ -869,6 +872,10 @@ composing (the e2e sends a keydown that says so); a real click on a link in it r
 browser or the viewer, which now needs a real click or key in the page first (the e2e reads
 the asks; `linkAllowed` is checked in core); a link followed with VoiceOver, whose press may
 raise no input event and so be refused; a page that fails to load being loaded again.
+
+From M5 step 6: a session's menu, its + menu and the Session menu's conversation items are
+checked as data (`menus.test.ts`), not clicked in the app; the e2e dispatches their intents.
+How a tab's line reads beside a Codex pane's in the sidebar hasn't been looked at by eye.
 
 From M5 step 3: the link against the fake only. Whether a real Codex asks its approvals for a
 sub-agent's work (`collabAgentToolCall`) under the sub-agent's own thread: if so, the link

@@ -1,7 +1,7 @@
 import { describe, expect, test } from 'vitest';
 import type { FileRef, Snapshot } from '../../src/core/api';
 import * as M from '../../src/core/menus';
-import { GPU, MAC, host, ref, session, snapshot, some, world } from './snapshot-fixture';
+import { GPU, MAC, agent, host, ref, session, snapshot, some, world } from './snapshot-fixture';
 
 const items = (s: Snapshot): M.MenuItem[] => M.allItems(M.menuBar(s).flatMap((m) => m.items));
 const byID = (s: Snapshot, id: string): M.MenuItem => {
@@ -73,6 +73,19 @@ describe('the menu bar', () => {
   test('favourites', () => {
     expect(byID(s, 'session.favourite')).toMatchObject({ title: 'Add to Favourites', intent: { kind: 'favourite', ref: ref(MAC, '~/life-ops'), on: true } });
   });
+  test('a conversation: made, the terminal shown again, closed, for the selected session', () => {
+    expect(byID(s, 'session.newConversation.codex')).toMatchObject({ enabled: true, intent: { kind: 'newConversation', ref: ref(MAC, '~/life-ops'), agent: 'codex' } });
+    expect(byID(snapshot(), 'session.newConversation.codex').enabled).toBe(false);
+    // With the terminal in front, nothing to go back from or close.
+    expect([byID(s, 'session.showTerminal').enabled, byID(s, 'session.closeConversation').enabled]).toEqual([false, false]);
+    const shown = world({ selection: ref(MAC, '~/life-ops') });
+    const mac = some(shown.hosts[0]);
+    mac.sessions[0] = { ...some(mac.sessions[0]), shownTab: 2 };
+    expect(byID(shown, 'session.showTerminal')).toMatchObject({ enabled: true, intent: { kind: 'showAgentTab', ref: ref(MAC, '~/life-ops'), number: null } });
+    expect(byID(shown, 'session.closeConversation')).toMatchObject({
+      enabled: true, intent: { kind: 'closeAgentTab', tab: { host: MAC, session: ref(MAC, '~/life-ops').name, number: 2 } },
+    });
+  });
   test('⌘1…⌘9', () => {
     expect(byID(s, 'session.place.3')).toMatchObject({ accelerator: 'Cmd+3', intent: { kind: 'selectIndex', index: 2 } });
   });
@@ -118,13 +131,16 @@ describe('context menus', () => {
   const s = world();
   test('a running session', () => {
     expect(titles(M.sessionMenu(s, ref(MAC, '~/life-ops')))).toEqual([
-      'Open', 'New Claude Code Tab', 'New Codex Tab', 'New Antigravity Tab', '—', 'Add to Favourites', '—', 'Quit Session', 'Delete Session',
+      'Open', 'New Claude Code Tab', 'New Codex Tab', 'New Antigravity Tab', '—', 'New Codex Conversation', '—', 'Add to Favourites', '—', 'Quit Session', 'Delete Session',
       '—', 'Copy Path',
     ]);
+    expect(M.allItems(M.sessionMenu(s, ref(MAC, '~/life-ops'))).find((e) => e.title === 'New Codex Conversation'))
+      .toMatchObject({ enabled: true, intent: { kind: 'newConversation', ref: ref(MAC, '~/life-ops'), agent: 'codex' } });
   });
   test('an ended one, a folder, one that is a favourite, one not named after a folder', () => {
-    expect(titles(M.sessionMenu(s, ref(GPU, '~/code/api')))).toEqual(['Resume', '—', 'Add to Favourites', '—', 'Delete Session', '—', 'Copy Path']);
-    expect(titles(M.sessionMenu(s, ref(MAC, '~/zm-viewer-test')))).toEqual(['Start', '—', 'Add to Favourites', '—', 'Forget Folder', '—', 'Copy Path']);
+    // A conversation needs the host, not zellij: offered for a session that isn't running too.
+    expect(titles(M.sessionMenu(s, ref(GPU, '~/code/api')))).toEqual(['Resume', '—', 'New Codex Conversation', '—', 'Add to Favourites', '—', 'Delete Session', '—', 'Copy Path']);
+    expect(titles(M.sessionMenu(s, ref(MAC, '~/zm-viewer-test')))).toEqual(['Start', '—', 'New Codex Conversation', '—', 'Add to Favourites', '—', 'Forget Folder', '—', 'Copy Path']);
     const fav = world();
     const mac = some(fav.hosts[0]);
     mac.sessions[0] = { ...some(mac.sessions[0]), favourite: true };
@@ -132,6 +148,11 @@ describe('context menus', () => {
     const scratch = snapshot({ hosts: [host(MAC, 'This Mac', [session(MAC, 'scratch')])] });
     expect(titles(M.sessionMenu(scratch, { host: MAC, name: 'scratch' }))).not.toContain('Copy Path');
     expect(M.sessionMenu(s, { host: MAC, name: 'nope' })).toEqual([]);
+  });
+  test("a conversation needs its host connected", () => {
+    const off = world();
+    off.hosts[1] = { ...some(off.hosts[1]), state: { kind: 'connecting', step: 'x' } };
+    expect(titles(M.sessionMenu(off, ref(GPU, '~/train')))).toContain('New Codex Conversation (off)');
   });
   test("a host's", () => {
     expect(titles(M.hostMenu(s, MAC))).toEqual([
@@ -145,6 +166,13 @@ describe('context menus', () => {
     expect(titles(M.agentMenu(s, MAC, name, 1, 'line'))).toEqual(['Show Claude Code']);
     expect(titles(M.agentMenu(s, GPU, ref(GPU, '~/train').name, 7, 'line'))).toEqual(['Show Claude Code', 'Dismiss']);
     expect(M.agentMenu(s, GPU, 'x', 7, 'line')).toEqual([]);
+    // An agent tab (pane id -n): its conversation, and closing it.
+    const tabbed = world();
+    const mac = some(tabbed.hosts[0]);
+    mac.sessions[0] = { ...some(mac.sessions[0]), agents: [agent({ paneID: -3, agent: 'codex', label: 'Fix it', state: 'done', tabName: '' })] };
+    expect(titles(M.agentMenu(tabbed, MAC, name, -3, 'line'))).toEqual(['Show Codex Conversation', 'Dismiss', '—', 'Close Conversation']);
+    expect(M.allItems(M.agentMenu(tabbed, MAC, name, -3, 'line')).find((e) => e.id === 'ctx.agent.close')?.intent)
+      .toEqual({ kind: 'closeAgentTab', tab: { host: MAC, session: name, number: 3 } });
   });
   test('the strip\'s +', () => {
     const off = world();
@@ -193,7 +221,8 @@ describe('a menu a page asks for', () => {
     expect(M.contextMenu(s, { kind: 'host', host: MAC })).toEqual(M.hostMenu(s, MAC));
     expect(M.contextMenu(s, { kind: 'agent', host: MAC, session: r.name, paneID: 2, where: 'inbox' })).toEqual(M.agentMenu(s, MAC, r.name, 2, 'inbox'));
     expect(M.contextMenu(s, { kind: 'add' })).toEqual(M.addMenu(s));
-    expect(M.contextMenu(s, { kind: 'agentTab', ref: r })).toEqual(M.agentTabMenu(r));
+    expect(M.contextMenu(s, { kind: 'agentTab', ref: r })).toEqual(M.agentTabMenu(s, r));
+    expect(titles(M.agentTabMenu(s, r))).toEqual(['New Claude Code Tab', 'New Codex Tab', 'New Antigravity Tab', '—', 'New Codex Conversation']);
   });
   test("a session that isn't running has no + menu", () => {
     expect(M.contextMenu(s, { kind: 'agentTab', ref: ref(GPU, '~/code/api') })).toEqual([]);

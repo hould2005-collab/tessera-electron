@@ -6,13 +6,13 @@
 // The commands here are data; the store runs them (`run` queries) and the overlay shows them.
 
 import { launchable } from './agents';
-import type { AgentRow, HostRow, Intent, Snapshot } from './api';
+import type { AgentRow, HostRow, Intent, SessionRow, Snapshot } from './api';
 import { isReady } from './connection';
 import * as F from './folder-completion';
 import { fuzzyScore, fuzzyTerms, parsePaletteInput, resolveCommandName, type PaletteInput } from './navigation';
 import { previewModes } from './path-preview';
 import { displayPathForName } from './session-name';
-import { leaf, sidebarRefs, title } from './sidebar';
+import { leaf, sessionAgents, sidebarRefs, title } from './sidebar';
 import { hostAndPath, refKey, sameRef, type SessionItem, type SessionRef } from './store-rules';
 import { count, lowercased, trimWhitespace } from './text';
 
@@ -52,6 +52,9 @@ export function paletteCommands(tabAgent: string | null): PaletteCommand[] {
       keys: tabAgent === a.command ? '⌘T' : null,
     })),
     cmd('agent', 'New agent tab in this session', { keys: '⇧⌘T', argument: { kind: 'choice', values: launchable.map((a) => a.command) } }),
+    cmd('chat', "New Codex conversation in this session's folder", { aliases: ['conversation'] }),
+    cmd('terminal', "Back to this session's terminal from a conversation", { aliases: ['term'] }),
+    cmd('close', 'Close the conversation shown (its thread stays in Codex)'),
     cmd('quit', 'Quit this session (its programs end; the folder stays)', { aliases: ['q'] }),
     cmd('delete', 'Delete this session and forget its folder', { exact: true }),
     cmd('start', 'Start (or resume) this session', { aliases: ['resume'] }),
@@ -148,6 +151,9 @@ export function rows(s: Snapshot, st: PaletteState): PaletteRow[] {
 
 const trimSpaces = (s: string): string => s.replace(/^ +| +$/g, '');
 
+const findRow = (s: Snapshot, ref: SessionRef): SessionRow | undefined =>
+  s.hosts.find((x) => x.id === ref.host)?.sessions.find((x) => x.ref.name === ref.name);
+
 /** A row's session in the snapshot, with its host. */
 export function findSession(s: Snapshot, ref: SessionRef): { host: HostRow; item: SessionItem; agents: AgentRow[] } | null {
   const h = s.hosts.find((x) => x.id === ref.host);
@@ -155,11 +161,11 @@ export function findSession(s: Snapshot, ref: SessionRef): { host: HostRow; item
   return h === undefined || row === undefined ? null : { host: h, item: row.item, agents: row.agents };
 }
 
-/** Every agent of the running sessions, in the sidebar's order. */
+/** Every agent the sidebar lists (a running session's panes, any session's agent tabs), in its order. */
 export function runningAgents(s: Snapshot): { host: HostRow; session: string; agent: AgentRow }[] {
   return orderedRefs(s).flatMap((ref) => {
     const f = findSession(s, ref);
-    return f?.item.status !== 'running' ? [] : f.agents.map((agent) => ({ host: f.host, session: ref.name, agent }));
+    return f === null ? [] : sessionAgents(f).map((agent) => ({ host: f.host, session: ref.name, agent }));
   });
 }
 
@@ -414,6 +420,7 @@ export const problems = {
   previews: 'automatic, option or off',
   noHostAtAll: 'No host.',
   noFolder: 'This session has no folder.',
+  noConversation: 'No conversation shown.',
   cantForget: 'Only a folder with no session can be forgotten.',
   whichFile: 'Which file?',
 } as const;
@@ -480,6 +487,12 @@ export function paletteRun(s: Snapshot, name: string, arg: string): PaletteRun {
     case 'forget': {
       const path = sel === null ? null : displayPathForName(sel.name);
       return sel !== null && status === 'closed' && path !== null ? intent({ kind: 'forget', host: sel.host, path }) : problem(problems.cantForget);
+    }
+    case 'chat': return sel === null ? problem(problems.chooseSession) : intent({ kind: 'newConversation', ref: sel, agent: 'codex' });
+    case 'terminal': case 'close': {
+      const shown = sel === null ? null : findRow(s, sel)?.shownTab ?? null;
+      if (sel === null || shown === null) return problem(problems.noConversation);
+      return intent(name === 'terminal' ? { kind: 'showAgentTab', ref: sel, number: null } : { kind: 'closeAgentTab', tab: { host: sel.host, session: sel.name, number: shown } });
     }
     case 'help': return intent({ kind: 'palette', seed: '?' });
     default:

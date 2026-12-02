@@ -12,7 +12,7 @@ How Tessera 1.0 is built. 0.2's behaviour, which 1.0 matches, is in
 | M2 | `src/host` and `src/app`: connections, polling, transfers, the store, and `tessera`'s isolation and pane verbs | done |
 | M3 | The Electron app at parity, and the features asked for since | on `feat/m3`: step 0's checks are in TESTING.md; the window's decisions are in `src/core` (step 1); main's shell, the app's pages and the demo (step 2); the terminal views, keys, paste and drop (step 3); the sidebar, the detail's panels and the menus (step 4); the palette, the sheets, the questions and the transfer panel (step 5); the viewer, hover previews and the Mac's side of files (step 6); attention on screen (step 7); the Host menu (step 8); favourites and order, Copy as Plain Text, Open in Editor and LazyVim (step 9); the e2e filled out, with pictures of the real window (step 10). Left: the checks by hand, and the merge into `main` ([HANDOFF.md](HANDOFF.md)) |
 | M4 | Switch: the standard profile, install and rollback, checks by hand | on `feat/m4` ([M4-PLAN.md](M4-PLAN.md)): settings in UserDefaults (step 1); the standard profile in a packaged build (step 2); the build, install and rollback, and the packaged e2e (step 3); the owner's notes for the switch, [SWITCH.md](SWITCH.md) (step 4) |
-| M5 | Codex and agy GUI | on `feat/m5` ([M5-PLAN.md](M5-PLAN.md)): the checks it rests on, with the real Codex and a stand-in model (step 0); the conversation and Codex's events, in `src/core` (step 1); the Codex connection: JSON-RPC, the client, starting `codex app-server` on a host (step 2); one link a host, reconnecting (step 3); the tabs in the store, and attention (step 4); the conversation's view, page and preload (step 5) |
+| M5 | Codex and agy GUI | on `feat/m5` ([M5-PLAN.md](M5-PLAN.md)): the checks it rests on, with the real Codex and a stand-in model (step 0); the conversation and Codex's events, in `src/core` (step 1); the Codex connection: JSON-RPC, the client, starting `codex app-server` on a host (step 2); one link a host, reconnecting (step 3); the tabs in the store, and attention (step 4); the conversation's view, page and preload (step 5); the tabs in the sidebar, menus and palette (step 6) |
 
 Parts below marked *(planned)* aren't built yet.
 
@@ -929,6 +929,24 @@ session's panes ([M5-PLAN.md](M5-PLAN.md)).
   - The composer: Return sends (a steer while a turn runs), ⇧Return is a new line, an input
     method's Return stays its own; Esc or ⌘. stops the turn. Each tab keeps its draft while
     another is shown.
+- **In the sidebar, menus and palette** (step 6): in the app's words a tab is a
+  "conversation" (New Codex Conversation, Close Conversation, `:chat`, `:close`), since "New
+  Codex Tab" already names a zellij tab running Codex's TUI.
+  - The snapshot lists a session's tabs among its agents (`SessionRow.agents`, after its
+    panes, with pane id `-number`, no zellij tab name, "Codex conversation" as its title
+    (`tabLineTitle`) so it isn't read as Codex's own pane, and its first prompt as its label),
+    so the sidebar's lines and summary, Waiting on you, the session's tooltip and ⌘K list them
+    as they do panes. `agentTabs` keeps what only a tab has (its link's note).
+  - A session that isn't running lists its tabs still (`sessionAgents`): a tab needs the host,
+    not zellij. New Codex Conversation is offered in its menu too, while its host is ready.
+  - A tab's line, its inbox row and ⌘K go to it as to a pane (`focusAgent`); one whose history
+    is still loading, which attention isn't told of yet, is shown all the same. While a tab is
+    shown no pane line reads as shown (`tabShown`). A click on the selected session's row
+    showing a tab brings the terminal back (`sessionClick`; the second click of a double-click
+    is left out), as do Show Terminal, `:terminal`, the session menu's Open and a new agent tab
+    shown (`showTerminal`). A notification for a tab closed since goes to the session as it
+    was. A shown tab counts only while it is there (`shownTab`): a session listed again by its
+    name has none of its old tabs.
 
 ## Milestones after M0
 

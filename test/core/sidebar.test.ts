@@ -1,7 +1,7 @@
 import { describe, expect, test } from 'vitest';
 import * as S from '../../src/core/sidebar';
 import type { SessionItem } from '../../src/core/store-rules';
-import { GPU, MAC, host, session, snapshot } from './snapshot-fixture';
+import { GPU, MAC, agent, host, session, snapshot } from './snapshot-fixture';
 
 const A = 'A0B1C2D3-E4F5-4677-8899-AABBCCDDEEFF';
 const B = '6F1C2D3E-0A1B-4C5D-8E9F-001122334455';
@@ -39,6 +39,21 @@ describe("the sidebar's words", () => {
     expect(S.inboxHeadline('Codex', 'done')).toBe('Codex finished');
     expect(S.inboxPlace('Fix rows', 'x', '~/code/life-ops', 'gpu')).toBe('Fix rows · life-ops · gpu');
     expect(S.inboxPlace(null, 'scratch', null, 'gpu')).toBe('scratch · gpu');
+  });
+});
+
+describe("a session's agents", () => {
+  const panes = [agent({ paneID: 2, agent: 'claude' }), agent({ paneID: -1, agent: 'codex' })];
+  test('while it runs, its panes and its agent tabs; else its agent tabs only, which need the host, not zellij', () => {
+    expect(S.sessionAgents(session(MAC, '~/x', 'running', { agents: panes })).map((a) => a.paneID)).toEqual([2, -1]);
+    expect(S.sessionAgents(session(MAC, '~/x', 'exited', { agents: panes })).map((a) => a.paneID)).toEqual([-1]);
+    expect(S.sessionAgents(session(MAC, '~/x', 'closed', { agents: panes })).map((a) => a.paneID)).toEqual([-1]);
+  });
+  test('a click on the selected row showing a conversation brings its terminal back; else it selects', () => {
+    const r = session(MAC, '~/x', 'running', { shownTab: 1 });
+    expect(S.sessionClick(r, true)).toEqual({ kind: 'showAgentTab', ref: r.ref, number: null });
+    expect(S.sessionClick(r, false)).toEqual({ kind: 'select', ref: r.ref });
+    expect(S.sessionClick({ ...r, shownTab: null }, true)).toEqual({ kind: 'select', ref: r.ref });
   });
 });
 

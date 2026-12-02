@@ -274,10 +274,14 @@ export class Store {
         zellijProblem: h.zellijProblem, canInstallZellij: h.canInstallZellij, zellijOutdated: h.zellijOutdated, tools: h.tools,
         sessions: this.items(h).map((item): SessionRow => {
           const ref = { host: h.id, name: item.name };
+          const shownTab = this.shownTab(ref);
+          const tabs = this.conversations.tabsOf(h.id, item.name);
           return {
-            ref, item, agents: (h.agents.get(item.name) ?? []).map((a) => this.agentRow(h, a)),
-            agentTabs: this.conversations.tabsOf(h.id, item.name).map((t) => this.tabRow(h, t)),
-            shownTab: this.shownTabs.get(key(ref)) ?? null,
+            ref, item,
+            // Its agent tabs among its agents, after its panes, so the sidebar, the inbox and ⌘K list them alike.
+            agents: [...(h.agents.get(item.name) ?? []).map((a) => this.agentRow(h, a, shownTab)), ...tabs.map((t) => this.tabAgentRow(h, t, shownTab))],
+            agentTabs: tabs.map((t) => this.tabRow(h, t)),
+            shownTab,
             refused: this.refused.has(key(ref)), ending: this.ending.get(key(ref)) ?? null, sharing: this.sharing.has(key(ref)),
             shareTried: this.shareTried.has(key(ref)), attached: this.attached.get(h.id)?.has(item.name) ?? false,
             favourite: S.isFavourite(this.favourites, ref),
@@ -304,11 +308,22 @@ export class Store {
     };
   }
 
-  private agentRow(h: Host, a: AgentPane): AgentRow {
+  private agentRow(h: Host, a: AgentPane, shownTab: number | null): AgentRow {
     return {
       paneID: a.paneID, tabID: a.tabID, agent: a.agent, title: agentTitle(a.agent), label: a.label, message: a.message,
-      topic: a.topic, tabName: a.tabName, shown: tabShown(h.shown.tabs(a.session), a),
+      topic: a.topic, tabName: a.tabName, shown: tabShown(h.shown.tabs(a.session), a, shownTab !== null),
       state: this.attention.shownState(h.id, a), since: this.attention.since(h.id, a), waiting: this.attention.isWaiting(h.id, a),
+    };
+  }
+
+  /** An agent tab as a line under its session: a pane id below zero, no zellij tab. */
+  private tabAgentRow(h: Host, t: AT.AgentTab, shownTab: number | null): AgentRow {
+    const pane = AT.tabPane(t, this.conversations.conversation(t));
+    const state = this.attention.shownState(h.id, pane);
+    return {
+      paneID: pane.paneID, tabID: pane.tabID, agent: t.kind, title: AT.tabLineTitle(t.kind), label: t.title, topic: null, tabName: '',
+      shown: shownTab === t.number, state, message: state === 'working' ? '' : pane.message,
+      since: this.attention.since(h.id, pane), waiting: this.attention.isWaiting(h.id, pane),
     };
   }
 
@@ -326,7 +341,7 @@ export class Store {
   async dispatch(i: Intent): Promise<void> {
     switch (i.kind) {
       case 'select': this.select(i.ref); break;
-      case 'open': this.open(i.ref); break;
+      case 'open': this.showTerminal(i.ref); break;
       case 'back': this.navigate(() => this.history.goBack(this.selectedKey(), (k) => this.exists(R.refFromKey(k)))); break;
       case 'forward': this.navigate(() => this.history.goForward(this.selectedKey(), (k) => this.exists(R.refFromKey(k)))); break;
       case 'lastSession': {
@@ -1054,7 +1069,7 @@ export class Store {
     const f = this.p.focus();
     const ref = { host, name: a.session };
     const selected = R.sameRef(this.selection, ref);
-    const shownTab = this.shownTabs.get(key(ref)) ?? null;
+    const shownTab = this.shownTab(ref);
     if (AT.isTabPane(a.paneID)) return AT.tabOnScreen({ ...f, selected, shownTab }, a);
     // An agent tab shown in its place hides the terminal, and the panes in it.
     return shownTab === null && onScreen({ ...f, selected, tabs: this.host(host)?.shown.tabs(a.session) }, a);
@@ -1133,7 +1148,11 @@ export class Store {
     const h = this.host(host);
     if (h === undefined) return;
     const a = R.agentToJump(this.agentsOf(h).get(session), paneID);
-    if (a === null) this.open({ host, name: session }); else this.focus(a, h);
+    if (a !== null) this.focus(a, h);
+    // A tab attention isn't told of yet (its history is loading): shown all the same. One
+    // closed since: the session, as it was, like a pane that has gone.
+    else if (AT.isTabPane(paneID) && this.conversations.find({ host, session, number: AT.tabNumberOf(paneID) }) !== undefined) this.showTab({ host, name: session }, AT.tabNumberOf(paneID));
+    else this.open({ host, name: session });
   }
 
   /** ⌘J: the most urgent waiting agent; again, the next one. */
@@ -1239,6 +1258,14 @@ export class Store {
   showTerminal(ref: Ref): void {
     this.shownTabs.delete(key(ref));
     this.open(ref);
+    // What is on screen changed even when the selection didn't.
+    this.sweep();
+  }
+
+  /** The agent tab shown in the session's place, while it is there: a session listed again by its name has none of its old tabs. */
+  private shownTab(ref: Ref): number | null {
+    const n = this.shownTabs.get(key(ref));
+    return n !== undefined && this.conversations.find({ host: ref.host, session: ref.name, number: n }) !== undefined ? n : null;
   }
 
   /** Shows the session with one of its agent tabs in place of its terminal, or its terminal (null). */
@@ -1293,7 +1320,8 @@ export class Store {
     }
     if (o.show) {
       if (h.status(ref.name) !== 'running') await this.startAndOpen(ref);
-      this.open(ref);
+      // Its tab is in the terminal: a conversation in front would hide it.
+      this.showTerminal(ref);
     } else {
       const p = await this.startQuietly(ref);
       if (p !== null) return { ok: false, message: p };

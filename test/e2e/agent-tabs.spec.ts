@@ -120,6 +120,7 @@ test('the terminal back in front: the conversation view hides; the tab stays und
 });
 
 test('the viewer filling the window covers the conversation, which keeps its tab and comes back after', async () => {
+  await dispatch({ kind: 'showAgentTab', ref, number: 1 });
   await dispatch({ kind: 'file', action: 'view', file: { host: MAC, path: join(a().home, 'proj/notes.md'), line: null } });
   await until('the viewer open', () => a().app.evaluate(() => (globalThis as unknown as { tesseraTest: TesseraTest }).tesseraTest.store.snapshot().viewer.shown));
   expect(await viewShown()).toBe(true);
@@ -129,4 +130,41 @@ test('the viewer filling the window covers the conversation, which keeps its tab
   await dispatch({ kind: 'viewer', action: 'unfill' });
   await until('the conversation back', () => viewShown());
   await dispatch({ kind: 'viewer', action: 'closeAll' });
+});
+
+test("the sidebar: the tab a line under its session; the session's row brings the terminal back, the line the conversation", async () => {
+  const sidebar = a().page;
+  const line = sidebar.getByRole('button', { name: 'Codex conversation · hello' });
+  await expect(line).toBeVisible();
+  await dispatch({ kind: 'showAgentTab', ref, number: 1 });
+  await expect(line).toHaveClass(/shown/);
+  await sidebar.locator('.session.selected .session-name').click();
+  await until('the terminal back', async () => (await row()).shownTab === null && !(await viewShown()));
+  await expect(line).not.toHaveClass(/shown/);
+  await line.click();
+  await until('the conversation back', async () => (await row()).shownTab === 1 && await viewShown());
+});
+
+test('the app quit and started again: the tab is back under its session, with its conversation', async () => {
+  test.setTimeout(150_000);
+  const was = a();
+  await was.quit();
+  t = undefined;
+  // The fake ended with the app. Its ids carry its pid ("msg-<pid>-3").
+  const pids = new Set([...readFileSync(join(was.home, 'codex.log'), 'utf8').matchAll(/"(?:msg|user|call|thread)-(\d+)-\d+"/g)].map((m) => Number(m[1])));
+  expect(pids.size).toBeGreaterThan(0);
+  for (const pid of pids) expect(() => process.kill(pid, 0), `fake codex ${String(pid)} still running`).toThrow();
+  t = await launchApp({ again: was });
+  await until('This Mac ready', () => a().app.evaluate(() =>
+    (globalThis as unknown as { tesseraTest: TesseraTest }).tesseraTest.store.hosts[0]?.state.kind === 'ready'), 60_000);
+  expect((await row()).tabs).toMatchObject([{ number: 1, kind: 'codex', title: 'hello' }]);
+  // A session lists its agents' lines when it is selected.
+  await dispatch({ kind: 'select', ref });
+  await a().page.getByRole('button', { name: 'Codex conversation · hello' }).click();
+  await until('the conversation shown', async () => (await row()).shownTab === 1 && await viewShown());
+  const page = await conversationPage();
+  // Codex's record of the thread: its messages, the commands it ran not among them.
+  await expect(page.locator('.c-turn')).toHaveCount(3);
+  await expect(page.locator('.c-md').first()).toHaveText('Hello from the fake.');
+  await expect(page.locator('.c-title')).toHaveText('hello');
 });

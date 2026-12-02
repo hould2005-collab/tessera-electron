@@ -12,7 +12,7 @@ import { useEffect, useState } from 'react';
 import { stateRank, type AgentState } from '../core/agents';
 import type { AgentRow, HostRow, SessionRow, Snapshot } from '../core/api';
 import type { ContextMenu } from '../core/app-page';
-import { dropIntents, elapsed, inboxHeadline, inboxPlace, insertionIndex, leaf, parent, sharedLeaves, snapshotOrder, stateLabel, statusLabel, title, type DropPlace, type Dragged } from '../core/sidebar';
+import { dropIntents, elapsed, inboxHeadline, inboxPlace, insertionIndex, leaf, parent, sessionAgents, sessionClick, sharedLeaves, snapshotOrder, stateLabel, statusLabel, title, type DropPlace, type Dragged } from '../core/sidebar';
 import { refKey, sameRef } from '../core/store-rules';
 import type { Page } from './bridge';
 import { Close, Ellipsis, Lock, Plus, Server, Warning } from './icons';
@@ -332,7 +332,7 @@ function SessionBlock({ s, page, host, row, now, hint, showParent, hostName, dra
 }): React.JSX.Element {
   const { item } = row;
   const selected = sameRef(s.selection, row.ref);
-  const agents = item.status === 'running' ? row.agents : [];
+  const agents = sessionAgents(row);
   const top = topAgent(agents);
   const t = title(item);
   const help = [`${t} — ${host.name}`, statusLabel[item.status],
@@ -340,7 +340,7 @@ function SessionBlock({ s, page, host, row, now, hint, showParent, hostName, dra
   return (
     <div className={`session${selected ? ' selected' : ''}${line}`} role="button" tabIndex={-1} aria-label={leaf(t)} aria-current={selected}
       draggable onDragStart={drag.start({ kind: 'session', ref: row.ref })} onDragEnd={drag.end}
-      title={help} onClick={() => { act(page, () => { page.send({ kind: 'select', ref: row.ref }); }); }}
+      title={help} onClick={(e) => { if (e.detail > 1) return; act(page, () => { page.send(sessionClick(row, selected)); }); }}
       onContextMenu={onMenu(page, { kind: 'session', ref: row.ref })}>
       <div className="name-line">
         <span className="state-column">
@@ -355,7 +355,7 @@ function SessionBlock({ s, page, host, row, now, hint, showParent, hostName, dra
         {row.refused && <span className="lock" title="Web sharing is off for this session, so it can't be shown here"><Lock /></span>}
         {item.status === 'exited' && <span className="ended">ended</span>}
         {item.status === 'running' && (
-          <button type="button" className="icon-button row-plus" title="New agent tab in this folder" aria-label="New agent tab"
+          <button type="button" className="icon-button row-plus" title="New agent tab or conversation in this folder" aria-label="New agent tab or conversation"
             onClick={(e) => { e.stopPropagation(); menuAt(page, { kind: 'agentTab', ref: row.ref }, e.currentTarget); }}><Plus size={11} /></button>
         )}
       </div>
@@ -378,7 +378,8 @@ function SessionBlock({ s, page, host, row, now, hint, showParent, hostName, dra
 
 /** One agent of the selected session. The one whose tab is on screen reads brighter. */
 function AgentLine({ page, host, row, agent: a, now }: { page: Page; host: HostRow; row: SessionRow; agent: AgentRow; now: number }): React.JSX.Element {
-  const help = [a.topic, a.message === '' ? null : a.message, `tab “${a.tabName}”`].filter((x): x is string => x !== null).join('\n');
+  // An agent tab has no zellij tab to name.
+  const help = [a.topic, a.message === '' ? null : a.message, a.tabName === '' ? null : `tab “${a.tabName}”`].filter((x): x is string => x !== null).join('\n');
   return (
     <div className={`agent-line${a.shown ? ' shown' : ''}`} role="button" tabIndex={-1} aria-label={`${a.title}${a.label === '' ? '' : ` · ${a.label}`}`} title={help}
       onClick={(e) => { e.stopPropagation(); act(page, () => { page.send({ kind: 'focusAgent', host: host.id, session: row.ref.name, paneID: a.paneID }); }); }}

@@ -28,6 +28,8 @@ export interface TestApp {
   port: number;
   /** `afterQuit` runs once the app has quit, before its sessions and folders are cleared. */
   close(afterQuit?: () => void): Promise<void>;
+  /** Quits the app and keeps everything else (its sessions, folders, files) for `launchApp({ again })`. */
+  quit(): Promise<void>;
 }
 
 /**
@@ -36,17 +38,26 @@ export interface TestApp {
  * of `out/main/index.js` under the repository's Electron, in the test profile all the same, with
  * Chromium's mock keychain so the login keychain is never asked. `defaults`: its settings in
  * its UserDefaults (`TESSERA_TEST_DEFAULTS`), which only a test bundle id is let have.
+ * `again`: the root of an app that `quit`, started again on it as it was left (the rest is ignored).
  */
-export async function launchApp(o: { settings?: Record<string, unknown>; state?: string; prepareHome?: (home: string) => void; executable?: string; defaults?: boolean } = {}): Promise<TestApp> {
+export async function launchApp(o: {
+  settings?: Record<string, unknown>; state?: string; prepareHome?: (home: string) => void; executable?: string; defaults?: boolean;
+  again?: Pick<TestApp, 'root' | 'home' | 'port'>;
+} = {}): Promise<TestApp> {
   const userServer = listeners(8082);
-  const root = mkdtempSync('/tmp/zmT.');
-  const home = join(root, 'home');
-  mkdirSync(home);
-  o.prepareHome?.(home);
-  mkdirSync(join(root, 'support'));
-  if (o.settings !== undefined) writeFileSync(join(root, 'support/settings.json'), JSON.stringify(o.settings));
-  if (o.state !== undefined) writeFileSync(join(root, 'support/state.json'), o.state);
-  const port = await freePort();
+  let root: string, home: string, port: number;
+  if (o.again !== undefined) {
+    ({ root, home, port } = o.again);
+  } else {
+    root = mkdtempSync('/tmp/zmT.');
+    home = join(root, 'home');
+    mkdirSync(home);
+    o.prepareHome?.(home);
+    mkdirSync(join(root, 'support'));
+    if (o.settings !== undefined) writeFileSync(join(root, 'support/settings.json'), JSON.stringify(o.settings));
+    if (o.state !== undefined) writeFileSync(join(root, 'support/state.json'), o.state);
+    port = await freePort();
+  }
   /** The test's sessions and web server, which outlive the app as they should, then its folder. */
   const clear = () => {
     const socketDir = testProfile(root, port).zellijSocketDir;
@@ -113,7 +124,8 @@ export async function launchApp(o: { settings?: Record<string, unknown>; state?:
     if (listeners(port) !== '') throw new Error(`the test web server on ${String(port)} is still running`);
     if (listeners(8082) !== userServer) throw new Error('the web server on 8082 changed');
   };
-  return { app: a, page, appPage, root, home, port, close };
+  const quit = async () => { await a.close(); };
+  return { app: a, page, appPage, root, home, port, close, quit };
 }
 
 /** A failed test prints the end of the app's logs, which go with its root: on CI they're seen nowhere else. */

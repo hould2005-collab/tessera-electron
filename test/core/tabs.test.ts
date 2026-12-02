@@ -59,6 +59,8 @@ describe('the tabs a session shows', () => {
   test("an agent's tab: by the clients' tabs, else by its own focus", () => {
     expect(tabShown(new Set([1]), { tabID: 1, focused: false })).toBe(true);
     expect(tabShown(new Set([1]), { tabID: 0, focused: true })).toBe(false);
+    // A conversation in front of the terminal: no pane is on screen.
+    expect(tabShown(new Set([1]), { tabID: 1, focused: true }, true)).toBe(false);
     expect(tabShown(undefined, { tabID: 0, focused: true })).toBe(true);
   });
 });

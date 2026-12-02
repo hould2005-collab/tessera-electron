@@ -154,7 +154,8 @@ Each is a commit on `feat/m5` (from `feat/m4`), with its docs, reviewed before i
 
 ### 6. The sidebar, menus and palette
 - A session's agent tabs under it, as its agent panes are, with their state; New Codex Tab in
-  the session's menu and in ⌘K; Close Tab.
+  the session's menu and in ⌘K; Close Tab. (Built as New Codex Conversation and Close
+  Conversation: "New Codex Tab" already names a zellij tab running Codex's TUI.)
 - **e2e:** This Mac with the fake app-server on PATH: a tab made, a prompt sent and answered,
   an approval clicked, interrupt, the app quit and started again with the tab and its
   conversation back.

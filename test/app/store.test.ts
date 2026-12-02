@@ -533,6 +533,30 @@ describe('agent tabs (M5)', () => {
     expect(s.snapshot().badge).toBe(0);
   });
 
+  test("a tab is one of its session's agents, a pane id below zero; one still loading is shown when gone to", async () => {
+    const { s } = await store({ state: twoHosts, tabs: [tab(), tab({ number: 2, threadId: 't2', title: '' })] });
+    const lines = () => row(s)?.agents.filter((a) => a.paneID < 0).map((a) => [a.paneID, a.title, a.label, a.tabName, a.shown]);
+    expect(lines()).toEqual([[-1, 'Codex conversation', 'Fix it', '', false], [-2, 'Codex conversation', '', '', false]]);
+    // Its history isn't in yet, so attention hasn't heard of it; it is shown all the same.
+    await s.dispatch({ kind: 'focusAgent', host: H1, session: A, paneID: -2 });
+    expect([s.snapshot().selection, row(s)?.shownTab]).toEqual([{ host: H1, name: A }, 2]);
+    expect(lines()?.map((x) => x[4])).toEqual([false, true]);
+    // One closed since (a notification racing the close): the session, as it was.
+    await s.dispatch({ kind: 'focusAgent', host: H1, session: A, paneID: -5 });
+    expect(row(s)?.shownTab).toBe(2);
+  });
+
+  test("the session menu's Open brings the terminal back; a shown tab that has gone isn't shown", async () => {
+    const { s } = await store({ state: twoHosts, tabs: [tab(), tab({ number: 2, threadId: 't2' })] });
+    await s.dispatch({ kind: 'showAgentTab', ref: { host: H1, name: A }, number: 1 });
+    await s.dispatch({ kind: 'open', ref: { host: H1, name: A } });
+    expect(row(s)?.shownTab).toBeNull();
+    // Dropped without the store hearing (a session listed again by its name has none of its old tabs).
+    await s.dispatch({ kind: 'showAgentTab', ref: { host: H1, name: A }, number: 2 });
+    s.conversations.close({ ...ref, number: 2 });
+    expect([row(s)?.shownTab, row(s)?.agents.some((a) => a.shown)]).toEqual([null, false]);
+  });
+
   test('the first prompt names a tab; closing it lets its thread go and keeps its number used', async () => {
     const { s, links } = await store({ state: twoHosts, tabs: [tab({ title: '' })] });
     await s.dispatch({ kind: 'agentSend', tab: ref, text: 'Fix the sidebar rows' });

@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'vitest';
 import * as P from '../../src/core/palette';
-import { GPU, MAC, ref, snapshot, some, world } from './snapshot-fixture';
+import { GPU, MAC, agent, ref, snapshot, some, world } from './snapshot-fixture';
 
 const state = (text: string, o: Partial<P.PaletteState> = {}): P.PaletteState => ({ text, highlighted: 0, moved: false, folders: null, ...o });
 const show = (rows: P.PaletteRow[]): string[] => rows.map((r) => {
@@ -61,6 +61,13 @@ describe('going to a place', () => {
   test('agents by their name, their work, or their folder', () => {
     expect(show(P.rows(world(), state('sweep')))[0]).toBe('agent 7');
     expect(show(P.rows(world(), state('codex')))[0]).toBe('agent 2');
+  });
+  test("a session's agent tabs are listed even while it isn't running; its panes only while it runs", () => {
+    const s = world();
+    const gpu = some(s.hosts[1]);
+    gpu.sessions[0] = { ...some(gpu.sessions[0]), agents: [agent({ paneID: 4, agent: 'claude', label: 'Old' }), agent({ paneID: -1, agent: 'codex', label: 'Rename the flag' })] };
+    expect(show(P.rows(s, state('rename')))).toEqual(['agent -1']);
+    expect(show(P.rows(s, state('old')))).toEqual([]);
   });
   test('Return goes; an agent is focused', () => {
     const s = world();
@@ -219,6 +226,17 @@ describe('running a command', () => {
     expect(P.paletteRun(at(life), 'agent', 'claude')).toEqual({ kind: 'agentTab', ref: life, command: 'claude' });
     expect(P.paletteRun(at(life), 'agent', 'vim')).toEqual({ kind: 'problem', text: P.problems.whichAgent });
     expect(P.paletteRun(at(null), 'claude', '')).toEqual({ kind: 'problem', text: P.problems.chooseSession });
+  });
+  test('conversations: one made in this session; the terminal back, or the one shown closed', () => {
+    expect(P.paletteRun(at(life), 'chat', '')).toEqual({ kind: 'intent', intent: { kind: 'newConversation', ref: life, agent: 'codex' } });
+    expect(P.paletteRun(at(null), 'chat', '')).toEqual({ kind: 'problem', text: P.problems.chooseSession });
+    expect(P.paletteRun(at(life), 'terminal', '')).toEqual({ kind: 'problem', text: P.problems.noConversation });
+    expect(P.paletteRun(at(life), 'close', '')).toEqual({ kind: 'problem', text: P.problems.noConversation });
+    const shown = at(life);
+    const mac = some(shown.hosts[0]);
+    mac.sessions[0] = { ...some(mac.sessions[0]), shownTab: 2 };
+    expect(P.paletteRun(shown, 'terminal', '')).toEqual({ kind: 'intent', intent: { kind: 'showAgentTab', ref: life, number: null } });
+    expect(P.paletteRun(shown, 'close', '')).toEqual({ kind: 'intent', intent: { kind: 'closeAgentTab', tab: { host: MAC, session: life.name, number: 2 } } });
   });
   test('the rest are intents; the viewer\'s need something open', () => {
     expect(P.paletteRun(at(life), 'font', '-')).toEqual({ kind: 'intent', intent: { kind: 'fontStep', by: -1 } });

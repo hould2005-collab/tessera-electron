@@ -6,7 +6,7 @@
 // `server:~/x@codex-2` stays itself when `@codex-1` closes.
 
 import type { AgentPane, AgentState } from './agents';
-import { lastLine, tabState, type AgentKind, type Conversation } from './conversation';
+import { agentTitles, lastLine, tabState, type AgentKind, type Conversation } from './conversation';
 import { asInt, asObject, asString } from './json';
 import { displayPathForName, expand } from './session-name';
 
@@ -168,6 +168,9 @@ export function titleFrom(prompt: string): string {
   const last = cut.charCodeAt(cut.length - 1);
   return `${last >= 0xd800 && last <= 0xdbff ? cut.slice(0, -1) : cut}…`;
 }
+
+/** What a tab's line is called: "Codex conversation", so it isn't read as Codex's own pane. */
+export const tabLineTitle = (kind: AgentKind): string => `${agentTitles[kind]} conversation`;
 
 // MARK: Attention
 //

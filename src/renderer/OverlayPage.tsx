@@ -14,7 +14,7 @@ import { question, type Question } from '../core/overlays';
 import * as P from '../core/palette';
 import { displayPathForName } from '../core/session-name';
 import * as Sh from '../core/sheets';
-import { leaf, parent, stateLabel, title } from '../core/sidebar';
+import { leaf, parent, sessionAgents, stateLabel, title } from '../core/sidebar';
 import { sameRef } from '../core/store-rules';
 import { trimWhitespace } from '../core/text';
 import type { Page } from './bridge';
@@ -234,7 +234,8 @@ function PaletteRowView({ s, row, text }: { s: Snapshot; row: P.PaletteRow; text
       const f = P.findSession(s, row.ref);
       if (f === null) return null;
       const running = f.item.status === 'running';
-      const top = running ? topAgent(f.agents) : null;
+      // As the sidebar has it: a conversation needs no running session.
+      const top = topAgent(sessionAgents(f));
       const t = title(f.item);
       const up = parent(t);
       return (

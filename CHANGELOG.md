@@ -10,6 +10,15 @@ Versions before 1.0 were built in Swift. Their changes are in that repository's 
 ## Unreleased
 
 ### Added
+- Codex conversations the app draws itself, beside a session's terminal: New Codex
+  Conversation in a session's menu, the + button of a running one, the Session menu and
+  `:chat` in ⌘K. Each one is a "Codex conversation" line under its session, with its state; it
+  shows in place of the terminal, and a click on the selected session's row (or Show Terminal,
+  `:terminal`, Open, or a new agent tab) brings the terminal back. Approvals are asked
+  in a bar under it: Approve Once or Deny. One waiting on you is in Waiting on you, the badge,
+  ⌘J and a notification, as an agent in a pane is. Close Conversation (`:close`) forgets it in
+  the app; Codex keeps the thread. Conversations are kept across restarts. They need Codex on
+  the host; agy comes later.
 - A release build runs in 0.2's place, with 0.2's settings, window place, hosts and saved
   state, and keeps them where 0.2 reads them. It won't start while 0.2 runs, and says so.
   About and each host's config say which build it is, as 0.2's did ("Tessera 1.0.0 (build

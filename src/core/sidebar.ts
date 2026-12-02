@@ -2,10 +2,20 @@
 // favourites first, then each host's sessions in the order the person dragged them, then the
 // ones never placed, in 0.2's order. ⌘1–9, ⌥⌘↑↓, the palette and `tessera` follow this order.
 
+import { isTabPane } from './agent-tabs';
 import type { AgentState } from './agents';
-import type { Intent, Snapshot } from './api';
+import type { AgentRow, Intent, SessionRow, Snapshot } from './api';
 import { expand } from './session-name';
 import { parseRecent, refKey, sameRef, type SessionItem, type SessionRef, type SessionStatus } from './store-rules';
+
+/** The agents listed under a session: its panes while it runs, its agent tabs always (a tab needs the host, not zellij). */
+export const sessionAgents = (row: Pick<SessionRow, 'item' | 'agents'>): AgentRow[] =>
+  row.item.status === 'running' ? row.agents : row.agents.filter((a) => isTabPane(a.paneID));
+
+/** A click on a session's row: the selected one, showing an agent tab, goes back to its terminal. */
+export function sessionClick(row: Pick<SessionRow, 'ref' | 'shownTab'>, selected: boolean): Intent {
+  return selected && row.shownTab !== null ? { kind: 'showAgentTab', ref: row.ref, number: null } : { kind: 'select', ref: row.ref };
+}
 
 /** "life-ops" for "~/code/life-ops"; "~" and "/" as they are. */
 export function leaf(path: string): string {

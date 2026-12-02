@@ -4,6 +4,7 @@
 // Each item has an id, so tests and Playwright find it.
 
 import { agentTitle, launchable } from './agents';
+import { isTabPane, tabNumberOf } from './agent-tabs';
 import type { AgentRow, FileAction, FileRef, HostRow, Intent, SessionRow, Snapshot } from './api';
 import type { ContextMenu } from './app-page';
 import { isReady } from './connection';
@@ -77,6 +78,12 @@ export function newAgentTabItems(ref: SessionRef, prefix: string): MenuItem[] {
   return launchable.map((a) => item(`${prefix}.newTab.${a.command}`, `New ${a.title} Tab`, { intent: { kind: 'newAgentTab', ref, command: a.command } }));
 }
 
+/** A conversation the app draws, beside the session's terminal (M5): it needs the host, not zellij. */
+export function newConversationItems(s: Snapshot, ref: SessionRef, prefix: string): MenuItem[] {
+  const h = hostOf(s, ref.host);
+  return [item(`${prefix}.newConversation.codex`, 'New Codex Conversation', { enabled: h !== undefined && isReady(h.state), intent: { kind: 'newConversation', ref, agent: 'codex' } })];
+}
+
 /** Install zellij / Install Agent / Full Access / the setup prompt: the host's ⋯ menu and the Host menu. */
 export function hostSetupItems(h: HostRow, prefix: string): MenuEntry[] {
   const out: MenuEntry[] = [];
@@ -116,6 +123,7 @@ export function menuBar(s: Snapshot): TopMenu[] {
   const mh = menuHost(s.hosts, s.selection?.host ?? null);
   const tabTitle = agentTitle(s.tabAgent ?? s.lastAgent);
   const noSelection = s.selection === null;
+  const shownTab = sel?.shownTab ?? null;
   return [
     { id: 'app', title: 'Tessera', items: [
       item('app.about', 'About Tessera', { main: 'about' }),
@@ -181,6 +189,12 @@ export function menuBar(s: Snapshot): TopMenu[] {
       item('session.newTab', `New ${tabTitle} Tab`, { accelerator: 'Cmd+T', enabled: !noSelection, intent: { kind: 'newTabWithLastAgent' } }),
       item('session.newAgentTab', 'New Agent Tab…', { accelerator: 'Shift+Cmd+T', enabled: !noSelection, intent: { kind: 'palette', seed: ':agent ' } }),
       item('session.newAgentTabMenu', 'New Agent Tab', { enabled: !noSelection, submenu: s.selection === null ? [] : newAgentTabItems(s.selection, 'session') }),
+      ...(s.selection === null ? [item('session.newConversation.codex', 'New Codex Conversation', { enabled: false })] : newConversationItems(s, s.selection, 'session')),
+      item('session.showTerminal', 'Show Terminal', { enabled: shownTab !== null, ...(s.selection === null ? {} : { intent: { kind: 'showAgentTab', ref: s.selection, number: null } }) }),
+      item('session.closeConversation', 'Close Conversation', {
+        enabled: shownTab !== null,
+        ...(s.selection === null || shownTab === null ? {} : { intent: { kind: 'closeAgentTab', tab: { host: s.selection.host, session: s.selection.name, number: shownTab } } }),
+      }),
       'separator',
       item('session.next', 'Next Session in Sidebar', { accelerator: 'Alt+Cmd+Down', intent: { kind: 'neighbour', delta: 1 } }),
       item('session.previous', 'Previous Session in Sidebar', { accelerator: 'Alt+Cmd+Up', intent: { kind: 'neighbour', delta: -1 } }),
@@ -239,6 +253,7 @@ export function sessionMenu(s: Snapshot, ref: SessionRef): MenuEntry[] {
       out.push(item(`${p}.start`, 'Start', { intent: { kind: 'start', ref } }));
       break;
   }
+  out.push('separator', ...newConversationItems(s, ref, p));
   out.push('separator', favouriteItem(ref, row.favourite, p), 'separator');
   if (row.item.status !== 'closed') {
     if (row.item.status === 'running') out.push(item(`${p}.quit`, 'Quit Session', { intent: { kind: 'quit', ref } }));
@@ -271,10 +286,13 @@ export function agentMenu(s: Snapshot, host: string, session: string, paneID: nu
   if (a === undefined) return [];
   const p = `ctx.agent`;
   const dismiss = where === 'inbox' ? a.state !== 'needsYou' : a.state === 'done' || a.state === 'failed';
-  return [
-    item(`${p}.show`, `Show ${a.title}`, { intent: { kind: 'focusAgent', host, session, paneID } }),
+  const tab = isTabPane(paneID);
+  return tidy([
+    item(`${p}.show`, tab ? `Show ${a.title} Conversation` : `Show ${a.title}`, { intent: { kind: 'focusAgent', host, session, paneID } }),
     ...(dismiss ? [item(`${p}.dismiss`, 'Dismiss', { intent: { kind: 'markSeen', host, session, paneID } })] : []),
-  ];
+    // The thread stays in the agent's own history: closing only forgets it here.
+    ...(tab ? ['separator' as const, item(`${p}.close`, 'Close Conversation', { intent: { kind: 'closeAgentTab', tab: { host, session, number: tabNumberOf(paneID) } } })] : []),
+  ]);
 }
 
 /** The strip's + menu. */
@@ -286,8 +304,9 @@ export function addMenu(s: Snapshot): MenuEntry[] {
   ]);
 }
 
-/** A session's + button: a new agent tab. */
-export const agentTabMenu = (ref: SessionRef): MenuEntry[] => newAgentTabItems(ref, 'ctx.agentTab');
+/** A session's + button: a new agent tab, or a conversation. */
+export const agentTabMenu = (s: Snapshot, ref: SessionRef): MenuEntry[] =>
+  [...newAgentTabItems(ref, 'ctx.agentTab'), 'separator', ...newConversationItems(s, ref, 'ctx.agentTab')];
 
 const file = (action: FileAction, f: FileRef): Intent => ({ kind: 'file', action, file: f });
 
@@ -357,7 +376,7 @@ export function contextMenu(s: Snapshot, m: ContextMenu): MenuEntry[] {
     case 'host': return hostMenu(s, m.host);
     case 'agent': return agentMenu(s, m.host, m.session, m.paneID, m.where);
     case 'add': return addMenu(s);
-    case 'agentTab': return rowOf(s, m.ref)?.item.status === 'running' ? agentTabMenu(m.ref) : [];
+    case 'agentTab': return rowOf(s, m.ref)?.item.status === 'running' ? agentTabMenu(s, m.ref) : [];
     case 'viewer': return viewerMenu(s, m.tab);
     case 'viewerTab': return viewerTabMenu(s, m.tab);
   }
