@@ -17,7 +17,7 @@ for (const kind of ['debian', 'alpine'] as HostKind[]) {
       },
       stop: async () => { await kit.host.stop(); h.stop(); },
     };
-  });
+  }, { shellRC: kind !== 'alpine' });
 }
 
 test('no test containers are left', () => { expect(leftoverContainers()).toEqual([]); });

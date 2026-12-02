@@ -26,8 +26,17 @@ Versions before 1.0 were built in Swift. Their changes are in that repository's 
 - Hover previews, Open on This Mac, Show in Finder, Copy “name” and Download, as in 0.2.
 - Copy as Plain Text, in a path's menu, the viewer's ⋯ menu and a folder's rows, puts a text
   file's text on the clipboard, up to 8 MB.
+- Open in Editor, in a path's menu, as the viewer's Edit and as `:edit`, opens the file in the
+  host's `$EDITOR` (else `$VISUAL`, else vi) in a new tab of the session, named after the file,
+  at its line for editors that take `+N` (vi, vim, nvim, nano, emacs and others). The tab
+  closes when the editor quits. The menus name the editor ("Open in nvim"). `:edit` also takes
+  a new file in a folder that is there.
 
 ### Changed
+- A new agent tab opened from a menu or ⌘T is the one the session's terminal shows, also when
+  the session wasn't shown yet.
+- The viewer's Edit opens your editor in a new tab of the session, not neovim in a floating
+  pane.
 - A file opened from a folder in the viewer opens beside the folder, which stays.
 - PDFs in the viewer are shown by Chromium's PDF viewer, with its own toolbar.
 - HEIC and TIFF pictures don't show in the viewer yet.

@@ -16,9 +16,13 @@ export function editorProbe(h: HostSide): string {
   </dev/null 2>/dev/null | sed -n 's/^__ZM__//p'`;
 }
 
-/** The editor from the probe's output: EDITOR, else VISUAL, else vi. */
-export function editorFrom(output: string): string {
+/**
+ * The editor from the probe's output: EDITOR, else VISUAL, else vi. Null when the shell printed
+ * neither (it timed out, or isn't one the probe's line works in): it wasn't asked.
+ */
+export function editorFrom(output: string): string | null {
   const kv = keyValues(output);
+  if (kv.EDITOR === undefined) return null;
   for (const v of [kv.EDITOR, kv.VISUAL]) {
     const t = trimWhitespace(v ?? '');
     if (t !== '' && !t.includes('\n')) return t;
@@ -33,7 +37,7 @@ export function editorName(editor: string): string {
 }
 
 /** Editors that take "+N" for the line to start on. */
-const takesPlusLine = new Set(['vi', 'vim', 'nvim', 'view', 'gvim', 'nano', 'pico', 'emacs', 'emacsclient', 'micro', 'kak', 'joe', 'jed', 'mg', 'ne', 'mcedit', 'ed', 'ex']);
+const takesPlusLine = new Set(['vi', 'vim', 'nvim', 'view', 'gvim', 'nano', 'pico', 'emacs', 'emacsclient', 'micro', 'kak', 'joe', 'jed', 'mg', 'ne', 'mcedit', 'ex']);
 
 export const takesLine = (editor: string): boolean => takesPlusLine.has(editorName(editor));
 
@@ -41,6 +45,19 @@ export const takesLine = (editor: string): boolean => takesPlusLine.has(editorNa
 export function editorLine(editor: string, path: string, line: number | null): string {
   const at = line !== null && line > 0 && takesLine(editor) ? ` +${String(line)}` : '';
   return `${editor}${at} ${shq(path)} && exit`;
+}
+
+/**
+ * A path with a control character can't be typed into the shell: its line editor acts on one
+ * (^C drops what was typed so far, and the Return after it runs the rest).
+ */
+export function cannotType(path: string): string | null {
+  const control = (i: number, s: string) => s.charCodeAt(i) < 0x20 || s.charCodeAt(i) === 0x7f;
+  if (!Array.from({ length: path.length }, (_, i) => control(i, path)).includes(true)) return null;
+  const name = editorTabName(path);
+  let shown = '';
+  for (let i = 0; i < name.length; i++) shown += control(i, name) ? '?' : name.charAt(i);
+  return `“${shown}” has a control character in its path, so it can't be typed into the shell.`;
 }
 
 /** The tab's name: the file's. */
@@ -61,6 +78,9 @@ export function editorSession(o: { fileSession: string | null; selected: string 
   if (o.selected !== null && o.running.includes(o.selected)) return o.selected;
   return o.running[0] ?? null;
 }
+
+/** `:edit` on a folder: the editor takes files. */
+export const isAFolder = (display: string): string => `${display} is a folder.`;
 
 export const noSessionForEditor = (hostName: string): string =>
   `Start a session on ${hostName} first: the editor opens in a new tab of one of its sessions.`;

@@ -91,3 +91,7 @@ export const Code = ({ size = 12, className }: IconProps): React.JSX.Element =>
 
 export const DocText = ({ size = 12, className }: IconProps): React.JSX.Element =>
   svg(size, className, <><path d="M4 1.5h5.5L13 5v9a.5.5 0 0 1-.5.5h-8.5a.5.5 0 0 1-.5-.5v-12a.5.5 0 0 1 .5-.5z" /><path d="M9.5 1.5V5H13M5.8 8h4.4M5.8 10.5h4.4" /></>);
+
+/** SF Symbols' square.and.pencil: the viewer's Edit. */
+export const Pencil = ({ size = 13, className }: IconProps): React.JSX.Element =>
+  svg(size, className, <><path d="M8 2.5H3.5a1 1 0 0 0-1 1v9a1 1 0 0 0 1 1h9a1 1 0 0 0 1-1V8" /><path d="M12.4 1.8l1.8 1.8-5.9 5.9-2.4.6.6-2.4z" /></>);

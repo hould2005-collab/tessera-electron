@@ -219,6 +219,10 @@ const fixedIn10: Record<string, { why: string; skip: (args: unknown[]) => boolea
     why: "0.2's never let an HTML page load anything on a busybox host (viewer.test.ts, files-suite.ts)",
     skip: () => true,
   },
+  newTabScript: {
+    why: "0.2 took the newest tab of the name, which is an older one when the new tab isn't listed yet; and `--name -x` is refused (agents.test.ts)",
+    skip: () => true,
+  },
   placeScript: {
     why: "0.2's mktemp template had four X's, which busybox refuses: pastes to the temporary place failed there",
     skip: ([folder]) => folder === null,

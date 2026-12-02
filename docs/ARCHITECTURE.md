@@ -271,6 +271,19 @@ first), 98 for `web_server_bus`. Test roots are under `/tmp/zmT.*` for this reas
     It is never written to, and what it draws is thrown away. On an ssh host it is one of the
     connection's sessions. With a socket folder of the profile's own it goes through `sh -c`,
     since ssh hands it to the user's login shell, which may be fish.
+  - **A new tab** (`Host.newAgentTab`, `newEditorTab`; `newTabScript`, `newShellPane`): the
+    panes are listed before and after `new-tab`, and its shell is the pane in a tab of the name
+    that wasn't there before (listed again for a few seconds while it isn't yet). 0.2 took the
+    newest tab of the name, which is an older one when the new tab isn't listed yet. A tab for
+    a session being shown (menus, ⌘T, Open in Editor) first waits for its terminal to attach:
+    a tab the hidden client opens isn't the one a terminal attaching after it shows.
+  - **Open in Editor** (`Host.newEditorTab`, decisions in `src/core/editor-tab.ts`): built as
+    an agent tab is (a new tab, through the hidden client when none is attached, then its
+    shell pane typed into), named after the file and in its folder. The host's editor is asked
+    once on connect, after `tools` (`Host.editor`, `refreshEditor`; a shell that printed no
+    answer leaves it unknown), and shows in the menus ("Open in nvim"). The store picks the
+    session by 0.2's Edit rule and shows it first. A path with a control character is refused:
+    the shell's line editor would act on it.
   - "Open in Terminal" types `attachCommand`'s line; the `.command` file is written in the
     profile's temp folder (`src/host/attach-terminal.ts`).
 - **Files** (`Host`, scripts in `src/core/viewer.ts`): what a path is (`stat`), the start of a
@@ -311,8 +324,8 @@ first), 98 for `web_server_bus`. Test roots are under `/tmp/zmT.*` for this reas
     Downloads in the Dock. Show in Finder is This Mac's only.
   - **Copy as Plain Text** (`src/app/copy-text.ts`, decisions in `src/core/copy-text.ts`): the
     file's size is asked of its host first, so a file too big is never read; then its bytes,
-    one over the limit so a file that grew meanwhile is refused rather than cut short. What
-    isn't UTF-8 text is said instead of copied.
+    one over the limit so a file that grew meanwhile is refused rather than cut short. Bytes
+    with a NUL are said instead of copied.
 - **Installs** (`src/host/installs.ts`, decisions in `src/core/installs.ts`) run over an ssh
   connection of their own, so a reconnect meanwhile doesn't cut them off. zellij: the host
   downloads the release itself; when it can't (exit 7), this Mac gets it into the relay folder
@@ -438,8 +451,9 @@ tests:
   `$EDITOR [+N] 'path' && exit`. The editor is the host's `EDITOR`, else `VISUAL`, else `vi`,
   from a probe of its own (an interactive run of the sessions' shell), so 0.2's `tools` script
   stays byte for byte. `+N` only for editors that take it. The session is 0.2's Edit rule's.
-- **`copy-text.ts`:** Copy as Plain Text: up to 8 MB (the viewer's text limit), UTF-8 with no
-  NUL, else a message.
+- **`copy-text.ts`:** Copy as Plain Text: up to 8 MB (the viewer's text limit), no NUL, else
+  a message. The app decodes it as the viewer decodes text (a byte that isn't UTF-8 becomes
+  U+FFFD, and a BOM is left out).
 - **`sidebar.ts`:** the rows' words and the order above.
 - **`overlays.ts`:** when the overlay view shows (a palette, a sheet or a question is up) and
   when the corner does (a transfer has something to say), the question on top (an alert first,
@@ -575,7 +589,7 @@ at the layout's `viewer`: the tabs (the preview tab's name in italics; a double-
 keeps it, a right-click asks for its menu), the bar with the path and host, Reload, Fill Window
 (also a double-click on the tab bar), ⋯ and Hide, and the divider, whose drag holds the
 terminals' resizes. Filling the window it covers the sidebar, and leaves room for the window's
-buttons. Edit isn't there until Open in Editor (step 9). `demo.html` is the same pages with
+buttons. Edit is shown for a file, not a folder. `demo.html` is the same pages with
 0.2's demo data and a fake backend that answers the queries (`src/renderer/demo`;
 `?page=overlay` or `corner`), for tests and pictures with no app behind it.
 

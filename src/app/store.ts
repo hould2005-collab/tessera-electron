@@ -6,6 +6,7 @@ import { randomUUID } from 'node:crypto';
 import { chmod, mkdir, readFile, rename, writeFile } from 'node:fs/promises';
 import type { AgentPane, AgentState } from '../core/agents';
 import { agentTitle } from '../core/agents';
+import { cannotType, editorFolder, editorSession, isAFolder, noSessionForEditor } from '../core/editor-tab';
 import type { PreviewCard } from '../core/hover-preview';
 import type { AgentRow, Answers, AnswerTo, Confirm, FileAction, FileRef, HostCheck, HostRow, Intent, Overlay, Query, ScreenPath, SessionRow, Snapshot } from '../core/api';
 import { Attention, merge, nextJump, onScreen, waitingOrder, attentionKey, type AttentionOut, type HostAgents } from '../core/attention';
@@ -225,7 +226,7 @@ export class Store {
     const now = this.p.now();
     return {
       hosts: this.hostList.map((h): HostRow => ({
-        id: h.id, name: h.name, kind: h.config.kind, state: h.state, hasHome: h.home !== '', system: h.system, editor: null,
+        id: h.id, name: h.name, kind: h.config.kind, state: h.state, hasHome: h.home !== '', system: h.system, editor: h.editor,
         fullAccess: h.config.fullAccess, installing: h.installing,
         zellijProblem: h.zellijProblem, canInstallZellij: h.canInstallZellij, zellijOutdated: h.zellijOutdated, tools: h.tools,
         sessions: this.items(h).map((item): SessionRow => {
@@ -354,8 +355,12 @@ export class Store {
         switch (i.action) {
           case 'select': case 'close': case 'keep': this.viewer[i.action](i.id); break;
           case 'reload': await this.viewer.reload(i.id, true); break;
-          // Open in Editor comes with the new features (M3, step 9).
-          case 'edit': break;
+          case 'edit': {
+            const t = this.viewer.tabs.tabs.find((x) => x.id === i.id);
+            const h = t === undefined ? undefined : this.host(t.host);
+            if (t !== undefined && h !== undefined) this.say(await this.edit(h, t.path, t.line, t.session));
+            break;
+          }
         }
         break;
       case 'viewerWidth': this.viewer.setWidth(i.width); break;
@@ -597,6 +602,7 @@ export class Store {
         break;
       }
       case 'openFile': problem = await this.openTyped(r.input); break;
+      case 'editFile': problem = await this.editTyped(r.input); break;
     }
     // A command that brought up a sheet (or the palette again) leaves that up.
     if (problem === null && before?.kind === 'palette' && this.overlay === before) { this.overlay = null; this.changed(); }
@@ -620,6 +626,20 @@ export class Store {
     if (h === undefined) return Sh.openFileNote(null, null);
     const session = this.selection?.host === h.id ? this.selection.name : null;
     return this.openFile(input, h, R.openFileBase(this.selection, h.id, h.home), session);
+  }
+
+  /** A path typed after ":edit", found as ":open" finds it, opened in the editor. */
+  private async editTyped(input: string): Promise<string | null> {
+    const id = Sh.openFileHost(this.snapshot());
+    const h = id === null ? undefined : this.host(id);
+    if (h === undefined) return Sh.openFileNote(null, null);
+    const f = R.fileToOpen(input, h.home, R.openFileBase(this.selection, h.id, h.home));
+    if ('problem' in f) return f.problem;
+    const info = await h.fileInfo(f.path);
+    // A new file, in a folder that is there: the editor makes it.
+    if (info === null && (await h.fileInfo(editorFolder(f.path)))?.isDirectory !== true) return R.notOnHost(f.path, h.home, h.name);
+    if (info?.isDirectory === true) return isAFolder(abbreviate(f.path, h.home));
+    return this.edit(h, f.path, f.line, this.selection?.host === h.id ? this.selection.name : null);
   }
 
   /** Add Host's check of a new entry (0.2's AddHostSheet), which adds it once it passes. */
@@ -1081,7 +1101,7 @@ export class Store {
       const p = await this.startQuietly(ref);
       if (p !== null) return { ok: false, message: p };
     }
-    return h.newAgentTab(ref.name, command, o.prompt ?? null);
+    return h.newAgentTab(ref.name, command, o.prompt ?? null, o.show);
   }
 
   // MARK: Files
@@ -1105,15 +1125,33 @@ export class Store {
       case 'view': this.viewer.open(f.host, f.path, f.line, f.session); break;
       case 'copyPath': this.p.writeClipboard(f.path); break;
       case 'copyPathWithTilde': this.p.writeClipboard(abbreviate(f.path, h.home)); break;
-      case 'openOnMac': if (!f.isDirectory) this.onMac(this.macFiles.open(h, f.path)); break;
+      case 'openOnMac': if (!f.isDirectory) this.reported(this.macFiles.open(h, f.path)); break;
       // Only This Mac's: another host's path names nothing here.
       case 'reveal': if (h.isLocal) this.p.reveal(f.path); break;
-      case 'copyItem': this.onMac(this.macFiles.copy(h, f.path, f.isDirectory)); break;
-      case 'download': this.onMac(this.macFiles.download(h, f.path, f.isDirectory)); break;
-      case 'copyText': void this.copyText(h, f.path); break;
-      // Open in Editor comes in step 9.
-      case 'edit': break;
+      case 'copyItem': this.reported(this.macFiles.copy(h, f.path, f.isDirectory)); break;
+      case 'download': this.reported(this.macFiles.download(h, f.path, f.isDirectory)); break;
+      case 'copyText': this.reported(this.copyText(h, f.path)); break;
+      case 'edit': if (!f.isDirectory) this.reported(this.edit(h, f.path, f.line, f.session).then((p) => { this.say(p); })); break;
     }
+  }
+
+  /**
+   * Open in Editor (0.2's Edit): a new tab of the file's own session if it runs, else of the
+   * selected one on that host, else of its first running one. That session is shown first.
+   * Answers a problem.
+   */
+  private async edit(h: Host, path: string, line: number | null, fileSession: string | null): Promise<string | null> {
+    const untypable = cannotType(path);
+    if (untypable !== null) return untypable;
+    const session = editorSession({
+      fileSession,
+      selected: this.selection?.host === h.id ? this.selection.name : null,
+      running: h.live.filter((x) => !x.exited).map((x) => x.name),
+    });
+    if (session === null) return noSessionForEditor(h.name);
+    this.open({ host: h.id, name: session });
+    const r = await h.newEditorTab(session, path, line);
+    return r.ok ? null : r.message;
   }
 
   private async copyText(h: Host, path: string): Promise<void> {
@@ -1121,8 +1159,8 @@ export class Store {
     if ('problem' in r) this.say(r.problem); else this.p.writeClipboard(r.text);
   }
 
-  /** MacFiles says what went wrong itself; anything it didn't expect is said here. */
-  private onMac(work: Promise<void>): void {
+  /** Work started from a menu says what went wrong itself; anything it didn't expect is said here. */
+  private reported(work: Promise<void>): void {
     work.catch((e: unknown) => { this.say(e instanceof Error ? e.message : String(e)); });
   }
 

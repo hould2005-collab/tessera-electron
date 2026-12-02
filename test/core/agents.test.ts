@@ -89,6 +89,23 @@ describe('agent labels', () => {
   test('no tab list', () => { expect(A.watchedTabs('There is no session')).toBeNull(); });
   test("new tab's shell pane", () => { expect(A.newestShellPane('review', panesJSON)).toBe(3); });
   test("new tab's shell pane after new-tab's id", () => { expect(A.newestShellPane('review', `1\n${panesJSON}`)).toBe(3); });
+  test("the new tab's shell pane is in a tab that wasn't there before, not merely the newest of the name", () => {
+    const pane = (id: number, tab: number, name: string, plugin = false) => ({ id, is_plugin: plugin, tab_id: tab, tab_name: name });
+    const before = JSON.stringify([pane(0, 0, 'Tab #1'), pane(1, 3, 'a.txt')]);
+    // Not listed yet: none, rather than the older a.txt.
+    expect(A.newShellPane('a.txt', before, before)).toBeNull();
+    expect(A.newShellPane('a.txt', before, JSON.stringify([pane(0, 0, 'Tab #1'), pane(1, 3, 'a.txt'), pane(7, 5, 'a.txt', true), pane(6, 5, 'a.txt')]))).toBe(6);
+    // With no list from before, the newest of the name, as 0.2 took.
+    expect(A.newShellPane('a.txt', '', before)).toBe(1);
+  });
+  test("newTabScript's output, divided", () => {
+    expect(A.newTabOutput('[1]\n__ZM__NEW_TAB__\n[2]\n')).toEqual({ before: '[1]', after: '[2]\n' });
+    expect(A.newTabOutput('\n__ZM__NEW_TAB__\n[2]')).toEqual({ before: '', after: '[2]' });
+    expect(A.newTabOutput('[2]')).toEqual({ before: '', after: '[2]' });
+  });
+  test('a tab name or folder that starts with - is given as a value', () => {
+    expect(A.newTabScript('z', 's', '-n.txt', '-x')).toContain("new-tab --name='-n.txt' --cwd='-x' 2>&1");
+  });
   test('title with spinner', () => { expect(A.agentInTitle('✳ Claude Code')).toBe('claude'); });
   test('folder-like title', () => { expect(A.agentInTitle('claude-notes')).toBeNull(); });
 });

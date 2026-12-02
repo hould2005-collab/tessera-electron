@@ -16,7 +16,6 @@ Known problems and work not started, most useful first. Take an item off when it
     page says "Can't show this image". Converting them on the Mac (`sips`) would fix it.
   - A PDF that changes on disk goes back to its first page: Chromium's PDF viewer loads it
     again. 0.2's PDFKit view kept the page.
-  - The path menu's Open in Editor and the viewer's Edit do nothing until step 9.
   - A page's script can still send the view somewhere within a second of a click or a key in
     it: main can't tell a link's click from any other. 0.2 knew which navigation was a link.
   - When the viewer is hidden while it has the keys, they go to the window's page, not to the
@@ -29,6 +28,21 @@ Known problems and work not started, most useful first. Take an item off when it
     would change 0.2's script, which the oracle keeps byte for byte.
   - A path under a home folder reached through a link (the tests' `/tmp`) is shown whole, not
     with `~`: zellij gives the pane's folder resolved.
+
+- **Open in Editor's limits** (M3 step 9):
+  - The line typed into the tab's shell is written for sh, bash, zsh and fish 3+. In fish a
+    backslash in the path is read as an escape; nushell has no `&&`; csh expands `!` in
+    quotes. It also goes into the shell's history, as an agent's start does.
+  - The host's editor is asked once per connect: a changed `$EDITOR` needs Reconnect.
+  - A path with a control character is refused rather than typed; the typed line can't carry
+    one safely. Starting the editor without typing (a script the tab runs) would lift that.
+  - Editors without `+N` (code, hx, subl) open at the top. `code -g file:N` and `hx file:N`
+    would take the line.
+
+- **Copy as Plain Text says nothing while it reads** (M3 step 9). Over a slow ssh link the
+  read can take seconds; something copied meanwhile is then replaced when it lands, and an
+  empty file empties the clipboard without a word. A transfer row, or a short note once it is
+  copied, would show it.
 
 - **Attention, against 0.2** (M3 step 7):
   - A notification left in Notification Center from an earlier run does nothing when clicked:

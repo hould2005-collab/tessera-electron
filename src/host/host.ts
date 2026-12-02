@@ -6,13 +6,14 @@
 // signing in; then the sessions are listed and polled. Every wait in it is followed by a check
 // that the flow is still the newest (`Connection`), so a flow that was replaced stops there.
 
-import { listPanesScript, focusScript, markSeenScript, newestShellPane, newTabScript, parsePanes, splitSessions, typeScript, type AgentPane } from '../core/agents';
+import { listPanesScript, focusScript, markSeenScript, newShellPane, newTabOutput, newTabScript, parsePanes, splitSessions, typeScript, type AgentPane } from '../core/agents';
 import { paneFocus, paneRead, paneSend, startLine, via, type Result } from '../core/cli';
 import { commandResult, mayHaveRunMessage, sendAgain, succeeded, summary, transportFailed, type CommandResult } from '../core/command-result';
+import { editorFolder, editorFrom, editorLine, editorName, editorProbe, editorTabName } from '../core/editor-tab';
 import { afterWake, Connection, isReady, PollHealth, type HostState } from '../core/connection';
 import { isLocal, sshTarget, type HostConfig } from '../core/host-config';
 import { cp, open, realpath } from 'node:fs/promises';
-import { createSession, deleteSession, ensureWebServer, freshToken, hostZellijEnvironment, killSession, listFolders, listSessions, probe, resolveFolder, revokeToken, shareSession } from '../core/host-scripts';
+import { createSession, deleteSession, ensureWebServer, freshToken, hostZellijEnvironment, killSession, listFolders, listSessions, probe, resolveFolder, revokeToken, shareSession, waitForClient } from '../core/host-scripts';
 import { agentPoll, agentPollSupported, agentsDue, attachCommand, clientCount, hiddenClientCommand, zellijAttach } from '../core/host-sessions';
 import { agentInstalled, zellijOutdated } from '../core/installs';
 import { installAgent, parseTools, prepareSocket, socketPath, tools, zellijTarget, zellijVersion, type Agent, type ToolState } from '../core/host-setup';
@@ -141,6 +142,8 @@ export class Host {
   readonly shown = new ShownTabs();
   /** Which agents the host's shell finds. Empty until checked. */
   tools: Readonly<Record<string, ToolState>> = {};
+  /** The editor its sessions' shell has (`$EDITOR`, else `$VISUAL`, else vi). null until asked. */
+  editor: string | null = null;
   /** What the app is installing there now ("zellij 0.46.1 (sending it from this Mac)"). */
   installing: string | null = null;
 
@@ -331,6 +334,8 @@ export class Host {
     this.startWatchingAgents(flow);
     await this.openCommandForward(live);
     await this.refreshTools();
+    if (!live()) return;
+    await this.refreshEditor();
   }
 
   /**
@@ -603,18 +608,42 @@ export class Host {
 
   /**
    * Opens a tab named after the agent in the session's folder and starts it there (on `prompt`,
-   * if given). Returns the new tab's pane.
+   * if given). `shown`: the session is being shown, and the tab is to be. Returns the new tab's pane.
    */
-  async newAgentTab(session: string, command: string, prompt: string | null = null): Promise<Result<number>> {
-    const shown = displayPathForName(session);
-    const folder = shown === null ? null : expand(shown, this.home);
-    const opened = await this.withClient(session, () => this.runZellij(newTabScript(this.zellijPath, session, command, folder), { timeoutMs: 15_000 }));
+  async newAgentTab(session: string, command: string, prompt: string | null = null, shown = false): Promise<Result<number>> {
+    const display = displayPathForName(session);
+    const folder = display === null ? null : expand(display, this.home);
+    return this.tabRunning(session, command, folder, startLine(command, prompt), command, shown);
+  }
+
+  /**
+   * Opens a tab named after the file, in its folder, and types the host's editor on it into
+   * the tab's shell, with `&& exit` so the tab goes when the editor quits. Returns its pane.
+   */
+  async newEditorTab(session: string, path: string, line: number | null): Promise<Result<number>> {
+    const editor = this.editor ?? await this.refreshEditor();
+    return this.tabRunning(session, editorTabName(path), editorFolder(path), editorLine(editor, path, line), editorName(editor), true);
+  }
+
+  /** A new tab called `name`, in `folder`, whose shell is given `line`. */
+  private async tabRunning(session: string, name: string, folder: string | null, line: string, what: string, shown: boolean): Promise<Result<number>> {
+    // A tab opened by the stand-in client isn't the one the terminal shows once it attaches: it
+    // shows the first. So a session being shown is given time for its terminal to attach.
+    if (shown) await this.runZellij(`${waitForClient(this.zellijPath, session)}true`, { timeoutMs: 15_000 });
+    const opened = await this.withClient(session, () => this.runZellij(newTabScript(this.zellijPath, session, name, folder), { timeoutMs: 15_000 }));
     if (!opened.ok) return opened;
     const r = opened.value;
-    const pane = r.status === 3 ? null : newestShellPane(command, r.stdout);
+    const { before, after } = newTabOutput(r.stdout);
+    let pane = r.status === 3 ? null : newShellPane(name, before, after);
+    // A slow host may not list the new tab yet.
+    for (let i = 0; pane === null && r.status !== 3 && i < 5; i++) {
+      await this.sleep(500);
+      const l = await this.runZellij(listPanesScript(this.zellijPath, [session]), { timeoutMs: 10_000 });
+      pane = newShellPane(name, before, splitSessions(l.stdout)[0]?.json ?? '');
+    }
     if (pane === null) return { ok: false, message: `Could not open a new tab in ${session}: ${summary(r)}` };
-    const typed = await this.runZellij(typeScript(this.zellijPath, session, pane, `${startLine(command, prompt)}\r`), { timeoutMs: 10_000 });
-    return succeeded(typed) ? { ok: true, value: pane } : { ok: false, message: `Could not start ${command}: ${summary(typed)}` };
+    const typed = await this.runZellij(typeScript(this.zellijPath, session, pane, `${line}\r`), { timeoutMs: 10_000 });
+    return succeeded(typed) ? { ok: true, value: pane } : { ok: false, message: `Could not start ${what}: ${summary(typed)}` };
   }
 
   // MARK: Panes, for the tessera command
@@ -901,6 +930,25 @@ export class Host {
     } finally {
       this.setInstalling(null);
     }
+  }
+
+  private askingEditor: Promise<string> | null = null;
+
+  /** Asks the sessions' shell which editor it has; what it said before, else vi, when it couldn't be asked. */
+  refreshEditor(): Promise<string> {
+    this.askingEditor ??= this.askEditor().finally(() => { this.askingEditor = null; });
+    return this.askingEditor;
+  }
+
+  private async askEditor(): Promise<string> {
+    const r = await this.run(editorProbe(this.deps.side), { timeoutMs: 30_000, rerun: true });
+    const found = transportFailed(r) || r.sessionRefused ? null : editorFrom(r.stdout);
+    if (found === null) return this.editor ?? 'vi';
+    if (found !== this.editor) {
+      this.editor = found;
+      this.events.changed(this);
+    }
+    return found;
   }
 
   /** Looks again which agents the host's shell finds. */

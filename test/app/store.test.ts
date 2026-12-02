@@ -10,6 +10,7 @@ import type { HostConfig } from '../../src/core/host-config';
 import { testProfile } from '../../src/core/profile';
 import { nameForDisplayPath } from '../../src/core/session-name';
 import { parseState, stateText } from '../../src/core/state-file';
+import * as Sh from '../../src/core/sheets';
 import { fakePlatform, type FakePlatform } from './fakes';
 
 // Under /tmp: the store's sockets go in its folder, and a socket path must fit in 104 bytes.
@@ -201,7 +202,8 @@ describe("the overlay's questions (a host that isn't connected)", () => {
     const { s } = await store({ state: twoHosts });
     await s.dispatch({ kind: 'palette', seed: ':' });
     expect(await s.ask({ kind: 'run', command: 'quit', argument: '' })).toBe('No running session chosen.');
-    expect(await s.ask({ kind: 'run', command: 'edit', argument: 'x' })).toBe("Opening files in your editor isn't built yet.");
+    expect(await s.ask({ kind: 'run', command: 'edit', argument: '' })).toBe('Which file?');
+    expect(await s.ask({ kind: 'run', command: 'edit', argument: 'x' })).toBe(Sh.openFileNote(null, null));
     expect(s.snapshot().overlay?.kind).toBe('palette');
     expect(await s.ask({ kind: 'run', command: 'sidebar', argument: '' })).toBeNull();
     expect(s.snapshot().settings.sidebarHidden).toBe(true);

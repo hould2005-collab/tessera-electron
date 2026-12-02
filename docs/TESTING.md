@@ -159,7 +159,10 @@ sessions and web server are stopped, its port and 8082 are checked, and its root
   that `check:hosts` runs on Debian and Alpine too): a folder found and listed, a session for
   it started, quit (no longer listed as running once Quit returns) and deleted; an agent found by the poll and needing you, then marked seen;
   a new agent tab in a session nobody is attached to (a hidden client opens it, then goes);
-  sharing turned on for a session started without it. The agent is a stand-in that zellij
+  the editor the sessions' shell has (from its rc file; Alpine's busybox sh reads none, so
+  vi), and Open in Editor's tab, which runs a stand-in editor named vim in the file's folder
+  with `+7` and the path (a space in it), and goes when it quits; sharing turned on for a
+  session started without it. The agent is a stand-in that zellij
   takes for Claude Code by its command's name, and whose desktop notification (OSC 9) makes it
   need you.
 - **The store end to end** (`store.test.ts`, the suite in `test/support/store-suite.ts`, which
@@ -319,6 +322,17 @@ the one check that needs macOS's tar (sending files into a folder) is skipped; a
     for This Mac, on the clipboard without the file's note; Reconnect connects again; Remove
     Host, from the host's ⋯ menu, asks (Cancel keeps it), then removes it and its remembered
     folders from the hosts and state.json, leaving the Host menu's "Select a session" item.
+  - `editor.spec.ts`, with This Mac and a stand-in editor named vim as `$EDITOR` in the test
+    HOME's `~/.zshrc`: the app finds it on connect; with no session running, Open in Editor
+    says to start one; then Open in Editor's intent (the menus' items carry it:
+    `menus.test.ts`), the viewer's Edit button (its title names the editor; a folder has
+    none) and `:edit notes.txt:3` each run it in a new tab of the session, in the file's
+    folder, at the line, and the tab goes when it quits. While it runs, the session's terminal
+    (zellij's `list-clients`) is at the editor's pane, also when the session wasn't shown
+    before. The viewer's Edit uses the file's session, not the one selected. `:edit` takes a
+    new file in a folder that is there, and refuses a folder or a folder that isn't. A new
+    agent tab (a stand-in claude on the test HOME's PATH) for a session not shown before is
+    the one its terminal shows once attached; without the wait for the terminal it is not.
   - `sidebar-menus.spec.ts`, with This Mac: a session started outside the app (the app's zellij
     and web server, `web_sharing "off"`) is turned away by zellij's web client, and its row
     shows the refused panel and the lock; the panel's Copy records the attach command and
@@ -647,6 +661,11 @@ From M3 step 8: the Host menu as macOS draws it, and clicked with the pointer (t
 Electron's items); an install run from the menu, on This Mac or an ssh host (the installs
 themselves are `test/hosts/installs.test.ts`', with a fake installer); the setup prompt opened
 in the person's own editor.
+
+From M3 step 9: Copy as Plain Text from the real menus onto the real clipboard, from an ssh
+host; Open in Editor with a real editor (nvim, LazyVim) on This Mac and an ssh host, and the
+keys going to it once its tab opens; `check:hosts` for the editor case was not run here (no
+Docker on this Mac), so Debian's bash and Alpine's busybox sh are checked by CI first.
 
 From M2 step 5: installing zellij from GitHub and the real agents' installers (the tests use
 the relay and a fake installer, and download nothing); the relay through Electron's

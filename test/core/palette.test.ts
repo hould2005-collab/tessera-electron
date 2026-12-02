@@ -198,6 +198,10 @@ describe('running a command', () => {
     expect(P.paletteRun(snapshot(), 'new', '~/x')).toEqual({ kind: 'problem', text: P.problems.noHost });
     expect(P.paletteRun(at(life), 'open', 'notes.md:3')).toEqual({ kind: 'openFile', input: 'notes.md:3' });
   });
+  test(':edit takes a file as :open does; with none, it asks which', () => {
+    expect(P.paletteRun(at(life), 'edit', 'notes.md:3')).toEqual({ kind: 'editFile', input: 'notes.md:3' });
+    expect(P.paletteRun(at(null), 'edit', '')).toEqual({ kind: 'problem', text: 'Which file?' });
+  });
   test('the session commands need the right session', () => {
     expect(P.paletteRun(at(life), 'quit', '')).toEqual({ kind: 'intent', intent: { kind: 'quit', ref: life } });
     expect(P.paletteRun(at(ref(MAC, '~/zm-viewer-test')), 'quit', '')).toEqual({ kind: 'problem', text: P.problems.noRunning });

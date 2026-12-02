@@ -33,17 +33,21 @@ describe('Copy as Plain Text', () => {
   });
   test('a file too big is never read', async () => {
     const t = setup({ '/u/big.log': enc('x') }, { '/u/big.log': copyTextLimit + 1 });
-    expect(await plainText(t.host, '/u/big.log')).toEqual({ problem: '“big.log” is 8.0 MB; Copy as Plain Text takes files up to 8 MB.' });
+    expect(await plainText(t.host, '/u/big.log')).toEqual({ problem: '“big.log” is 8.1 MB; Copy as Plain Text takes files up to 8 MB.' });
     expect(t.asked).toEqual(['info /u/big.log']);
   });
   test('one that grew past the limit since it was asked about is refused, not cut short', async () => {
     const t = setup({ '/u/grew.log': new Uint8Array(copyTextLimit + 10).fill(0x61) }, { '/u/grew.log': 10 });
-    expect(await plainText(t.host, '/u/grew.log')).toEqual({ problem: '“grew.log” is 8.0 MB; Copy as Plain Text takes files up to 8 MB.' });
+    expect(await plainText(t.host, '/u/grew.log')).toEqual({ problem: '“grew.log” is over 8 MB; Copy as Plain Text takes files up to 8 MB.' });
   });
-  test("bytes that aren't text, or aren't UTF-8", async () => {
-    const t = setup({ '/u/a.bin': Uint8Array.of(65, 0, 66), '/u/latin1.txt': Uint8Array.of(0x63, 0x61, 0x66, 0xe9) });
+  test("bytes that aren't text; bytes that aren't UTF-8 as the viewer shows them; no BOM; CRLF kept", async () => {
+    const t = setup({
+      '/u/a.bin': Uint8Array.of(65, 0, 66), '/u/latin1.txt': Uint8Array.of(0x63, 0x61, 0x66, 0xe9),
+      '/u/bom.txt': Uint8Array.of(0xef, 0xbb, 0xbf, 0x61, 0x0d, 0x0a),
+    });
     expect(await plainText(t.host, '/u/a.bin')).toEqual({ problem: "“a.bin” isn't text, so it can't be copied as text." });
-    expect(await plainText(t.host, '/u/latin1.txt')).toEqual({ problem: "“latin1.txt” isn't text, so it can't be copied as text." });
+    expect(await plainText(t.host, '/u/latin1.txt')).toEqual({ text: 'caf\ufffd' });
+    expect(await plainText(t.host, '/u/bom.txt')).toEqual({ text: 'a\r\n' });
   });
   test("a folder, a file that isn't there, or can't be read", async () => {
     const t = setup({ '/u/src': 'dir' });

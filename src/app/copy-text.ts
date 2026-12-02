@@ -1,7 +1,7 @@
 // Copy as Plain Text, from the file's own host: its size is asked first, so a big file is never
-// fetched, then its bytes, which must be UTF-8 text.
+// fetched, then its bytes, which must be text.
 
-import { copiedText, copyTextLimit, copyTextProblem } from '../core/copy-text';
+import { copiedText, copyTextGrew, copyTextLimit, copyTextProblem } from '../core/copy-text';
 import { lastPathComponent } from '../core/ns-path';
 import { couldNotRead } from '../core/transfer-list';
 
@@ -11,9 +11,9 @@ export interface CopyTextHost {
   readFile(path: string, limit: number): Promise<Uint8Array | null>;
 }
 
-const strict = (b: Uint8Array): string | null => {
-  try { return new TextDecoder('utf-8', { fatal: true }).decode(b); } catch { return null; }
-};
+// As the viewer decodes text: a byte that isn't UTF-8 becomes U+FFFD, and a BOM is left out,
+// as it has no place on the clipboard.
+const utf8 = new TextDecoder();
 
 /** The file's text, or what to say instead. */
 export async function plainText(h: CopyTextHost, path: string): Promise<{ text: string } | { problem: string }> {
@@ -25,6 +25,6 @@ export async function plainText(h: CopyTextHost, path: string): Promise<{ text: 
   // One byte over the limit: a file that grew since is refused, not cut short.
   const data = await h.readFile(path, copyTextLimit + 1);
   if (data === null) return { problem: couldNotRead(name, h.name) };
-  const after = copyTextProblem(name, data.length, false);
-  return after !== null ? { problem: after } : copiedText(name, data, strict);
+  if (data.length > copyTextLimit) return { problem: copyTextGrew(name) };
+  return copiedText(name, data, (b) => utf8.decode(b));
 }
