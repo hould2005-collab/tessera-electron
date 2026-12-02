@@ -3,6 +3,7 @@ import { existsSync, mkdtempSync, readFileSync, rmSync, statSync } from 'node:fs
 import { homedir, tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterAll, describe, expect, test } from 'vitest';
+import { agentLaunch } from '../../src/core/agent-launch';
 import { localEnvironment } from '../../src/core/environment';
 import * as hs from '../../src/core/host-scripts';
 import * as setup from '../../src/core/host-setup';
@@ -138,6 +139,8 @@ const scripts = (h: HostSide, label: string): [string, string][] => ([
   ['install-zellij-input', setup.installZellijFromInput('x86_64-unknown-linux-musl', '0'.repeat(64))],
   ...setup.agents.map((a): [string, string] => [`install-${a.command}`, setup.installAgent(h, a)]),
   ['tools', setup.tools(h)],
+  ['agent-codex', agentLaunch(h, 'codex')],
+  ['agent-agy', agentLaunch(h, 'agy')],
 ] satisfies [string, string][]).map(([n, s]): [string, string] => [`${label} ${n}`, s]);
 
 describe('the host scripts parse as sh and dash', () => {

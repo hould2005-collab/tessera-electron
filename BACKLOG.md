@@ -106,6 +106,13 @@ Known problems and work not started, most useful first. Take an item off when it
   `fix/zellij-socket-environment`) finds the server's process with `ps -u` and `ps -p`, which
   busybox's ps hasn't, so there it can't connect.
 
+- **An rc file that never finishes holds up a connect** (M5 step 2). The scripts that ask the
+  interactive shell for its proxy variables (`login-proxy.sh`) and for where the tools are
+  (`tools`) wait for it with no limit, as 0.2's do: a `.zshrc` that waits on the network or
+  leaves something holding its output stalls them until the connect's own time runs out. The
+  agent's launch script asks it in the background and gives up after 10 s
+  (`agent-launch.ts`); the others could do the same.
+
 ## Carried over from 0.2
 
 These hold for 1.0 too, since 1.0 does what 0.2 does.

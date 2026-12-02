@@ -41,6 +41,23 @@ ported, their checks move here.
     ended with what ran in it; questions asked, resolved, and lost on a drop with a note; the
     merge of the agent's record by turn id; the limits; every request the app can't answer;
     the Markdown and JSON `tessera read` prints.
+  - **The Codex connection (M5)** (`test/host`): JSON-RPC over streams (answers, errors, the
+    other side's requests, split and joined lines, the marker, the line limit, a timeout, a
+    handler that closes it, answers to nothing logged); the launch script in a HOME of its own
+    (a codex on the interactive shell's PATH, in an installer's folder, in nvm's newest node,
+    none, a shell function, a folder or a file that won't run in the way, an rc file that
+    never finishes, ended with what it runs, one that leaves something holding its output, the
+    launch ended while it asks the shell, leaving nothing running); the client against the
+    fake app-server, started by the launch script (a turn streamed, a command approved and one
+    denied, a question it can't answer, steering and interrupting, a thread resumed by another
+    process, an answer from another connection reaching nothing, the process killed while a
+    request waits, a codex that fails as it starts, a launch that never reaches codex, no
+    codex). Every message the client sends and the
+    fake sends back, and step 0's recordings of the real one, are checked against Codex's own
+    JSON schema (`codex-schema.test.ts`, with ajv).
+  - **Agents on the Docker hosts (M5)** (`test/hosts/agents.test.ts`): `startAgent` through the
+    master with a stand-in codex in sh (no codex; one in `~/.local/bin`; two at most, and one
+    ending giving its session back).
   - **The switch (M4):**
     - which profile and settings a build runs as (`host-setup`'s profiles): the standard
       profile only in a packaged build with 0.2's bundle id, and UserDefaults for a test build
@@ -782,6 +799,15 @@ From M4, the switch, which only the owner's Mac can show (this one has no 0.2 an
 - Sessions left running under 0.2, on This Mac and on an ssh host, attached under 1.0 with 0.2's
   web server reused; and the reverse.
 - 0.2's `./build.sh --rollback` run while 1.0 runs: its 5 s wait against 1.0's 4 s at quit.
+
+From M5 step 2: `test/hosts/agents.test.ts` and shellcheck on the launch script haven't run
+here (no Docker on this Mac); CI runs them. The launch script with a real login shell's setup
+(Homebrew's or nvm's lines in `.zshrc`) is checked with stand-ins in a HOME of the test's own,
+not with the user's. On an ssh host, ending the app's ssh client is taken to end the remote
+`codex app-server` (its input ends): the Docker stand-in is an sh loop, so that holds for it,
+not yet for the real one. Nor has an agent's own session been refused by a host with a low
+MaxSessions, nor an agent's wait for a session ending at the agents' limit (`SessionBudget`'s
+part is in Vitest; `Host.session` and `allowsFewer` aren't).
 
 From M3 step 10, the checks the plan gave to computer use on the dev app, none of them done:
 this Mac hasn't given the Claude app Accessibility and Screen Recording, so it can't press real

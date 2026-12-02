@@ -36,6 +36,21 @@ export function stopGroup(p: ChildProcess): void {
   p.once('exit', () => { clearTimeout(t); });
 }
 
+const ended = new WeakSet<ChildProcess>();
+
+/**
+ * Ends a process's whole group, the leader gone or not: an agent's program leaves the commands
+ * and servers it ran in it when it crashes. TERM, then KILL 2 s later. Once only.
+ */
+export function endGroup(p: ChildProcess): void {
+  const pid = p.pid;
+  if (pid === undefined || ended.has(p)) return;
+  ended.add(p);
+  const signal = (s: NodeJS.Signals) => { try { process.kill(-pid, s); } catch { /* none left */ } };
+  signal('SIGTERM');
+  setTimeout(() => { signal('SIGKILL'); }, killAfterMs).unref();
+}
+
 /** Runs a program to the end and collects what it wrote. Never throws. */
 export function run(file: string, args: readonly string[], o: RunOptions): Promise<CommandResult> {
   return new Promise((resolve) => {
@@ -96,7 +111,10 @@ export function run(file: string, args: readonly string[], o: RunOptions): Promi
  * Starts a program that keeps running (the ssh master, a shell channel, a watch): the caller
  * reads and writes it, and ends it with `stopGroup`.
  */
-export function start(file: string, args: readonly string[], env: Record<string, string>): ChildProcessByStdio<Writable, Readable, Readable> {
+/** A process with its stdin, stdout and stderr as pipes. */
+export type PipedChild = ChildProcessByStdio<Writable, Readable, Readable>;
+
+export function start(file: string, args: readonly string[], env: Record<string, string>): PipedChild {
   const child = spawn(file, args, { env, detached: true, stdio: ['pipe', 'pipe', 'pipe'] });
   child.stdin.on('error', () => undefined);
   return child;

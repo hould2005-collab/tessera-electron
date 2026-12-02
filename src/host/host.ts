@@ -8,7 +8,7 @@
 
 import { listPanesScript, focusScript, markSeenScript, newShellPane, newTabOutput, newTabScript, parsePanes, splitSessions, typeScript, type AgentPane } from '../core/agents';
 import { paneFocus, paneRead, paneSend, startLine, via, type Result } from '../core/cli';
-import { commandResult, mayHaveRunMessage, sendAgain, succeeded, summary, transportFailed, type CommandResult } from '../core/command-result';
+import { commandResult, mayHaveRunMessage, sendAgain, sessionWasRefused, succeeded, summary, transportFailed, type CommandResult } from '../core/command-result';
 import { editorFolder, editorFrom, editorLine, editorName, editorProbe, editorTabName } from '../core/editor-tab';
 import { afterWake, Connection, isReady, PollHealth, type HostState } from '../core/connection';
 import { isLocal, sshTarget, type HostConfig } from '../core/host-config';
@@ -16,6 +16,8 @@ import { cp, open, realpath } from 'node:fs/promises';
 import { createSession, deleteSession, ensureWebServer, freshToken, hostZellijEnvironment, killSession, listFolders, listSessions, probe, resolveFolder, revokeToken, shareSession, waitForClient } from '../core/host-scripts';
 import { agentPoll, agentPollSupported, agentsDue, attachCommand, clientCount, hiddenClientCommand, zellijAttach } from '../core/host-sessions';
 import { agentInstalled, zellijOutdated } from '../core/installs';
+import { agentLaunch } from '../core/agent-launch';
+import type { AgentKind } from '../core/conversation';
 import { installAgent, parseTools, prepareSocket, socketPath, tools, zellijTarget, zellijVersion, type Agent, type ToolState } from '../core/host-setup';
 import { installEntry } from '../core/logs';
 import { lastPathComponent, standardizingPath } from '../core/ns-path';
@@ -39,7 +41,7 @@ import { installZellij, runOnce } from './installs';
 import type { LogFile } from './logs';
 import { macRelay, type Relay } from './relay';
 import { fetchInto, sendItems, type PasteItem, type Progress, type Spawn, type TransferJob } from './transfers';
-import { defaultTimeoutMs, run, start, stopGroup } from './process';
+import { defaultTimeoutMs, run, start, stopGroup, type PipedChild } from './process';
 import type { ChildProcess } from 'node:child_process';
 import { keysScript, writeScript } from '../core/pane-keys';
 import { ScreenFrames, watchExit, watchScript } from '../core/pane-watch';
@@ -172,6 +174,8 @@ export class Host {
   /** The host's end of `tessera`'s socket while it is forwarded. */
   private forwarded: string | null = null;
   private readonly watchers = new Set<ChildProcess>();
+  /** The agents' programs running for this host's agent tabs. */
+  private readonly agentPrograms = new Set<ChildProcess>();
 
   constructor(config: HostConfig, private readonly deps: HostDeps, private readonly events: HostEvents) {
     this.cfg = config;
@@ -246,6 +250,7 @@ export class Host {
     if (this.forwarded !== null) await this.run(`rm -f ${shq(this.forwarded)}`, { timeoutMs: 3000 });
     this.forwarded = null;
     for (const w of this.watchers) stopGroup(w);
+    for (const a of this.agentPrograms) stopGroup(a);
     this.token = null;
     this.closeChannels();
     await this.master?.stop();
@@ -716,6 +721,50 @@ export class Host {
     return { ok: true, value: { done, stop: () => { if (stopped) return; stopped = true; stopGroup(child); } } };
   }
 
+  /**
+   * Starts an agent's program on the host (`agentLaunch`: `codex app-server` or `agy acp`),
+   * speaking JSON-RPC on its stdin and stdout for as long as the app keeps it. On an ssh host
+   * it holds one of the connection's sessions until it exits.
+   */
+  async startAgent(kind: AgentKind): Promise<Result<PipedChild>> {
+    if (this.stopped) return { ok: false, message: `${this.name} is closed.` };
+    const script = agentLaunch(this.deps.side, kind);
+    const master = this.master;
+    if (master === null) return { ok: true, value: this.keepAgent(start('/bin/sh', ['-c', script], this.deps.env), null) };
+    // Read again after the wait: it may have been stopped or dropped meanwhile.
+    const up = () => !this.stopped && master.running;
+    if (!up()) return { ok: false, message: `${this.name} is not connected.` };
+    const noSpare = { ok: false, message: `${this.name} has no ssh session to spare for another agent.` } as const;
+    if (this.budget.check('agent') === 'limit') return noSpare;
+    // The limit may have been reached while it waited: by another agent, or a lower MaxSessions.
+    const release = await this.session('agent');
+    if (release === null) return noSpare;
+    if (!up()) { release(); return { ok: false, message: `${this.name} is not connected.` }; }
+    return { ok: true, value: this.keepAgent(start(sshPath, sshArgs(this.setup, { kind: 'script', script: this.prelude + script }), this.deps.env), release) };
+  }
+
+  private keepAgent(child: PipedChild, release: (() => void) | null): PipedChild {
+    this.agentPrograms.add(child);
+    let stderr = '';
+    if (release !== null) child.stderr.on('data', (d: Buffer | string) => { stderr = (stderr + String(d)).slice(-2000); });
+    const gone = () => {
+      if (!this.agentPrograms.delete(child)) return;
+      // sshd refused its session: the host allows fewer than were open, its own among them.
+      const refused = release !== null && sessionWasRefused(stderr);
+      if (refused) {
+        this.dropDeadChannels();
+        this.budget.refusedAt(this.budget.inUse());
+      }
+      release?.();
+      if (refused) this.allowsFewer();
+    };
+    // 'close', not 'exit': by then the last of stderr, which says whether sshd refused it, is in.
+    child.once('close', gone);
+    // An error once it has started (a failed kill) isn't its end; one before is: no exit follows.
+    child.once('error', () => { if (child.pid === undefined) gone(); });
+    return child;
+  }
+
   async focusPane(pane: number, session: string): Promise<void> {
     await this.runZellij(paneFocus(this.zellijPath, session, pane), { timeoutMs: 20_000 });
   }
@@ -1038,7 +1087,14 @@ export class Host {
   private refused(): void {
     this.dropDeadChannels();
     this.budget.refusedAt(this.budget.inUse());
+    this.allowsFewer();
+  }
+
+  private allowsFewer(): void {
     this.deps.log(`${this.name}: the host allows ${String(this.budget.limit)} ssh sessions; the rest wait`);
+    // Agents keep their sessions as long as their tabs are open. When they now hold all the
+    // host allows, the newest end, so the rest aren't kept waiting for good; their tabs say so.
+    for (const a of [...this.agentPrograms].reverse().slice(0, this.budget.agentsOver())) stopGroup(a);
   }
 
   /**
@@ -1046,7 +1102,9 @@ export class Host {
    * gives its session up to a run that needs one; channels don't say when they go idle, so a
    * wait looks again every 250 ms.
    */
-  private async session(use: SessionUse): Promise<() => void> {
+  private async session(use: 'agent'): Promise<(() => void) | null>;
+  private async session(use: 'direct' | 'transfer' | 'client'): Promise<() => void>;
+  private async session(use: SessionUse): Promise<(() => void) | null> {
     while (this.budget.check(use) === 'wait') {
       if (use !== 'channel' && this.closeIdleChannel()) continue;
       await new Promise<void>((r) => {
@@ -1055,7 +1113,8 @@ export class Host {
         this.waiting.push(done);
       });
     }
-    this.budget.take(use);
+    // Only an agent can meet its own limit here (null); the rest only ever wait.
+    if (!this.budget.take(use)) return null;
     let released = false;
     return () => {
       if (released) return;

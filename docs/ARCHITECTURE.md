@@ -12,7 +12,7 @@ How Tessera 1.0 is built. 0.2's behaviour, which 1.0 matches, is in
 | M2 | `src/host` and `src/app`: connections, polling, transfers, the store, and `tessera`'s isolation and pane verbs | done |
 | M3 | The Electron app at parity, and the features asked for since | on `feat/m3`: step 0's checks are in TESTING.md; the window's decisions are in `src/core` (step 1); main's shell, the app's pages and the demo (step 2); the terminal views, keys, paste and drop (step 3); the sidebar, the detail's panels and the menus (step 4); the palette, the sheets, the questions and the transfer panel (step 5); the viewer, hover previews and the Mac's side of files (step 6); attention on screen (step 7); the Host menu (step 8); favourites and order, Copy as Plain Text, Open in Editor and LazyVim (step 9); the e2e filled out, with pictures of the real window (step 10). Left: the checks by hand, and the merge into `main` ([HANDOFF.md](HANDOFF.md)) |
 | M4 | Switch: the standard profile, install and rollback, checks by hand | on `feat/m4` ([M4-PLAN.md](M4-PLAN.md)): settings in UserDefaults (step 1); the standard profile in a packaged build (step 2); the build, install and rollback, and the packaged e2e (step 3); the owner's notes for the switch, [SWITCH.md](SWITCH.md) (step 4) |
-| M5 | Codex and agy GUI | on `feat/m5` ([M5-PLAN.md](M5-PLAN.md)): the checks it rests on, with the real Codex and a stand-in model (step 0); the conversation and Codex's events, in `src/core` (step 1) |
+| M5 | Codex and agy GUI | on `feat/m5` ([M5-PLAN.md](M5-PLAN.md)): the checks it rests on, with the real Codex and a stand-in model (step 0); the conversation and Codex's events, in `src/core` (step 1); the Codex connection: JSON-RPC, the client, starting `codex app-server` on a host (step 2) |
 
 Parts below marked *(planned)* aren't built yet.
 
@@ -173,10 +173,15 @@ first), 98 for `web_server_bus`. Test roots are under `/tmp/zmT.*` for this reas
   - The test profile adds its own `-F` config, known hosts and key, and no agent: OpenSSH finds
     `~/.ssh` from the password database, not `$HOME`.
 - **sshd's session limit.** sshd allows 10 sessions per connection (MaxSessions), and each
-  channel, direct run, transfer, hidden client and watch takes one. `SessionBudget` keeps the
-  app under it: at most 3 channels and 3 watches, and anything else waits for a free session. A
+  channel, direct run, transfer, hidden client, watch and agent's program takes one.
+  `SessionBudget` keeps the app under it: at most 3 channels, 3 watches and 2 agents (always
+  leaving a session for the rest, so none on a host that allows one), and anything else waits
+  for a free session. A
   session sshd still refuses (a host with a lower limit) fails only that request; it doesn't
-  count as a lost connection. 0.2 reconnected, and reloaded every page.
+  count as a lost connection. 0.2 reconnected, and reloaded every page. When the lower limit
+  leaves agents holding every session, the newest agents end (`agentsOver`), and their tabs
+  say there's no session to spare. An agent's own session refused counts too, read from its
+  stderr once it has all come in.
 - **Every command runs in a process group of its own** (`src/host/process.ts`). Past its time
   the group gets TERM, then KILL 2 s later. Once the command exits, its pipes get 2 s more and
   no longer: a daemon it started (`attach --create-background`, `web --daemonize`) keeps them
@@ -776,6 +781,43 @@ session's panes ([M5-PLAN.md](M5-PLAN.md)).
     answered with an error, and the tab says so. `initialize` asks for no experimental methods
     and no attestation.
   - An error Codex will try again is a note; one it won't ends the turn, which carries it.
+- **Starting the agent** (`agent-launch.ts`, `Host.startAgent`): a host's agent tabs share one
+  process per agent (`codex app-server`, `agy acp`; the link for the host keeps it to one), on
+  This Mac with `/bin/sh -c` and on an ssh host through the master, where it holds a session
+  while it runs.
+  - The program is the one a pane's shell would run: the interactive shell is asked for
+    `command -v` (so a PATH set only in `.zshrc` counts), then the folders installers use,
+    Codex.app's own, and nvm's newest node. Its folder goes first on PATH, since an
+    npm-installed agent is a node script that needs its node beside it.
+  - The shell is asked in the background, its answer kept in a temporary file, and ended after
+    10 s with what it runs (`pkill -P`): an rc file that waits, or leaves something holding its
+    output, would otherwise keep the tab from starting and hold an ssh session. The launch
+    ended meanwhile (a tab closed) ends them too, and removes the file: an interactive shell
+    ignores TERM. 0.2's scripts that ask the shell (the proxy, the tools) have no such limit
+    (BACKLOG.md).
+  - The script prints a marker line before it `exec`s the program, and the connection drops
+    every line before it, so nothing a shell prints reaches the JSON. With no program it prints
+    another marker and exits 127, and the tab says where to install it.
+  - Only `command -v` comes from the interactive shell: the program gets the app's environment
+    (This Mac) or the ssh session's, not variables set in `.zshrc`.
+- **JSON-RPC** (`src/host/json-rpc.ts`): one message a line on the child's stdio; requests and
+  their answers (with a time limit each), notifications, and requests from the other side. A
+  line past 16 MB ends the connection; whatever waits fails when it ends. An answer that comes
+  after its request gave up is logged. A handler that throws loses that message only.
+- **The Codex client** (`src/host/codex-client.ts`): `initialize` (the version from its user
+  agent), threads started and resumed, a prompt as `turn/start` or, during a turn,
+  `turn/steer`, `turn/interrupt`, and answers to the questions by their keys, each once. A
+  request it can't answer gets an error answer at once and a note in the tab.
+  - When the process goes, the connection ends once all of it has arrived (the child's
+    `close`), so what waited fails, and the owner hears, with why: its exit, the last line of
+    its stderr, or that there's no codex. Its output ends before the exit says why; something
+    it started may keep the output open, so that waits 2 s at most.
+  - Whatever ends the connection (a start past 60 s, a line too long, closing a tab) ends the
+    process's whole group, even once codex has exited: a codex that crashes leaves the commands
+    and servers it ran there. On an ssh host that ends the ssh client, which gives back its
+    session. It doesn't reconnect by itself.
+  - Its last line on stderr goes in the reason only when written in the 5 s before the end.
+  - What waits on the user goes when its turn ends, whether or not Codex said so for each.
 - **As text** (`conversation-text.ts`): Markdown for `tessera read`, and JSON for `--json`.
   - The Markdown says who said what, each command with its exit and the last 200 lines of its
     output, diffs, how each turn ended, and what waits: all of it (a command in full), with how

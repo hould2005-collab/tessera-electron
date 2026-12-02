@@ -129,6 +129,26 @@ describe("the master's sessions", () => {
     expect(one.take('channel')).toBe(true);
     expect(one.check('direct')).toBe('wait');
   });
+  test('two agents at most, always leaving a session for the rest; none on a host with one', () => {
+    const b = new ssh.SessionBudget();
+    expect([b.take('agent'), b.take('agent'), b.check('agent')]).toEqual([true, true, 'limit']);
+    const two = new ssh.SessionBudget(2);
+    expect([two.take('agent'), two.check('agent'), two.check('direct')]).toEqual([true, 'limit', 'ok']);
+    expect(new ssh.SessionBudget(1).check('agent')).toBe('limit');
+  });
+  test('a refusal that leaves the agents holding every session: the newest beyond what is left give way', () => {
+    const b = new ssh.SessionBudget();
+    b.take('agent'); b.take('agent'); b.take('direct');
+    expect(b.agentsOver()).toBe(0);
+    // MaxSessions 2: sshd refused a third with three open.
+    b.refusedAt(3);
+    expect([b.limit, b.agentsOver(), b.check('direct')]).toEqual([2, 1, 'wait']);
+    b.release('agent');
+    expect([b.agentsOver(), b.check('agent')]).toEqual([0, 'limit']);
+    // MaxSessions 1: no agent at all.
+    b.refusedAt(2);
+    expect([b.limit, b.agentsOver()]).toEqual([1, 1]);
+  });
   test('releasing what was never taken does nothing', () => {
     const b = new ssh.SessionBudget();
     b.release('watch');

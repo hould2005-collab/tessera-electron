@@ -67,7 +67,8 @@ const installed = () => join(t, 'Applications/Tessera.app');
 const kept = () => join(t, 'Previous/Tessera.app');
 const which = (app: string) => (existsSync(app) ? readFileSync(join(app, 'Contents/MacOS/which'), 'utf8') : null);
 
-describe('scripts/build.sh --install and --rollback', () => {
+// Each test runs build.sh, often twice; under the whole suite's load one took past vitest's 5 s.
+describe('scripts/build.sh --install and --rollback', { timeout: 20_000 }, () => {
   test('installs into an empty folder, keeping nothing, and quits and opens nothing', () => {
     mkdirSync(join(t, 'Applications'));
     const r = run(['--install'], standIn('one', '1.0.0', '60'));
