@@ -12,6 +12,7 @@ import type { Snapshot } from '../core/api';
 import { isReady } from '../core/connection';
 import { detailState } from '../core/detail';
 import type { Layout, Rect } from '../core/layout';
+import { previewRequest } from '../core/hover-preview';
 import { modeScript } from '../core/path-preview';
 import type { ScreenRow } from '../core/paths-on-screen';
 import {
@@ -84,8 +85,7 @@ export class TerminalPool implements Terminals {
     });
     ipcMain.on(channel.message, (e, body: unknown) => { this.message(e, body); });
     ipcMain.handle(channel.paths, (e, body: unknown) => this.paths(e, body));
-    // Hover previews come with the viewer (M3 step 6).
-    ipcMain.handle(channel.preview, () => null);
+    ipcMain.handle(channel.preview, (e, body: unknown) => this.preview(e, body));
     ipcMain.on(channel.drop, (e, body: unknown) => { this.dropped(e, body); });
   }
 
@@ -272,7 +272,7 @@ export class TerminalPool implements Terminals {
     switch (m.kind) {
       case 'copy': if (m.text !== '') p.writeClipboard(m.text); break;
       case 'open': this.openLink(v, m.link, 'link in the terminal'); break;
-      case 'openPath': p.openInViewer(v.host, m.hit.path, m.hit.line, v.name); break;
+      case 'openPath': this.store?.viewer.open(v.host, m.hit.path, m.hit.line, v.name); break;
       case 'pathMenu': this.pathMenu?.(v.host, v.name, m.hit, v.wc); break;
       case 'refused': this.store?.terminalRefused(v.host, v.name); break;
       case 'switched': this.switched(v, m.to); break;
@@ -309,6 +309,14 @@ export class TerminalPool implements Terminals {
     return h.resolvePaths(v.name, [req]).catch(() => []);
   }
 
+  /** A hover preview, from the view's own host. */
+  private async preview(e: IpcMainInvokeEvent, body: unknown): Promise<unknown> {
+    const v = this.sender(e);
+    const req = previewRequest(body);
+    if (v === undefined || req === null || this.store === null) return null;
+    return this.store.preview(v.host, req.path, req.isDirectory, req.line).catch(() => null);
+  }
+
   async screenRows(host: string, session: string): Promise<ScreenRow[]> {
     const v = this.views.get(viewKey(host, session));
     if (v?.loaded !== true) return [];
@@ -319,7 +327,7 @@ export class TerminalPool implements Terminals {
   private openLink(v: View, text: string, via: string): void {
     const t = linkTarget(text);
     if (t === null) { this.webLog(v, `link not opened (${via})`); return; }
-    if (t.kind === 'file') { this.d.platform().openInViewer(v.host, t.path, null, v.name); return; }
+    if (t.kind === 'file') { this.store?.viewer.open(v.host, t.path, null, v.name); return; }
     // Logged with where it came from, so an open nobody asked for can be traced.
     this.webLog(v, `link to the browser (${via}): ${t.url.slice(0, 200)}`);
     this.d.platform().openExternal(t.url);

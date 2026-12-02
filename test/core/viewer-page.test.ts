@@ -25,6 +25,8 @@ describe('viewer pages', () => {
     ['code', P.codePage('let x = 1', 'swift', 1, nonce)],
     ['image', P.imagePage('zmfile://h/a.png', 'a', nonce)],
     ['message', P.messagePage('Not a file: <x>', nonce)],
+    ['folder', P.folderPage({ parent: 'zmfile://t/', entries: [{ name: 'a', isDirectory: false, href: 'zmfile://t/w/a' }], empty: 'Empty folder' }, nonce)],
+    ['note', P.notePage({ title: 'a', detail: 'b', action: { title: 'Try Again', href: 'zmfile://t/a' } }, nonce)],
   ])('the %s page\'s script compiles', (_l, html) => {
     // eslint-disable-next-line @typescript-eslint/no-implied-eval -- compiled, never run
     for (const s of scripts(html)) expect(() => new Function(s)).not.toThrow();

@@ -99,7 +99,8 @@ export class TransferJob {
     progress(total);
     const [s, k] = await Promise.all([srcDone, sinkDone]);
     this.running = [];
-    const stderr = s.err + (k?.err ?? '');
+    // On lines of their own: a source stopped mid-line would run into the host's message.
+    const stderr = [s.err, k?.err ?? ''].filter((e) => e !== '').join('\n');
     if (sessionWasRefused(stderr)) this.wasRefused = true;
     const cancelled = this.stoppedNow();
     const ok = !cancelled && !writeFailed && s.status === 0 && (k === null || k.status === 0);
@@ -204,7 +205,9 @@ export async function fetchInto(source: Spawn, isDirectory: boolean, name: strin
   const stage = join(dirname(destination), `.tessera-${randomUUID()}`);
   try {
     await mkdir(stage, { recursive: true });
-    const untar: Spawn = { file: '/usr/bin/tar', args: ['-x', '-f', '-', '-C', stage], env };
+    // tar stops reading at the archive's end. What comes after it (GNU tar pads to a whole
+    // record) is read too: writing it to a tar that has gone would fail a fetch that worked.
+    const untar: Spawn = { file: '/bin/sh', args: ['-c', '/usr/bin/tar -x -f - -C "$1" || exit; cat >/dev/null', 'sh', stage], env };
     const out = await job.run(source, { kind: 'process', spawn: untar }, progress);
     if (!out.ok) return out.error;
     await rename(join(stage, name), destination);

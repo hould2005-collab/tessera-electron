@@ -2,9 +2,9 @@
 // can't do: the files Finder copied, a picture, and (for Copy “name”) files put there to paste
 // in Finder. A pasteboard name of its own keeps tests off the person's clipboard.
 
-import { execFile } from 'node:child_process';
 import { pastedImageName, pasteSource } from '../core/transfer-list';
 import type { PasteItem } from '../host/transfers';
+import { jxa } from './jxa';
 
 const readScript = `ObjC.import('AppKit');
 function run(argv) {
@@ -31,12 +31,26 @@ function run(argv) {
   return JSON.stringify({ none: true });
 }`;
 
-const writeFilesScript = `ObjC.import('AppKit');
+// 0.2's MacFiles.put: the file's URL and its name, and a picture's data (as PNG when it is
+// one, and as TIFF) so apps that take pictures paste the picture.
+const putItemScript = `ObjC.import('AppKit');
 function run(argv) {
-  const name = argv[0] || '';
+  const [name, path, dir, picture, png] = argv;
   const pb = name === '' ? $.NSPasteboard.generalPasteboard : $.NSPasteboard.pasteboardWithName(name);
+  const url = $.NSURL.fileURLWithPathIsDirectory(path, dir === '1');
+  const item = $.NSPasteboardItem.alloc.init;
+  item.setStringForType(url.absoluteString, 'public.file-url');
+  item.setStringForType(url.lastPathComponent, 'public.utf8-plain-text');
+  if (picture === '1') {
+    const data = $.NSData.dataWithContentsOfFile(path);
+    if (!data.isNil()) {
+      if (png === '1') item.setDataForType(data, 'public.png');
+      const image = $.NSImage.alloc.initWithData(data);
+      if (!image.isNil() && !image.TIFFRepresentation.isNil()) item.setDataForType(image.TIFFRepresentation, 'public.tiff');
+    }
+  }
   pb.clearContents;
-  return pb.writeObjects($(argv.slice(1).map((p) => $.NSURL.fileURLWithPath(p)))) ? 'ok' : 'no';
+  return pb.writeObjects($([item])) ? 'ok' : 'no';
 }`;
 
 const readTextScript = `ObjC.import('AppKit');
@@ -44,15 +58,6 @@ function run(argv) {
   const s = $.NSPasteboard.pasteboardWithName(argv[0]).stringForType('public.utf8-plain-text');
   return s && !s.isNil() ? ObjC.unwrap(s) : '';
 }`;
-
-/** What the script returned; osascript adds a line break, which goes. */
-function jxa(script: string, args: readonly string[]): Promise<string> {
-  return new Promise((resolve, reject) => {
-    execFile('/usr/bin/osascript', ['-l', 'JavaScript', '-e', script, ...args], { timeout: 10_000, maxBuffer: 256 << 20 }, (e, out) => {
-      if (e !== null) reject(new Error(e.message)); else resolve(out.endsWith('\n') ? out.slice(0, -1) : out);
-    });
-  });
-}
 
 /** What a terminal takes as files from the pasteboard, or null for a text paste. `pasteboard` null is the general one. */
 export async function pasteItems(pasteboard: string | null, now: Date): Promise<PasteItem[] | null> {
@@ -67,7 +72,13 @@ export async function pasteText(pasteboard: string): Promise<string | null> {
   return jxa(readTextScript, [pasteboard]).catch(() => null);
 }
 
-/** Files on the pasteboard, as Finder's Copy puts them there: they paste as files in Finder and as a picture in apps. */
-export async function writeFiles(pasteboard: string | null, paths: readonly string[]): Promise<boolean> {
-  return (await jxa(writeFilesScript, [pasteboard ?? '', ...paths]).catch(() => '')) === 'ok';
+/**
+ * A file or folder of this Mac on the pasteboard, as Finder's Copy puts it: Finder pastes the
+ * file, and apps that take pictures the picture (`picture`: put its data too, `png` as PNG).
+ */
+export async function putItem(pasteboard: string | null, path: string, isDirectory: boolean, picture: { png: boolean } | null): Promise<boolean> {
+  const flag = (b: boolean): string => (b ? '1' : '0');
+  const args = [pasteboard ?? '', path, flag(isDirectory), flag(picture !== null), flag(picture?.png ?? false)];
+  // A picture near 50 MB is read and made TIFF in the script, which can take a while.
+  return (await jxa(putItemScript, args, 60_000).catch(() => '')) === 'ok';
 }

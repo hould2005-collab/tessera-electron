@@ -106,6 +106,9 @@ export class AppWindow {
     return wc !== null && !wc.isDestroyed() && this.viewOf.get(wc)?.getVisible() === true ? wc : null;
   }
 
+  /** The view (a terminal, the viewer) that last had focus, if any. */
+  get lastFocusedView(): WebContents | null { return this.lastView !== null && !this.lastView.isDestroyed() ? this.lastView : null; }
+
   /** What has focus in the window (the app may be in the background). */
   get focused(): WebContents { return this.focusOwner.isDestroyed() ? this.win.webContents : this.focusOwner; }
 
@@ -126,6 +129,13 @@ export class AppWindow {
     this.modal = wc;
     if (wc !== null) { wc.focus(); return; }
     (this.shownLastView() ?? this.win.webContents).focus();
+  }
+
+  /** The keys go back to a view that had them before something covered it, if it is still on screen; else to the window's page. */
+  giveBack(wc: WebContents | null): void {
+    if (this.modal !== null) return;
+    const to = wc !== null && !wc.isDestroyed() && this.viewOf.get(wc)?.getVisible() === true ? wc : this.win.webContents;
+    if (!to.isFocused()) to.focus();
   }
 
   private giveFocus(): void {

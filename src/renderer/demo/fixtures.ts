@@ -1,7 +1,7 @@
 // 0.2's demo (Demo.swift): three hosts, a few sessions and agents, for looking at the window
 // without connecting anywhere, and for the renderer's tests in plain Chromium.
 
-import type { AgentRow, HostRow, ScreenPath, SessionRow, Snapshot } from '../../core/api';
+import type { AgentRow, HostRow, ScreenPath, SessionRow, Snapshot, ViewerRow } from '../../core/api';
 import { nameForDisplayPath } from '../../core/session-name';
 import type { SessionStatus } from '../../core/store-rules';
 
@@ -73,4 +73,14 @@ export const demoScreenPaths: readonly ScreenPath[] = [
 
 export function emptySnapshot(): Snapshot {
   return { ...demoSnapshot(0), hosts: [], selection: null, waiting: [], badge: 0 };
+}
+
+/** Three files open in the viewer: two kept, and the preview tab on screen. */
+export function demoViewer(): ViewerRow {
+  const tab = (id: string, path: string, kind: ViewerRow['tabs'][number]['kind'], preview: boolean, line: number | null = null): ViewerRow['tabs'][number] =>
+    ({ id, host: SERVER, path: `/home/me/${path}`, display: `~/${path}`, name: path.slice(path.lastIndexOf('/') + 1), line, kind, preview });
+  return {
+    tabs: [tab('t1', 'code/api/README.md', 'markdown', false), tab('t2', 'code/api/test', 'directory', false), tab('t3', 'code/api/src/routes.ts', 'code', true, 42)],
+    current: 't3', shown: true, filling: false, width: 560,
+  };
 }

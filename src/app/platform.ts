@@ -2,6 +2,7 @@
 // windows (test/app/fakes.ts). M3's main process implements them.
 
 import type { Notice } from '../core/attention';
+import type { Picture, PictureWhat } from '../core/hover-preview';
 import type { ScreenRow } from '../core/paths-on-screen';
 import type { PreviewMode } from '../core/path-preview';
 import type { CookieJar } from '../host/host';
@@ -39,19 +40,29 @@ export interface Notifications {
   badge(n: number): void;
 }
 
+/** A picture made small for a hover preview (PNG), and what it is. */
+export interface Thumbnail { png: Uint8Array; what: PictureWhat }
+
 export interface Platform {
   /** The cookie jar of a host's partition. */
   cookies(host: string): CookieJar;
   terminals: Terminals;
   notifications: Notifications;
-  /** The viewer opens a host's file. */
-  openInViewer(host: string, path: string, line: number | null, session: string | null): void;
   beep(): void;
   /** Opens a file of this Mac with its app (Edit Shell Setup Prompt). */
   openPath(path: string): Promise<boolean>;
   writeClipboard(text: string): void;
-  /** Shows a file of this Mac in Finder (a finished download). */
+  /**
+   * A file or folder of this Mac on the clipboard, as Finder's Copy puts it (Copy “name”);
+   * `picture`: its picture too.
+   */
+  copyItem(path: string, isDirectory: boolean, picture: { png: boolean } | null): Promise<boolean>;
+  /** Shows a file of this Mac in Finder (a finished download, Show in Finder). */
   reveal(path: string): void;
+  /** Bounces Downloads in the Dock, as a browser's download does. */
+  downloadFinished(path: string): void;
+  /** A picture of these bytes (`ext` says what they are), small; null when it can't be drawn. */
+  thumbnail(data: Uint8Array, picture: Picture, ext: string): Promise<Thumbnail | null>;
   settings: Settings;
   now(): number;
   /** To hosts' web servers on 127.0.0.1. */

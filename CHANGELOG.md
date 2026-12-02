@@ -18,8 +18,17 @@ Versions before 1.0 were built in Swift. Their changes are in that repository's 
   `--match TEXT` until a line on it has TEXT. Both work on any pane, not only an agent's.
 - Add Host says when a new host is the same machine as one already added (the same home
   folder and host name), since a program there could use both; Add Anyway adds it.
+- The viewer has a preview tab, as VS Code has: a file opened from the terminal takes the
+  place of the last one, shown with its name in italics, until you double-click the tab's
+  name or choose Keep Open. 0.2 added a tab for every file and never closed one.
+- The viewer can fill the window: its button, ⇧⌘\, or a double-click on its tab bar. Esc or
+  the same again leaves it.
+- Hover previews, Open on This Mac, Show in Finder, Copy “name” and Download, as in 0.2.
 
 ### Changed
+- A file opened from a folder in the viewer opens beside the folder, which stays.
+- PDFs in the viewer are shown by Chromium's PDF viewer, with its own toolbar.
+- HEIC and TIFF pictures don't show in the viewer yet.
 - Tessera is built with Electron and TypeScript instead of Swift. It is not yet at parity with
   0.2 and is not for daily use.
 - Tessera's ssh never forwards your ssh agent or X11 to a host, whatever ~/.ssh/config says.
@@ -33,6 +42,13 @@ Versions before 1.0 were built in Swift. Their changes are in that repository's 
   command claimed to come from somewhere else.
 
 ### Fixed
+- Downloading a folder from a host no longer sometimes says “Couldn't write the data”
+  when it worked: the rest of the archive after its end is read too.
+- A host with a lower ssh session limit is no longer sometimes taken to allow fewer still: a
+  session given up for a download or a large read is counted as free only once it has ended.
+- A file or folder opened in the viewer is no longer sometimes loaded twice.
+- A failed upload's message is the host's own, no longer sometimes run into another
+  program's ("tar: No room here.").
 - File names in the terminal are found when Chinese punctuation touches them
   (`见：docs/a.md。`), and when they have spaces and end in a known extension (PDF, ZIP and
   others) or are in quotes. Line numbers still work.
@@ -52,6 +68,9 @@ Versions before 1.0 were built in Swift. Their changes are in that repository's 
 - The hover preview of a file with Windows line endings (`\r\n`) shows its lines. 0.2 showed it
   as one long line.
 - A `javascript:` link in a Markdown file shows as text, not as a link.
+- A page in the viewer can load files only from its own file's host, and only while its tab is
+  on screen; code, folders and pictures load nothing else at all. In 0.2 an HTML page could
+  ask for files of another host.
 - A paste or a new tab can't happen twice when a connection drops while it is being sent.
 - A host whose zellij web server stopped while its sessions kept running reconnects. 0.2 never
   noticed.

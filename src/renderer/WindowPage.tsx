@@ -10,6 +10,7 @@ import { useWindowSize, type Page } from './bridge';
 import { Detail } from './Detail';
 import { Plus, SidebarLeft, SidebarRight } from './icons';
 import { SidebarBody } from './Sidebar';
+import { Viewer } from './Viewer';
 
 const at = (r: Rect): React.CSSProperties => ({ left: r.x, top: r.y, width: r.width, height: r.height });
 
@@ -61,6 +62,7 @@ export function WindowPage({ page }: { page: Page }): React.JSX.Element {
       <main className="at detail" style={at(l.detail)}>
         <Detail state={detailState(s)} page={page} />
       </main>
+      <Viewer page={page} l={l} />
     </>
   );
 }

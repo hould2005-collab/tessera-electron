@@ -100,6 +100,23 @@ ported, their checks move here.
     The relay with a fetch serving a made-up release: the checksum first, then the archive,
     kept for the next host; files put there by hand; GitHub unreachable or answering 404; an
     archive that doesn't match, a checksum file that holds none. A log past 1 MB starts again.
+  - **The viewer** (`test/core/viewer-doc.test.ts`, `test/app/viewer.test.ts`): a tab's
+    addresses, what each kind of doc may load, the pages, where links go; and the model on a
+    host that is a map of files: what each kind shows, the limits, the preview tab, the check
+    for changes, links, and that a tab's page is served only its own tab's files, from its own
+    host, and only while that tab is on screen; Markdown's files sandboxed; a page that crashes
+    twice shows a note.
+  - **Hover previews** (`test/core/hover-preview.test.ts`, `test/app/hover-preview.test.ts`):
+    what is fetched for each kind (a file that may hold secrets is never read, a picture too
+    big for ssh isn't fetched), the cards and notes, the page's request checked; the lines read
+    on This Mac and the Docker hosts (`readLines` in the files suite).
+  - **A host's files on this Mac** (`test/app/mac-files.test.ts`), with the host's files in a
+    temp folder: an ssh host's file comes to the cache under a name of its own until whole,
+    is used again until it changes, asked twice at once is fetched once, and a failed or
+    cancelled fetch leaves nothing; folders
+    come each time; too big offers a download, which lands under a free name in Downloads and
+    an open opens it; copies older than a week go. Copy “name” on a test pasteboard
+    (`pasteboard.test.ts`): the file, its name as text, a PNG's picture as PNG and TIFF.
   - **The page-loading script** (`viewer.test.ts`) run by sh with a `realpath` that behaves as
     busybox's, and with the system's.
   - **The app's state** (`test/core`): `state.json` (`state-file`), attention (`attention`), the
@@ -255,6 +272,12 @@ the one check that needs macOS's tar (sending files into a folder) is skipped; a
   Cancel; over a sheet the sheet is inert and has the keys again after. The corner: a row
   each with its bar and bytes, ✕ cancels or dismisses, Show in Finder, each click giving the
   keys back to the terminal, and the page reports its size.
+  `viewer.spec.ts` (`demo.html?viewer=1`, three tabs): the tab on screen, the preview tab in
+  italics, the path with its line and the host; the chrome at the layout's place; a click
+  shows a tab, a double-click keeps the preview tab, × closes; Reload, the ⋯ menu asked for
+  under its button, a tab's own menu, Hide and the strip's button back; Fill Window covers the
+  sidebar and leaves room for the window's buttons, and the button or a double-click on the
+  tab bar leaves it; the divider's drag, held to the terminal's 320 and the viewer's 300.
 - **The app itself** (`test/e2e/app.ts`): `out/main/index.js` in the test profile, under a
   `/tmp/zmT.*` root with a temp HOME and a free port. The clipboard, notifications, the badge,
   beeps and opened files are recorded in main (`tesseraTest.recorded`), not real. Quitting goes
@@ -290,6 +313,28 @@ the one check that needs macOS's tar (sending files into a folder) is skipped; a
     host on Esc; an alert takes Return. A transfer shows in the corner view, sized to its row
     at the layout's corner and never focused; Show in Finder is recorded, and Dismiss hides
     the view.
+  - `viewer.spec.ts`, with This Mac and files in the test's HOME: Markdown renders in the
+    viewer's view at the layout's place, with a picture beside it, and the file's own script
+    doesn't run; a file changed on disk shows again by itself; a link in it opens code at its
+    line, in the preview tab's place; a double-click on the tab keeps it and the next file
+    opens beside it; a picture with its size; a PDF in Chromium's PDF viewer (its frame is
+    there; what it draws isn't looked at); a folder lists folders first, a folder in it opens
+    in place and keeps the tab, a file opens beside it; a right-click on a row keeps the
+    path's menu, and Copy Path is recorded. A file it doesn't show says so, and the note's
+    Open on This Mac is recorded, the view staying on the note; an HTML page's script asking
+    for the same on a click is refused. An HTML page runs and gets its stylesheet and a
+    file beside it, but not a file outside its folder, a hidden one, a link out of the folder,
+    or a picture through a kept Markdown tab in the background (an image needs no CORS, so it
+    would load if served), and its script's `location =` goes nowhere. Fill Window, clicked,
+    hides the terminal's view at its old bounds and puts the viewer's over the window; Esc
+    (sent with `sendInputEvent`) brings both back, and the keys go to the terminal when the
+    window has them. Hide, Show Viewer from the menu, and Close All, which unloads the page.
+  - `mac-files.spec.ts`, with This Mac and a session in the test's HOME: the app answers a
+    terminal page's preview requests for text around a line, a folder, a file that may hold
+    secrets, a picture and a PDF that QuickLook drew (they load in zellij's page, a big
+    picture at 720 pixels and a 2×3 one as it is), and bytes that aren't a picture; resting the pointer on `notes.txt:42` and on `pic.png` on screen
+    shows their cards. Copy “name” puts a picture and a folder on the test's pasteboard as
+    Finder's Copy does; Open on This Mac and Show in Finder are recorded.
 - **The terminal page** (`terminal-page.spec.ts`). The built terminal preload in zellij's real
   page, against a throwaway zellij (`throwaway-zellij.ts`: its own socket folder, web server and
   free port). It checks:
@@ -607,3 +652,18 @@ drawing, which go nowhere; Add Host for an ssh host, and its install of zellij (
 check is tried against a host it can't reach; the install is M2's, tested on the Docker hosts);
 Open File with a real terminal's paths (the e2e has none on screen; the terminal page's list is
 `terminal-page.spec.ts`'s); a paste question with a real paste.
+
+From M3 step 6 (the viewer): none of it was looked at in the app by hand; the chrome was looked
+at in the demo's picture. Files on an ssh host in the app's viewer (the reads are M2's, on the
+Docker hosts; the e2e uses This Mac). A PDF's pages on screen, and where it is after the file
+changes. A real click on a link (the e2e's clicks come through CDP, which `input-event` sees).
+A real Esc while the viewer fills the window, and ⇧⌘\ from the keyboard. The scroll place
+kept over a reload. A page that asks for a permission, starts a download, or crashes. Text
+selected in the viewer and ⌘C. Large files near the 8 MB and 80 MB limits.
+
+From M3 step 6 (hover previews and the Mac's side of files): an ssh host's cache and Download
+in the app (the store's part is Vitest's with a stand-in host; Docker isn't on this Mac, so
+`check:hosts` didn't run the new `readLines` case); a file copied with Copy “name” pasted in
+Finder and a picture pasted in another app; the Dock's Downloads bouncing; the download
+question on screen; HEIC, TIFF and big pictures through QuickLook; a card for a path the
+pointer rests on with ⌥ held.

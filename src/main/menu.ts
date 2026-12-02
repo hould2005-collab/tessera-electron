@@ -4,7 +4,7 @@
 
 import { app, Menu, type MenuItemConstructorOptions } from 'electron';
 import type { Store } from '../app/store';
-import type { Snapshot } from '../core/api';
+import type { FileRef, Snapshot } from '../core/api';
 import type { ContextMenu } from '../core/app-page';
 import { allItems, contextMenu, menuBar, pathMenu, type MainAction, type MenuEntry, type MenuItem, type TopMenu } from '../core/menus';
 import type { PageHit } from '../core/terminal-page';
@@ -50,6 +50,12 @@ export class Menus {
   private showPath(host: string, session: string, hit: PageHit): void {
     const s = this.d.window.current;
     if (s !== null) this.popup(pathMenu(s, { host, path: hit.path, line: hit.line, isDirectory: hit.dir, session }));
+  }
+
+  /** A right-click on a file's link in the viewer: the document's own host, never one its page names. */
+  showFile(f: FileRef): void {
+    const s = this.d.window.current;
+    if (s !== null) this.popup(pathMenu(s, f));
   }
 
   private popup(entries: MenuEntry[], at?: { x: number; y: number }): void {

@@ -7,9 +7,34 @@ Known problems and work not started, most useful first. Take an item off when it
 
 ## Found in 1.0
 
+- **A channel ended for running past its time may still hold its ssh session.** The app
+  kills its ssh at once and counts the session free, while sshd keeps it until the script
+  there stops. On a host with a low session limit the next session asked for may be turned
+  away, and the app then takes the host to allow fewer. A channel given up while idle waits for
+  its ssh to end first. Waiting for the script there to stop too would fix it.
+
 - **Keys typed between ⌘K and the palette drawing go nowhere** (M3 step 5). Main gives the
   overlay view the keys as soon as the snapshot has a palette; its field exists a frame or two
   later. Keeping the palette drawn while the view is hidden would fix it, if it shows up in use.
+
+- **The viewer, against 0.2** (M3 step 6):
+  - HEIC and TIFF pictures don't show: Chromium can't draw them, where 0.2's WebKit could. The
+    page says "Can't show this image". Converting them on the Mac (`sips`) would fix it.
+  - A PDF that changes on disk goes back to its first page: Chromium's PDF viewer loads it
+    again. 0.2's PDFKit view kept the page.
+  - The ⋯ and path menus' Copy as Plain Text and Open in Editor do nothing until step 9.
+  - A page's script can still send the view somewhere within a second of a click or a key in
+    it: main can't tell a link's click from any other. 0.2 knew which navigation was a link.
+  - When the viewer is hidden while it has the keys, they go to the window's page, not to the
+    terminal, until something is clicked.
+  - Nothing stops a page starting a download; Electron then asks where to save it.
+
+- **Hover previews, as in 0.2** (M3 step 6):
+  - A file gone between the underline and the card says "Empty file": `linesScript`'s status
+    is `head`'s, so a file that can't be opened reads as empty. A test for it before `sed`
+    would change 0.2's script, which the oracle keeps byte for byte.
+  - A path under a home folder reached through a link (the tests' `/tmp`) is shown whole, not
+    with `~`: zellij gives the pane's folder resolved.
 
 - `tessera keys` goes through `zellij action send-keys`, which writes a program the legacy
   forms even when it asked for the kitty keyboard protocol (zellij 0.46.1): in Claude Code,

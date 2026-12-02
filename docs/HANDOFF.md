@@ -88,20 +88,21 @@ The plan is [M3-PLAN.md](M3-PLAN.md), as approved. Its "Order of work" numbers t
 | 3 | Terminal views, keys, paste and drop | done |
 | 4 | The sidebar, the detail's panels, the menu bar and context menus | done; not yet looked at in the app by hand |
 | 5 | Overlays: the palette, the sheets, the alerts, the transfer panel; Add Host's check | done; looked at in the demo's pictures, not in the app by hand |
-| 6 | The viewer, hover previews, MacFiles | not started |
+| 6 | The viewer, hover previews, MacFiles | done, with the preview tab and Fill Window |
 | 7 | Attention: notifications, the badge, ⌘J, power and network | not started |
 | 8 | The Host menu: installs, the setup prompt, Full Access, Reconnect, Remove Host | not started (Add Host's check came with step 5) |
-| 9 | Favourites and order, the preview tab and Fill Window, Copy as Plain Text, Open in Editor, LazyVim | the decisions are in `src/core` (step 1); the rest not started |
+| 9 | Favourites and order, the preview tab and Fill Window, Copy as Plain Text, Open in Editor, LazyVim | the decisions are in `src/core` (step 1); the preview tab and Fill Window came with step 6; the rest not started |
 | 10 | The e2e suite, checks by hand, docs, then the merge | not started |
 
-Steps 4 and 5 were not looked at in the dev app (`npm run dev`) by hand: it takes the focus,
-and the Mac was in use. The e2e drives the real app on CI, and step 5's pages were looked at in
-the demo (`demo.html?page=overlay`). Look at both in the dev app early in step 6, and note what
-you find in [TESTING.md](TESTING.md).
+Steps 4 to 6 were not looked at in the dev app (`npm run dev`) by hand. The checks by hand go
+through computer use, which needs Accessibility and Screen Recording for the Claude app, and
+this Mac hasn't given them. The e2e drives the real app on CI, and step 5's and 6's pages were
+looked at in the demo (`demo.html?page=overlay`, `?viewer=1`). Step 10 takes pictures of the
+real window in its main states instead, and leaves what only real keys and the real screen
+show (TESTING.md's "Not yet checked by hand") to the checks by hand.
 
 Left for later steps on purpose:
-- Open File and `:open` hand the file to `Platform.openInViewer`, which the viewer (step 6)
-  carries out; until then the test profile records it and the dev app shows nothing.
+- The ⋯ and path menus' Copy as Plain Text and Open in Editor do nothing until step 9.
 - `:edit` answers "Opening files in your editor isn't built yet." until Open in Editor
   (step 9) replaces `problems.noEditor` in `src/core/palette.ts`.
 - Keys typed between ⌘K and the palette drawing go nowhere: in [BACKLOG.md](../BACKLOG.md).

@@ -14,6 +14,7 @@ import { Menus } from './menu';
 import { Overlays } from './overlays';
 import { electronPlatform, type MainPlatform } from './platform';
 import { TerminalPool } from './terminals';
+import { registerViewerScheme, ViewerView } from './viewer';
 import { AppWindow } from './window';
 
 /** How long quitting waits for the hosts to let go (tokens revoked, tunnels closed). */
@@ -41,6 +42,7 @@ for (const f of Object.values(profile.folders)) mkdirSync(f, { recursive: true }
 app.setPath('userData', profile.folders.chromium);
 app.setPath('logs', profile.folders.logs);
 app.setPath('temp', profile.folders.temp);
+registerViewerScheme();
 if (!app.requestSingleInstanceLock()) {
   // The profile's app is already running: it shows its window (`second-instance`).
   app.exit(0);
@@ -55,9 +57,8 @@ const log = (line: string): void => { if (store !== null) store.note(line); else
 const terminals = new TerminalPool({ platform: () => platform, log, pasteboard: launch.pasteboard });
 
 const platform: MainPlatform = electronPlatform({
-  settings, terminals, record: profile.name === 'test',
+  settings, terminals, record: profile.name === 'test', pasteboard: launch.pasteboard, temp: profile.folders.temp,
   window: () => window?.win ?? null,
-  openInViewer: () => undefined,
   dispatch: (i) => { void store?.dispatch(i); },
   log,
 });
@@ -79,12 +80,13 @@ async function start(): Promise<void> {
   terminals.attach(s, window);
   watchKeys(window, s, log);
   const menus = new Menus({ store: s, window, terminals, record: profile.name === 'test', log });
+  const viewer = new ViewerView({ store: s, window, menus, openExternal: (url) => { platform.openExternal(url); }, log });
   const overlays = new Overlays(window);
   connectPages(s, window, { menus, terminals, overlays, log });
   watchMac(s, window);
   if (profile.name === 'test') {
     // What Playwright reads and drives through `electronApp.evaluate`.
-    Object.assign(globalThis, { tesseraTest: { store: s, window, terminals, menus, recorded: platform.recorded, settings } });
+    Object.assign(globalThis, { tesseraTest: { store: s, window, terminals, menus, viewer, recorded: platform.recorded, settings } });
   }
 }
 
