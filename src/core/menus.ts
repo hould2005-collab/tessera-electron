@@ -3,8 +3,10 @@
 // these into Electron menus; a click dispatches the item's intent or does its main action.
 // Each item has an id, so tests and Playwright find it.
 
+import { conversationOffered } from './agent-launch';
 import { agentTitle, launchable } from './agents';
 import { isTabPane, tabNumberOf } from './agent-tabs';
+import { agentTitles, conversationAgents, type AgentKind } from './conversation';
 import type { AgentRow, FileAction, FileRef, HostRow, Intent, SessionRow, Snapshot } from './api';
 import type { ContextMenu } from './app-page';
 import { isReady } from './connection';
@@ -78,10 +80,21 @@ export function newAgentTabItems(ref: SessionRef, prefix: string): MenuItem[] {
   return launchable.map((a) => item(`${prefix}.newTab.${a.command}`, `New ${a.title} Tab`, { intent: { kind: 'newAgentTab', ref, command: a.command } }));
 }
 
-/** A conversation the app draws, beside the session's terminal (M5): it needs the host, not zellij. */
-export function newConversationItems(s: Snapshot, ref: SessionRef, prefix: string): MenuItem[] {
+/**
+ * A conversation the app draws, beside the session's terminal (M5): it needs the host, not zellij.
+ * Codex's is always offered, as it was before Antigravity's; Antigravity's not on a host where
+ * the last check said the launch would find no agy (`conversationOffered`), where it could
+ * only fail (`:chat agy` and `tessera new --agent agy` still try).
+ */
+export function newConversationItems(s: Snapshot, ref: SessionRef | null, prefix: string): MenuItem[] {
+  const title = (agent: AgentKind): string => `New ${agentTitles[agent]} Conversation`;
+  // With no session selected, each is there, dimmed: what the menu has doesn't change with the selection.
+  if (ref === null) return conversationAgents.map((agent) => item(`${prefix}.newConversation.${agent}`, title(agent), { enabled: false }));
   const h = hostOf(s, ref.host);
-  return [item(`${prefix}.newConversation.codex`, 'New Codex Conversation', { enabled: h !== undefined && isReady(h.state), intent: { kind: 'newConversation', ref, agent: 'codex' } })];
+  const enabled = h !== undefined && isReady(h.state);
+  const one = (agent: AgentKind): MenuItem =>
+    item(`${prefix}.newConversation.${agent}`, title(agent), { enabled, intent: { kind: 'newConversation', ref, agent } });
+  return conversationAgents.filter((a) => a === 'codex' || conversationOffered(a, h?.launches)).map(one);
 }
 
 /** Install zellij / Install Agent / Full Access / the setup prompt: the host's ⋯ menu and the Host menu. */
@@ -189,7 +202,7 @@ export function menuBar(s: Snapshot): TopMenu[] {
       item('session.newTab', `New ${tabTitle} Tab`, { accelerator: 'Cmd+T', enabled: !noSelection, intent: { kind: 'newTabWithLastAgent' } }),
       item('session.newAgentTab', 'New Agent Tab…', { accelerator: 'Shift+Cmd+T', enabled: !noSelection, intent: { kind: 'palette', seed: ':agent ' } }),
       item('session.newAgentTabMenu', 'New Agent Tab', { enabled: !noSelection, submenu: s.selection === null ? [] : newAgentTabItems(s.selection, 'session') }),
-      ...(s.selection === null ? [item('session.newConversation.codex', 'New Codex Conversation', { enabled: false })] : newConversationItems(s, s.selection, 'session')),
+      ...newConversationItems(s, s.selection, 'session'),
       item('session.showTerminal', 'Show Terminal', { enabled: shownTab !== null, ...(s.selection === null ? {} : { intent: { kind: 'showAgentTab', ref: s.selection, number: null } }) }),
       item('session.closeConversation', 'Close Conversation', {
         enabled: shownTab !== null,

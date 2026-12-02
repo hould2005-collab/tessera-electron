@@ -98,12 +98,14 @@
 .c-ask-buttons { display: flex; gap: 8px; justify-content: flex-end; }
 .c-approve { min-width: 120px; }
 
-.c-composer { display: flex; gap: 8px; align-items: flex-end; padding: 10px 20px 14px; border-top: 1px solid color-mix(in srgb, var(--raised) 60%, transparent); }
+.c-composer { display: flex; flex-wrap: wrap; gap: 8px; align-items: flex-end; padding: 10px 20px 14px; border-top: 1px solid color-mix(in srgb, var(--raised) 60%, transparent); }
 .c-input {
   flex: 1; resize: none; box-sizing: border-box; min-height: 32px; padding: 7px 10px; border: 1px solid var(--raised); border-radius: 8px;
   background: var(--sidebar); color: var(--text); font: 13px/1.35 -apple-system, BlinkMacSystemFont, system-ui, sans-serif; outline: none;
 }
 .c-input:focus { border-color: var(--purple); }
+/* Why Return doesn't send now, over the text it leaves in place. */
+.c-held { flex-basis: 100%; color: var(--comment); font-size: 12px; }
 .c-send {
   height: 32px; padding: 0 14px; border: 0; border-radius: 8px; background: var(--purple); color: var(--background); font-weight: 600; cursor: pointer;
 }

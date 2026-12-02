@@ -27,7 +27,7 @@ function hostRow(id: string, name: string, kind: HostRow['kind'], sessions: Sess
   return {
     id, name, kind, state: { kind: 'ready' }, hasHome: true, system: 'Linux x86_64', editor: 'nvim', fullAccess: false, installing: null,
     zellijProblem: null, canInstallZellij: true, zellijOutdated: false,
-    tools: { claude: { kind: 'onPath' }, codex: { kind: 'onPath' }, agy: { kind: 'onPath' } }, sessions, ...o,
+    tools: { claude: { kind: 'onPath' }, codex: { kind: 'onPath' }, agy: { kind: 'onPath' } }, launches: { codex: true, agy: true }, sessions, ...o,
   };
 }
 

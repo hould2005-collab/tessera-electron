@@ -1,27 +1,30 @@
-// Agent tabs (M5): conversations with Codex that the app draws beside a session's panes. They
-// are kept in agent-tabs.json, and each host's are carried by one link to its agent's program
-// there (src/host/codex-link.ts). The store shows them, and counts each as an agent for
+// Agent tabs (M5): conversations with Codex or agy that the app draws beside a session's panes.
+// They are kept in agent-tabs.json, and each host's are carried by one link to each agent's
+// program there (src/host/agent-link.ts). The store shows them, and counts each as an agent for
 // attention (src/core/agent-tabs.ts, `tabPane`).
 
 import { mkdir, readFile, rename, writeFile } from 'node:fs/promises';
 import { isoSeconds } from '../core/logs';
-import type { LinkState } from '../core/agent-link';
+import type { LinkState, SendOutcome } from '../core/agent-link';
 import * as A from '../core/agent-tabs';
 import type { Result } from '../core/cli';
 import { agentTitles, emptyConversation, tabState, type AgentKind, type Conversation, type TabState } from '../core/conversation';
 
-/** What the tabs need of an agent's link on a host: CodexLink, or a test's stand-in. */
+/** What the tabs need of an agent's link on a host: HostAgentLink, or a test's stand-in. */
 export interface AgentLink {
   readonly state: LinkState;
   onChanged: (threadId: string) => void;
   onState: () => void;
   conversation(threadId: string): Conversation | null;
-  /** Its history is in: from Codex's record, or it was started here. */
+  /** Its history is in: from the agent's record, or it was started here. */
   loaded(threadId: string): boolean;
+  /** Why the thread is over (its agent can't open it again), or null. */
+  overWhy(threadId: string): string | null;
   startThread(cwd: string): Promise<Result<string>>;
-  openThread(threadId: string): Promise<Result<null>>;
+  /** `cwd`: the tab's folder, which agy loads a session with. */
+  openThread(threadId: string, cwd: string): Promise<Result<null>>;
   closeThread(threadId: string): void;
-  send(threadId: string, text: string): Promise<Result<string>>;
+  send(threadId: string, text: string): Promise<SendOutcome>;
   interrupt(threadId: string): Promise<Result<null>>;
   answer(threadId: string, key: string, approve: boolean): boolean;
   hostUp(): void;
@@ -111,6 +114,11 @@ export class Conversations {
     return this.links.get(linkKey(tab.host, tab.kind))?.conversation(tab.threadId) ?? emptyConversation;
   }
 
+  /** Why the tab's conversation is over, or null: nothing more will come of it. */
+  over(tab: A.AgentTab): string | null {
+    return this.links.get(linkKey(tab.host, tab.kind))?.overWhy(tab.threadId) ?? null;
+  }
+
   linkState(tab: A.AgentTab): LinkState {
     return this.links.get(linkKey(tab.host, tab.kind))?.state ?? { kind: 'off' };
   }
@@ -140,12 +148,17 @@ export class Conversations {
 
   /** A prompt for the tab; the first that goes names the tab. */
   async send(ref: A.TabRef, text: string): Promise<string | null> {
+    return (await this.prompt(ref, text))?.message ?? null;
+  }
+
+  /** As `send`, saying too whether the agent was only busy (nothing sent, nothing wrong). */
+  async prompt(ref: A.TabRef, text: string): Promise<{ message: string; busy: boolean } | null> {
     const tab = this.find(ref);
     const link = tab === undefined ? null : this.linkFor(tab.host, tab.kind);
-    if (tab === undefined || link === null) return closedTab;
+    if (tab === undefined || link === null) return { message: closedTab, busy: false };
     if (text.trim() === '') return null;
     const r = await link.send(tab.threadId, text);
-    if (!r.ok) return r.message;
+    if (!r.ok) return { message: r.message, busy: r.busy === true };
     const now = this.find(tab);
     if (now?.title === '') this.retitle(now, A.titleFrom(text));
     return null;
@@ -167,7 +180,7 @@ export class Conversations {
     return ok ? null : 'That question isn’t waiting any more.';
   }
 
-  /** Closes the tab; Codex keeps the conversation. */
+  /** Closes the tab; the agent keeps the conversation. */
   close(ref: A.TabRef): void {
     const tab = this.find(ref);
     if (tab === undefined) return;
@@ -229,7 +242,7 @@ export class Conversations {
     if (link === null) return;
     // Known from the start, as it is now: what it does next is news, what it did before isn't.
     this.tabChanged(tab);
-    void link.openThread(tab.threadId).then((r) => {
+    void link.openThread(tab.threadId, tab.folder).then((r) => {
       if (!r.ok) this.d.log(`${agentTitles[tab.kind]} tab ${A.tabSuffix(tab.kind, tab.number)} of ${tab.session}: ${r.message}`);
     });
   }

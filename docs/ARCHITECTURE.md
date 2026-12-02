@@ -12,7 +12,7 @@ How Tessera 1.0 is built. 0.2's behaviour, which 1.0 matches, is in
 | M2 | `src/host` and `src/app`: connections, polling, transfers, the store, and `tessera`'s isolation and pane verbs | done |
 | M3 | The Electron app at parity, and the features asked for since | on `feat/m3`: step 0's checks are in TESTING.md; the window's decisions are in `src/core` (step 1); main's shell, the app's pages and the demo (step 2); the terminal views, keys, paste and drop (step 3); the sidebar, the detail's panels and the menus (step 4); the palette, the sheets, the questions and the transfer panel (step 5); the viewer, hover previews and the Mac's side of files (step 6); attention on screen (step 7); the Host menu (step 8); favourites and order, Copy as Plain Text, Open in Editor and LazyVim (step 9); the e2e filled out, with pictures of the real window (step 10). Left: the checks by hand, and the merge into `main` ([HANDOFF.md](HANDOFF.md)) |
 | M4 | Switch: the standard profile, install and rollback, checks by hand | on `feat/m4` ([M4-PLAN.md](M4-PLAN.md)): settings in UserDefaults (step 1); the standard profile in a packaged build (step 2); the build, install and rollback, and the packaged e2e (step 3); the owner's notes for the switch, [SWITCH.md](SWITCH.md) (step 4) |
-| M5 | Codex and agy GUI | on `feat/m5` ([M5-PLAN.md](M5-PLAN.md)): the checks it rests on, with the real Codex and a stand-in model (step 0); the conversation and Codex's events, in `src/core` (step 1); the Codex connection: JSON-RPC, the client, starting `codex app-server` on a host (step 2); one link a host, reconnecting (step 3); the tabs in the store, and attention (step 4); the conversation's view, page and preload (step 5); the tabs in the sidebar, menus and palette (step 6); the `tessera` verbs for conversations (step 7) |
+| M5 | Codex and agy GUI | on `feat/m5` ([M5-PLAN.md](M5-PLAN.md)): the checks it rests on, with the real Codex and a stand-in model (step 0); the conversation and Codex's events, in `src/core` (step 1); the Codex connection: JSON-RPC, the client, starting `codex app-server` on a host (step 2); one link a host, reconnecting (step 3); the tabs in the store, and attention (step 4); the conversation's view, page and preload (step 5); the tabs in the sidebar, menus and palette (step 6); the `tessera` verbs for conversations (step 7); agy over ACP: its events, client and stand-in, one link for both agents (step 8) |
 
 Parts below marked *(planned)* aren't built yet.
 
@@ -698,18 +698,21 @@ buttons. Edit is shown for a file, not a folder. `demo.html` is the same pages w
     fails. zellij's `subscribe` pushes changes only while a client is drawing (TESTING.md).
   - `wait --quiet N` and `--match TEXT` read the same loop and count against the same 3. TEXT
     is plain text, and a line already on screen counts.
-- **Conversations** (M5 step 7). An agent tab's id is its session's with `@codex-N`
-  (`gpu:~/a@codex-1`: `targetID`, `splitTabId`), unless a session's own folder is named so:
+- **Conversations** (M5 step 7). An agent tab's id is its session's with `@codex-N` or `@agy-N`
+  (`gpu:~/a@codex-1`: `targetID`, `splitTabId`; the number is the session's, shared by both
+  agents), unless a session's own folder is named so:
   then the id is that session's, as `sessions` prints it (`resolveTarget`). A conversation
   needs its host, not its session, so all of these work while the session isn't running.
-  - `agents` lists them after their session's panes (`--json` too, `agent: "codex"`), and
-    `--waiting` those asking.
+  - `agents` lists them after their session's panes (`--json` too, `agent: "codex"` or
+    `"agy"`), and `--waiting` those asking.
   - `read` prints one as Markdown (`conversationMarkdown`), each question waiting with its KEY, or
     `--json`; `--lines`, `--full` and `--ansi` are for panes, and `--json` for conversations.
-  - `send` sends a prompt (a steer while a turn runs; `-` reads stdin; `--no-enter` is for
+  - `send` sends a prompt (a steer while a Codex turn runs; Antigravity refuses it then; `-` reads stdin; `--no-enter` is for
     panes; nothing to send is refused); `wait` waits until its turn ends or it needs the
     person, counting from its history once that is in, so an old turn brought back isn't one
-    that just ended; `go` shows it in place of the terminal; `seen` marks it looked at.
+    that just ended. On a conversation that is over (its agy went and can't open it again)
+    `wait` fails at once with what the tab says, and when it times out it names the state
+    `agents` gives the tab; `go` shows it in place of the terminal; `seen` marks it looked at.
   - `approve ID KEY` and `deny ID KEY` answer a question by its key, so an answer never
     reaches one asked since ("That question isn't waiting any more."). From a host's
     `tessera` only with full access (`answerNeedsFull` in `checkScope`): an agent there
@@ -795,6 +798,17 @@ session's panes ([M5-PLAN.md](M5-PLAN.md)).
     record's items, before the app's notes.
   - The record is taken from after the last turn the app left out whole for the limits, so
     those stay out. Turns the record lacks keep their place.
+- **A reload** (`reloaded`, `reloadTurns`) is agy's way: the agent replays a session's history,
+  and that takes the place of what the app had. A replay has no turn ids to match by and
+  doesn't say how a turn ended, so every turn in it reads as done.
+  - Only how the last turn ended, and what the app said in it, is the app's to keep. The
+    record's last turn takes the app's last turn's state, its error and the app's notes if it
+    opens with the same prompt; when the record doesn't have that turn and it didn't end done
+    (cut off, stopped, failed), it stays after the record as the app saw it. So a turn cut off
+    by a drop still says so, and offers its prompt again.
+  - An empty record (an agent that loads a session and replays nothing) takes nothing's
+    place: what the app saw stays, with nothing left running.
+  - The app's notes in earlier turns, and how those ended, go with what the app had.
 - **Codex** (`codex-events.ts`): app-server's v2 notifications, its requests that wait on the
   user, and a thread's turns.
   - The requests: a command (with the host it asks to reach, when it does), a file change (with
@@ -805,6 +819,63 @@ session's panes ([M5-PLAN.md](M5-PLAN.md)).
     answered with an error, and the tab says so. `initialize` asks for no experimental methods
     and no attestation.
   - An error Codex will try again is a note; one it won't ends the turn, which carries it.
+- **agy** (`acp-events.ts`): the Agent Client Protocol, version 1, built against
+  agentclientprotocol.com and a stand-in, not yet a real agy. ACP gives no turn ids and no
+  message ids the app can count on, so the app makes them, and what that takes is kept per
+  session (`AcpSession`): the turn updates belong to, the message being written, the tool calls
+  as known so far, whether it is being stopped or held for a stopped prompt's answer, and the
+  permissions waiting on the user.
+  Every decision is a function over that session here, with its cases in Vitest: what a
+  prompt, an update, a request, Stop, the prompt's answer and a closed tab each change, show
+  and answer (`acpSend`, `acpUpdate`, `acpRequest`, `acpCancel`, `acpUnstopped`, `acpPromptAnswered`,
+  `acpTurnEnd`, `acpForget`, `acpLoad`, `acpLoadFailed`, `acpNewId`, `acpFailure`). The client only keeps the sessions, sends
+  what they say and runs the clocks.
+  - A turn is a `session/prompt` until its answer. The prompt starts it with the user's words
+    in it; said back by the agent in the turn, they are dropped (only a replay brings them).
+    `stopReason` ends it: `cancelled` is stopped; `end_turn` done; `max_tokens`,
+    `max_turn_requests` and `refusal` done with a note saying which; an error answer failed,
+    with its message, or with where to sign in when that is why (`-32000`, the same for a new
+    session and a load).
+  - A prompt while a turn runs is refused (`acpSend`): ACP has no way to add to a turn, and
+    one queued would wait unseen, and be lost with a drop.
+  - `session/update`s: chunks of one kind (the user's, the agent's, its thoughts) join into one
+    message until another kind of update comes, or the chunk's `messageId` changes; then the
+    message is done. A tool call is a file change when its content has diffs, a command when
+    its kind is `execute` (what its `rawInput.command` says, else its title), else a tool with
+    its title, the places it names and its input. An update gives only what changed, so each
+    call's title, kind, input and places are kept as merged so far (200 at once, each held to
+    a length, forgotten at the next prompt). Its text and diffs are not kept there: they are
+    its item's, under the conversation's limits, and an update without content leaves them as
+    the item has them. A tool call's item id is the agent's id under `tool:`, so it can never
+    be an id the app makes (a prompt's, a message's, a plan's, a note's). A `plan` replaces
+    the turn's plan. Other updates (modes, commands, usage) are passed over.
+  - A diff's old and new text become one hunk (`acpDiff`): from the first line that differs to
+    the last, with three around. One pass over each text, whatever an agent sends; not the
+    smallest diff.
+  - What isn't text (an image, audio, a resource) is named, never shown. Ids and titles are
+    held to a length; an item's text to the model's limits.
+  - Between turns only a tool call's late update is taken, into the turn that ended last and
+    never left running; anything else, and everything before the first turn, is dropped.
+  - `session/request_permission`: the tool call it names is shown as its item (an agent may
+    say it only there), and the question is the command, the files or the tool. Approve is the
+    agent's `allow_once` option and Deny its `reject_once`; the "always" options are never
+    sent. With no `reject_once`, Deny answers `cancelled`. With no `allow_once` it is denied at
+    once, with a note: the app has no way to allow it for this once only.
+  - A permission is answered `cancelled` at once, and never shown, when nobody can be asked:
+    no turn runs, a history is loading, the turn is being stopped (Stop was asked and the
+    prompt isn't answered yet), 20 questions wait already, or its session is one this
+    connection had and let go (its tab closed, or its load was abandoned; the last 500 are
+    remembered). One for a session the connection never had, or that can't be read, gets an
+    invalid-params error.
+  - Every permission still waiting is answered `cancelled` when its turn is stopped, when the
+    prompt is answered (the agent may be holding the request open), and when its tab closes.
+  - Any other request (`fs/*`, `terminal/*`) gets method-not-found, said in the tab while a
+    turn runs.
+  - While `session/load` replays, each of the user's messages starts a turn (`r1`, `r2`, …),
+    done when the next one comes or the replay ends.
+  - `initialize` says the app reads and writes no files and runs no terminals for the agent
+    (it works on its own host): `fs/*`, `terminal/*` and any other request get an error
+    answer, and the tab says so. An agent that answers another protocol version is refused.
 - **Starting the agent** (`agent-launch.ts`, `Host.startAgent`): a host's agent tabs share one
   process per agent (`codex app-server`, `agy acp`; the link for the host keeps it to one), on
   This Mac with `/bin/sh -c` and on an ssh host through the master, where it holds a session
@@ -842,10 +913,36 @@ session's panes ([M5-PLAN.md](M5-PLAN.md)).
     session. It doesn't reconnect by itself.
   - Its last line on stderr goes in the reason only when written in the 5 s before the end.
   - What waits on the user goes when its turn ends, whether or not Codex said so for each.
-- **The link** (`src/host/codex-link.ts`, `src/core/agent-link.ts`): one Codex program a host,
-  carrying the threads of every Codex tab there, and each thread's conversation as the app has
-  it.
-  - It starts the program when a tab needs it, resumes each thread on it (`thread/resume`), and
+- **The agy client** (`src/host/acp-client.ts`), over the same connection and process
+  (`agent-process.ts`: the marker, the hello, why it ended; shared with Codex's client):
+  `session/new` in the tab's folder with no MCP servers (the agent has its own), `session/load`
+  when `agentCapabilities.loadSession` says it can, `session/prompt` with no time limit (its
+  answer is the turn's end), and answers to permissions by their keys, each once.
+  - Stop is `session/cancel`; the turn ends when the agent answers its prompt. If it hasn't
+    in 30 s (`acpStopMs`), the tab shows the turn as stopped, with a note that the agent
+    didn't say so, and the session is held (`AcpSession.held`): the agent may still be at
+    the old prompt, and ACP has no turn ids to tell its work from a next turn's. Until that
+    prompt's answer comes, prompts are refused in plain words, updates are dropped and
+    permissions cancelled; then the session is free.
+  - While a session loads, its updates are gathered into the turns `session/load` returns, not
+    passed on as news. A load that times out (120 s) leaves the connection be, for the other
+    tabs on it; that session is abandoned for the rest of the connection (updates dropped,
+    permissions cancelled, never loaded on it again, so a slow replay can't mix with a second
+    load's). Its tab says it didn't open in time and takes no prompt; the link starts no
+    program for it, and loads it again when the program next starts.
+  - A new session whose id is one the client or the link already has, or isn't an id the app
+    can keep, is refused: two tabs would share one conversation.
+  - A tab closed drops its session's state (`closeThread`): its turn is cancelled and what it
+    asked answered.
+- **JSON-RPC** (`json-rpc.ts`): a request whose id is neither a string nor a whole number is
+  answered with an invalid-request error (under its number, else with no id), not taken for a
+  notification and left waiting.
+- **The link** (`src/host/agent-link.ts`, `src/core/agent-link.ts`): one class for both agents,
+  the client chosen by kind (`agent-client.ts`): one program a host for each agent, carrying
+  the threads (agy: sessions) of every tab of that agent there, and each thread's conversation
+  as the app has it. Its messages name the agent ("Antigravity stopped: …").
+  - It starts the program when a tab needs it, opens each thread on it again (Codex:
+    `thread/resume`, merged; agy: `session/load` in the tab's folder, reloaded), and
     ends it with the last tab. A tab closed while others stay, or one starts, has its running
     turn interrupted; a question from a thread no tab has is denied (and logged), so no turn
     hangs on it. With no tab and none starting, the link is off: no program, no retry waiting.
@@ -858,6 +955,11 @@ session's panes ([M5-PLAN.md](M5-PLAN.md)).
     start isn't overtaken by another tab closing.
   - A prompt during a turn is `turn/steer`; if Codex turns it down because the turn has just
     ended, it is sent again as `turn/start`, but not when Codex didn't answer or went.
+  - An agy that can't load a session leaves it over once the program has gone (or the app has
+    restarted): the tab says Antigravity can't open the conversation again, a prompt for it is
+    refused with the same words, and the program isn't kept, or started again, for such tabs
+    alone. The link knows from the program that went (`AgentClient.lost`), so its tabs are
+    over at once, and none is started only to learn it. A new conversation starts it as usual.
 - **As text** (`conversation-text.ts`): Markdown for `tessera read`, and JSON for `--json`.
   - The Markdown says who said what, each command with its exit and the last 200 lines of its
     output, diffs, how each turn ended, and what waits: all of it (a command in full), with how
@@ -950,15 +1052,34 @@ session's panes ([M5-PLAN.md](M5-PLAN.md)).
     `⟨U+202E⟩` (`visibleControls`), and runs of blank lines or spaces are said
     (`⟨11 blank lines⟩`). Approve Once and Deny, which wait 600 ms after a question comes, so a
     click meant for the last one doesn't answer it; nothing for the session.
-  - The composer: Return sends (a steer while a turn runs), ⇧Return is a new line, an input
-    method's Return stays its own; Esc or ⌘. stops the turn. Each tab keeps its draft while
+  - The composer: Return sends, ⇧Return is a new line, an input method's Return stays its own;
+    Esc or ⌘. stops the turn. While a turn runs a prompt is a steer with Codex; with
+    Antigravity, which can't take one then, Return and Send do nothing, the text stays, and
+    a line over it says so (`composerSends`, `composerHeld`). A prompt that went anyway and
+    found the agent busy (a turn began as it left, or a stopped one isn't over: `busy` on the
+    link's answer) comes back to the composer with why over it and no alert
+    (`unsentPrompt`); any other failure alerts as before. Each tab keeps its draft while
     another is shown.
 - **In the sidebar, menus and palette** (step 6): in the app's words a tab is a
-  "conversation" (New Codex Conversation, Close Conversation, `:chat`, `:close`), since "New
-  Codex Tab" already names a zellij tab running Codex's TUI.
+  "conversation" (New Codex Conversation, New Antigravity Conversation, Close Conversation,
+  `:chat`, `:close`), since "New Codex Tab" already names a zellij tab running Codex's TUI.
+  The agent is "Antigravity" wherever the app names it, as for its panes (`agentTitles`);
+  `agy` is its command: `--agent agy`, `:chat agy`, ids ending in `@agy-N`. `:chat` asks
+  which agent, as `:agent` does, and takes the name too (`:chat antigravity`), as
+  `tessera new --agent` does.
+  - New Antigravity Conversation is left out of the menus on a host known, when it last
+    connected, to have no agy, where it could only fail (`conversationOffered`); `:chat agy`
+    and `tessera new --agent agy` still try, and say where to install it. That is the
+    launch's own finding, kept apart (`HostRow.launches`): the host's check runs 0.2's
+    `tools` script unchanged and then the lookup `agentLaunch` uses (its folders and nvm, one
+    text for both: `agentTools`, `parseAgentTools`). It hides the item only when it reported
+    no agy; a check that printed nothing, or not that line, hides nothing. `tools` and all
+    that reads it (New Agent Tab, Install Agent, `agentProblem`, the Host menu) are as 0.2
+    has them, for Codex too. With no session selected the Session menu shows both, dimmed.
   - The snapshot lists a session's tabs among its agents (`SessionRow.agents`, after its
-    panes, with pane id `-number`, no zellij tab name, "Codex conversation" as its title
-    (`tabLineTitle`) so it isn't read as Codex's own pane, and its first prompt as its label),
+    panes, with pane id `-number`, no zellij tab name, its agent's "Codex conversation" or
+    "Antigravity conversation" as its title (`tabLineTitle`) so it isn't read as the agent's
+    own pane, and its first prompt as its label),
     so the sidebar's lines and summary, Waiting on you, the session's tooltip and ⌘K list them
     as they do panes. `agentTabs` keeps what only a tab has (its link's note).
   - A session that isn't running lists its tabs still (`sessionAgents`): a tab needs the host,

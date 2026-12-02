@@ -5,7 +5,7 @@ import { describe, expect, test } from 'vitest';
 import { agentHTML, markdownLimit, settledParts } from '../../src/core/conversation-markdown';
 import {
   askAllowed, askView, conversationLink, linkAfterInput, linkAllowed, linkGap, linkScheme, maxExternal, maxPrompt, pageRequestAllowed, parseFromPage, reloadDelay,
-  visibleBlanks, visibleControls, withUnsent,
+  composerHeld, composerHint, composerSends, unsentPrompt, visibleBlanks, visibleControls, withUnsent,
 } from '../../src/core/conversation-page';
 
 describe('what the page may ask', () => {
@@ -121,6 +121,27 @@ test("a prompt that didn't go is put back before what the composer has now", () 
   expect(withUnsent('', 'Fix it')).toBe('Fix it');
   expect(withUnsent('  ', 'Fix it')).toBe('Fix it');
   expect(withUnsent('and test', 'Fix it')).toBe('Fix it\n\nand test');
+});
+
+test('the composer: a prompt joins a running turn with Codex; with Antigravity it doesn’t send then, and says why', () => {
+  expect([composerHint('codex', false), composerHint('agy', false)]).toEqual(['Ask Codex', 'Ask Antigravity']);
+  expect([composerSends('codex', false), composerSends('agy', false)]).toEqual([true, true]);
+  expect([composerSends('codex', true), composerHint('codex', true)]).toEqual([true, 'Add to what Codex is doing']);
+  expect([composerSends('agy', true), composerHint('agy', true)]).toEqual([false, 'Antigravity is working']);
+});
+
+test('the line over text the composer keeps: what happened to it and what to do; nothing over an empty one', () => {
+  expect(composerHeld('agy', true, 'faster', null)).toBe('Antigravity is working. Stop it to send this.');
+  expect([composerHeld('agy', true, ' ', null), composerHeld('agy', false, 'x', null), composerHeld('codex', true, 'x', null)]).toEqual([null, null, null]);
+  // A prompt that came back: why, until the turn it ran into is what holds it.
+  expect(composerHeld('agy', false, 'again', 'Antigravity hasn’t stopped the last prompt yet.')).toBe('Antigravity hasn’t stopped the last prompt yet.');
+  expect(composerHeld('agy', true, 'again', 'Antigravity is still working.')).toBe('Antigravity is working. Stop it to send this.');
+  expect(composerHeld('agy', false, '', 'x')).toBeNull();
+});
+
+test('a prompt that didn’t go: back to the composer; an alert only when something is wrong', () => {
+  expect(unsentPrompt('k', 'hi', { message: 'Busy.', busy: true })).toEqual({ toPage: { kind: 'unsent', tab: 'k', text: 'hi', why: 'Busy.' }, alert: null });
+  expect(unsentPrompt('k', 'hi', { message: 'It stopped.', busy: false })).toEqual({ toPage: { kind: 'unsent', tab: 'k', text: 'hi', why: null }, alert: 'It stopped.' });
 });
 
 test("the page's requests: only its own files, or its dev server's", () => {

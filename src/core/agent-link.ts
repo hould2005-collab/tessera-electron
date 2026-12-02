@@ -1,4 +1,4 @@
-// When an agent's program on a host (codex-link.ts) is started again after it went: at once
+// When an agent's program on a host (src/host/agent-link.ts) is started again after it went: at once
 // while its tabs are open and its host is up, then after 1 s, doubling to 30 s while it keeps
 // failing. Not on its own when the program isn't installed there, or the host is down: the
 // person installs it, or the host comes back, and that starts it.
@@ -30,3 +30,10 @@ export function linkNote(s: LinkState, title: string): string | null {
     case 'down': return s.message;
   }
 }
+
+/**
+ * A prompt sent through a link: its turn's id, or why not. `busy`: the agent can't take a
+ * prompt now (a turn runs, or a stopped one isn't over), so nothing was sent and the text is
+ * the person's to keep.
+ */
+export type SendOutcome = { ok: true; value: string } | { ok: false; message: string; busy?: boolean };

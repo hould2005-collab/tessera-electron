@@ -60,6 +60,25 @@ describe('JsonRpcConnection', () => {
     ]);
   });
 
+  test('a request whose id is no id is answered with an error, not taken for a notification and left waiting', async () => {
+    const { rpc, sent, logged, write } = pair();
+    const got: unknown[] = [];
+    rpc.onNotification = (method) => got.push(['n', method]);
+    rpc.onRequest = (id, method) => got.push(['r', id, method]);
+    write({ id: 1.5, method: 'session/request_permission', params: {} });
+    write({ id: [1], method: 'fs/read_text_file', params: {} });
+    write({ id: {}, method: 'x' });
+    // No id, or null: a notification, as ever.
+    write({ id: null, method: 'session/update' });
+    write({ method: 'session/update' });
+    await tick();
+    await tick();
+    const error = { code: rpcCodes.invalidRequest, message: 'the id must be a string or a whole number' };
+    expect(sent).toEqual([{ jsonrpc: '2.0', id: 1.5, error }, { jsonrpc: '2.0', id: null, error }, { jsonrpc: '2.0', id: null, error }]);
+    expect(got).toEqual([['n', 'session/update'], ['n', 'session/update']]);
+    expect(logged).toHaveLength(3);
+  });
+
   test('a message split across reads, and several in one', async () => {
     const { rpc, from } = pair();
     const got: string[] = [];

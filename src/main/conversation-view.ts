@@ -220,7 +220,7 @@ export class ConversationView {
     }
     if (!askAllowed(m, this.shown?.key ?? null)) {
       // Sent as the tab changed: the prompt goes back to its composer rather than elsewhere.
-      if (m.kind === 'send') this.send({ kind: 'unsent', tab: m.tab, text: m.text });
+      if (m.kind === 'send') this.send({ kind: 'unsent', tab: m.tab, text: m.text, why: null });
       return;
     }
     const tab = tabsIn(this.snapshot).get(m.tab);
@@ -229,9 +229,7 @@ export class ConversationView {
     switch (m.kind) {
       case 'send':
         // A prompt that didn't go goes back to the composer: the page cleared it on sending.
-        this.d.store.sendPrompt(tab, m.text).then((problem) => {
-          if (problem !== null) this.send({ kind: 'unsent', tab: m.tab, text: m.text });
-        }, fail);
+        this.d.store.pagePrompt(tab, m.tab, m.text).then((back) => { if (back !== null) this.send(back); }, fail);
         break;
       case 'interrupt': this.d.store.dispatch({ kind: 'agentInterrupt', tab }).catch(fail); break;
       case 'answer': this.d.store.dispatch({ kind: 'agentAnswer', tab, key: m.key, approve: m.approve }).catch(fail); break;

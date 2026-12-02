@@ -5,7 +5,7 @@
 
 import type { AgentKind, Ask, Conversation } from './conversation';
 import type { ConversationPatch } from './conversation-patch';
-import { askLine } from './conversation';
+import { agentTitles, askLine } from './conversation';
 import { expand, normalize } from './session-name';
 
 export const conversationChannels = { toPage: 'conversation:show', fromPage: 'conversation:ask' } as const;
@@ -27,8 +27,8 @@ export interface ConversationHead {
 export type ToPage =
   /** Nothing to show: the view is hidden. */
   | { kind: 'none' }
-  /** A prompt that didn't go: back in its composer. */
-  | { kind: 'unsent'; tab: string; text: string }
+  /** A prompt that didn't go: back in its composer, which says `why` when that is all there is to it. */
+  | { kind: 'unsent'; tab: string; text: string; why: string | null }
   | { kind: 'show'; seq: number; head: ConversationHead; conversation: Conversation }
   /** What changed since `seq - 1`. */
   | { kind: 'patch'; seq: number; patch: ConversationPatch }
@@ -77,6 +77,38 @@ export type LinkTarget =
 
 /** A composer's text with a prompt that didn't go put back before it. */
 export const withUnsent = (draft: string, unsent: string): string => (draft.trim() === '' ? unsent : `${unsent}\n\n${draft}`);
+
+/**
+ * Whether the composer sends now. While a turn runs, a prompt joins it with Codex; Antigravity
+ * has no way to take one then, so Return and Send do nothing and the text stays, rather than
+ * a prompt sent only to be refused.
+ */
+export const composerSends = (kind: AgentKind, working: boolean): boolean => !working || kind === 'codex';
+
+/** What the empty composer says. */
+export function composerHint(kind: AgentKind, working: boolean): string {
+  const agent = agentTitles[kind];
+  if (!working) return `Ask ${agent}`;
+  return composerSends(kind, working) ? `Add to what ${agent} is doing` : `${agent} is working`;
+}
+
+/**
+ * The line over text the composer is keeping: while it can't send, that and what to do; else
+ * why a prompt just came back (`refused`), until the next one goes. Null when there is nothing to say.
+ */
+export function composerHeld(kind: AgentKind, working: boolean, text: string, refused: string | null): string | null {
+  if (text.trim() === '') return null;
+  return composerSends(kind, working) ? refused : `${agentTitles[kind]} is working. Stop it to send this.`;
+}
+
+/**
+ * A prompt from the page that didn't go. When the agent was only busy (a turn began as the
+ * prompt left, or a stopped one isn't over) nothing is wrong: the text goes back with why
+ * over it, and no alert. Anything else is a problem, said as one.
+ */
+export function unsentPrompt(tab: string, text: string, problem: { message: string; busy: boolean }): { toPage: ToPage; alert: string | null } {
+  return { toPage: { kind: 'unsent', tab, text, why: problem.busy ? problem.message : null }, alert: problem.busy ? null : problem.message };
+}
 
 /** A web address longer than this isn't followed: no address a person reads is. */
 export const maxExternal = 2048;

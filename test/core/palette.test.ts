@@ -116,6 +116,13 @@ describe('commands', () => {
     expect(show(P.rows(s, state(':agent co')))).toEqual(['=codex']);
     expect(P.tabLine(s, state(':agent co'), P.rows(s, state(':agent co')))).toBe(':agent codex');
     expect(P.submit(s, state(':agent co'), P.rows(s, state(':agent co')))).toEqual({ kind: 'run', command: 'agent', argument: 'codex' });
+    // :chat asks which agent the same way.
+    expect(show(P.rows(s, state(':chat ')))).toEqual(['=codex', '=agy']);
+    expect(P.submit(s, state(':chat a'), P.rows(s, state(':chat a')))).toEqual({ kind: 'run', command: 'chat', argument: 'agy' });
+    // By its name too, as `tessera new --agent Antigravity` takes it.
+    expect(show(P.rows(s, state(':chat antigravity')))).toEqual(['=agy']);
+    expect(P.submit(s, state(':chat Antigravity'), P.rows(s, state(':chat Antigravity')))).toEqual({ kind: 'run', command: 'chat', argument: 'agy' });
+    expect(P.submit(s, state(':chat claude'), P.rows(s, state(':chat claude')))).toEqual({ kind: 'problem', text: 'Choose one of: codex, agy' });
     expect(P.submit(s, state(':font 7'), P.rows(s, state(':font 7')))).toEqual({ kind: 'problem', text: 'Choose one of: +, -, 0' });
   });
   test('what Return will do with what is typed', () => {
@@ -228,8 +235,13 @@ describe('running a command', () => {
     expect(P.paletteRun(at(null), 'claude', '')).toEqual({ kind: 'problem', text: P.problems.chooseSession });
   });
   test('conversations: one made in this session; the terminal back, or the one shown closed', () => {
-    expect(P.paletteRun(at(life), 'chat', '')).toEqual({ kind: 'intent', intent: { kind: 'newConversation', ref: life, agent: 'codex' } });
-    expect(P.paletteRun(at(null), 'chat', '')).toEqual({ kind: 'problem', text: P.problems.chooseSession });
+    expect(P.paletteRun(at(life), 'chat', 'codex')).toEqual({ kind: 'intent', intent: { kind: 'newConversation', ref: life, agent: 'codex' } });
+    expect(P.paletteRun(at(life), 'chat', 'agy')).toEqual({ kind: 'intent', intent: { kind: 'newConversation', ref: life, agent: 'agy' } });
+    // Only the agents the app can draw; as :agent, it asks which.
+    expect(P.paletteRun(at(life), 'chat', 'Antigravity')).toEqual({ kind: 'intent', intent: { kind: 'newConversation', ref: life, agent: 'agy' } });
+    expect(P.paletteRun(at(life), 'chat', 'claude')).toEqual({ kind: 'problem', text: P.problems.whichAgent });
+    expect(P.paletteRun(at(life), 'chat', '')).toEqual({ kind: 'problem', text: P.problems.whichAgent });
+    expect(P.paletteRun(at(null), 'chat', 'agy')).toEqual({ kind: 'problem', text: P.problems.chooseSession });
     expect(P.paletteRun(at(life), 'terminal', '')).toEqual({ kind: 'problem', text: P.problems.noConversation });
     expect(P.paletteRun(at(life), 'close', '')).toEqual({ kind: 'problem', text: P.problems.noConversation });
     const shown = at(life);

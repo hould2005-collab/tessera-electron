@@ -7,6 +7,30 @@ Known problems and work not started, most useful first. Take an item off when it
 
 ## Found in 1.0
 
+- **agy installed by hand shows in the menus only after the host connects again** (M5 step
+  8). New Antigravity Conversation is hidden on a host whose last check found no agy, and the
+  check runs when the host connects and after the app's own install. Until then `:chat agy`
+  and `tessera new --agent agy` start it.
+
+- **An agy that never answers a stopped prompt holds its conversation for good** (M5 step 8).
+  After 30 s the tab shows the turn stopped, but takes no prompt until agy answers the old
+  one (what agy still does for it can't be told from a next turn's). If it never does, the
+  conversation is only good for reading: close it and start another.
+
+- **A conversation agy was slow to open waits for agy to start again** (M5 step 8). After a
+  load times out, the app doesn't load it again on that connection (its replay may still
+  come). agy starts again only when it stops or the last agy tab on the host closes; there is
+  no way to ask for it sooner.
+
+- **An agy session stays open in agy after its tab closes** (M5 step 8). The app forgets it
+  and stops its turn; it doesn't ask agy to close it (`session/close` is only for agents that
+  say they have it), so it holds agy's memory until the last agy tab on the host closes.
+
+- **After a reload, an agy conversation loses what only the app knew of older turns** (M5 step
+  8): the app's notes in them, and that one was stopped or failed. The last turn keeps its
+  ending and its notes. A turn that ran twice with the same prompt, the second cut off and not kept by agy,
+  shows the first as cut off.
+
 - **A link to a path with `#` in it is cut at the `#`** (M5 step 5). In an agent's text,
   `[x](C#/x.cs)` opens `C`: what follows `#` is taken for a place in the file, as in a web
   address. A link to `C%23/x.cs` works.

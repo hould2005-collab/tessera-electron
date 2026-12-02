@@ -44,11 +44,12 @@ async function store(o: { state?: string; settings?: Record<string, unknown>; di
   const p = o.platform ?? fakePlatform({ settings: o.settings });
   // Agent tabs' links are stand-ins, one a host, kept here by host id.
   const links = new Map<string, FakeLink>();
-  const agentLink = (h: { id: string }) => { const l = new FakeLink(); links.set(h.id, l); return l; };
+  const byKind = new Map<string, FakeLink>();
+  const agentLink = (h: { id: string }, kind: string) => { const l = new FakeLink(); links.set(h.id, l); byKind.set(`${h.id} ${kind}`, l); return l; };
   const s = await Store.start({ profile, platform: p, env: localEnvironment(process.env, process.env.HOME ?? '/'), isolated, writtenBy: 'Tessera test', home: join(dir, 'home'), timing: { wakeMs: 0, networkMs: 0 }, agentLink });
   open.push(s);
   const state = () => readFileSync(join(profile.folders.support, 'state.json'), 'utf8');
-  return { s, p, dir, profile, state, links };
+  return { s, p, dir, profile, state, links, byKind };
 }
 
 const twoHosts = stateText({
@@ -480,7 +481,7 @@ describe('agent tabs (M5)', () => {
     const { s, links, profile } = await store({ state: twoHosts, tabs: [tab(), tab({ host: 'gone', threadId: 't9' })] });
     expect(row(s)?.agentTabs).toEqual([{ number: 1, kind: 'codex', title: 'Fix it', state: 'idle', waiting: false, message: '', link: null }]);
     expect(row(s)?.shownTab).toBeNull();
-    expect(links.get(H1)?.calls).toEqual(['open t1']);
+    expect(links.get(H1)?.calls).toEqual(['open t1 /home/a']);
     await s.conversations.flushed();
     expect(JSON.parse(readFileSync(join(profile.folders.support, 'agent-tabs.json'), 'utf8'))).toMatchObject({ tabs: [{ threadId: 't1' }] });
     // Its program's state shows on the row.
@@ -563,7 +564,7 @@ describe('agent tabs (M5)', () => {
     expect(row(s)?.agentTabs[0]?.title).toBe('Fix the sidebar rows');
     await s.dispatch({ kind: 'showAgentTab', ref: { host: H1, name: A }, number: 1 });
     await s.dispatch({ kind: 'closeAgentTab', tab: ref });
-    expect(links.get(H1)?.calls).toEqual(['open t1', 'send t1 Fix the sidebar rows', 'close t1']);
+    expect(links.get(H1)?.calls).toEqual(['open t1 /home/a', 'send t1 Fix the sidebar rows', 'close t1']);
     expect([row(s)?.agentTabs, row(s)?.shownTab]).toEqual([[], null]);
     await s.dispatch({ kind: 'agentAnswer', tab: ref, key: 'k', approve: false });
     expect(s.snapshot().alert).toBe('That tab is closed.');
@@ -574,6 +575,19 @@ describe('agent tabs (M5)', () => {
     expect(await s.sendPrompt(ref, 'Fix it')).toBeNull();
     expect(await s.sendPrompt({ ...ref, number: 9 }, 'Fix it')).toBe('That tab is closed.');
     expect(s.snapshot().alert).toBe('That tab is closed.');
+  });
+
+  test('a prompt from the page that the agent was only too busy for goes back with why, and nothing alerts; a real problem alerts', async () => {
+    const { s, links } = await store({ state: twoHosts, tabs: [tab()] });
+    const l = links.get(H1);
+    if (l === undefined) throw new Error('no link');
+    expect(await s.pagePrompt(ref, 'key', 'Fix it')).toBeNull();
+    l.send = () => Promise.resolve({ ok: false, message: 'Antigravity is still working.', busy: true });
+    expect(await s.pagePrompt(ref, 'key', 'Fix it')).toEqual({ kind: 'unsent', tab: 'key', text: 'Fix it', why: 'Antigravity is still working.' });
+    expect(s.snapshot().alert).toBeNull();
+    l.send = () => Promise.resolve({ ok: false, message: 'Codex stopped.' });
+    expect(await s.pagePrompt(ref, 'key', 'Fix it')).toEqual({ kind: 'unsent', tab: 'key', text: 'Fix it', why: null });
+    expect(s.snapshot().alert).toBe('Codex stopped.');
   });
 
   test("a forgotten folder takes its tabs; a removed host ends its link", async () => {
@@ -632,11 +646,32 @@ describe('agent tabs (M5)', () => {
     expect(s.snapshot().alert).toBe('There’s no session nosuch any more.');
   });
 
-  test("a new tab on a host that isn't connected says why; agy's aren't there yet", async () => {
+  test("a new tab on a host that isn't connected says why, for either agent", async () => {
     const { s } = await store({ state: twoHosts });
     await s.dispatch({ kind: 'newConversation', ref: { host: H1, name: A }, agent: 'codex' });
     expect(s.snapshot().alert).toBe('gpu is not connected.');
+    await s.dispatch({ kind: 'dismissAlert' });
     await s.dispatch({ kind: 'newConversation', ref: { host: H1, name: A }, agent: 'agy' });
-    expect(s.snapshot().alert).toBe('agy tabs aren’t there yet.');
+    expect(s.snapshot().alert).toBe('gpu is not connected.');
+  });
+
+  test("an agy conversation: agy's own link on the host, numbered with the session's other tabs, shown and kept; no agy says so", async () => {
+    const { s, byKind, profile } = await store({ state: twoHosts, tabs: [tab()] });
+    const h = s.host(H1);
+    if (h === undefined) throw new Error('no host');
+    h.home = '/home/me';
+    await s.dispatch({ kind: 'select', ref: { host: H1, name: A } });
+    await s.dispatch({ kind: 'newConversation', ref: { host: H1, name: A }, agent: 'agy' });
+    expect(s.snapshot().alert).toBeNull();
+    const agy = byKind.get(`${H1} agy`);
+    expect([agy?.calls, byKind.get(`${H1} codex`)?.calls.filter((c) => c.startsWith('start'))]).toEqual([['start /home/me/a'], []]);
+    expect([row(s)?.agentTabs.map((t) => [t.number, t.kind]), row(s)?.shownTab]).toEqual([[[1, 'codex'], [2, 'agy']], 2]);
+    await s.conversations.flushed();
+    const kept = JSON.parse(readFileSync(join(profile.folders.support, 'agent-tabs.json'), 'utf8')) as { tabs: { kind: string; number: number; threadId: string }[] };
+    expect(kept.tabs.at(-1)).toMatchObject({ kind: 'agy', number: 2, threadId: 'thread-1', folder: '/home/me/a' });
+    // agy not there: what its link says is what the person is told, and no tab is made.
+    if (agy !== undefined) agy.next = { ok: false, message: "Antigravity (agy) isn't installed on gpu. Install it from the Host menu, then try again." };
+    await s.dispatch({ kind: 'newConversation', ref: { host: H1, name: A }, agent: 'agy' });
+    expect([s.snapshot().alert, row(s)?.agentTabs.length]).toEqual(["Antigravity (agy) isn't installed on gpu. Install it from the Host menu, then try again.", 2]);
   });
 });

@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'vitest';
-import type { FileRef, Snapshot } from '../../src/core/api';
+import type { FileRef, HostRow, Snapshot } from '../../src/core/api';
 import * as M from '../../src/core/menus';
 import { GPU, MAC, agent, host, ref, session, snapshot, some, world } from './snapshot-fixture';
 
@@ -76,6 +76,27 @@ describe('the menu bar', () => {
   test('a conversation: made, the terminal shown again, closed, for the selected session', () => {
     expect(byID(s, 'session.newConversation.codex')).toMatchObject({ enabled: true, intent: { kind: 'newConversation', ref: ref(MAC, '~/life-ops'), agent: 'codex' } });
     expect(byID(snapshot(), 'session.newConversation.codex').enabled).toBe(false);
+    // Antigravity's beside it, but not on a host where the launch would find no agy (as This Mac here).
+    expect(items(s).some((x) => x.id === 'session.newConversation.agy')).toBe(false);
+    // By the launch's own finding alone: what a tab's shell finds (`tools`) is 0.2's, for agent tabs.
+    const withAgy = (launches: Record<string, boolean>, tools = world().hosts[0]?.tools ?? {}) =>
+      world({ selection: ref(MAC, '~/life-ops'), hosts: world().hosts.map((h) => ({ ...h, launches, tools })) });
+    expect(byID(withAgy({ agy: true }), 'session.newConversation.agy'))
+      .toMatchObject({ title: 'New Antigravity Conversation', enabled: true, intent: { kind: 'newConversation', ref: ref(MAC, '~/life-ops'), agent: 'agy' } });
+    // Not looked for yet: offered, and the tab says so if it isn't there.
+    expect(byID(withAgy({}), 'session.newConversation.agy').enabled).toBe(true);
+    expect(M.allItems(M.sessionMenu(withAgy({ agy: true }), ref(MAC, '~/life-ops'))).map((e) => e.title)).toContain('New Antigravity Conversation');
+    // A tab's shell finding it doesn't offer it, nor its missing there hide it.
+    expect(items(withAgy({ agy: false }, { agy: { kind: 'onPath' } })).some((x) => x.id === 'session.newConversation.agy')).toBe(false);
+    expect(byID(withAgy({ agy: true }, { agy: { kind: 'missing' } }), 'session.newConversation.agy').enabled).toBe(true);
+    // And the launch's finding changes nothing for agent tabs or installs.
+    const hostItems = (launches: Record<string, boolean>) => JSON.stringify(world().hosts.slice(0, 1).map((h: HostRow) => M.hostSetupItems({ ...h, launches }, 'host')));
+    expect(hostItems({ codex: true, agy: true })).toBe(hostItems({}));
+    // With no session selected both are there, dimmed, whatever any host has.
+    expect(items(snapshot()).filter((x) => x.id.startsWith('session.newConversation.')).map((x) => [x.id, x.title, x.enabled, x.intent])).toEqual([
+      ['session.newConversation.codex', 'New Codex Conversation', false, undefined],
+      ['session.newConversation.agy', 'New Antigravity Conversation', false, undefined],
+    ]);
     // With the terminal in front, nothing to go back from or close.
     expect([byID(s, 'session.showTerminal').enabled, byID(s, 'session.closeConversation').enabled]).toEqual([false, false]);
     const shown = world({ selection: ref(MAC, '~/life-ops') });

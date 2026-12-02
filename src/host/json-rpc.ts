@@ -17,7 +17,7 @@ export type RpcAnswer = { ok: true; result: unknown } | { ok: false; error: RpcE
 export const maxLine = 16 * 1024 * 1024;
 
 /** JSON-RPC's own codes. */
-export const rpcCodes = { methodNotFound: -32601, internal: -32603, connectionClosed: -32099, timedOut: -32098 } as const;
+export const rpcCodes = { invalidRequest: -32600, methodNotFound: -32601, invalidParams: -32602, internal: -32603, connectionClosed: -32099, timedOut: -32098 } as const;
 
 export interface JsonRpcOptions {
   /** Lines before this one are not the agent's: they are passed to `log` and dropped. */
@@ -169,6 +169,14 @@ export class JsonRpcConnection {
     if (!isObject(m)) { this.o.log?.(`not a message: ${text.slice(0, 200)}`); return; }
     const method = asString(m.method);
     const id = typeof m.id === 'string' ? m.id : asInt(m.id);
+    if (method !== null && id === null && m.id !== undefined && m.id !== null) {
+      // A request with an id that is no id (1.5, a list): left as a notification it would wait
+      // for an answer for good. Answered under the number it gave, else as JSON-RPC answers
+      // what it can't read, with no id.
+      this.o.log?.(`${method.slice(0, 80)} came with an id that isn't one`);
+      this.write({ jsonrpc: '2.0', id: typeof m.id === 'number' && Number.isFinite(m.id) ? m.id : null, error: { code: rpcCodes.invalidRequest, message: 'the id must be a string or a whole number' } });
+      return;
+    }
     if (method !== null) {
       // The owner's handlers are its own code: one failing loses that message, not the connection.
       try {

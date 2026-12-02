@@ -11,6 +11,7 @@ import {
   maxText,
   maxTotalText,
   mergeTurns,
+  reloadTurns,
   tabState,
   type Conversation,
   type ConversationEvent,
@@ -206,6 +207,70 @@ describe("mergeTurns: the agent's record and what the app saw", () => {
     c = applyEvent(c, { kind: 'resumed', turns: [turn('t0', 'done', [user('u', 'a')]), turn('t1', 'done', []), turn('t2', 'done', [])] });
     expect([c.turns.map((t) => t.id), c.dropped]).toEqual([['t1', 't2'], before]);
     expect(c.turns[0]?.items).toHaveLength(1000);
+  });
+});
+
+describe("reloadTurns: an agent's replayed record in place of what the app had", () => {
+  const said = (id: string, t: string) => makeItem(id, { kind: 'agent', text: t }, 'done');
+  const record = [turn('r1', 'done', [user('a', 'hello'), said('b', 'Hello.')]), turn('r2', 'done', [user('c', 'slow'), said('d', 'Tick 1.')])];
+
+  test('the record is taken as it is when the app had nothing, or its last turn ended done', () => {
+    expect(reloadTurns([], record)).toEqual(record);
+    const seen = [turn('x-t1', 'failed', [user('p', 'hello')]), turn('x-t2', 'done', [user('q', 'slow'), said('s', 'Tick 1. Tick 2.')])];
+    expect(reloadTurns(seen, record)).toEqual(record);
+  });
+
+  test("the last turn's ending is the app's to keep: its state, its error and the app's notes, on the record's turn with the same prompt", () => {
+    let c = applyEvents(emptyConversation, [started('x-t1'), { kind: 'item', turnId: 'x-t1', item: user('p', 'slow') }, { kind: 'asked', waiting: waiting('k', 'x-t1') }, { kind: 'dropped' }]);
+    expect(c.turns[0]?.state).toBe('cutOff');
+    c = applyEvent(c, { kind: 'reloaded', turns: record });
+    expect(c.turns.map((t) => [t.id, t.state, statuses(t)])).toEqual([
+      ['r1', 'done', ['user:done', 'agent:done']],
+      ['r2', 'cutOff', ['user:done', 'agent:done', 'note:done']],
+    ]);
+    expect(textOf(c.turns[1]?.items[2])).toContain('lost with the connection');
+    // And again after the next drop: it is still the last turn, still cut off, its note said once.
+    c = applyEvents(c, [{ kind: 'dropped' }, { kind: 'reloaded', turns: record }]);
+    expect(c.turns.map((t) => [t.state, t.items.length])).toEqual([['done', 2], ['cutOff', 3]]);
+    // A turn that failed keeps why.
+    const failed: Turn = { ...turn('x-t9', 'failed', [user('p', 'slow')]), error: 'Out of credits' };
+    expect(reloadTurns([failed], record).at(-1)).toMatchObject({ id: 'r2', state: 'failed', error: 'Out of credits' });
+  });
+
+  test('an empty record takes nothing’s place: what the app saw stays, nothing left running', () => {
+    const seen = [turn('x-t1', 'done', [user('p', 'hello'), said('s', 'Hello.')]), turn('x-t2', 'running', [user('q', 'slow'), makeItem('m', { kind: 'agent', text: 'Half' })])];
+    expect(reloadTurns(seen, []).map((t) => [t.id, t.state, statuses(t)])).toEqual([['x-t1', 'done', ['user:done', 'agent:done']], ['x-t2', 'cutOff', ['user:done', 'agent:failed']]]);
+    const done = seen.slice(0, 1);
+    expect(reloadTurns(done, [])).toEqual(done);
+    expect(reloadTurns([], [])).toEqual([]);
+    const c: Conversation = { ...emptyConversation, turns: done, dropped: 7, droppedTurn: 'x-t0' };
+    expect(applyEvent(c, { kind: 'reloaded', turns: [] })).toEqual(c);
+  });
+
+  test('a last turn that ended done keeps the app’s notes too, on the record’s turn with the same prompt', () => {
+    const note = makeItem('app-3', { kind: 'note', text: 'Sent from the command line.', error: false, app: true }, 'done');
+    const seen = [turn('x-t2', 'done', [user('q', 'slow'), said('s', 'Tick 1. Tick 2.'), note])];
+    expect(reloadTurns(seen, record).map((t) => [t.id, t.state, t.items.map((i) => i.id)])).toEqual([['r1', 'done', ['a', 'b']], ['r2', 'done', ['c', 'd', 'app-3']]]);
+    // With another prompt, the record stands.
+    expect(reloadTurns([turn('x-t2', 'done', [user('q', 'other'), note])], record)).toEqual(record);
+  });
+
+  test("a last turn the record doesn't have stays after it, as the app saw it", () => {
+    const cut = turn('x-t3', 'cutOff', [user('p', 'run: make'), makeItem('n', { kind: 'note', text: 'lost', error: true, app: true }, 'done')]);
+    expect(reloadTurns([turn('x-t1', 'done', []), cut], record)).toEqual([...record, cut]);
+    // One still running was cut off: nothing runs across a reload.
+    const running = turn('x-t4', 'running', [user('p', 'other'), makeItem('m', { kind: 'agent', text: 'Half' })]);
+    expect(reloadTurns([running], record).at(-1)).toMatchObject({ id: 'x-t4', state: 'cutOff', items: [{ status: 'done' }, { status: 'failed' }] });
+    // Kept from the load before under a replayed id that this record uses for another turn.
+    const kept = turn('r2', 'interrupted', [user('p', 'other')]);
+    expect(reloadTurns([kept], record).map((t) => t.id)).toEqual(['r1', 'r2', 'r2+']);
+    // A turn without a prompt is never taken for the record's.
+    expect(reloadTurns([turn('x-t5', 'cutOff', [])], [turn('r1', 'done', [])]).map((t) => t.id)).toEqual(['r1', 'x-t5']);
+  });
+
+  test('what was left out for the limits is counted afresh', () => {
+    const c: Conversation = { ...emptyConversation, dropped: 7, droppedTurn: 'x-t0' };
+    expect(applyEvent(c, { kind: 'reloaded', turns: record })).toMatchObject({ dropped: 0, droppedTurn: null, turns: record });
   });
 });
 

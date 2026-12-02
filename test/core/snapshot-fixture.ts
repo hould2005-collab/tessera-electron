@@ -26,7 +26,7 @@ export function host(id: string, name: string, sessions: SessionRow[], o: Partia
   return {
     id, name, kind: id === MAC ? 'local' : 'ssh', state: { kind: 'ready' }, hasHome: true, system: 'Linux x86_64', editor: 'nvim', fullAccess: false,
     installing: null, zellijProblem: null, canInstallZellij: true, zellijOutdated: false,
-    tools: { claude: { kind: 'onPath' }, codex: { kind: 'onPath' }, agy: { kind: 'missing' } }, sessions, ...o,
+    tools: { claude: { kind: 'onPath' }, codex: { kind: 'onPath' }, agy: { kind: 'missing' } }, launches: { codex: true, agy: false }, sessions, ...o,
   };
 }
 

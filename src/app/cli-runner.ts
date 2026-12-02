@@ -124,7 +124,7 @@ class Context {
   /** The agent tab a target names (M5); a pane, or none, is refused. */
   tab(text: string): { ref: SessionRef; h: Host; tab: AgentTab } {
     const { ref, h, pane, tab } = this.resolve(text);
-    if (tab === null) return refuse(C.replyUsage(`${this.id(ref, pane)} isn't a conversation: their ids end in @codex-N (\`tessera agents\` lists them).`));
+    if (tab === null) return refuse(C.replyUsage(`${this.id(ref, pane)} isn't a conversation: their ids end in @codex-N or @agy-N (\`tessera agents\` lists them).`));
     return { ref, h, tab: this.tabNamed(ref, tab) };
   }
 
@@ -441,7 +441,8 @@ async function waitForAgent(c: Context, h: Host, ref: SessionRef, pane: number, 
 /**
  * `wait` on a conversation: until its turn ends or it needs the person, as for a pane. Its
  * state is the conversation's own; a turn that started and ended between two looks counts as
- * new, since what the conversation ends with changed.
+ * new, since what the conversation ends with changed. One that is over (its agent can't open
+ * it again) fails at once: nothing more will come of it.
  */
 async function waitForTab(c: Context, h: Host, ref: TabRef, timeout: number): Promise<C.CLIReply> {
   const m = c.store;
@@ -473,7 +474,11 @@ async function waitForTab(c: Context, h: Host, ref: TabRef, timeout: number): Pr
         case 'notAgent': return C.replyFailed(`${id} isn't a conversation Tessera has.`);
       }
     }
-    if (m.now() - start >= timeout * 1000) return C.replyTimedOut(`${id} is still ${C.stateName(a?.pane.state ?? 'idle')} after ${String(timeout)}s.`);
+    const t = m.conversations.find(ref);
+    const over = t === undefined ? null : m.conversations.over(t);
+    if (over !== null) return C.replyFailed(over);
+    // The state `agents` gives it: one already seen reads idle there, not done.
+    if (m.now() - start >= timeout * 1000) return C.replyTimedOut(`${id} is still ${C.stateName(a === undefined ? 'idle' : m.agentView(h, a.pane).state)} after ${String(timeout)}s.`);
     if (c.asked.gone()) return C.replyFailed('Nobody is waiting any more.');
     if (c.asked.closing()) return C.replyFailed('Tessera is quitting.');
     await sleep(500);

@@ -58,6 +58,8 @@ describe('parsing the command line', () => {
     [['new', '~/x', '--go'], inv({ kind: 'new', folder: '~/x', go: true, agent: null }), 'new --go'],
     // M5's conversations.
     [['new', '--agent', 'codex', '~/x'], inv({ kind: 'new', folder: '~/x', go: false, agent: 'codex' }), 'new --agent'],
+    [['new', '--agent', 'agy', '~/x', '--go'], inv({ kind: 'new', folder: '~/x', go: true, agent: 'agy' }), 'new --agent agy'],
+    [['new', '--agent', 'Antigravity', '~/x'], inv({ kind: 'new', folder: '~/x', go: false, agent: 'agy' }), 'new --agent by its title'],
     [['read', '~/x@codex-2', '--json'], inv({ kind: 'read', target: '~/x@codex-2', lines: null, full: false, ansi: false }, true), 'read --json'],
     [['approve', '~/x@codex-2', 'k1'], inv({ kind: 'answer', target: '~/x@codex-2', key: 'k1', approve: true }), 'approve'],
     [['deny', '@codex-1', 'k1'], inv({ kind: 'answer', target: '@codex-1', key: 'k1', approve: false }), 'deny'],
@@ -110,7 +112,7 @@ describe('parsing the command line', () => {
     [['wait', 'x', '--match', ''], '--match needs some text', 'wait: --match with nothing'],
     [['write', '#3'], 'what?', 'write without data'],
     [['watch', 'a', 'b'], 'one pane at a time', 'watch two'],
-    [['new', '--agent', 'claude', '~/x'], 'no conversations with “claude”: codex.', 'new --agent with an agent Tessera can\'t draw'],
+    [['new', '--agent', 'claude', '~/x'], 'no conversations with “claude”: codex or agy.', 'new --agent with an agent Tessera can\'t draw'],
     [['approve', '@codex-1'], 'Its KEY is in read', 'approve without the key'],
     [['deny'], 'which conversation', 'deny without anything'],
     [['interrupt'], 'which conversation?', 'interrupt without a target'],

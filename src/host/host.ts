@@ -16,9 +16,9 @@ import { cp, open, realpath } from 'node:fs/promises';
 import { createSession, deleteSession, ensureWebServer, freshToken, hostZellijEnvironment, killSession, listFolders, listSessions, probe, resolveFolder, revokeToken, shareSession, waitForClient } from '../core/host-scripts';
 import { agentPoll, agentPollSupported, agentsDue, attachCommand, clientCount, hiddenClientCommand, zellijAttach } from '../core/host-sessions';
 import { agentInstalled, zellijOutdated } from '../core/installs';
-import { agentLaunch } from '../core/agent-launch';
+import { agentLaunch, agentTools, parseAgentTools } from '../core/agent-launch';
 import type { AgentKind } from '../core/conversation';
-import { installAgent, parseTools, prepareSocket, socketPath, tools, zellijTarget, zellijVersion, type Agent, type ToolState } from '../core/host-setup';
+import { installAgent, prepareSocket, socketPath, zellijTarget, zellijVersion, type Agent, type ToolState } from '../core/host-setup';
 import { installEntry } from '../core/logs';
 import { lastPathComponent, standardizingPath } from '../core/ns-path';
 import { linesScript } from '../core/path-preview';
@@ -144,6 +144,8 @@ export class Host {
   readonly shown = new ShownTabs();
   /** Which agents the host's shell finds. Empty until checked. */
   tools: Readonly<Record<string, ToolState>> = {};
+  /** Whether each conversation agent's program would start here, as last reported (`parseAgentTools`). */
+  launches: Readonly<Record<string, boolean>> = {};
   /** The editor its sessions' shell has (`$EDITOR`, else `$VISUAL`, else vi). null until asked. */
   editor: string | null = null;
   /** What the app is installing there now ("zellij 0.46.1 (sending it from this Mac)"). */
@@ -1004,11 +1006,12 @@ export class Host {
 
   /** Looks again which agents the host's shell finds. */
   async refreshTools(): Promise<void> {
-    const r = await this.run(tools(this.deps.side), { timeoutMs: 30_000, rerun: true });
+    const r = await this.run(agentTools(this.deps.side), { timeoutMs: 30_000, rerun: true });
     if (transportFailed(r) || r.sessionRefused) return;
-    const found = parseTools(r.stdout);
-    if (JSON.stringify(found) === JSON.stringify(this.tools)) return;
-    this.tools = found;
+    const found = parseAgentTools(r.stdout);
+    if (JSON.stringify([found.tools, found.launches]) === JSON.stringify([this.tools, this.launches])) return;
+    this.tools = found.tools;
+    this.launches = found.launches;
     this.events.changed(this);
   }
 

@@ -6,46 +6,22 @@
 // starts another and resumes the threads it had (step 3 of M5).
 
 import { randomBytes } from 'node:crypto';
-import { agentMissing, agentMissingMessage, agentReady, codexVersionOf } from '../core/agent-launch';
+import { codexVersionOf } from '../core/agent-launch';
 import type { Result } from '../core/cli';
 import { codexInitialize, codexInput, codexNotification, codexRequest, codexTurns, requestKey, unansweredNote } from '../core/codex-events';
-import type { Conversation, ConversationEvent, Turn } from '../core/conversation';
+import type { ConversationEvent, Turn } from '../core/conversation';
 import { asObject, asString } from '../core/json';
-import { JsonRpcConnection, rpcCodes, type RpcAnswer } from './json-rpc';
-import { endGroup, type PipedChild } from './process';
+import type { AgentClient, ClientDeps, ResumeResult, SendResult } from './agent-client';
+import { AgentProcess, answerMs } from './agent-process';
+import { rpcCodes, type JsonRpcConnection, type RpcAnswer } from './json-rpc';
+import type { PipedChild } from './process';
 
-export interface CodexDeps {
-  /** The app's version, for `initialize`. */
-  appVersion: string;
-  /** Where it runs, as the user names it ("This Mac", a host's name), for messages. */
-  place: string;
-  /** The thread's conversation as the app has it, for what a request refers to. */
-  conversation: (threadId: string) => Conversation | null;
-  log: (line: string) => void;
-  /** How long it may take to start and say hello; tests give less. */
-  startMs?: number;
-}
-
-/** How long a request may wait for its answer; a turn's own work isn't one. */
-const answerMs = 60_000;
-const startMs = 60_000;
-/**
- * How long, after its output ends or it exits, the rest may take: the exit says why it ended,
- * and the output may still hold the last of what it said. Something it started may keep the
- * output open after it has gone.
- */
-const endMs = 2000;
-/** How recent a line on stderr must be to count as why it ended. */
-const lastWordsMs = 5000;
-
-interface Exit { code: number | null; signal: NodeJS.Signals | null }
+export type CodexDeps = ClientDeps;
+export type { SendResult };
 
 const failed = (a: RpcAnswer): string => (a.ok ? '' : a.error.message);
 
-/** A prompt sent: its turn, or why not, and whether Codex itself refused it. */
-export type SendResult = { ok: true; value: string } | { ok: false; message: string; refused: boolean };
-
-export class CodexClient {
+export class CodexClient implements AgentClient {
   /** Events for one thread. */
   onEvents: (threadId: string, events: ConversationEvent[]) => void = () => undefined;
   /** The process went, with why. */
@@ -53,37 +29,22 @@ export class CodexClient {
 
   /** The version app-server reported, when it did. */
   version: string | null = null;
-  /** The `codex` it started. */
-  path = '';
+  readonly replays = false;
+  /** Codex keeps its threads: the next app-server opens them again. */
+  readonly lost = null;
 
+  private readonly process: AgentProcess;
   private readonly rpc: JsonRpcConnection;
   /** This connection's, in each request's key: app-server numbers requests from 0 each time it starts. */
   private readonly scope = randomBytes(3).toString('hex');
   /** Requests waiting on the user, by their key: the raw id, and the turn that asked. */
   private readonly asked = new Map<string, { id: string | number; turnId: string }>();
-  private stderr = '';
-  private stderrAt = 0;
-  private exit: Exit | null = null;
-  /** The launch script found no codex. */
-  private missing = false;
-  private endTimer: NodeJS.Timeout | null = null;
 
-  private constructor(private readonly child: PipedChild, private readonly deps: CodexDeps) {
-    this.rpc = new JsonRpcConnection(child.stdout, child.stdin, { marker: agentReady, ownerCloses: true, log: (l) => { this.logged(l); } });
-    child.stderr.setEncoding('utf8');
-    child.stderr.on('data', (t: string) => { this.stderr = (this.stderr + t).slice(-4000); this.stderrAt = Date.now(); });
-    // The output ending, the exit and the last of stderr come in no set order; 'close' comes
-    // after all of them, so the connection ends there, with the exit's reason.
-    this.rpc.onEnding = () => { this.ending(); };
-    child.once('exit', (code, signal) => { this.exit = { code, signal }; this.ending(); });
-    child.once('close', () => { this.end(); });
-    child.on('error', (e) => { this.rpc.close(child.pid === undefined ? `codex couldn't start: ${e.message}` : `codex failed: ${e.message}`); });
-    this.rpc.onClose = (why) => {
-      if (this.endTimer !== null) clearTimeout(this.endTimer);
+  private constructor(child: PipedChild, private readonly deps: CodexDeps) {
+    this.process = new AgentProcess(child, 'codex', deps);
+    this.rpc = this.process.rpc;
+    this.process.onClose = (why) => {
       this.asked.clear();
-      // Whatever ended the connection, the process goes with it (with what it started), and
-      // its ssh session.
-      endGroup(this.child);
       this.onClose(why);
     };
     this.rpc.onNotification = (method, params) => { this.notified(method, params); };
@@ -96,26 +57,15 @@ export class CodexClient {
    */
   static async connect(child: PipedChild, deps: CodexDeps): Promise<Result<CodexClient>> {
     const c = new CodexClient(child, deps);
-    const ms = deps.startMs ?? startMs;
-    const timer = setTimeout(() => { c.rpc.close(`codex didn't start in ${String(ms / 1000)} s`); }, ms);
-    try {
-      if (!await c.rpc.ready) return { ok: false, message: c.rpc.why ?? 'codex didn’t start' };
-      c.path = c.rpc.readyText;
-      const hello = await c.rpc.request('initialize', codexInitialize(deps.appVersion), answerMs);
-      if (!hello.ok) {
-        c.close();
-        // Ended meanwhile: its own reason says more than that it didn't answer.
-        const went = hello.error.code === rpcCodes.connectionClosed;
-        return { ok: false, message: went ? hello.error.message : `codex didn't answer: ${hello.error.message}` };
-      }
-      c.version = codexVersionOf(asString(asObject(hello.result)?.userAgent) ?? '');
-      c.rpc.notify('initialized');
-      return { ok: true, value: c };
-    } finally {
-      clearTimeout(timer);
-    }
+    const hello = await c.process.hello(codexInitialize(deps.appVersion));
+    if (!hello.ok) return hello;
+    c.version = codexVersionOf(asString(asObject(hello.value)?.userAgent) ?? '');
+    c.rpc.notify('initialized');
+    return { ok: true, value: c };
   }
 
+  /** The `codex` it started. */
+  get path(): string { return this.process.path; }
   get closed(): boolean { return this.rpc.closed; }
   /** Why it ended, once it has. */
   get why(): string | null { return this.rpc.why; }
@@ -131,7 +81,7 @@ export class CodexClient {
   }
 
   /** A thread this app-server didn't start, or one it had before it went: its turns as Codex kept them. */
-  async resumeThread(threadId: string): Promise<Result<Turn[]>> {
+  async resumeThread(threadId: string): Promise<ResumeResult> {
     const a = await this.rpc.request('thread/resume', { threadId }, answerMs);
     if (!a.ok) return { ok: false, message: `Codex couldn't open the conversation again: ${failed(a)}` };
     return { ok: true, value: codexTurns(asObject(asObject(a.result)?.thread)?.turns) };
@@ -170,8 +120,11 @@ export class CodexClient {
   }
 
   /** Ends the process; the threads stay with Codex. */
+  /** Nothing is kept per thread: what a thread asked is answered through the link, or goes with its turn. */
+  closeThread(): void { /* nothing to let go */ }
+
   close(): void {
-    this.rpc.close('closed');
+    this.process.close();
   }
 
   private notified(method: string, params: unknown): void {
@@ -198,32 +151,5 @@ export class CodexClient {
     const key = requestKey(this.scope, id);
     if (key !== null) this.asked.set(key, { id, turnId: asked.waiting.turnId });
     this.onEvents(asked.threadId, [{ kind: 'asked', waiting: asked.waiting }]);
-  }
-
-  /** What came before the marker (a login shell's), and what the connection had to say. */
-  private logged(line: string): void {
-    if (line === agentMissing) this.missing = true;
-    else this.deps.log(`codex on ${this.deps.place}: ${line}`);
-  }
-
-  /** Its output ended or it exited: the rest gets a little while to arrive. */
-  private ending(): void {
-    if (this.rpc.closed || this.endTimer !== null) return;
-    this.endTimer = setTimeout(() => { this.end(); }, endMs);
-    this.endTimer.unref();
-  }
-
-  private end(): void {
-    this.rpc.close(this.exit === null ? 'codex closed its output' : this.exitWhy(this.exit));
-  }
-
-  /** Why it ended: that there is no codex, else its exit and the last line it wrote on stderr. */
-  private exitWhy(e: Exit): string {
-    if (this.missing) return agentMissingMessage('codex', this.deps.place);
-    // Only what it said as it went: a line from long before says nothing of why.
-    const recent = Date.now() - this.stderrAt < lastWordsMs;
-    const last = recent ? this.stderr.trim().split('\n').at(-1) ?? '' : '';
-    const how = e.signal !== null ? `was ended (${e.signal})` : `exited${e.code === null ? '' : ` with ${String(e.code)}`}`;
-    return last === '' ? `codex ${how}` : `codex ${how}: ${last}`;
   }
 }

@@ -5,7 +5,7 @@ import { execFileSync, spawnSync } from 'node:child_process';
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { afterAll, expect, test } from 'vitest';
-import { agentLaunch } from '../../src/core/agent-launch';
+import { agentLaunch, agentTools } from '../../src/core/agent-launch';
 import * as agents from '../../src/core/agents';
 import * as cli from '../../src/core/cli';
 import * as hs from '../../src/core/host-scripts';
@@ -28,7 +28,7 @@ for (const [label, side] of [['standard', hostSide(standardProfile('/h', '/tmp')
     ensureWebServerFollowing: hs.ensureWebServer(side, z, previous), createSession: hs.createSession(side, z, s, '/home/zm/x'),
     writeConfig: setup.writeConfig(side), cliScript: setup.cliScript(side), writeCLI: setup.writeCLI(side),
     tools: setup.tools(side), ...Object.fromEntries(setup.agents.map((a) => [`installAgent ${a.command}`, setup.installAgent(side, a)])),
-    agentCodex: agentLaunch(side, 'codex'), agentAgy: agentLaunch(side, 'agy'),
+    agentCodex: agentLaunch(side, 'codex'), agentAgy: agentLaunch(side, 'agy'), agentTools: agentTools(side),
   }).map(([k, v]) => [`${label} ${k}`, v])));
 }
 Object.assign(scripts, {

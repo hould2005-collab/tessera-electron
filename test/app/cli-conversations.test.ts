@@ -1,4 +1,4 @@
-// `tessera` and the conversations (M5): run through the store with stand-in Codex links and two
+// `tessera` and the conversations (M5): run through the store with stand-in links and two
 // ssh hosts it can't reach, whose remembered folders show as offline rows. A conversation needs
 // its host, not its session, so all but `new --agent` work here; that one is in the store suite.
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
@@ -8,7 +8,8 @@ import { runCLI } from '../../src/app/cli-runner';
 import { Store } from '../../src/app/store';
 import { agentTabsText, type AgentTab } from '../../src/core/agent-tabs';
 import { via, type CLIReply } from '../../src/core/cli';
-import { makeItem, type Waiting } from '../../src/core/conversation';
+import { acpBusy, acpEnded } from '../../src/core/acp-events';
+import { makeItem, type AgentKind, type Waiting } from '../../src/core/conversation';
 import { localEnvironment } from '../../src/core/environment';
 import type { HostConfig } from '../../src/core/host-config';
 import { testProfile } from '../../src/core/profile';
@@ -40,7 +41,7 @@ let n = 0;
 const open: Store[] = [];
 afterEach(async () => { await Promise.all(open.splice(0).map((s) => s.shutdown())); });
 
-async function start(more: string[] = []) {
+async function start(more: string[] = [], tabs: AgentTab[] = []) {
   const dir = join(root, `p${String(n++)}`);
   const profile = testProfile(dir, 1);
   mkdirSync(profile.folders.support, { recursive: true });
@@ -49,15 +50,15 @@ async function start(more: string[] = []) {
     folders: { [GPU]: ['~/a', ...more].map((path) => ({ path, lastOpened: null })), [LAB]: [{ path: '/srv/x', lastOpened: null }] },
   }));
   writeFileSync(join(profile.folders.support, 'agent-tabs.json'), agentTabsText({
-    tabs: [tab(), tab({ host: LAB, session: X, threadId: 't3', title: 'Train', folder: '/srv/x' })], next: {},
+    tabs: [tab(), tab({ host: LAB, session: X, threadId: 't3', title: 'Train', folder: '/srv/x' }), ...tabs], next: {},
   }));
   const links = new Map<string, FakeLink>();
   const s = await Store.start({
     profile, platform: fakePlatform(), env: localEnvironment(process.env, process.env.HOME ?? '/'), isolated, writtenBy: 'Tessera test',
-    home: join(dir, 'home'), timing: { wakeMs: 0, networkMs: 0 }, agentLink: (h) => { const l = new FakeLink(); links.set(h.id, l); return l; },
+    home: join(dir, 'home'), timing: { wakeMs: 0, networkMs: 0 }, agentLink: (h, kind) => { const l = new FakeLink(); links.set(`${h.id} ${kind}`, l); return l; },
   });
   open.push(s);
-  const link = (id: string): FakeLink => { const l = links.get(id); if (l === undefined) throw new Error('no link'); return l; };
+  const link = (id: string, kind: AgentKind = 'codex'): FakeLink => { const l = links.get(`${id} ${kind}`); if (l === undefined) throw new Error('no link'); return l; };
   /** `tessera` with these arguments, from This Mac (`mac`) or a host's socket. */
   const run = async (args: string[], from = 'mac', stdin: string | null = null): Promise<CLIReply> => {
     const a: Answer = await runCLI(s, {
@@ -179,7 +180,10 @@ describe('acting on one', () => {
     const { s, run, link } = await start();
     const l = link(GPU);
     setTimeout(() => { l.resume('t1', [{ id: 'u0', state: 'done', items: [], error: null }]); }, 200);
-    expect((await run(['wait', ID, '--timeout', '2'])).status).toBe(504);
+    const timedOut = await run(['wait', ID, '--timeout', '2']);
+    // In the words `agents` has for it: a turn from before the app looked is no news there either.
+    const listed = (JSON.parse((await run(['agents', '--json'])).body) as { id: string; state: string }[]).find((x) => x.id === ID)?.state;
+    expect([timedOut, listed]).toEqual([{ status: 504, body: `${ID} is still idle after 2s.` }, 'idle']);
     setTimeout(() => { l.apply('t1', { kind: 'turnStarted', turnId: 'u1' }, { kind: 'asked', waiting: asking }); }, 200);
     const asked = await run(['wait', ID, '--timeout', '10']);
     expect([asked.status, asked.body]).toEqual([200, expect.stringMatching(/^gpu:~\/a@codex-1 needs-you/) as unknown]);
@@ -191,7 +195,60 @@ describe('acting on one', () => {
   test("new --agent needs its host connected, as a new session does", async () => {
     const { run } = await start();
     expect(await run(['new', '--agent', 'codex', 'gpu:~/b'])).toEqual({ status: 409, body: "gpu isn't connected." });
-    expect((await run(['new', '--agent', 'agy', 'gpu:~/b'])).status).toBe(400);
+    expect(await run(['new', '--agent', 'agy', 'gpu:~/b'])).toEqual({ status: 409, body: "gpu isn't connected." });
+    expect((await run(['new', '--agent', 'claude', 'gpu:~/b'])).status).toBe(400);
+  });
+});
+
+describe('an agy conversation, by its id ending in @agy-N', () => {
+  const AGY = 'gpu:~/a@agy-2';
+  const agy = tab({ kind: 'agy', number: 2, threadId: 's2', title: 'Tidy up' });
+
+  test('listed beside the session’s Codex one, read under its own name, and its verbs go to agy’s link', async () => {
+    const { run, link } = await start([], [agy]);
+    const rows = JSON.parse((await run(['agents', '--json'])).body) as { id: string; agent: string }[];
+    expect(rows.map((x) => [x.id, x.agent])).toEqual([[ID, 'codex'], [AGY, 'agy'], [LABID, 'codex']]);
+    const l = link(GPU, 'agy');
+    // Opened in its folder, which agy loads a session with.
+    expect(l.calls).toEqual(['open s2 /home/a']);
+    l.resume('s2', []);
+    l.apply('s2', { kind: 'turnStarted', turnId: 'u1' },
+      { kind: 'item', turnId: 'u1', item: makeItem('i1', { kind: 'user', text: 'Tidy up' }, 'done') },
+      { kind: 'item', turnId: 'u1', item: makeItem('i2', { kind: 'agent', text: 'Tidied.' }, 'done') },
+      { kind: 'asked', waiting: asking });
+    expect((await run(['read', AGY])).body).toContain('**Antigravity**\n\n> Tidied.');
+    expect((await run(['approve', AGY, 'k1'])).status).toBe(200);
+    expect((await run(['interrupt', '@agy-2'], 'mac')).status).toBe(404);
+    expect((await run(['interrupt', AGY])).status).toBe(200);
+    expect((await run(['send', AGY, 'More'])).status).toBe(200);
+    expect(l.calls.slice(1)).toEqual(['answer s2 k1 true', 'interrupt s2', 'send s2 More']);
+    expect(link(GPU).calls.filter((c) => !c.startsWith('open'))).toEqual([]);
+    // The number is the session's, not the agent's: there is no @codex-2 or @agy-1.
+    expect((await run(['read', 'gpu:~/a@codex-2'])).status).toBe(404);
+    expect((await run(['read', 'gpu:~/a@agy-1'])).status).toBe(404);
+  });
+
+  test('one that is over (its agy went and can’t open it again): wait fails at once with why, and so does a prompt', async () => {
+    const { run, link } = await start([], [agy]);
+    const l = link(GPU, 'agy');
+    l.resume('s2', []);
+    l.apply('s2', { kind: 'turnStarted', turnId: 'u1' }, { kind: 'dropped' }, { kind: 'note', turnId: null, text: acpEnded, error: true });
+    l.over.set('s2', acpEnded);
+    l.send = () => Promise.resolve({ ok: false, message: acpEnded });
+    const began = Date.now();
+    expect(await run(['wait', AGY, '--timeout', '30'])).toEqual({ status: 409, body: acpEnded });
+    expect(Date.now() - began).toBeLessThan(5000);
+    expect(await run(['send', AGY, 'More'])).toEqual({ status: 409, body: acpEnded });
+    // It is still listed, as failed, and read with what it says of itself.
+    const rows = JSON.parse((await run(['agents', '--json'])).body) as { id: string; agent: string; state: string }[];
+    expect(rows.find((x) => x.id === AGY)).toMatchObject({ agent: 'agy', state: 'failed' });
+    expect((await run(['read', AGY])).body).toContain(acpEnded);
+  });
+
+  test('send while its turn runs: agy’s refusal is the answer, in its words', async () => {
+    const { run, link } = await start([], [agy]);
+    link(GPU, 'agy').send = () => Promise.resolve({ ok: false, message: acpBusy });
+    expect(await run(['send', AGY, 'More'])).toEqual({ status: 409, body: acpBusy });
   });
 });
 

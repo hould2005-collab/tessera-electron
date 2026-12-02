@@ -8,7 +8,7 @@
 // session or pane it names (`resolveTarget`), what is printed, and when `wait` is over.
 import { splitTabId, tabSuffix } from './agent-tabs';
 import { launchable, type AgentState } from './agents';
-import type { AgentKind } from './conversation';
+import { conversationAgents, type AgentKind } from './conversation';
 import { waitForClient } from './host-scripts';
 import { fuzzyTerms } from './navigation';
 import { zellijKey } from './pane-keys';
@@ -235,9 +235,9 @@ const specs: readonly Spec[] = [
   spec('open', 'FILE[:LINE]', "Open a file in Tessera's viewer",
     { detail: "FILE is ~/x, /x, relative to this terminal's folder, or host:path for another host." }),
   spec('new', 'FOLDER', 'Start a session in a folder and print its id', {
-    flags: [flag('go', 'Show it in Tessera too'), flag('agent', 'Start a conversation with codex there instead, and print its id', 'AGENT')],
+    flags: [flag('go', 'Show it in Tessera too'), flag('agent', 'Start a conversation with codex or agy there instead, and print its id', 'AGENT')],
     detail: "FOLDER is ~/x, /x, relative to this terminal's folder, or host:path for another host. "
-      + 'A conversation is drawn by Tessera, beside the session; its id ends in @codex-N.',
+      + 'A conversation is drawn by Tessera, beside the session; its id ends in @codex-N or @agy-N.',
   }),
   spec('tab', '[AGENT]', 'Open a tab running an agent and print its pane id', {
     aliases: ['agent'],
@@ -250,7 +250,8 @@ const specs: readonly Spec[] = [
   spec('send', 'TARGET TEXT', 'Type text into a pane and press Return', {
     flags: [flag('no-enter', "Don't press Return")],
     detail: 'TEXT "-" is read from stdin. The text is pasted, so line breaks don\'t send it early. '
-      + "To a conversation (an id ending in @codex-N), TEXT is a prompt; while a turn runs, it joins that turn.",
+      + "To a conversation (an id ending in @codex-N or @agy-N), TEXT is a prompt; while a turn runs, Codex takes it "
+      + 'into that turn, and Antigravity refuses it until the turn ends.',
   }),
   spec('keys', 'TARGET KEY...', 'Press keys in a pane', {
     detail: 'KEY is a character or a key\'s name, after any modifiers: Enter, Esc, Tab, Up, F5, a, "Ctrl c", '
@@ -266,7 +267,7 @@ const specs: readonly Spec[] = [
   spec('read', 'TARGET', 'Print what a pane shows, or a conversation', {
     flags: [flag('lines', 'Only the last N lines', 'N'), flag('full', 'With its scrollback'),
       flag('ansi', 'With its colours and styles, as escape sequences'), flag('json', 'A conversation as JSON')],
-    detail: 'A conversation (an id ending in @codex-N) is printed as Markdown, with the KEY of each question '
+    detail: 'A conversation (an id ending in @codex-N or @agy-N) is printed as Markdown, with the KEY of each question '
       + 'waiting for approve or deny; --lines, --full and --ansi are for panes.',
   }),
   spec('watch', 'TARGET', "Print a pane's screen each time it changes", {
@@ -310,7 +311,7 @@ export function agentNamed(word: string): string | null {
 /** The agent of a conversation a word names (M5): only those Tessera can draw. */
 export function conversationAgent(word: string): AgentKind | null {
   const a = agentNamed(word);
-  return a === 'codex' ? 'codex' : null;
+  return conversationAgents.find((k) => k === a) ?? null;
 }
 
 export function parseCLI(args: readonly string[]): Result<CLIInvocation> {
@@ -391,7 +392,7 @@ export function parseCLI(args: readonly string[]): Result<CLIInvocation> {
       if (p.length !== 1) return usage(p.length === 0 ? 'which folder?' : 'one folder at a time.');
       const word = values.get('agent');
       const agent = word === undefined ? null : conversationAgent(word);
-      if (word !== undefined && agent === null) return usage(`no conversations with “${word}”: codex.`);
+      if (word !== undefined && agent === null) return usage(`no conversations with “${word}”: ${conversationAgents.join(' or ')}.`);
       return ok(invocation({ kind: 'new', folder: first, go: values.has('go'), agent }));
     }
     case 'tab': {

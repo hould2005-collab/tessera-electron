@@ -9,7 +9,7 @@ import { agentTitle } from '../core/agents';
 import { linkNote } from '../core/agent-link';
 import * as AT from '../core/agent-tabs';
 import { agentTitles, type AgentKind, type Conversation } from '../core/conversation';
-import { conversationLink } from '../core/conversation-page';
+import { conversationLink, unsentPrompt, type ToPage } from '../core/conversation-page';
 import { cannotType, editorFolder, editorSession, isAFolder, noSessionForEditor } from '../core/editor-tab';
 import type { PreviewCard } from '../core/hover-preview';
 import type { AgentRow, AgentTabRow, Answers, AnswerTo, Confirm, FileAction, FileRef, HostCheck, HostRow, Intent, Overlay, Query, ScreenPath, SessionRow, Snapshot } from '../core/api';
@@ -38,7 +38,7 @@ import { abbreviate, displayPathForName, nameForDisplayPath } from '../core/sess
 import * as S from '../core/sidebar';
 import { tabShown } from '../core/tabs';
 import { callerSocket } from '../core/socket-paths';
-import { CodexLink } from '../host/codex-link';
+import { HostAgentLink } from '../host/agent-link';
 import { CommandServer } from '../host/command-server';
 import { Host, type HostDeps, type HostEvents, type HostTiming } from '../host/host';
 import { installZellij, runOnce } from '../host/installs';
@@ -65,7 +65,7 @@ export interface StoreOptions {
   /** This Mac's home: mac.sock, the hosts' sockets and the Mac's `tessera` go under it. */
   home: string;
   timing?: Partial<HostTiming & { wakeMs: number; networkMs: number; viewerMs: number }>;
-  /** The app's version, for the agents' programs (Codex's `initialize`). */
+  /** The app's version, for the agents' programs (`initialize`). */
   appVersion?: string;
   /** The link to a host's agent for its tabs; tests give a stand-in. */
   agentLink?: (host: Host, kind: AgentKind) => AgentLink;
@@ -176,11 +176,11 @@ export class Store {
   private agentLink(h: Host, kind: AgentKind): AgentLink {
     if (this.o.agentLink !== undefined) return this.o.agentLink(h, kind);
     const local = isLocal(h.config);
-    return new CodexLink({
+    return new HostAgentLink({
       name: h.name,
       get up() { return local || isReady(h.state); },
       startAgent: (k) => h.startAgent(k),
-    }, {
+    }, kind, {
       appVersion: this.o.appVersion ?? '1.0.0',
       log: (l) => { this.webLog(l); },
       later: (ms, f) => { const t = setTimeout(f, ms); return () => { clearTimeout(t); }; },
@@ -271,7 +271,7 @@ export class Store {
       hosts: this.hostList.map((h): HostRow => ({
         id: h.id, name: h.name, kind: h.config.kind, state: h.state, hasHome: h.home !== '', system: h.system, editor: h.editor,
         fullAccess: h.config.fullAccess, installing: h.installing,
-        zellijProblem: h.zellijProblem, canInstallZellij: h.canInstallZellij, zellijOutdated: h.zellijOutdated, tools: h.tools,
+        zellijProblem: h.zellijProblem, canInstallZellij: h.canInstallZellij, zellijOutdated: h.zellijOutdated, tools: h.tools, launches: h.launches,
         sessions: this.items(h).map((item): SessionRow => {
           const ref = { host: h.id, name: item.name };
           const shownTab = this.shownTab(ref);
@@ -1239,7 +1239,6 @@ export class Store {
     const no = (message: string) => ({ ok: false as const, message });
     const h = this.host(ref.host);
     if (h === undefined) return no(R.unknownHost);
-    if (agent !== 'codex') return no(`${agentTitles[agent]} tabs aren’t there yet.`);
     const folder = AT.tabFolder(ref.name, h.home);
     if (folder === null) return no(`${h.name} is not connected.`);
     const row = (): boolean => this.items(h).some((it) => it.name === ref.name);
@@ -1264,6 +1263,15 @@ export class Store {
     const problem = await this.conversations.send(tab, text);
     this.say(problem);
     return problem;
+  }
+
+  /** A prompt from the conversation's page: what to tell the page if it didn't go, alerting only for a real problem. */
+  async pagePrompt(tab: AT.TabRef, key: string, text: string): Promise<ToPage | null> {
+    const problem = await this.conversations.prompt(tab, text);
+    if (problem === null) return null;
+    const u = unsentPrompt(key, text, problem);
+    this.say(u.alert);
+    return u.toPage;
   }
 
   /** Shows the session's terminal, not one of its agent tabs, and opens the session. */

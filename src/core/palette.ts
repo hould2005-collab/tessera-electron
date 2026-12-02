@@ -7,7 +7,9 @@
 
 import { launchable } from './agents';
 import type { AgentRow, HostRow, Intent, SessionRow, Snapshot } from './api';
+import { conversationAgent } from './cli';
 import { isReady } from './connection';
+import { conversationAgents } from './conversation';
 import * as F from './folder-completion';
 import { fuzzyScore, fuzzyTerms, parsePaletteInput, resolveCommandName, type PaletteInput } from './navigation';
 import { previewModes } from './path-preview';
@@ -22,7 +24,8 @@ export type PaletteArgument =
   | { kind: 'folder' }
   /** A file, relative to the session's folder. */
   | { kind: 'file' }
-  | { kind: 'choice'; values: readonly string[] };
+  /** `named`: another word for one of the values (an agent's title for its command), or null. */
+  | { kind: 'choice'; values: readonly string[]; named?: (typed: string) => string | null };
 
 export interface PaletteCommand {
   name: string;
@@ -52,9 +55,9 @@ export function paletteCommands(tabAgent: string | null): PaletteCommand[] {
       keys: tabAgent === a.command ? '⌘T' : null,
     })),
     cmd('agent', 'New agent tab in this session', { keys: '⇧⌘T', argument: { kind: 'choice', values: launchable.map((a) => a.command) } }),
-    cmd('chat', "New Codex conversation in this session's folder", { aliases: ['conversation'] }),
+    cmd('chat', "New conversation with Codex or Antigravity in this session's folder", { aliases: ['conversation'], argument: { kind: 'choice', values: conversationAgents, named: conversationAgent } }),
     cmd('terminal', "Back to this session's terminal from a conversation", { aliases: ['term'] }),
-    cmd('close', 'Close the conversation shown (its thread stays in Codex)'),
+    cmd('close', 'Close the conversation shown (the agent keeps it)'),
     cmd('quit', 'Quit this session (its programs end; the folder stays)', { aliases: ['q'] }),
     cmd('delete', 'Delete this session and forget its folder', { exact: true }),
     cmd('start', 'Start (or resume) this session', { aliases: ['resume'] }),
@@ -231,6 +234,8 @@ function commandRows(input: PaletteInput, s: Snapshot, st: PaletteState): Palett
     case 'choice': {
       const a = trimSpaces(input.argument);
       const hits = c.argument.values.filter((v) => a === '' || fuzzyScore(a, v) !== null);
+      const named = hits.length === 0 ? c.argument.named?.(a) ?? null : null;
+      if (named !== null) return [{ kind: 'choice', value: named }];
       return hits.length === 0 ? self : hits.map((value) => ({ kind: 'choice', value }));
     }
     case 'folder': {
@@ -488,7 +493,12 @@ export function paletteRun(s: Snapshot, name: string, arg: string): PaletteRun {
       const path = sel === null ? null : displayPathForName(sel.name);
       return sel !== null && status === 'closed' && path !== null ? intent({ kind: 'forget', host: sel.host, path }) : problem(problems.cantForget);
     }
-    case 'chat': return sel === null ? problem(problems.chooseSession) : intent({ kind: 'newConversation', ref: sel, agent: 'codex' });
+    case 'chat': {
+      // By its command (`agy`) or its name (Antigravity), as `tessera new --agent` takes it.
+      const agent = conversationAgent(arg);
+      if (agent === null) return problem(problems.whichAgent);
+      return sel === null ? problem(problems.chooseSession) : intent({ kind: 'newConversation', ref: sel, agent });
+    }
     case 'terminal': case 'close': {
       const shown = sel === null ? null : findRow(s, sel)?.shownTab ?? null;
       if (sel === null || shown === null) return problem(problems.noConversation);

@@ -139,8 +139,19 @@ test("a prompt main couldn't send goes back to the composer", async () => {
   await open();
   const box = page.locator('.c-input');
   await box.pressSequentially('and test it');
-  await page.evaluate((t) => { window.__convDemo?.show({ kind: 'unsent', tab: t, text: 'Fix it' }); }, tab);
+  await page.evaluate((t) => { window.__convDemo?.show({ kind: 'unsent', tab: t, text: 'Fix it', why: null }); }, tab);
   await expect(box).toHaveValue('Fix it\n\nand test it');
+  await expect(page.locator('.c-held')).toHaveCount(0);
+  // One the agent was only too busy for says why over the text, until the next goes or the text changes.
+  const why = 'Antigravity hasn’t stopped the last prompt yet.';
+  await page.evaluate(([t, w]) => { window.__convDemo?.show({ kind: 'unsent', tab: t, text: 'Again', why: w }); }, [tab, why] as const);
+  await expect(page.locator('.c-held')).toHaveText(why);
+  await box.press('Enter');
+  await expect(page.locator('.c-held')).toHaveCount(0);
+  await page.evaluate(([t, w]) => { window.__convDemo?.show({ kind: 'unsent', tab: t, text: 'Once more', why: w }); }, [tab, why] as const);
+  await expect(page.locator('.c-held')).toHaveText(why);
+  await box.press('!');
+  await expect(page.locator('.c-held')).toHaveCount(0);
 });
 
 test('a message being written: what has settled is drawn once and stays, so it can be selected', async () => {

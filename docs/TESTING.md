@@ -55,7 +55,9 @@ ported, their checks move here.
     codex). Every message the client sends and the
     fake sends back, and step 0's recordings of the real one, are checked against Codex's own
     JSON schema (`codex-schema.test.ts`, with ajv).
-  - **The link (M5)** (`test/host/codex-link.test.ts`, against the fake, which, as Codex,
+  - **The link (M5)** (`test/host/codex-link.test.ts`: `HostAgentLink`, which both agents
+    share, with Codex's client; `acp-link.test.ts` below is the same class with agy's. Each
+    file is named for the fake it runs. Against the fake, which, as Codex,
     takes a turn only on a thread started or resumed by that process): a turn and the program
     ending with the last tab; killed mid-turn, with another client's turn meanwhile coming
     back from Codex's record; killed while it asked; the host down and back; no codex (and
@@ -64,6 +66,52 @@ ported, their checks move here.
     tabs closing; a thread Codex won't start; a tab closed while its turn runs, with another
     open or starting; a prompt for a closed tab starting nothing. `retryAfter` in
     `test/core/agent-link.test.ts`.
+  - **agy over ACP (M5 step 8)**, against the protocol's text and the fake agent
+    (`test/support/fake-acp.mjs`, run as `agy`), never a real agy:
+    - `test/core/acp-events.test.ts`: `initialize` and its answer (another protocol version
+      refused); a turn from prompt to answer, each stop reason and an error; chunks joined, split
+      by a message id or a tool call; content that isn't text; a tool call as a command, a file
+      change (`acpDiff`) or a tool, updated piece by piece, cut at the limit, 200 followed at
+      once, none of their text kept in the session, their item ids apart from the app's; a
+      plan replaced; what comes between turns; the user's words said back; a permission's
+      question and its two answers, with `reject_once` or `allow_once` missing, no options, no
+      turn; one asked after Stop, one still waiting at the prompt's answer, one past the 20
+      that may wait, one for no session, a tab closed; what each other request gets; a prompt
+      during a turn; a stopped turn never answered and the session held until it is; a load
+      without `loadSession`, or abandoned; a new
+      session's id; the sign-in message; a replay made into turns. `reloadTurns` in
+      `test/core/conversation.test.ts` (an empty record, and a done turn's notes, too).
+    - `test/host/acp-client.test.ts`, started by the launch script: the hello and the session
+      as sent; a turn streamed; a permission approved and one denied, by the "once" options; a
+      diff shown; an agent offering only "always" denied at once; `fs/read_text_file` answered
+      with an error; a thought and a plan; a failed turn; a prompt during a turn refused;
+      cancel, alone and while it asks; a session loaded by another process; an agy without
+      `loadSession`; an answer from another connection; the process killed; not signed in
+      (a new session, a load, a prompt); a permission asked after cancel, and one left waiting
+      when the prompt is answered, each answered `cancelled`; two sessions given one id; the
+      prompt said back; a stopped turn never answered, shown stopped and its session held,
+      what it still sends dropped and cancelled until it answers; a load that times out,
+      abandoned with the connection kept; a tab closed, its session dropped, and what the
+      agent asks for it afterwards cancelled;
+      another protocol version; an agy that fails as it starts; no agy. A request with an id
+      that is no id, in `json-rpc.test.ts`.
+    - `test/host/acp-link.test.ts`: the link with agy: a turn and the program ending with the
+      last tab; a prompt during a turn; killed mid-turn and mid-permission, the session loaded
+      and its replay in place of what the app had, the cut-off turn still cut off; an agy that
+      can't load (after a drop, with no program started to learn it, and for a tab from
+      before): the tab says it is over, prompts refused, no program kept; one that loads but
+      replays nothing, the tab keeping what the app saw; one that doesn't open in time,
+      the others untouched and the next program trying again; one id given twice; no agy; one that crashes on every load; starts overtaken; a tab
+      closed mid-turn; a tab from before loaded in its folder.
+    - The store, the tabs and `tessera` with agy (`store.test.ts`, `conversations.test.ts`,
+      `cli-conversations.test.ts`, with stand-in links): a link for each agent on a host, the
+      session's numbers shared, `@agy-N` ids, `new --agent agy`, agy's refusal as `send`'s
+      answer, and a conversation that is over: `wait` failing at once, `send` refused, still
+      listed and read. The menus and `:chat` (by command and by name) in `menus.test.ts` and
+      `palette.test.ts`; when Return sends, the line over kept text and a busy refusal's way
+      back to the composer, in `conversation-page.test.ts` (and the store's part in `store.test.ts`). Where agy counts
+      as installed (`agentTools`, run on This Mac in a HOME of its own) in
+      `test/host/agent-launch.test.ts`.
   - **The tabs (M5)** (`test/app/conversations.test.ts`, the store's "agent tabs" in
     `test/app/store.test.ts`, with stand-in links; `test/core/agent-tabs.test.ts`):
     agent-tabs.json kept, read back, kept aside when unreadable or of another version, not
@@ -461,6 +509,11 @@ the one check that needs macOS's tar (sending files into a folder) is skipped; a
     session's row bringing the terminal back and the line the conversation; the app quit and
     started again on the same root (`launchApp({ again })`), the tab back under its session
     with Codex's record of its conversation.
+  - `agy-tabs.spec.ts` (M5 step 8), the same with the fake ACP agent as `agy`: an agy tab made
+    (the fake's log has the app's `initialize` and `session/new` in the folder); a prompt
+    answered; a permission approved in the bar with `allow_once`; during a turn, Return not
+    sending, the text staying, the composer saying why and no alert; Esc cancelling the turn; the app quit and started again,
+    the fake gone with it, the session loaded with its command, and a new prompt answered.
     In a session on screen zellij counts a new pane as seen, so its notification never comes;
     the tests use background sessions for that reason.
   - `host-menu.spec.ts`, with This Mac, the Host menu's items clicked as macOS clicks them
@@ -891,6 +944,24 @@ How a tab's line reads beside a Codex pane's in the sidebar hasn't been looked a
 From M5 step 7: the verbs for conversations through `runCLI`, not the real script on the
 store's sockets (`cli-runner.test.ts` covers the script for panes, and the words are the same
 form fields), and with stand-in links: not against a real Codex on a host.
+
+From M5 step 8: a real agy. All of agy's part is built against the protocol's text and the
+fake, which follows that text and not an agent's habits. To check by hand with agy installed
+and signed in: that `agy acp` is how it is started and that it finds its sign-in from the
+app's environment; a turn with a model; its tool calls as commands and file changes (whether
+`rawInput.command` is where its command is, and whether its diffs come whole); its permission
+options (that it offers `allow_once` and `reject_once`); Stop; a prompt while it works; quit
+and start again (whether it has `loadSession`, what it replays, and whether the user's
+messages come back so turns split right); agy on an ssh host; a session in a folder agy
+hasn't been trusted in. `npm run check:hosts` wasn't run for this step (no Docker here): CI
+runs it; `test/hosts/agents.test.ts` starts only codex's launch there, and `agentTools` runs
+on no Linux host or dash there yet (only its syntax, and shellcheck in CI). `e2e:packaged`
+wasn't run either. New Antigravity Conversation is checked as data in the menus, not clicked.
+With no test in the app (the store or the real windows), only the shared code Codex's tests
+cover: attention and notifications for an Antigravity tab (needs-you, done, failed; the Dock
+count); a tab that is over as the real store and link show it (its tests are the link's own,
+and `tessera` over a stand-in link); the 30 s after Stop on a real clock (the tests use
+150 ms); `tessera wait` over the real script and socket.
 
 From M5 step 3: the link against the fake only. Whether a real Codex asks its approvals for a
 sub-agent's work (`collabAgentToolCall`) under the sub-agent's own thread: if so, the link

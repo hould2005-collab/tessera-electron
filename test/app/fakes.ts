@@ -96,7 +96,7 @@ export function fakePlatform(o: { settings?: Record<string, unknown>; fetch?: Fe
   };
 }
 
-/** A stand-in for an agent's link on a host (CodexLink): conversations the test sets, calls recorded. */
+/** A stand-in for an agent's link on a host (HostAgentLink): conversations the test sets, calls recorded. */
 export class FakeLink implements AgentLink {
   onChanged: (threadId: string) => void = () => undefined;
   onState: () => void = () => undefined;
@@ -111,12 +111,15 @@ export class FakeLink implements AgentLink {
 
   conversation(threadId: string): Conversation | null { return this.convs.get(threadId) ?? null; }
   loaded(threadId: string): boolean { return this.had.has(threadId); }
+  /** Threads that are over, with why. */
+  readonly over = new Map<string, string>();
+  overWhy(threadId: string): string | null { return this.over.get(threadId) ?? null; }
   startThread(cwd: string): Promise<Result<string>> {
     this.calls.push(`start ${cwd}`);
     if (this.next.ok) { this.convs.set(this.next.value, emptyConversation); this.had.add(this.next.value); }
     return Promise.resolve(this.next);
   }
-  openThread(threadId: string): Promise<Result<null>> { this.calls.push(`open ${threadId}`); return Promise.resolve({ ok: true, value: null }); }
+  openThread(threadId: string, cwd: string): Promise<Result<null>> { this.calls.push(`open ${threadId} ${cwd}`); return Promise.resolve({ ok: true, value: null }); }
   closeThread(threadId: string): void { this.calls.push(`close ${threadId}`); }
   send(threadId: string, text: string): Promise<Result<string>> { this.calls.push(`send ${threadId} ${text}`); return Promise.resolve({ ok: true, value: 'turn' }); }
   interrupt(threadId: string): Promise<Result<null>> { this.calls.push(`interrupt ${threadId}`); return Promise.resolve({ ok: true, value: null }); }

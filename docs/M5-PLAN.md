@@ -171,8 +171,8 @@ Each is a commit on `feat/m5` (from `feat/m4`), with its docs, reviewed before i
 
 ### 8. agy
 - **`acp-events.ts`** (`session/update`s and `session/request_permission` into the model),
-  **`acp-client.ts`**, the fake ACP agent, reconnecting with `session/load`; New agy Tab and
-  `--agent agy`. The same tests as for Codex, against the fake.
+  **`acp-client.ts`**, the fake ACP agent, reconnecting with `session/load`; New Antigravity Conversation,
+  `:chat agy` and `--agent agy`. The same tests as for Codex, against the fake.
 
 ### 9. Docs and the checks by hand
 - ARCHITECTURE (the agents' connections, the conversation model, the view), TESTING ("Not yet

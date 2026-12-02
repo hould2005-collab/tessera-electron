@@ -3,9 +3,9 @@
 // comes from main, and all it can do is ask (src/core/conversation-page.ts).
 
 import { memo, useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
-import { agentTitles, emptyConversation, runningTurn, type Conversation, type Item, type Turn, type Waiting } from '../core/conversation';
+import { agentTitles, emptyConversation, runningTurn, type AgentKind, type Conversation, type Item, type Turn, type Waiting } from '../core/conversation';
 import { agentHTML, settledParts } from '../core/conversation-markdown';
-import { askView, withUnsent, type ConversationBridge, type ConversationHead } from '../core/conversation-page';
+import { askView, composerHeld, composerHint, composerSends, withUnsent, type ConversationBridge, type ConversationHead } from '../core/conversation-page';
 import { applyPatch } from '../core/conversation-patch';
 
 /** Close enough to the end that new text keeps it in view. */
@@ -43,7 +43,7 @@ export function ConversationPage({ bridge }: { bridge: ConversationBridge }): Re
           setConv(m.conversation);
           break;
         case 'head': if (m.head.tab === had.current.tab) setHead(m.head); break;
-        case 'unsent': unsent(m.tab, m.text); break;
+        case 'unsent': unsent(m.tab, m.text, m.why); break;
         case 'patch': {
           const next = m.seq === had.current.seq + 1 ? applyPatch(had.current.conv, m.patch) : null;
           // Lost track: the whole of it again.
@@ -122,7 +122,7 @@ function Shown({ head, conv, bridge, stick }: {
           {conv.waiting.length > 1 ? <div className="c-ask-more">{`${String(conv.waiting.length - 1)} more waiting`}</div> : null}
         </div>
       )}
-      <Composer key={tab} tab={tab} agent={agent} working={working} send={send} interrupt={interrupt} />
+      <Composer key={tab} tab={tab} kind={head.kind} working={working} send={send} interrupt={interrupt} />
     </div>
   );
 }
@@ -130,24 +130,28 @@ function Shown({ head, conv, bridge, stick }: {
 /** Drafts kept while another tab is shown. */
 const drafts = new Map<string, string>();
 /** The composer on screen, told of a prompt that didn't go. */
-const composers = new Map<string, (text: string) => void>();
+const composers = new Map<string, (text: string, why: string | null) => void>();
 
 /** A prompt main couldn't send goes back to its tab's composer, before what is there now. */
-function unsent(tab: string, text: string): void {
+function unsent(tab: string, text: string, why: string | null): void {
   const shown = composers.get(tab);
-  if (shown !== undefined) shown(text);
+  if (shown !== undefined) shown(text, why);
   else drafts.set(tab, withUnsent(drafts.get(tab) ?? '', text));
 }
 
-function Composer({ tab, agent, working, send, interrupt }: {
-  tab: string; agent: string; working: boolean; send: (text: string) => void; interrupt: () => void;
+function Composer({ tab, kind, working, send, interrupt }: {
+  tab: string; kind: AgentKind; working: boolean; send: (text: string) => void; interrupt: () => void;
 }): React.JSX.Element {
   const [text, setText] = useState(() => drafts.get(tab) ?? '');
+  /** Why the last prompt came back, until the next one goes. */
+  const [refused, setRefused] = useState<string | null>(null);
+  const sends = composerSends(kind, working);
+  const held = composerHeld(kind, working, text, refused);
   const box = useRef<HTMLTextAreaElement>(null);
   useEffect(() => { box.current?.focus(); }, []);
   useEffect(() => { if (text === '') drafts.delete(tab); else drafts.set(tab, text); }, [tab, text]);
   useEffect(() => {
-    composers.set(tab, (back) => { setText((now) => withUnsent(now, back)); });
+    composers.set(tab, (back, why) => { setText((now) => withUnsent(now, back)); setRefused(why); });
     return () => { composers.delete(tab); };
   }, [tab]);
   // As tall as its text, up to a third of the page.
@@ -158,15 +162,19 @@ function Composer({ tab, agent, working, send, interrupt }: {
     el.style.height = `${String(Math.min(el.scrollHeight, Math.round(window.innerHeight / 3)))}px`;
   }, [text]);
   const go = (): void => {
-    if (text.trim() === '') return;
+    // Not now (`composerSends`): the text stays for when it can go.
+    if (text.trim() === '' || !sends) return;
     send(text);
     setText('');
+    setRefused(null);
   };
   return (
     <div className="c-composer">
+      {held === null ? null : <div className="c-held" role="status">{held}</div>}
       <textarea ref={box} className="c-input" rows={1} value={text} spellCheck={false}
-        placeholder={working ? `Add to what ${agent} is doing` : `Ask ${agent}`}
-        onChange={(e) => { setText(e.target.value); }}
+        placeholder={composerHint(kind, working)}
+        // An edit answers the last refusal: the text is no longer what came back.
+        onChange={(e) => { setText(e.target.value); setRefused(null); }}
         onKeyDown={(e) => {
           // Return sends; ⇧Return is a new line; an input method composing keeps its Return.
           if (e.key !== 'Enter' || e.shiftKey || e.altKey || e.metaKey || e.ctrlKey || e.nativeEvent.isComposing) return;
@@ -174,7 +182,7 @@ function Composer({ tab, agent, working, send, interrupt }: {
           go();
         }} />
       {working ? <button type="button" className="c-stop" title="Stop (Esc)" onClick={interrupt}>Stop</button> : null}
-      <button type="button" className="c-send" title="Send (Return)" disabled={text.trim() === ''} onClick={go}>Send</button>
+      <button type="button" className="c-send" title="Send (Return)" disabled={text.trim() === '' || !sends} onClick={go}>Send</button>
     </div>
   );
 }

@@ -218,7 +218,7 @@ describe('the Codex client, against the fake app-server', () => {
 
 /** Ends the launch script's process group (codex's) at once. */
 function killGroup(c: CodexClient): void {
-  const pid = (c as unknown as { child: { pid?: number } }).child.pid;
+  const pid = (c as unknown as { process: { child: { pid?: number } } }).process.child.pid;
   if (pid === undefined || pid <= 1) throw new Error('no pid');
   process.kill(-pid, 'SIGKILL');
 }

@@ -46,7 +46,7 @@ test("at launch: the tabs kept are opened, those of hosts that are gone dropped,
   const { c, links, saved } = make({ file: agentTabsText(kept) });
   await c.load(['h1', 'h2']);
   expect(c.tabs.map((t) => t.threadId)).toEqual(['t1', 't2']);
-  expect(links.get('h1 codex')?.calls).toEqual(['open t1', 'open t2']);
+  expect(links.get('h1 codex')?.calls).toEqual(['open t1 /home/a', 'open t2 /home/a']);
   expect(JSON.parse(await saved())).toMatchObject({ tabs: [{ threadId: 't1' }, { threadId: 't2' }] });
 });
 
@@ -144,7 +144,7 @@ test('the first prompt names the tab; send, interrupt and answer go to its threa
   const l = links.get('h1 codex');
   if (l !== undefined) l.answers = false;
   expect(c.answer(ref, 'k', false)).toBe('That question isn’t waiting any more.');
-  expect(l?.calls).toEqual(['open t1', 'send t1 \n  Fix the sidebar rows\nand more', 'send t1 then this', 'interrupt t1', 'answer t1 k true', 'answer t1 k false']);
+  expect(l?.calls).toEqual(['open t1 /home/a', 'send t1 \n  Fix the sidebar rows\nand more', 'send t1 then this', 'interrupt t1', 'answer t1 k true', 'answer t1 k false']);
   expect(await c.send({ ...ref, number: 9 }, 'x')).toBe('That tab is closed.');
 });
 
@@ -193,4 +193,21 @@ test('hostUp reaches only that host’s links; stop ends them all and keeps the 
   expect([links.get('h1 codex')?.calls.at(-1), links.get('h2 codex')?.calls.at(-1)]).toEqual(['closeAll', 'closeAll']);
   expect(existsSync(file)).toBe(true);
   expect(await c.newTab('h1', 's', 'codex', '/')).toMatchObject({ ok: false });
+});
+
+test("Codex and agy on one host: a link each, a session's numbers shared between them, and both ended with the host", async () => {
+  const { c, links, saved } = make({ file: agentTabsText({ tabs: [tab(), tab({ kind: 'agy', number: 2, threadId: 's2', folder: '/home/b' })], next: {} }) });
+  await c.load(['h1']);
+  // Each opened on its own agent's link, in its folder (agy loads a session with it).
+  expect([links.get('h1 codex')?.calls, links.get('h1 agy')?.calls]).toEqual([['open t1 /home/a'], ['open s2 /home/b']]);
+  const agy = links.get('h1 agy');
+  if (agy === undefined) throw new Error('no link');
+  agy.next = { ok: true, value: 's3' };
+  const made = await c.newTab('h1', '~∕a', 'agy', '/home/a');
+  expect(made.ok && [made.value.number, made.value.kind, made.value.threadId]).toEqual([3, 'agy', 's3']);
+  expect(await c.send({ host: 'h1', session: '~∕a', number: 2 }, 'Tidy up')).toBeNull();
+  expect(agy.calls.slice(1)).toEqual(['start /home/a', 'send s2 Tidy up']);
+  expect(JSON.parse(await saved())).toMatchObject({ tabs: [{ kind: 'codex', number: 1 }, { kind: 'agy', number: 2 }, { kind: 'agy', number: 3 }] });
+  c.hostGone('h1');
+  expect([links.get('h1 codex')?.calls.at(-1), agy.calls.at(-1), c.tabs]).toEqual(['closeAll', 'closeAll', []]);
 });

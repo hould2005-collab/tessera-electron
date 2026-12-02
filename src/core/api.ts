@@ -92,6 +92,8 @@ export interface HostRow {
   canInstallZellij: boolean;
   zellijOutdated: boolean;
   tools: Readonly<Record<string, ToolState>>;
+  /** Whether a conversation's program would start there, for each agent the last check reported (`parseAgentTools`). */
+  launches: Readonly<Record<string, boolean>>;
   /** Its rows in the order the person set, favourites among them. */
   sessions: SessionRow[];
 }

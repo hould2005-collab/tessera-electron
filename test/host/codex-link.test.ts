@@ -10,13 +10,13 @@ import { agentLaunch, agentMissingMessage } from '../../src/core/agent-launch';
 import type { LinkState } from '../../src/core/agent-link';
 import type { Conversation } from '../../src/core/conversation';
 import { CodexClient } from '../../src/host/codex-client';
-import { CodexLink } from '../../src/host/codex-link';
+import { HostAgentLink } from '../../src/host/agent-link';
 import { start, type PipedChild } from '../../src/host/process';
 
 const fake = join(import.meta.dirname, '../support/fake-codex.mjs');
 const side = { folder: '.config/zellij-manager-test', webPort: null, writtenBy: 'Tessera test' };
 const dirs: string[] = [];
-const links: CodexLink[] = [];
+const links: HostAgentLink[] = [];
 afterEach(() => {
   for (const l of links.splice(0)) l.close();
   for (const d of dirs.splice(0)) rmSync(d, { recursive: true, force: true });
@@ -54,7 +54,7 @@ function link(e: Record<string, string>, later: Later = realLater, now: () => nu
       return Promise.resolve({ ok: true as const, value: c });
     },
   };
-  const l = new CodexLink(host, { appVersion: '1.0.0', log: () => undefined, later, now });
+  const l = new HostAgentLink(host, 'codex', { appVersion: '1.0.0', log: () => undefined, later, now });
   links.push(l);
   const watchers = new Set<() => void>();
   const states: LinkState[] = [];
@@ -90,11 +90,11 @@ const asked = (e: Record<string, string>, method: string): number =>
   (existsSync(e.FAKE_CODEX_LOG ?? '') ? readFileSync(e.FAKE_CODEX_LOG ?? '', 'utf8') : '').split('\n').filter((x) => x.startsWith('in ') && x.includes(`"method":"${method}"`)).length;
 const exited = (c: PipedChild | undefined) => new Promise((resolve) => { if (c?.exitCode !== null || c.signalCode !== null) resolve(null); else c.once('exit', resolve); });
 
-const conv = (l: CodexLink, id: string): Conversation => l.conversation(id) ?? { turns: [], waiting: [], dropped: 0, droppedTurn: null, made: 0 };
+const conv = (l: HostAgentLink, id: string): Conversation => l.conversation(id) ?? { turns: [], waiting: [], dropped: 0, droppedTurn: null, made: 0 };
 const shape = (c: Conversation) => c.turns.map((t) => [t.state, t.items.map((i) => `${i.kind}:${i.status}`)]);
 const idle = (c: Conversation) => c.turns.length > 0 && c.turns.every((t) => t.state !== 'running');
 
-async function thread(l: CodexLink): Promise<string> {
+async function thread(l: HostAgentLink): Promise<string> {
   const r = await l.startThread('/p');
   if (!r.ok) throw new Error(r.message);
   return r.value;
@@ -175,7 +175,7 @@ test('the host down: no start on its own until it is back, then the thread is re
 
 test("no codex: the tab says so, and it doesn't try again on its own, nor when its host lists", async () => {
   const { l, started } = link(env(false));
-  expect(await l.openThread('t1')).toEqual({ ok: false, message: agentMissingMessage('codex', 'This Mac') });
+  expect(await l.openThread('t1', '/p')).toEqual({ ok: false, message: agentMissingMessage('codex', 'This Mac') });
   expect(l.state).toMatchObject({ kind: 'down', retrying: false });
   l.hostUp();
   l.hostUp();
@@ -197,7 +197,7 @@ test('a program that keeps crashing is started again later each time, not at onc
     const t = setTimeout(f, 10);
     return () => { clearTimeout(t); };
   });
-  void l.openThread(id);
+  void l.openThread(id, '/p');
   await until(() => delays.length > 4, 15_000);
   expect(delays.slice(0, 5)).toEqual([0, 1000, 2000, 4000, 8000]);
   // Its host listing again doesn't cut the wait short.
@@ -259,9 +259,9 @@ test('a tab closed while its program starts, then another opened: the other star
   const e = env();
   const [a = '', b = ''] = await threads(e, 2);
   const { l, started } = link(e);
-  const first = l.openThread(a);
+  const first = l.openThread(a, '/p');
   l.closeThread(a);
-  const second = await l.openThread(b);
+  const second = await l.openThread(b, '/p');
   expect(second).toEqual({ ok: true, value: null });
   expect(await first).toMatchObject({ ok: false });
   expect(l.state.kind).toBe('on');
@@ -272,7 +272,7 @@ test('a tab closed while its program starts, then another opened: the other star
 
 test('closed for good while a start fails: it stays off and says nothing more', async () => {
   const { l, states } = link(env(false));
-  const r = l.openThread('t1');
+  const r = l.openThread('t1', '/p');
   l.close();
   const after = states.length;
   expect(await r).toMatchObject({ ok: false });
@@ -321,11 +321,11 @@ test("a tab kept from before: its thread opened on a new program, with Codex's r
   one.l.close();
   const two = link(e);
   expect(two.l.loaded(id)).toBe(false);
-  expect(await two.l.openThread(id)).toEqual({ ok: true, value: null });
+  expect(await two.l.openThread(id, '/p')).toEqual({ ok: true, value: null });
   expect(shape(conv(two.l, id))).toEqual([['done', ['user:done', 'agent:done']]]);
   // Its history is in: what comes next is news, what came with it isn't.
   expect(two.l.loaded(id)).toBe(true);
-  expect((await two.l.openThread('no-such-thread')).ok).toBe(false);
+  expect((await two.l.openThread('no-such-thread', '/p')).ok).toBe(false);
   expect(conv(two.l, 'no-such-thread').turns[0]?.items[0]).toMatchObject({ kind: 'note', error: true });
   expect(two.l.loaded('no-such-thread')).toBe(false);
   two.l.closeThread(id);

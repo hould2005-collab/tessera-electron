@@ -65,7 +65,7 @@ describe('numbers and ids', () => {
     expect(A.titleFrom(`${'x'.repeat(58)}😀😀`)).toBe(`${'x'.repeat(58)}…`);
   });
   test("a tab's line says it is a conversation, so it isn't read as the agent's own pane", () => {
-    expect([A.tabLineTitle('codex'), A.tabLineTitle('agy')]).toEqual(['Codex conversation', 'agy conversation']);
+    expect([A.tabLineTitle('codex'), A.tabLineTitle('agy')]).toEqual(['Codex conversation', 'Antigravity conversation']);
   });
 });
 

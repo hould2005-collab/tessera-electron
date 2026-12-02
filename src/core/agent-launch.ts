@@ -8,7 +8,9 @@
 // the JSON stream (json-rpc.ts drops what comes before it).
 
 import type { AgentKind } from './conversation';
-import { preferredShell, terminalEnvironment } from './host-setup';
+import { agents, parseTools, preferredShell, terminalEnvironment, tools, type ToolState } from './host-setup';
+import { conversationAgents } from './conversation';
+import { keyValues } from './parsing';
 import type { HostSide } from './profile';
 
 export const agentReady = 'TESSERA-AGENT-READY';
@@ -26,6 +28,70 @@ export const agentFolders: readonly string[] = [
   '"$HOME/.local/bin"', '"$HOME/.npm-global/bin"', '"$HOME/.bun/bin"', '"$HOME/.volta/bin"',
   '/opt/homebrew/bin', '/usr/local/bin', '/usr/bin', '/Applications/Codex.app/Contents/Resources',
 ];
+
+/**
+ * sh: sets `c` to where the program named by `$n` is, in `places` or else under nvm's newest
+ * node; empty when it is in neither. One text for the launch and for what the menus take as
+ * installed (`agentTools`), so the two can't disagree on where an agent may be.
+ */
+const lookIn = (places: readonly string[]): string => `c=""
+for d in ${places.join(' ')}; do
+  if [ -f "$d/$n" ] && [ -x "$d/$n" ]; then c="$d/$n"; break; fi
+done
+if [ -z "$c" ]; then
+  c=$(for f in "$HOME"/.nvm/versions/node/v*/bin/"$n"; do if [ -f "$f" ] && [ -x "$f" ]; then printf '%s\\n' "$f"; fi; done \\
+    | sed -n 's|^.*/v\\([0-9]*\\)\\.\\([0-9]*\\)\\.\\([0-9]*\\)[^/]*/bin/[^/]*$|\\1 \\2 \\3 &|p' | sort -n -k1,1 -k2,2 -k3,3 | tail -n 1 | cut -d' ' -f4-)
+fi
+`;
+
+/**
+ * Which agents the host has: 0.2's `tools`, byte for byte (what a tab's shell finds, and its
+ * installers' folders), then `found_NAME=PATH` for each from where the launch looks after the shell.
+ */
+export function agentTools(h: HostSide, o: Pick<LaunchOptions, 'places'> = {}): string {
+  return `${tools(h)}
+for n in ${agents.map((a) => a.command).join(' ')}; do
+${lookIn(o.places ?? agentFolders)}  printf 'found_%s=%s\\n' "$n" "$c"
+done
+`;
+}
+
+/** What `agentTools` printed: 0.2's finding, and whether the launch would find each conversation agent. */
+export interface AgentTools {
+  /** As 0.2 has it (`parseTools`): what New Agent Tab, Install Agent and their words go by. */
+  tools: Record<string, ToolState>;
+  /**
+   * For each agent the app draws conversations with: whether `agentLaunch` would find its
+   * program. Only what was reported: an agent not in it is unknown, not missing.
+   */
+  launches: Record<string, boolean>;
+}
+
+/**
+ * - No output at all says nothing (the run was cut short): nothing is known of any agent.
+ * - The launch takes the path the shell gives (not a function or an alias), else looks in its
+ *   folders and under nvm: an agent is launchable by either. With no `found_` line for it and
+ *   no path from the shell, it wasn't reported.
+ */
+export function parseAgentTools(output: string): AgentTools {
+  if (output.trim() === '') return { tools: {}, launches: {} };
+  const kv = keyValues(output);
+  const launches: Record<string, boolean> = {};
+  for (const a of conversationAgents) {
+    const command = agentPrograms[a].command;
+    const found = kv[`found_${command}`];
+    if (kv[command]?.startsWith('/') === true) launches[command] = true;
+    else if (found !== undefined) launches[command] = found !== '';
+  }
+  return { tools: parseTools(output), launches };
+}
+
+/**
+ * Whether a new conversation with the agent is offered on a host: not where the last check
+ * reported that the launch would find no program. Unknown (not checked, or cut short) offers it.
+ */
+export const conversationOffered = (kind: AgentKind, launches: Readonly<Record<string, boolean>> | undefined): boolean =>
+  launches?.[agentPrograms[kind].command] !== false;
 
 export interface LaunchOptions {
   /** The folders to look in after the shell, as sh words; tests give their own. */
@@ -69,14 +135,8 @@ c=$( (
 case "$c" in /*) ;; *) c="" ;; esac
 if [ -n "$c" ] && { [ ! -f "$c" ] || [ ! -x "$c" ]; }; then c=""; fi
 if [ -z "$c" ]; then
-  for d in ${(o.places ?? agentFolders).join(' ')}; do
-    if [ -f "$d/${cmd}" ] && [ -x "$d/${cmd}" ]; then c="$d/${cmd}"; break; fi
-  done
-fi
-if [ -z "$c" ]; then
-  c=$(for f in "$HOME"/.nvm/versions/node/v*/bin/${cmd}; do if [ -f "$f" ] && [ -x "$f" ]; then printf '%s\\n' "$f"; fi; done \\
-    | sed -n 's|^.*/v\\([0-9]*\\)\\.\\([0-9]*\\)\\.\\([0-9]*\\)[^/]*/bin/[^/]*$|\\1 \\2 \\3 &|p' | sort -n -k1,1 -k2,2 -k3,3 | tail -n 1 | cut -d' ' -f4-)
-fi
+n=${cmd}
+${lookIn(o.places ?? agentFolders)}fi
 if [ -z "$c" ]; then printf '%s\\n' ${agentMissing}; exit ${String(agentMissingStatus)}; fi
 d=\${c%/*}
 PATH="\${d:-/}:$PATH"; export PATH

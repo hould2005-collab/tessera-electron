@@ -5,7 +5,9 @@
 
 export type AgentKind = 'codex' | 'agy';
 
-export const agentTitles: Readonly<Record<AgentKind, string>> = { codex: 'Codex', agy: 'agy' };
+export const agentTitles: Readonly<Record<AgentKind, string>> = { codex: 'Codex', agy: 'Antigravity' };
+/** The agents a conversation can be with, in the order menus offer them. */
+export const conversationAgents: readonly AgentKind[] = ['codex', 'agy'];
 
 export interface FileChange { path: string; change: 'add' | 'delete' | 'update'; movedTo: string | null; diff: string }
 export interface PlanStep { step: string; status: 'pending' | 'inProgress' | 'completed' }
@@ -82,6 +84,8 @@ export type ConversationEvent =
   | { kind: 'note'; turnId: string | null; text: string; error: boolean }
   /** The agent's own record of the thread, after a reconnect or a restart (see `mergeTurns`). */
   | { kind: 'resumed'; turns: Turn[] }
+  /** The agent's record as it replayed it (ACP), in place of what the app had (see `reloadTurns`). */
+  | { kind: 'reloaded'; turns: Turn[] }
   /** The connection to the agent went: what was running is cut off, and what waited is lost. */
   | { kind: 'dropped' };
 
@@ -243,6 +247,38 @@ export function mergeTurns(seen: readonly Turn[], record: readonly Turn[], dropp
   ];
 }
 
+const promptOf = (t: Turn): string | null => {
+  const u = t.items.find((i) => i.kind === 'user');
+  return u?.kind === 'user' ? u.text : null;
+};
+
+/**
+ * An agent's replayed record in place of what the app had. A replay has no turn ids to match by,
+ * and says nothing of how a turn ended, so every turn in it reads as done. Only the app knows
+ * how the last one ended, and what it said of it itself:
+ * - the record's last turn takes the app's last turn's state, its error and the app's notes
+ *   if it opens with the same prompt;
+ * - when the record doesn't have that turn and it didn't end done (cut off, stopped, failed),
+ *   it stays after the record as the app saw it;
+ * - an empty record (an agent that replays nothing) takes nothing's place: what the app saw stays.
+ */
+export function reloadTurns(seen: readonly Turn[], record: readonly Turn[]): Turn[] {
+  const last = seen.at(-1);
+  if (last === undefined) return record.slice();
+  // Nothing runs across a reload.
+  const state = last.state === 'running' ? 'cutOff' : last.state;
+  if (record.length === 0) return [...seen.slice(0, -1), state === last.state ? last : { ...last, state, items: settle(last.items, state) }];
+  const r = record.at(-1);
+  const prompt = promptOf(last);
+  if (r !== undefined && prompt !== null && promptOf(r) === prompt) {
+    return [...record.slice(0, -1), { ...r, state, error: last.error, items: [...settle(r.items, state), ...last.items.filter(appNote)] }];
+  }
+  if (state === 'done') return record.slice();
+  // A replayed turn kept from the load before may share its id with one of this record's.
+  const id = record.some((t) => t.id === last.id) ? `${last.id}+` : last.id;
+  return [...record, { ...last, id, state, items: settle(last.items, state) }];
+}
+
 const lostText = 'What it asked for was lost with the connection: send the prompt again to have it asked again.';
 
 /** One of the app's notes: its id from a count that never goes down. */
@@ -283,6 +319,10 @@ export function applyEvent(c: Conversation, e: ConversationEvent): Conversation 
     }
     case 'resumed':
       return trim({ ...c, turns: mergeTurns(c.turns, e.turns, c.droppedTurn) });
+    case 'reloaded':
+      // With nothing replayed the app's own turns stay, and so does the count of what they left out.
+      if (e.turns.length === 0) return { ...c, turns: reloadTurns(c.turns, e.turns) };
+      return trim({ ...c, turns: reloadTurns(c.turns, e.turns), dropped: 0, droppedTurn: null });
     case 'dropped': {
       let made = c.made;
       const lostIn = new Set(c.waiting.map((w) => w.turnId));

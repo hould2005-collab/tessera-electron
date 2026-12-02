@@ -6,7 +6,8 @@ import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, wr
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterAll, expect, test } from 'vitest';
-import { agentLaunch, agentMissing, agentMissingStatus, agentReady } from '../../src/core/agent-launch';
+import { agentFolders, agentLaunch, agentMissing, agentMissingStatus, agentReady, agentTools, conversationOffered, parseAgentTools } from '../../src/core/agent-launch';
+import { shSyntaxError } from '../core/sh-syntax';
 import { start, stopGroup } from '../../src/host/process';
 
 const side = { folder: '.config/zellij-manager-test', webPort: null, writtenBy: 'Tessera test' };
@@ -101,4 +102,41 @@ test('an rc file that leaves something holding its output still answers at once'
   const t = Date.now();
   expect(launch(h).stdout).toContain(`${agentReady} ${h}/tools/codex\n`);
   expect(Date.now() - t).toBeLessThan(5000);
+});
+
+// What the menus take as installed (`agentTools`) looks where the launch looks.
+const found = (h: string, places?: string[]) => {
+  const r = spawnSync('/bin/sh', ['-c', agentTools(side, places === undefined ? {} : { places })], { env: { HOME: h, PATH: '/usr/bin:/bin', LANG: 'en_US.UTF-8' }, encoding: 'utf8', input: '', timeout: 20_000 });
+  return parseAgentTools(r.stdout);
+};
+
+test('whether the launch would find an agent is reported apart from what a tab’s shell finds, which stays 0.2’s', () => {
+  // Volta's folder: the launch looks there, 0.2's check of a tab's shell doesn't.
+  const h = home('.volta/bin');
+  expect(launch(h, [...agentFolders]).stdout).toContain(`${agentReady} ${h}/.volta/bin/codex\n`);
+  expect(found(h)).toMatchObject({ tools: { codex: { kind: 'missing' }, agy: { kind: 'missing' } }, launches: { codex: true, agy: false } });
+  // Under nvm, as the launch's last resort.
+  expect(found(home('.nvm/versions/node/v22.1.0/bin'), []).launches).toEqual({ codex: true, agy: false });
+  expect(found(home(null), [])).toMatchObject({ tools: { codex: { kind: 'missing' } }, launches: { codex: false, agy: false } });
+  // On the shell's PATH: both say so.
+  expect(found(home('tools', 'export PATH="$HOME/tools:$PATH"\n'), [])).toMatchObject({ tools: { codex: { kind: 'onPath' } }, launches: { codex: true, agy: false } });
+});
+
+test('what the check printed: nothing says nothing; an agent with no line of its own isn’t reported', () => {
+  expect(parseAgentTools('')).toEqual({ tools: {}, launches: {} });
+  expect(parseAgentTools(' \n')).toEqual({ tools: {}, launches: {} });
+  expect(parseAgentTools('file_agy=\nagy=\nfound_agy=\n')).toMatchObject({ tools: { agy: { kind: 'missing' } }, launches: { agy: false } });
+  // Found by the launch's lookup: launchable, and still missing to 0.2's words and menus.
+  expect(parseAgentTools('file_agy=\nagy=\nfound_agy=/h/.volta/bin/agy\n')).toMatchObject({ tools: { agy: { kind: 'missing' } }, launches: { agy: true } });
+  expect(parseAgentTools('file_codex=\ncodex=\nfound_codex=/Applications/Codex.app/Contents/Resources/codex\n').tools.codex).toEqual({ kind: 'missing' });
+  // A path from the shell launches; a function or an alias doesn't, by itself.
+  expect(parseAgentTools('agy=/h/bin/agy\n').launches).toEqual({ agy: true });
+  expect(parseAgentTools('agy=agy\nfound_agy=\n')).toMatchObject({ tools: { agy: { kind: 'onPath' } }, launches: { agy: false } });
+  // 0.2's lines only (cut short before the launch's): nothing reported for the launch.
+  expect(parseAgentTools('file_agy=\nagy=\n').launches).toEqual({});
+  expect([conversationOffered('agy', {}), conversationOffered('agy', undefined), conversationOffered('agy', { agy: false }), conversationOffered('agy', { agy: true })]).toEqual([true, true, false, true]);
+});
+
+test('sh and dash take the scripts', () => {
+  for (const s of [agentTools(side), agentLaunch(side, 'codex'), agentLaunch(side, 'agy')]) expect(shSyntaxError(s)).toBeNull();
 });
