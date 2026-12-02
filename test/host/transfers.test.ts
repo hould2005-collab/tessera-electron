@@ -38,6 +38,10 @@ describe('sending items', () => {
     const r = await sendItems([{ kind: 'file', path: join(src, 'notes.md') }], sh('echo "No room here." >&2; exit 4'), new TransferJob(), () => undefined, { temp, env });
     expect(r).toEqual({ ok: false, message: 'No room here.' });
   });
+  test("a source stopped mid-line doesn't run into the host's message", async () => {
+    const out = await new TransferJob().run(sh('printf "tar: " >&2; exit 1'), { kind: 'process', spawn: sh('echo "No room here." >&2; exit 4') }, () => undefined);
+    expect([out.ok, out.error]).toEqual([false, 'No room here.']);
+  });
   test('an item that is gone', async () => {
     const r = await sendItems([{ kind: 'file', path: join(src, 'gone.md') }], sh(placeScript({ kind: 'folder', path: dest })), new TransferJob(), () => undefined, { temp, env });
     expect(r).toEqual({ ok: false, message: expect.stringMatching(/^Couldn't prepare gone\.md: ENOENT/) as unknown });
@@ -57,6 +61,16 @@ describe('fetching', () => {
     expect(readFileSync(join(to, 'inner/x.txt'), 'utf8')).toBe('x');
     expect(readdirSync(root).filter((f) => f.startsWith('.tessera'))).toEqual([]);
   });
+  test("a folder whose archive's padding comes after tar has read its end: fetched, not cut off", async () => {
+    const to = join(root, 'padded');
+    // The archive up to its end (a header, the byte's block, two empty blocks), then, a moment
+    // later, what GNU tar pads it with.
+    const archive = `cd ${JSON.stringify(src)} && /usr/bin/tar --format ustar --no-mac-metadata --no-xattrs -c -f - folder/inner/x.txt`;
+    const source = sh(`${archive} | head -c 2048; sleep 0.3; head -c 65536 /dev/zero`);
+    expect(await fetchInto(source, true, 'folder', to, new TransferJob(), () => undefined, env)).toBeNull();
+    expect(readFileSync(join(to, 'inner/x.txt'), 'utf8')).toBe('x');
+  });
+
   test('never over a file that is there', async () => {
     writeFileSync(join(root, 'there'), 'keep');
     expect(await fetchInto(sh(catScript(join(src, 'notes.md'))), false, 'notes.md', join(root, 'there'), new TransferJob(), () => undefined, env)).toBe("Couldn't create there");

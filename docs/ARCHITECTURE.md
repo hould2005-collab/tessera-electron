@@ -176,12 +176,15 @@ first), 98 for `web_server_bus`. Test roots are under `/tmp/zmT.*` for this reas
   channel, direct run, transfer, hidden client, watch and agent's program takes one.
   `SessionBudget` keeps the app under it: at most 3 channels, 3 watches and 2 agents (always
   leaving a session for the rest, so none on a host that allows one), and anything else waits
-  for a free session. A
-  session sshd still refuses (a host with a lower limit) fails only that request; it doesn't
-  count as a lost connection. 0.2 reconnected, and reloaded every page. When the lower limit
-  leaves agents holding every session, the newest agents end (`agentsOver`), and their tabs
-  say there's no session to spare. An agent's own session refused counts too, read from its
-  stderr once it has all come in.
+  for a free session. An idle channel gives its session up to a run that needs one, one at a
+  time, and the session counts as free only once the channel's ssh has ended: sshd turns away
+  one asked for sooner. (A channel ended for running past its time is killed here at once, and
+  its session may stay sshd's a moment longer: BACKLOG.) A session sshd still refuses (a host
+  with a lower limit) fails only that request; it doesn't count as a lost connection. 0.2
+  reconnected, and reloaded every page. When the lower limit leaves agents holding every
+  session, the newest agents end (`agentsOver`), and their tabs say there's no session to
+  spare. An agent's own session refused counts too, read from its stderr once it has all come
+  in.
 - **Every command runs in a process group of its own** (`src/host/process.ts`). Past its time
   the group gets TERM, then KILL 2 s later. Once the command exits, its pipes get 2 s more and
   no longer: a daemon it started (`attach --create-background`, `web --daemonize`) keeps them
