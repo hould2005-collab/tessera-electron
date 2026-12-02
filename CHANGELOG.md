@@ -18,8 +18,16 @@ Versions before 1.0 were built in Swift. Their changes are in that repository's 
   `--match TEXT` until a line on it has TEXT. Both work on any pane, not only an agent's.
 - Add Host says when a new host is the same machine as one already added (the same home
   folder and host name), since a program there could use both; Add Anyway adds it.
+- The viewer has a preview tab, as VS Code has: a file opened from the terminal takes the
+  place of the last one, shown with its name in italics, until you double-click the tab's
+  name or choose Keep Open. 0.2 added a tab for every file and never closed one.
+- The viewer can fill the window: its button, ⇧⌘\, or a double-click on its tab bar. Esc or
+  the same again leaves it.
 
 ### Changed
+- A file opened from a folder in the viewer opens beside the folder, which stays.
+- PDFs in the viewer are shown by Chromium's PDF viewer, with its own toolbar.
+- HEIC and TIFF pictures don't show in the viewer yet.
 - Tessera is built with Electron and TypeScript instead of Swift. It is not yet at parity with
   0.2 and is not for daily use.
 - Tessera's ssh never forwards your ssh agent or X11 to a host, whatever ~/.ssh/config says.
@@ -52,6 +60,9 @@ Versions before 1.0 were built in Swift. Their changes are in that repository's 
 - The hover preview of a file with Windows line endings (`\r\n`) shows its lines. 0.2 showed it
   as one long line.
 - A `javascript:` link in a Markdown file shows as text, not as a link.
+- A page in the viewer can load files only from its own file's host, and only while its tab is
+  on screen; code, folders and pictures load nothing else at all. In 0.2 an HTML page could
+  ask for files of another host.
 - A paste or a new tab can't happen twice when a connection drops while it is being sent.
 - A host whose zellij web server stopped while its sessions kept running reconnects. 0.2 never
   noticed.

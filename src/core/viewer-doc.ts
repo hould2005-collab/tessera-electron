@@ -1,0 +1,229 @@
+// What a viewer tab shows and what its page may load: 0.2's FileViewer.Doc and ZMFileScheme,
+// as decisions. A tab's files have the address `zmfile://<tab id>/<absolute path>`. The tab's id
+// is random and only its own page ever sees it, so a page can ask for nothing but its own tab's
+// files, on its own tab's host; 0.2 put the host's id there and served whichever host a page named.
+
+import { deletingLastPathComponent, lastPathComponent, pathExtension } from './ns-path';
+import { isText } from './path-preview';
+import { lowercased } from './text';
+import { byteCount } from './transfer-list';
+import type { FileKind } from './viewer';
+import { codePage, folderPage, imagePage, markdownPage, messagePage, notePage } from './viewer-page';
+
+export const zmfileScheme = 'zmfile';
+/** Text is shown up to this much; a PDF, a picture or a page's file is fetched up to `fileLimit`. */
+export const textLimit = 8 << 20;
+export const fileLimit = 80 << 20;
+/** How often the file on screen is looked at for changes. */
+export const watchEveryMs = 2000;
+/** How much of a file with an unknown extension is read to see whether it is text. */
+export const sniffBytes = 64 << 10;
+
+export interface FolderEntry { name: string; isDirectory: boolean }
+
+export type DocContent =
+  | { kind: 'loading' }
+  | { kind: 'text'; text: string }
+  /** Shown by its address: a picture, an HTML page, a PDF. */
+  | { kind: 'url' }
+  | { kind: 'folder'; entries: readonly FolderEntry[] }
+  | { kind: 'binary'; size: number }
+  | { kind: 'failed'; message: string };
+
+export interface Doc {
+  /** Its tab's id. */
+  id: string;
+  host: string;
+  path: string;
+  line: number | null;
+  kind: FileKind;
+  content: DocContent;
+  /** The file's size and time when it was read. */
+  stamp: string;
+  /** Goes up on every load, so the view knows to show it again. */
+  version: number;
+}
+
+export const texts = {
+  gone: (display: string, hostName: string): string => `${display} is not on ${hostName} any more.`,
+  unreadable: (display: string): string => `Couldn't read ${display}.`,
+  truncated: `\n\n… (only the first ${String(textLimit >> 20)} MB are shown)`,
+  cantShow: (name: string): string => `Can't show ${name}`,
+  binary: (size: number): string => `${byteCount(size)} — not something the viewer shows.`,
+  crashed: 'Its page crashed.',
+  tryAgain: 'Try Again',
+  emptyFolder: 'Empty folder',
+} as const;
+
+const finder = new Intl.Collator(undefined, { numeric: true, sensitivity: 'accent' });
+
+/** Folders first, then by name as Finder orders them. */
+export function sortedEntries(entries: readonly FolderEntry[]): FolderEntry[] {
+  return [...entries].sort((a, b) => (a.isDirectory !== b.isDirectory ? (a.isDirectory ? -1 : 1) : finder.compare(a.name, b.name)));
+}
+
+export const sameEntries = (a: readonly FolderEntry[], b: readonly FolderEntry[]): boolean =>
+  a.length === b.length && a.every((e, i) => e.name === b[i]?.name && e.isDirectory === b[i].isDirectory);
+
+/** Whether the start of a file reads as text: no NUL, and UTF-8 unless the cut may have split a character. */
+export function looksLikeText(head: Uint8Array, strict: (b: Uint8Array) => string | null): boolean {
+  const h = head.subarray(0, 8192);
+  return isText(h) && (strict(h) !== null || h.length === 8192);
+}
+
+// MARK: Addresses
+
+const encodePath = (path: string): string => path.split('/').map(encodeURIComponent).join('/');
+
+/** The address of a file of a tab's host. */
+export function fileURL(tab: string, path: string, query = ''): string {
+  return `${zmfileScheme}://${tab}${encodePath(path)}${query === '' ? '' : `?${query}`}`;
+}
+
+/** A folder's address ends in "/", which is how a link says what it points to. */
+export const folderURL = (tab: string, path: string): string => (path === '/' ? fileURL(tab, '/') : `${fileURL(tab, path)}/`);
+
+/** The address the view loads for a doc: the file itself for an HTML page or a PDF, else the app's page for it. */
+export function docURL(d: Doc): string {
+  return fileURL(d.id, d.path, `${isOwnPage(d) ? 'v' : 'page'}=${String(d.version)}`);
+}
+
+/** An HTML page or a PDF that loaded: the view shows the file itself. */
+const isOwnPage = (d: Doc): boolean => d.content.kind === 'url' && (d.kind.kind === 'html' || d.kind.kind === 'pdf');
+
+export interface FileRequest {
+  tab: string;
+  path: string;
+  /** It asks for the app's page for the doc, not the file. */
+  page: boolean;
+  /** "#L42". */
+  line: number | null;
+}
+
+export function parseFileURL(url: string): FileRequest | null {
+  const m = /^zmfile:\/\/([^/?#]+)(\/[^?#]*)(?:\?([^#]*))?(?:#(.*))?$/i.exec(url);
+  if (!m) return null;
+  let path: string;
+  try { path = decodeURIComponent(m[2] ?? ''); } catch { return null; }
+  // A folder's address may end in "/".
+  if (path.length > 1 && path.endsWith('/')) path = path.slice(0, -1);
+  if (path.includes('\0') || path.split('/').includes('..')) return null;
+  const line = /^L(\d+)$/.exec(m[4] ?? '');
+  return {
+    tab: lowercased(m[1] ?? ''), path,
+    page: (m[3] ?? '').split('&').some((p) => p.startsWith('page=')),
+    line: line ? Number(line[1]) : null,
+  };
+}
+
+// MARK: What a page may load
+
+export type Access =
+  /** The app's page for the doc. */
+  | { kind: 'page' }
+  /**
+   * A file of the doc's host; with `within`, only inside that folder once links are followed,
+   * and not hidden. `sandbox`: it must not run as a page of its own (a frame, a link opened in
+   * place), or its script could read the host's files through this tab.
+   */
+  | { kind: 'file'; within: string | null; sandbox: boolean }
+  | { kind: 'refuse' };
+
+/** The policy a sandboxed file is sent with: no script, and an origin of its own. */
+export const sandboxPolicy = 'sandbox';
+
+/**
+ * What a request from a tab's page gets. `current` is the tab on screen: a tab in the background
+ * answers nothing, since its id may have left its page (a Markdown page's pictures send their
+ * origin) and a page on screen could then use it. An HTML file runs its own scripts, so it loads
+ * only what is in its folder. Markdown runs none (the page's policy), so its pictures may come
+ * from anywhere on its host, sandboxed. The other pages need only their own file, or nothing.
+ */
+export function access(d: Doc, r: FileRequest, current: string | null): Access {
+  if (r.tab !== d.id || r.tab !== current) return { kind: 'refuse' };
+  const own = r.path === d.path;
+  if (r.page && own && !isOwnPage(d)) return { kind: 'page' };
+  switch (d.kind.kind) {
+    case 'html': return { kind: 'file', within: deletingLastPathComponent(d.path), sandbox: false };
+    case 'markdown': return { kind: 'file', within: null, sandbox: true };
+    case 'image': return own ? { kind: 'file', within: null, sandbox: true } : { kind: 'refuse' };
+    // Shown by Chromium's PDF viewer, which a sandbox would refuse; it is served as a PDF only.
+    case 'pdf': return own ? { kind: 'file', within: null, sandbox: false } : { kind: 'refuse' };
+    default: return { kind: 'refuse' };
+  }
+}
+
+const mimeTypes: Readonly<Record<string, string>> = {
+  html: 'text/html', htm: 'text/html', xhtml: 'application/xhtml+xml',
+  css: 'text/css; charset=utf-8', js: 'text/javascript; charset=utf-8', mjs: 'text/javascript; charset=utf-8',
+  json: 'application/json', map: 'application/json', wasm: 'application/wasm', xml: 'text/xml',
+  txt: 'text/plain; charset=utf-8', md: 'text/plain; charset=utf-8', csv: 'text/csv; charset=utf-8',
+  png: 'image/png', jpg: 'image/jpeg', jpeg: 'image/jpeg', gif: 'image/gif', webp: 'image/webp', svg: 'image/svg+xml',
+  ico: 'image/x-icon', bmp: 'image/bmp', avif: 'image/avif', heic: 'image/heic', heif: 'image/heif', tif: 'image/tiff', tiff: 'image/tiff',
+  pdf: 'application/pdf',
+  woff: 'font/woff', woff2: 'font/woff2', ttf: 'font/ttf', otf: 'font/otf',
+  mp4: 'video/mp4', webm: 'video/webm', mov: 'video/quicktime', mp3: 'audio/mpeg', wav: 'audio/wav', ogg: 'audio/ogg', m4a: 'audio/mp4',
+};
+
+/** A file's type by its extension, else text or bytes by what it holds. */
+export function mimeType(path: string, data: Uint8Array): string {
+  const ext = lowercased(pathExtension(lastPathComponent(path)));
+  const known = Object.hasOwn(mimeTypes, ext) ? mimeTypes[ext] : undefined;
+  return known ?? (isText(data.subarray(0, 8192)) ? 'text/plain; charset=utf-8' : 'application/octet-stream');
+}
+
+// MARK: The app's page for a doc
+
+/** The page shown for a doc that the app draws: everything but an HTML page or a PDF that loaded. */
+export function docPage(d: Doc, name: string, nonce: string): string {
+  const c = d.content;
+  switch (c.kind) {
+    case 'loading': return messagePage('', nonce);
+    case 'text':
+      return d.kind.kind === 'markdown' ? markdownPage(c.text, nonce)
+        : codePage(c.text, d.kind.kind === 'code' ? d.kind.lang : 'text', d.line, nonce);
+    case 'url': return imagePage(fileURL(d.id, d.path, `v=${String(d.version)}`), name, nonce);
+    case 'folder': {
+      const at = (e: FolderEntry): string => { const p = `${d.path === '/' ? '' : d.path}/${e.name}`; return e.isDirectory ? folderURL(d.id, p) : fileURL(d.id, p); };
+      return folderPage({
+        parent: d.path === '/' ? null : folderURL(d.id, deletingLastPathComponent(d.path)),
+        entries: c.entries.map((e) => ({ name: e.name, isDirectory: e.isDirectory, href: at(e) })),
+        empty: texts.emptyFolder,
+      }, nonce);
+    }
+    case 'binary': return notePage({ title: name, detail: texts.binary(c.size), action: null }, nonce);
+    case 'failed': return notePage({ title: texts.cantShow(name), detail: c.message, action: { title: texts.tryAgain, href: fileURL(d.id, d.path) } }, nonce);
+  }
+}
+
+// MARK: Links
+
+export type Navigation =
+  /** The page loading itself again. */
+  | { kind: 'allow' }
+  /** A link to a file or folder of the doc's host: the viewer opens it. */
+  | { kind: 'follow'; path: string; line: number | null; isDirectory: boolean }
+  /** A web page or mail link, for the browser. */
+  | { kind: 'external'; url: string }
+  | { kind: 'cancel' };
+
+/**
+ * Where a page's navigation (a link, `location =`, `window.open`) goes. `current` is the
+ * address the view shows. `clicked`: the person just clicked or pressed a key in the view; a
+ * page's own script gets to send it nowhere.
+ */
+export function navigation(url: string, o: { tab: string; current: string; clicked: boolean }): Navigation {
+  if (url === o.current) return { kind: 'allow' };
+  if (!o.clicked) return { kind: 'cancel' };
+  const scheme = /^([a-z][a-z0-9+.-]*):/i.exec(url)?.[1]?.toLowerCase();
+  switch (scheme) {
+    case zmfileScheme: {
+      const r = parseFileURL(url);
+      if (r?.tab !== o.tab) return { kind: 'cancel' };
+      return { kind: 'follow', path: r.path, line: r.line, isDirectory: /^[^?#]*\/(?:[?#]|$)/.test(url) };
+    }
+    case 'http': case 'https': return /^https?:\/\/[^\s/?#]+/i.test(url) ? { kind: 'external', url } : { kind: 'cancel' };
+    case 'mailto': return { kind: 'external', url };
+    default: return { kind: 'cancel' };
+  }
+}

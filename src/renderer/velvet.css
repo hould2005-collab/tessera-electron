@@ -361,3 +361,33 @@ html.demo-under { background: var(--background); }
 .link { border: 0; background: none; padding: 0; font-size: 11px; color: var(--purple); }
 .link:hover { text-decoration: underline; }
 .transfer-close { color: var(--comment); width: 16px; height: 16px; }
+
+/* The viewer's chrome: its tabs and its bar. The content under them is a view of main's. */
+.viewer { background: var(--background); display: flex; flex-direction: column; }
+.viewer-handle { background: var(--sidebar); cursor: col-resize; box-shadow: inset 1px 0 color-mix(in srgb, var(--raised) 70%, transparent); }
+.viewer-tabs { flex: none; display: flex; align-items: center; height: 36px; box-sizing: border-box; background: var(--sidebar); }
+.viewer-tablist { display: flex; align-items: center; gap: 4px; min-width: 0; padding: 0 8px; overflow-x: auto; scrollbar-width: none; }
+.viewer-tab {
+  flex: none; display: flex; align-items: center; gap: 6px; height: 24px; max-width: 220px; padding: 0 5px 0 9px; border-radius: 6px;
+  font-size: 12px; color: var(--dim);
+}
+.viewer-tab svg { flex: none; color: var(--comment); }
+.viewer-tab:hover { background: color-mix(in srgb, var(--raised) 35%, transparent); }
+.viewer-tab.current { background: color-mix(in srgb, var(--raised) 75%, transparent); color: var(--text); font-weight: 600; }
+.viewer-tab.current > svg { color: var(--purple); }
+/* The preview tab: the next file opened takes its place. */
+.viewer-tab.preview .viewer-tab-name { font-style: italic; }
+.viewer-tab-name { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.viewer-tab-close { display: grid; place-items: center; width: 14px; height: 14px; padding: 0; border: 0; border-radius: 4px; background: transparent; color: var(--dim); opacity: 0; }
+.viewer-tab.current .viewer-tab-close, .viewer-tab:hover .viewer-tab-close, .viewer-tab-close:focus-visible { opacity: 1; }
+.viewer-tab-close:hover { color: var(--text); }
+.viewer-tab-close svg { color: inherit; }
+.viewer-bar {
+  flex: none; display: flex; align-items: center; gap: 4px; height: 40px; padding: 0 10px 0 12px;
+  border-bottom: 1px solid color-mix(in srgb, var(--raised) 60%, transparent); box-sizing: content-box;
+}
+.viewer-where { flex: 1; min-width: 0; margin-right: 6px; }
+.viewer-path { font: 11.5px var(--mono); color: var(--dim); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.viewer-host { font-size: 10.5px; color: var(--comment); }
+.viewer-button { flex: none; display: grid; place-items: center; width: 24px; height: 22px; padding: 0; border: 0; border-radius: 6px; background: transparent; color: var(--dim); }
+.viewer-button:hover { background: color-mix(in srgb, var(--raised) 50%, transparent); color: var(--text); }

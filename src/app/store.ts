@@ -6,7 +6,7 @@ import { randomUUID } from 'node:crypto';
 import { chmod, mkdir, readFile, rename, writeFile } from 'node:fs/promises';
 import type { AgentPane, AgentState } from '../core/agents';
 import { agentTitle } from '../core/agents';
-import type { AgentRow, Answers, AnswerTo, Confirm, HostCheck, HostRow, Intent, Overlay, Query, ScreenPath, SessionRow, Snapshot, ViewerRow } from '../core/api';
+import type { AgentRow, Answers, AnswerTo, Confirm, FileAction, FileRef, HostCheck, HostRow, Intent, Overlay, Query, ScreenPath, SessionRow, Snapshot } from '../core/api';
 import { Attention, merge, nextJump, onScreen, waitingOrder, attentionKey, type AttentionOut, type HostAgents } from '../core/attention';
 import { via } from '../core/cli';
 import { isReady } from '../core/connection';
@@ -31,9 +31,6 @@ import { NavHistory } from '../core/navigation';
 import { abbreviate, displayPathForName, nameForDisplayPath } from '../core/session-name';
 import * as S from '../core/sidebar';
 import { tabShown } from '../core/tabs';
-import { fileKind } from '../core/viewer';
-import * as V from '../core/viewer-tabs';
-import { displayName } from '../core/menus';
 import { callerSocket } from '../core/socket-paths';
 import { CommandServer } from '../host/command-server';
 import { Host, type HostDeps, type HostEvents, type HostTiming } from '../host/host';
@@ -44,6 +41,7 @@ import { itemName, localSize, TransferJob, type PasteItem } from '../host/transf
 import { writeAttachFile } from '../host/attach-terminal';
 import { runCLI } from './cli-runner';
 import type { Platform } from './platform';
+import { Viewer } from './viewer';
 
 export interface StoreOptions {
   profile: Profile;
@@ -55,7 +53,7 @@ export interface StoreOptions {
   writtenBy: string;
   /** This Mac's home: mac.sock, the hosts' sockets and the Mac's `tessera` go under it. */
   home: string;
-  timing?: Partial<HostTiming & { wakeMs: number; networkMs: number }>;
+  timing?: Partial<HostTiming & { wakeMs: number; networkMs: number; viewerMs: number }>;
 }
 
 type Ref = R.SessionRef;
@@ -93,7 +91,8 @@ export class Store {
   private paletteNonce = 0;
   private confirm: Confirm | null = null;
   private hints = false;
-  private viewer: V.ViewerTabs = V.noTabs;
+  /** The files open beside the terminal. */
+  readonly viewer: Viewer;
   readonly transfers = new TransferList();
   private readonly jobs = new Map<string, TransferJob>();
   private transferTimer: NodeJS.Timeout | null = null;
@@ -124,6 +123,7 @@ export class Store {
     this.favourites = S.parseRefLines(s.get('FavoriteSessions'));
     this.order = S.parseRefLines(s.get('SessionOrder'));
     this.logs = appLogs(o.profile.folders.logs, o.home);
+    this.viewer = new Viewer({ host: (id) => this.host(id), changed: () => { this.changed(); }, watchMs: o.timing?.viewerMs });
     this.server = new CommandServer((a) => runCLI(this, a), { log: (l) => { this.note(l); } });
   }
 
@@ -232,21 +232,10 @@ export class Store {
       lastAgent: this.lastAgent,
       favourites: S.shownFavourites(this.favourites, this.hostItems()),
       recent: this.history.recent.map(R.refFromKey),
-      viewer: this.viewerRow(),
+      viewer: this.viewer.rows(),
       overlay: this.overlay,
       confirm: this.confirm,
       hints: this.hints,
-    };
-  }
-
-  private viewerRow(): ViewerRow {
-    const v = this.viewer;
-    return {
-      tabs: v.tabs.map((t) => ({
-        id: t.id, host: t.host, path: t.path, display: abbreviate(t.path, this.host(t.host)?.home ?? ''), name: displayName(t.path),
-        line: t.line, kind: fileKind(t.path).kind, preview: t.preview,
-      })),
-      current: v.current, shown: v.shown, filling: v.filling, width: v.width,
     };
   }
 
@@ -340,9 +329,17 @@ export class Store {
         break;
       }
       case 'tryAgain': this.refused.delete(key(i.ref)); this.clients.delete(key(i.ref)); this.open(i.ref); break;
-      case 'file': case 'viewer': case 'viewerTab': case 'viewerWidth':
-        // The viewer and the file actions come with the viewer (M3, step 6).
+      case 'file': this.fileAction(i.action, i.file); break;
+      case 'viewer': this.viewer[i.action](); break;
+      case 'viewerTab':
+        switch (i.action) {
+          case 'select': case 'close': case 'keep': this.viewer[i.action](i.id); break;
+          case 'reload': await this.viewer.reload(i.id, true); break;
+          // Open in Editor comes with the new features (M3, step 9).
+          case 'edit': break;
+        }
         break;
+      case 'viewerWidth': this.viewer.setWidth(i.width); break;
     }
   }
 
@@ -405,6 +402,7 @@ export class Store {
     const h = this.host(id);
     if (h === undefined) return;
     this.p.terminals.dropAll(id);
+    this.viewer.closeHost(id);
     if (this.selection?.host === id) this.select(null);
     this.hostList = this.hostList.filter((x) => x !== h);
     this.saved.hosts = this.saved.hosts.filter((x) => x.id !== id);
@@ -1065,8 +1063,21 @@ export class Store {
     const f = R.fileToOpen(input, h.home, base);
     if ('problem' in f) return f.problem;
     if (await h.fileInfo(f.path) === null) return R.notOnHost(f.path, h.home, h.name);
-    this.p.openInViewer(h.id, f.path, f.line, session);
+    this.viewer.open(h.id, f.path, f.line, session);
     return null;
+  }
+
+  private fileAction(action: FileAction, f: FileRef): void {
+    const h = this.host(f.host);
+    if (h === undefined) return;
+    switch (action) {
+      case 'view': this.viewer.open(f.host, f.path, f.line, f.session); break;
+      case 'copyPath': this.p.writeClipboard(f.path); break;
+      case 'copyPathWithTilde': this.p.writeClipboard(abbreviate(f.path, h.home)); break;
+      // Open in Editor and Copy as Plain Text come in step 9; the Mac's side of files
+      // (Open on This Mac, Show in Finder, Copy, Download) with MacFiles, later in step 6.
+      case 'edit': case 'copyText': case 'openOnMac': case 'reveal': case 'copyItem': case 'download': break;
+    }
   }
 
   // MARK: Installs and the setup prompt
@@ -1194,6 +1205,7 @@ export class Store {
   /** Quitting: every host revokes its token and closes its connection. */
   async shutdown(): Promise<void> {
     this.stopped = true;
+    this.viewer.stop();
     for (const t of this.timers) clearTimeout(t);
     this.timers.clear();
     if (this.transferTimer !== null) clearTimeout(this.transferTimer);

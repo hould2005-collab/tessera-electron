@@ -356,3 +356,45 @@ describe('the terminals', () => {
     expect(row()?.attached).toBe(true);
   });
 });
+
+describe('the viewer', () => {
+  const f = (path: string) => ({ host: H1, path, line: null, isDirectory: false, session: null });
+  test('a file opens in the preview tab; the tab and the viewer follow their intents', async () => {
+    const { s } = await store({ state: twoHosts });
+    await s.dispatch({ kind: 'file', action: 'view', file: f('/srv/a.md') });
+    await s.dispatch({ kind: 'file', action: 'view', file: { ...f('/srv/b.ts'), line: 4 } });
+    const v = () => s.snapshot().viewer;
+    expect(v()).toMatchObject({ tabs: [{ path: '/srv/b.ts', name: 'b.ts', line: 4, kind: 'code', preview: true }], shown: true, filling: false, width: 560 });
+    const b = v().current ?? '';
+    await s.dispatch({ kind: 'viewerTab', id: b, action: 'keep' });
+    await s.dispatch({ kind: 'file', action: 'view', file: f('/srv/a.md') });
+    expect(v().tabs.map((t) => [t.name, t.preview])).toEqual([['b.ts', false], ['a.md', true]]);
+    await s.dispatch({ kind: 'viewerTab', id: b, action: 'select' });
+    expect(v().current).toBe(b);
+    await s.dispatch({ kind: 'viewer', action: 'fill' });
+    expect(v().filling).toBe(true);
+    await s.dispatch({ kind: 'viewer', action: 'unfill' });
+    await s.dispatch({ kind: 'viewerWidth', width: 100 });
+    expect(v()).toMatchObject({ filling: false, width: 300 });
+    await s.dispatch({ kind: 'viewer', action: 'toggle' });
+    expect(v().shown).toBe(false);
+    await s.dispatch({ kind: 'viewer', action: 'toggle' });
+    await s.dispatch({ kind: 'viewerTab', id: b, action: 'close' });
+    expect(v().tabs.map((t) => t.name)).toEqual(['a.md']);
+    await s.dispatch({ kind: 'viewer', action: 'closeAll' });
+    expect(v()).toMatchObject({ tabs: [], current: null, shown: false });
+  });
+  test('Copy Path; a file of a host that isn\'t there does nothing', async () => {
+    const { s, p } = await store({ state: twoHosts });
+    await s.dispatch({ kind: 'file', action: 'copyPath', file: f('/srv/a b.md') });
+    await s.dispatch({ kind: 'file', action: 'view', file: { ...f('/srv/a.md'), host: 'nowhere' } });
+    expect(p.rec.clipboard).toEqual(['/srv/a b.md']);
+    expect(s.snapshot().viewer.tabs).toEqual([]);
+  });
+  test('a removed host\'s tabs go with it', async () => {
+    const { s } = await store({ state: twoHosts });
+    await s.dispatch({ kind: 'file', action: 'view', file: f('/srv/a.md') });
+    await s.dispatch({ kind: 'removeHost', host: H1 });
+    expect(s.snapshot().viewer.tabs).toEqual([]);
+  });
+});

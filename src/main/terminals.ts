@@ -272,7 +272,7 @@ export class TerminalPool implements Terminals {
     switch (m.kind) {
       case 'copy': if (m.text !== '') p.writeClipboard(m.text); break;
       case 'open': this.openLink(v, m.link, 'link in the terminal'); break;
-      case 'openPath': p.openInViewer(v.host, m.hit.path, m.hit.line, v.name); break;
+      case 'openPath': this.store?.viewer.open(v.host, m.hit.path, m.hit.line, v.name); break;
       case 'pathMenu': this.pathMenu?.(v.host, v.name, m.hit, v.wc); break;
       case 'refused': this.store?.terminalRefused(v.host, v.name); break;
       case 'switched': this.switched(v, m.to); break;
@@ -319,7 +319,7 @@ export class TerminalPool implements Terminals {
   private openLink(v: View, text: string, via: string): void {
     const t = linkTarget(text);
     if (t === null) { this.webLog(v, `link not opened (${via})`); return; }
-    if (t.kind === 'file') { this.d.platform().openInViewer(v.host, t.path, null, v.name); return; }
+    if (t.kind === 'file') { this.store?.viewer.open(v.host, t.path, null, v.name); return; }
     // Logged with where it came from, so an open nobody asked for can be traced.
     this.webLog(v, `link to the browser (${via}): ${t.url.slice(0, 200)}`);
     this.d.platform().openExternal(t.url);

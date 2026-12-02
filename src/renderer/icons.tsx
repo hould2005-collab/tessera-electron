@@ -70,3 +70,24 @@ export const Doc = ({ size = 12, className }: IconProps): React.JSX.Element =>
 
 export const Laptop = ({ size = 13, className }: IconProps): React.JSX.Element =>
   svg(size, className, <><rect x="3" y="3.5" width="10" height="7" rx="1" /><path d="M1.5 12.5h13" /></>);
+
+export const Reload = ({ size = 13, className }: IconProps): React.JSX.Element =>
+  svg(size, className, <><path d="M13 8a5 5 0 1 1-1.6-3.7" /><path d="M13.2 2.2v2.6h-2.6" /></>);
+
+export const Expand = ({ size = 13, className }: IconProps): React.JSX.Element =>
+  svg(size, className, <><path d="M9.5 2.5h4v4M13.5 2.5 9 7" /><path d="M6.5 13.5h-4v-4M2.5 13.5 7 9" /></>);
+
+export const Shrink = ({ size = 13, className }: IconProps): React.JSX.Element =>
+  svg(size, className, <><path d="M13 7H9V3M9 7l4.5-4.5" /><path d="M3 9h4v4M7 9l-4.5 4.5" /></>);
+
+export const Globe = ({ size = 12, className }: IconProps): React.JSX.Element =>
+  svg(size, className, <><circle cx="8" cy="8" r="6.2" /><path d="M1.8 8h12.4M8 1.8c2 2 2 10.4 0 12.4M8 1.8c-2 2-2 10.4 0 12.4" /></>);
+
+export const Photo = ({ size = 12, className }: IconProps): React.JSX.Element =>
+  svg(size, className, <><rect x="1.5" y="3" width="13" height="10" rx="1.5" /><path d="m2 11.5 3.5-3.5 2.5 2.5 2-2 3.8 3.8" /><circle cx="10.8" cy="6" r="0.9" /></>);
+
+export const Code = ({ size = 12, className }: IconProps): React.JSX.Element =>
+  svg(size, className, <path d="m5 4.5-3.5 3.5L5 11.5M11 4.5l3.5 3.5-3.5 3.5M9.2 3 6.8 13" />);
+
+export const DocText = ({ size = 12, className }: IconProps): React.JSX.Element =>
+  svg(size, className, <><path d="M4 1.5h5.5L13 5v9a.5.5 0 0 1-.5.5h-8.5a.5.5 0 0 1-.5-.5v-12a.5.5 0 0 1 .5-.5z" /><path d="M9.5 1.5V5H13M5.8 8h4.4M5.8 10.5h4.4" /></>);

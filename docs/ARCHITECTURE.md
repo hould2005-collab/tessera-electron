@@ -10,7 +10,7 @@ How Tessera 1.0 is built. 0.2's behaviour, which 1.0 matches, is in
 | M0 | Scaffold, `npm run check`, two spikes (zellij isolation; zellij's page in Electron) | done: results in [TESTING.md](TESTING.md) |
 | M1 | `src/core`: ZMCore and the app layer's decisions, with every zm-check case | ZMCore done, the shims included. The app layer's decisions come over with the code that uses them, in M2 and M3 |
 | M2 | `src/host` and `src/app`: connections, polling, transfers, the store, and `tessera`'s isolation and pane verbs | done |
-| M3 | The Electron app at parity, and the features asked for since | on `feat/m3`: step 0's checks are in TESTING.md; the window's decisions are in `src/core` (step 1); main's shell, the app's pages and the demo (step 2); the terminal views, keys, paste and drop (step 3); the sidebar, the detail's panels and the menus (step 4); the palette, the sheets, the questions and the transfer panel (step 5). What is left: [HANDOFF.md](HANDOFF.md) |
+| M3 | The Electron app at parity, and the features asked for since | on `feat/m3`: step 0's checks are in TESTING.md; the window's decisions are in `src/core` (step 1); main's shell, the app's pages and the demo (step 2); the terminal views, keys, paste and drop (step 3); the sidebar, the detail's panels and the menus (step 4); the palette, the sheets, the questions and the transfer panel (step 5); the viewer (step 6, without hover previews and the Mac's side of files). What is left: [HANDOFF.md](HANDOFF.md) |
 | M4 | Switch: the standard profile, install and rollback, checks by hand | not started |
 | M5 | Codex and agy GUI | not started |
 
@@ -140,6 +140,8 @@ first), 98 for `web_server_bus`. Test roots are under `/tmp/zmT.*` for this reas
 - **Overlays.** Views draw above the window's page, so the palette, sheets and alerts go in a full-window overlay view. The transfer panel goes in a corner one.
 - **The viewer** is a view of its own with its own partition and no preload, because HTML files run their own scripts there.
   - Its pages (`src/core/viewer-page.ts`) carry their script inline under a fresh nonce. The script and CSS are `assets/viewer/page.js` and `page.css`.
+  - A PDF opens in Chromium's PDF viewer (`plugins: true`); 0.2 used PDFKit.
+  - How a page is kept to its own tab's files is under "The window", `viewer-doc.ts` and `viewer.ts`.
   - They name the installed JetBrainsMono Nerd Font Mono. 0.2 had to send the font files to the page, because WebKit hides installed fonts from pages; Chromium doesn't.
 - **Tests.**
   - Playwright sees each view as a page.
@@ -328,13 +330,22 @@ first), 98 for `web_server_bus`. Test roots are under `/tmp/zmT.*` for this reas
   the intents of `src/core/api.ts`. Whatever shows it subscribes to snapshots (at most one a
   tick). The settings are 0.2's UserDefaults keys (`settingsDefaults`).
   - Electron's pieces come in as `Platform` (`src/app/platform.ts`): each host's cookie jar,
-    the terminal views (drop, reload, the look), notifications and the badge, the viewer, beep,
+    the terminal views (drop, reload, the look), notifications and the badge, beep,
     opening a file, the clipboard, the settings, the clock, fetch, a free port, and whether the
     app is in front with a window shown. The terminals' events come back as methods:
     `terminalSwitched`, `terminalEnded`, `terminalRefused`, `mayReload` (a page reloading
     itself, allowed only while its session runs), `focusChanged`, `woke` and `networkChanged`
     (each host is checked, and a failed one tries again).
   - Add Host's check of a new entry comes with its sheet in M3.
+  - **The viewer** (`src/app/viewer.ts`, `store.viewer`): 0.2's FileViewer without its views.
+    It holds the tabs (`viewer-tabs.ts`) and what each shows (`viewer-doc.ts`), reads through
+    the tab's `Host` (`fileInfo`, `readFile`, `readFileWithin`, `listFolder`), and looks at the
+    doc on screen every 2 s while the viewer is shown: a file is read again when its size or
+    time changed, a folder when its list did. A read that ends after its tab went or moved on
+    changes nothing. Open File, `:open`, a click on a path or a file link in a terminal and
+    the path menu's Open all come to `viewer.open`. A link in a doc opens what it names on
+    the doc's host; a folder's rows browse (a folder in place, a file beside the folder, which
+    is kept). A removed host's tabs go. The width isn't saved, as in 0.2.
   - **Favourites and the order you set** are settings, `FavoriteSessions` and `SessionOrder`,
     "host-uuid\tname" lines as `RecentSessions` is, not `state.json`. 0.2 keeps settings it
     doesn't know, so a rollback and a return (M4) lose neither. A deleted session, a forgotten
@@ -370,6 +381,29 @@ tests:
   file has a kept tab; a tab is kept by a double-click on its title, Keep Open, or browsing a
   folder in it. Closing shows the next tab; the last one hides the viewer. Filling the window
   ends when the viewer hides.
+- **`viewer-doc.ts`:** what a viewer tab shows and what its page may load (0.2's
+  `FileViewer.Doc` and `ZMFileScheme`, as decisions).
+  - A tab's files have the address `zmfile://<tab id>/<absolute path>`. The id is random, so
+    an address names a tab, never a host. Only the tab on screen is answered: a tab's id can
+    leave its page (a Markdown page's pictures send their origin), and a page on screen that
+    learned it would otherwise get what that tab may load. So a page gets nothing of another
+    tab or another host. 0.2 put the host's id there and served whichever host a page named.
+  - `access()`: an HTML file (it runs its own scripts) gets itself and what is in its folder,
+    which the host checks with links followed and hidden files left out (`readFileWithin`).
+    Markdown, whose page's policy runs none of the file's scripts, gets files from anywhere on
+    its host, as in 0.2. A picture or a PDF gets itself; code, a folder and a note get nothing.
+    Markdown's files and a picture are sent with the policy `sandbox`, so one that is a page
+    (opened in a frame, or in place) can't run a script that reads the host through that tab.
+    A PDF isn't: Chromium's PDF viewer won't draw in a sandbox, and it is sent as a PDF only.
+  - `docPage()`: the app's page for a doc (Markdown, code, a picture, a folder's rows as links,
+    a file that isn't shown, one that couldn't be read, with Try Again). `docURL()`: an HTML
+    page or a PDF is loaded as the file itself (`?v=N`), anything else as the app's page for it
+    at the same address (`?page=N`), so links and pictures beside it resolve.
+  - `navigation()`: a link to a file is followed by the viewer, a web or mail link goes to
+    the browser, and only after a click or a key in the view; a page's own script sends the
+    view nowhere. The page loading itself again is allowed.
+  - The limits (text 8 MB, a PDF or a page's file 80 MB), folders sorted folders first, types
+    by extension, and whether an unknown file reads as text.
 - **`editor-tab.ts`:** Open in Editor: a new tab named after the file, in its folder, given
   `$EDITOR [+N] 'path' && exit`. The editor is the host's `EDITOR`, else `VISUAL`, else `vi`,
   from a probe of its own (an interactive run of the sessions' shell), so 0.2's `tools` script
@@ -451,6 +485,27 @@ tests:
     reach, and only for trusted events, so the page can't make up a drop.
   - `sharingGrid()`: Turn On Sharing's columns and rows, from the terminal's place and the cell
     size the page last reported.
+- **`viewer.ts`:** the viewer's content, one `WebContentsView` under the overlays, in the
+  partition `zm-viewer` with no preload, at the layout's `viewerContent`. It shows the doc on
+  screen (`store.viewer.current()`) whenever that is another one or was read again; the same
+  file read again keeps its scroll place, a new line jumps there.
+  - `zmfile:` is registered before `ready` (standard, secure, fetch, stream) and handled in that
+    partition only, by `store.viewer.serve()`. The app's pages get their policy as a header too,
+    and everything `nosniff`, so a file is only ever the type its name says. What isn't
+    allowed, or isn't there, is a 404.
+  - `will-navigate` and `window.open` go through `navigation()`. A click or a key counts for
+    a second (`input-event`), and not the click that opened the page. Permission requests are
+    refused. A right-click on a link to a file (a folder's row) shows the path's menu, for
+    the tab's own host and session.
+  - Filling the window: the terminals' views are hidden (`layout.terminal` is null), keeping
+    their bounds; the viewer's view takes the keys, so Esc reaches `keys.ts`, and gives them
+    back to the view that last had them (a click on Fill Window focuses the window's page,
+    which isn't one).
+  - One view for all tabs: showing another tab loads its doc again, as 0.2's view was made
+    again. An HTML page runs only while its tab is the current one: with no tab left (closed,
+    or its host removed) the view loads `about:blank`. Hidden, the page stays as it was.
+  - A page that crashes is loaded again once; when the same load crashes again its tab says
+    so (`store.viewer.crashed`), and Try Again reads it once more.
 - **`overlays.ts`:** two views of the app's page above the terminals (which go in beneath
   them): the overlay, as big as the window, shown while `overlayShown`, and the corner, at the
   layout's corner, as big as the corner's page measured its rows. Each is hidden otherwise, so
@@ -480,7 +535,12 @@ CommandPalette: the mode chip, the line with its ghost, the rows, the keys), New
 Host or Open File, and the question on top of any of them (Return answers its first button,
 Esc the other). Their decisions are `palette.ts`', `sheets.ts`' and `overlays.ts`'; what needs a
 host is a query. `CornerPage.tsx` is the corner's: the transfer rows, measured with a
-`ResizeObserver` and sent to main as the corner's size. `demo.html` is the same pages with
+`ResizeObserver` and sent to main as the corner's size. `Viewer.tsx` is the viewer's chrome,
+at the layout's `viewer`: the tabs (the preview tab's name in italics; a double-click on it
+keeps it, a right-click asks for its menu), the bar with the path and host, Reload, Fill Window
+(also a double-click on the tab bar), ⋯ and Hide, and the divider, whose drag holds the
+terminals' resizes. Filling the window it covers the sidebar, and leaves room for the window's
+buttons. Edit isn't there until Open in Editor (step 9). `demo.html` is the same pages with
 0.2's demo data and a fake backend that answers the queries (`src/renderer/demo`;
 `?page=overlay` or `corner`), for tests and pictures with no app behind it.
 

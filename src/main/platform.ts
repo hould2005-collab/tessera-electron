@@ -20,7 +20,6 @@ export interface Recorded {
   opened: string[];
   /** Files that would have been shown in Finder. */
   revealed: string[];
-  viewer: { host: string; path: string; line: number | null; session: string | null }[];
 }
 
 export interface MainPlatformDeps {
@@ -28,8 +27,6 @@ export interface MainPlatformDeps {
   terminals: Terminals;
   /** The window, once it is made. */
   window(): BrowserWindow | null;
-  /** The viewer (M3 step 6). */
-  openInViewer(host: string, path: string, line: number | null, session: string | null): void;
   /** A notification was clicked: the store goes to its agent. */
   dispatch(i: Intent): void;
   log(line: string): void;
@@ -52,7 +49,7 @@ export async function freePort(): Promise<number> {
 
 export function electronPlatform(d: MainPlatformDeps): MainPlatform {
   const recorded: Recorded | null = d.record
-    ? { clipboard: [], external: [], posted: [], withdrawn: [], badges: [], beeps: 0, opened: [], revealed: [], viewer: [] }
+    ? { clipboard: [], external: [], posted: [], withdrawn: [], badges: [], beeps: 0, opened: [], revealed: [] }
     : null;
   // Kept so a notification isn't collected while it is on screen, and its click still arrives.
   const shown = new Map<string, Notification>();
@@ -106,10 +103,6 @@ export function electronPlatform(d: MainPlatformDeps): MainPlatform {
         if (recorded !== null) { if (recorded.badges.at(-1) !== n) recorded.badges.push(n); return; }
         app.dock?.setBadge(n > 0 ? String(n) : '');
       },
-    },
-    openInViewer: (host, path, line, s) => {
-      recorded?.viewer.push({ host, path, line, session: s });
-      d.openInViewer(host, path, line, s);
     },
     beep: () => { if (recorded !== null) recorded.beeps += 1; else shell.beep(); },
     openPath: async (path) => {

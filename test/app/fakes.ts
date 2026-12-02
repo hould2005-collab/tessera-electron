@@ -14,7 +14,6 @@ export interface Recorded {
   beeps: number;
   clipboard: string[];
   opened: string[];
-  viewer: { host: string; path: string; line: number | null }[];
   drops: string[];
   dropAll: string[];
   reloads: string[];
@@ -40,7 +39,7 @@ const noDownloads: Fetch = () => Promise.reject(new Error('no downloads in tests
 
 export function fakePlatform(o: { settings?: Record<string, unknown>; fetch?: Fetch } = {}): FakePlatform {
   const rec: Recorded = {
-    posted: [], withdrawn: [], badges: [], beeps: 0, clipboard: [], opened: [], viewer: [], drops: [], dropAll: [], reloads: [], looks: [], pasted: [], revealed: [], cookies: new Map(),
+    posted: [], withdrawn: [], badges: [], beeps: 0, clipboard: [], opened: [], drops: [], dropAll: [], reloads: [], looks: [], pasted: [], revealed: [], cookies: new Map(),
   };
   const values = new Map(Object.entries(o.settings ?? {}));
   const screen = { active: false, windowShown: true };
@@ -65,7 +64,6 @@ export function fakePlatform(o: { settings?: Record<string, unknown>; fetch?: Fe
       withdraw: (keys) => { rec.withdrawn.push(...keys); },
       badge: (n) => { if (rec.badges.at(-1) !== n) rec.badges.push(n); },
     },
-    openInViewer: (host, path, line) => { rec.viewer.push({ host, path, line }); },
     beep: () => { rec.beeps += 1; },
     openPath: (path) => { rec.opened.push(path); return Promise.resolve(true); },
     writeClipboard: (text) => { rec.clipboard.push(text); },

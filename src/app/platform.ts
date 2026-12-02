@@ -44,8 +44,6 @@ export interface Platform {
   cookies(host: string): CookieJar;
   terminals: Terminals;
   notifications: Notifications;
-  /** The viewer opens a host's file. */
-  openInViewer(host: string, path: string, line: number | null, session: string | null): void;
   beep(): void;
   /** Opens a file of this Mac with its app (Edit Shell Setup Prompt). */
   openPath(path: string): Promise<boolean>;

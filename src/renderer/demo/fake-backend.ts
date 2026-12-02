@@ -4,7 +4,9 @@
 
 import type { Answers, Intent, Query, Snapshot } from '../../core/api';
 import type { AppBridge, PageKind, PageRequest } from '../../core/app-page';
+import { minViewer } from '../../core/layout';
 import { clamp, sidebarWidths } from '../../core/store-rules';
+import * as V from '../../core/viewer-tabs';
 import { demoFolders, demoScreenPaths } from './fixtures';
 
 export interface Demo {
@@ -20,6 +22,13 @@ export interface Demo {
 
 declare global {
   interface Window { __zmDemo?: Demo }
+}
+
+/** The viewer's tabs changed as the store changes them (src/core/viewer-tabs.ts), on the snapshot's rows. */
+function viewer(s: Snapshot, change: (v: V.ViewerTabs) => V.ViewerTabs): Snapshot {
+  const v = change({ ...s.viewer, tabs: s.viewer.tabs.map((t) => ({ id: t.id, host: t.host, path: t.path, line: t.line, session: null, preview: t.preview })) });
+  const tabs = v.tabs.flatMap((t) => { const row = s.viewer.tabs.find((x) => x.id === t.id); return row === undefined ? [] : [{ ...row, preview: t.preview }]; });
+  return { ...s, viewer: { tabs, current: v.current, shown: v.shown, filling: v.filling, width: v.width } };
 }
 
 export function fakeBackend(first: Snapshot, page: PageKind): AppBridge & { demo: Demo } {
@@ -49,6 +58,9 @@ export function fakeBackend(first: Snapshot, page: PageKind): AppBridge & { demo
       case 'dismissAlert': return { ...s, alert: null };
       case 'confirm': return { ...s, confirm: null };
       case 'confirmInstall': return { ...s, confirmInstall: null };
+      case 'viewer': return viewer(s, V[i.action]);
+      case 'viewerTab': return i.action === 'reload' || i.action === 'edit' ? null : viewer(s, (v) => V[i.action as 'select' | 'close' | 'keep'](v, i.id));
+      case 'viewerWidth': return { ...s, viewer: { ...s.viewer, width: Math.max(minViewer, i.width) } };
       default: return null;
     }
   };

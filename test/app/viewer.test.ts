@@ -1,0 +1,319 @@
+// The viewer's model on a host that is a map of files: the tabs, what each shows, the check
+// for changes, links, and what a tab's page may load.
+import { describe, expect, test } from 'vitest';
+import { Viewer, type ViewerHost } from '../../src/app/viewer';
+import { fileLimit, textLimit, type Doc } from '../../src/core/viewer-doc';
+
+const enc = (s: string) => new TextEncoder().encode(s);
+type File = { data: Uint8Array; stamp: string; size?: number } | 'dir';
+
+/** A host whose files are `files`; `reads` and `within` record what was asked of it. */
+function fakeHost(id: string, name: string, files: Record<string, File>) {
+  const reads: { path: string; limit: number }[] = [];
+  const within: { path: string; root: string }[] = [];
+  const host: ViewerHost = {
+    id, name, home: '/home/me',
+    fileInfo: (path) => {
+      const f = files[path];
+      return Promise.resolve(f === undefined ? null : f === 'dir' ? { isDirectory: true, size: 0, stamp: '' } : { isDirectory: false, size: f.size ?? f.data.length, stamp: f.stamp });
+    },
+    readFile: (path, limit) => {
+      reads.push({ path, limit });
+      const f = files[path];
+      return Promise.resolve(f === undefined || f === 'dir' ? null : f.data.subarray(0, limit));
+    },
+    readFileWithin: (path, limit, root) => {
+      within.push({ path, root });
+      const f = files[path];
+      return Promise.resolve(f === undefined || f === 'dir' || !path.startsWith(`${root}/`) ? null : f.data.subarray(0, limit));
+    },
+    listFolder: (path) => Promise.resolve(Object.keys(files).filter((p) => p.startsWith(`${path}/`) && !p.slice(path.length + 1).includes('/'))
+      .map((p) => ({ name: p.slice(path.length + 1), isDirectory: files[p] === 'dir' }))),
+  };
+  return { host, files, reads, within };
+}
+
+const file = (text: string, stamp = '1'): File => ({ data: enc(text), stamp });
+
+function setup(files: Record<string, File> = {}) {
+  const a = fakeHost('A', 'server', {
+    '/home/me/a.md': file('# A'), '/home/me/b.ts': file('let b = 1'), '/home/me/c.py': file('c = 1'),
+    '/home/me/pic.png': { data: Uint8Array.of(137, 80, 78, 71, 0), stamp: '1' }, '/home/me/doc.pdf': { data: enc('%PDF-1.4'), stamp: '1' },
+    '/home/me/site': 'dir', '/home/me/site/index.html': file('<p>hi'), '/home/me/site/a.css': file('p{}'), '/home/me/site/sub': 'dir',
+    '/home/me/notes': file('plain'), '/home/me/blob.bin': { data: Uint8Array.of(1, 0, 2), stamp: '1' },
+    ...files,
+  });
+  const b = fakeHost('B', 'other', { '/home/me/a.md': file('# B') });
+  let changes = 0;
+  const v = new Viewer({ host: (id) => (id === 'A' ? a.host : id === 'B' ? b.host : undefined), changed: () => { changes += 1; }, watchMs: 0 });
+  /** Opens a file of A and waits for it to be read. */
+  const open = async (path: string, line: number | null = null): Promise<Doc> => {
+    v.open('A', path, line, 's1');
+    await settle();
+    const d = v.current();
+    if (d === null) throw new Error('nothing open');
+    return d;
+  };
+  return { v, a, b, open, changes: () => changes };
+}
+
+/** The reads `open` started have finished: the fake host answers within a few turns. */
+const settle = async (): Promise<void> => { for (let i = 0; i < 20; i++) await Promise.resolve(); };
+
+describe('what a tab shows', () => {
+  test('Markdown and code as text; a picture, an HTML page and a PDF by address; a folder; bytes', async () => {
+    const { open } = setup();
+    expect(await open('/home/me/a.md')).toMatchObject({ kind: { kind: 'markdown' }, content: { kind: 'text', text: '# A' }, stamp: '1', version: 1 });
+    expect(await open('/home/me/b.ts', 3)).toMatchObject({ kind: { kind: 'code', lang: 'ts' }, content: { kind: 'text', text: 'let b = 1' }, line: 3 });
+    expect((await open('/home/me/pic.png')).content).toEqual({ kind: 'url' });
+    expect((await open('/home/me/site/index.html')).content).toEqual({ kind: 'url' });
+    expect((await open('/home/me/doc.pdf')).content).toEqual({ kind: 'url' });
+    expect(await open('/home/me/site')).toMatchObject({
+      kind: { kind: 'directory' },
+      content: { kind: 'folder', entries: [{ name: 'sub', isDirectory: true }, { name: 'a.css', isDirectory: false }, { name: 'index.html', isDirectory: false }] },
+    });
+    expect((await open('/home/me/blob.bin')).content).toEqual({ kind: 'binary', size: 3 });
+  });
+  test('an unknown extension that reads as text is shown as text', async () => {
+    const { open } = setup({ '/home/me/x.weird': file('some text') });
+    expect(await open('/home/me/x.weird')).toMatchObject({ kind: { kind: 'code', lang: 'text' }, content: { kind: 'text', text: 'some text' } });
+  });
+  test('text past 8 MB is cut, and says so; a PDF past 80 MB isn\'t shown', async () => {
+    const { open, a } = setup({
+      '/home/me/big.log': { data: enc('start'), stamp: '1', size: textLimit + 1 },
+      '/home/me/big.pdf': { data: enc('%PDF'), stamp: '1', size: fileLimit + 1 },
+    });
+    expect((await open('/home/me/big.log')).content).toEqual({ kind: 'text', text: 'start\n\n… (only the first 8 MB are shown)' });
+    expect(a.reads.at(-1)).toEqual({ path: '/home/me/big.log', limit: textLimit });
+    expect((await open('/home/me/big.pdf')).content).toEqual({ kind: 'failed', message: "Couldn't read ~/big.pdf." });
+  });
+  test('a file that isn\'t there, and one that can\'t be read', async () => {
+    const { open, a } = setup();
+    expect((await open('/home/me/gone.md')).content).toEqual({ kind: 'failed', message: '~/gone.md is not on server any more.' });
+    a.host.readFile = () => Promise.resolve(null);
+    expect((await open('/home/me/a.md')).content).toEqual({ kind: 'failed', message: "Couldn't read ~/a.md." });
+  });
+  test('the rows: the name, ~ for home, and a folder known as one once read', async () => {
+    const { v, open } = setup();
+    await open('/home/me/site');
+    expect(v.rows()).toEqual({
+      tabs: [{ id: v.tabs.current, host: 'A', path: '/home/me/site', display: '~/site', name: 'site', line: null, kind: 'directory', preview: true }],
+      current: v.tabs.current, shown: true, filling: false, width: 560,
+    });
+  });
+  test('a host that isn\'t there opens nothing', () => {
+    const { v } = setup();
+    v.open('nowhere', '/a', null, null);
+    expect(v.tabs.tabs).toEqual([]);
+  });
+});
+
+describe('tabs', () => {
+  test('the next file takes the preview tab\'s place; a kept tab stays', async () => {
+    const { v, open } = setup();
+    const first = await open('/home/me/a.md');
+    const second = await open('/home/me/b.ts');
+    expect(v.tabs.tabs.map((t) => t.path)).toEqual(['/home/me/b.ts']);
+    expect(v.doc(first.id)).toBeNull();
+    v.keep(second.id);
+    await open('/home/me/c.py');
+    expect(v.rows().tabs.map((t) => [t.name, t.preview])).toEqual([['b.ts', false], ['c.py', true]]);
+    // Its kept tab is shown again, and read again.
+    const again = await open('/home/me/b.ts', 9);
+    expect(again).toMatchObject({ id: second.id, line: 9, version: 2 });
+    expect(v.tabs.tabs).toHaveLength(2);
+  });
+  test('close shows the next; the last one hides the viewer; a removed host\'s tabs go', async () => {
+    const { v, open } = setup();
+    const one = await open('/home/me/a.md');
+    v.keep(one.id);
+    const two = await open('/home/me/b.ts');
+    v.fill();
+    expect(v.rows()).toMatchObject({ shown: true, filling: true });
+    v.close(two.id);
+    expect(v.tabs.current).toBe(one.id);
+    v.open('B', '/home/me/a.md', null, null);
+    await settle();
+    v.closeHost('A');
+    expect(v.rows().tabs.map((t) => t.host)).toEqual(['B']);
+    v.closeHost('B');
+    expect(v.rows()).toMatchObject({ tabs: [], current: null, shown: false, filling: false });
+  });
+  test('the width never goes under the viewer\'s least', () => {
+    const { v } = setup();
+    v.setWidth(120);
+    expect(v.tabs.width).toBe(300);
+    v.setWidth(700.4);
+    expect(v.tabs.width).toBe(700);
+    v.setWidth(Number.NaN);
+    expect(v.tabs.width).toBe(700);
+  });
+});
+
+describe('the check for changes', () => {
+  test('a file is shown again only when its stamp changed', async () => {
+    const { v, a, open, changes } = setup();
+    const d = await open('/home/me/a.md');
+    const before = changes();
+    await v.check();
+    expect(v.current()?.version).toBe(1);
+    expect(changes()).toBe(before);
+    a.files['/home/me/a.md'] = file('# A2', '2');
+    await v.check();
+    expect(v.doc(d.id)).toMatchObject({ content: { kind: 'text', text: '# A2' }, stamp: '2', version: 2 });
+    expect(changes()).toBe(before + 1);
+  });
+  test('a folder is shown again when its list changed', async () => {
+    const { v, a, open } = setup();
+    await open('/home/me/site');
+    await v.check();
+    expect(v.current()?.version).toBe(1);
+    a.files['/home/me/site/new.txt'] = file('x');
+    await v.check();
+    expect(v.current()).toMatchObject({ version: 2 });
+    expect(v.current()?.content).toMatchObject({ entries: [{ name: 'sub' }, { name: 'a.css' }, { name: 'index.html' }, { name: 'new.txt' }] });
+  });
+  test('a file that went is said once, and comes back when it does', async () => {
+    const { v, a, open } = setup();
+    await open('/home/me/a.md');
+    const kept = a.files['/home/me/a.md'];
+    delete a.files['/home/me/a.md'];
+    await v.check();
+    await v.check();
+    expect(v.current()).toMatchObject({ content: { kind: 'failed' }, version: 2 });
+    if (kept !== undefined) a.files['/home/me/a.md'] = kept;
+    await v.check();
+    expect(v.current()).toMatchObject({ content: { kind: 'text', text: '# A' }, version: 3 });
+  });
+  test('nothing is read while the viewer is hidden; Reload reads whatever the stamp', async () => {
+    const { v, a, open } = setup();
+    const d = await open('/home/me/a.md');
+    v.hide();
+    a.files['/home/me/a.md'] = file('# A2', '2');
+    await v.check();
+    expect(v.doc(d.id)?.version).toBe(1);
+    await v.reload(d.id, true);
+    expect(v.doc(d.id)).toMatchObject({ content: { kind: 'text', text: '# A2' }, version: 2 });
+    await v.reload(d.id, true);
+    expect(v.doc(d.id)?.version).toBe(3);
+  });
+  test('a read that ends after its tab went, or shows another folder, changes nothing', async () => {
+    const { v, a, open } = setup();
+    const d = await open('/home/me/site');
+    const slow = v.reload(d.id, true);
+    v.follow(d.id, '/home/me/site/sub', null, true);
+    await slow;
+    await settle();
+    expect(v.current()).toMatchObject({ path: '/home/me/site/sub', content: { kind: 'folder', entries: [] } });
+    const gone = v.reload(d.id, true);
+    v.close(d.id);
+    await gone;
+    expect(v.doc(d.id)).toBeNull();
+    expect(a.reads).toEqual([]);
+  });
+});
+
+describe('links', () => {
+  test('a folder\'s rows: a folder opens in place and the tab is kept; a file opens beside it', async () => {
+    const { v, open } = setup();
+    const d = await open('/home/me/site');
+    v.follow(d.id, '/home/me/site/sub', null, true);
+    await settle();
+    expect(v.rows().tabs).toMatchObject([{ id: d.id, path: '/home/me/site/sub', kind: 'directory', preview: false }]);
+    v.follow(d.id, '/home/me/site', null, true);
+    await settle();
+    v.follow(d.id, '/home/me/site/index.html', null, false);
+    await settle();
+    expect(v.rows().tabs.map((t) => [t.name, t.preview])).toEqual([['site', false], ['index.html', true]]);
+    expect(v.current()?.path).toBe('/home/me/site/index.html');
+  });
+  test('a folder opened fresh stays when one of its files is opened', async () => {
+    const { v, open } = setup();
+    const d = await open('/home/me/site');
+    v.follow(d.id, '/home/me/site/a.css', null, false);
+    await settle();
+    expect(v.rows().tabs.map((t) => [t.name, t.preview])).toEqual([['site', false], ['a.css', true]]);
+  });
+  test('a link in a document opens what it names, on the document\'s host, with its line', async () => {
+    const { v, open } = setup();
+    const d = await open('/home/me/a.md');
+    v.follow(d.id, '/home/me/b.ts', 4, false);
+    await settle();
+    expect(v.current()).toMatchObject({ host: 'A', path: '/home/me/b.ts', line: 4 });
+    expect(v.tabs.tabs).toMatchObject([{ session: 's1' }]);
+  });
+});
+
+describe('what a tab\'s page loads', () => {
+  const url = (d: Doc, path: string, query = '') => `zmfile://${d.id}${path}${query}`;
+  test('the app\'s page for the doc, with its policy and nonce', async () => {
+    const { v, open } = setup();
+    const d = await open('/home/me/a.md');
+    const r = await v.serve(url(d, '/home/me/a.md', '?page=1'), 'abc123');
+    expect(r).toMatchObject({ type: 'text/html; charset=utf-8', policy: expect.stringContaining("script-src 'nonce-abc123'") as string });
+    expect(r?.body).toContain('<h1>A</h1>');
+    expect(r?.body).toContain('<script nonce="abc123">');
+  });
+  test('Markdown\'s pictures come from anywhere on its own host, sandboxed', async () => {
+    const { v, a, b, open } = setup();
+    const d = await open('/home/me/a.md');
+    expect(await v.serve(url(d, '/home/me/pic.png'), 'n')).toEqual({ body: Uint8Array.of(137, 80, 78, 71, 0), type: 'image/png', policy: 'sandbox' });
+    expect(a.reads.at(-1)).toEqual({ path: '/home/me/pic.png', limit: fileLimit });
+    expect(b.reads).toEqual([]);
+    expect(await v.serve(url(d, '/home/me/nothing.png'), 'n')).toBeNull();
+    // A page there can't run as one through this tab.
+    expect(await v.serve(url(d, '/home/me/site/index.html'), 'n')).toMatchObject({ type: 'text/html', policy: 'sandbox' });
+  });
+  test('an HTML page gets itself and its folder\'s files through the host\'s check, and nothing outside', async () => {
+    const { v, a, open } = setup();
+    const d = await open('/home/me/site/index.html');
+    expect(await v.serve(url(d, '/home/me/site/index.html', '?v=1'), 'n')).toMatchObject({ type: 'text/html', policy: null });
+    expect(await v.serve(url(d, '/home/me/site/a.css'), 'n')).toMatchObject({ type: 'text/css; charset=utf-8' });
+    expect(await v.serve(url(d, '/home/me/a.md'), 'n')).toBeNull();
+    expect(a.within).toEqual([
+      { path: '/home/me/site/index.html', root: '/home/me/site' }, { path: '/home/me/site/a.css', root: '/home/me/site' }, { path: '/home/me/a.md', root: '/home/me/site' },
+    ]);
+    expect(a.reads).toEqual([]);
+  });
+  test('a tab in the background answers nothing, not even its own page', async () => {
+    const { v, a, open } = setup();
+    const md = await open('/home/me/a.md');
+    v.keep(md.id);
+    await open('/home/me/site/index.html');
+    const before = a.reads.length;
+    // An HTML page on screen that learned the Markdown tab's id gets nothing through it.
+    expect(await v.serve(url(md, '/home/me/pic.png'), 'n')).toBeNull();
+    expect(await v.serve(url(md, '/home/me/a.md', '?page=1'), 'n')).toBeNull();
+    expect(a.reads.length).toBe(before);
+    v.select(md.id);
+    await settle();
+    expect(await v.serve(url(md, '/home/me/pic.png'), 'n')).not.toBeNull();
+  });
+  test('a page that crashes is loaded again once; a second crash of the same load shows a note', async () => {
+    const { v, open } = setup();
+    const d = await open('/home/me/site/index.html');
+    expect(v.crashed(d.id)).toBe('reload');
+    expect(v.crashed(d.id)).toBe('stop');
+    const after = v.current();
+    expect(after?.content).toEqual({ kind: 'failed', message: 'Its page crashed.' });
+    expect(after?.version).toBe(d.version + 1);
+    // Try Again reads it once more, and it may crash once more before the note.
+    await v.reload(d.id, true);
+    expect(v.current()?.content).toEqual({ kind: 'url' });
+    expect(v.crashed(d.id)).toBe('reload');
+    expect(v.crashed('no such tab')).toBe('stop');
+  });
+  test('a tab that isn\'t open, another tab\'s host, and other addresses get nothing', async () => {
+    const { v, b, open } = setup();
+    const d = await open('/home/me/b.ts');
+    expect(await v.serve('zmfile://3c1f7a52-9d0b-4e2a-8f61-2b7c9e0d4a13/home/me/a.md', 'n')).toBeNull();
+    // The host's own id names nothing: 0.2 served whichever host a page named.
+    expect(await v.serve('zmfile://b/home/me/a.md', 'n')).toBeNull();
+    expect(await v.serve('zmfile://B/home/me/a.md', 'n')).toBeNull();
+    expect(await v.serve(url(d, '/home/me/a.md'), 'n')).toBeNull();
+    expect(await v.serve('https://example.com/', 'n')).toBeNull();
+    expect(b.reads).toEqual([]);
+    v.close(d.id);
+    expect(await v.serve(url(d, '/home/me/b.ts', '?page=1'), 'n')).toBeNull();
+  });
+});
