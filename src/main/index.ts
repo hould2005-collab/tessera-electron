@@ -8,9 +8,11 @@ import { DefaultsSettings } from '../app/defaults-settings';
 import { FileSettings } from '../app/file-settings';
 import { Store } from '../app/store';
 import { localEnvironment } from '../core/environment';
-import { chooseProfile, type Launch } from '../core/profile';
-import { infoPlistString } from '../core/build-info';
+import { chooseProfile, macSocket, type Launch } from '../core/profile';
+import { standardConflict } from '../core/standard-conflict';
+import { buildStamp, infoPlistString, parseBuildInfo, type BuildInfo } from '../core/build-info';
 import { appKitFrameKeys } from '../core/window-frame';
+import { runningExecutables, socketAnswers } from '../host/standard-check';
 import { connectPages } from './ipc';
 import { watchKeys } from './keys';
 import { Menus } from './menu';
@@ -26,9 +28,10 @@ const quitWaitMs = 4000;
 const networkEveryMs = 5000;
 
 function fail(message: string): never {
-  // Before `ready` there is no dialog to show: stderr only.
-  if (app.isReady()) dialog.showErrorBox('Tessera', message);
-  else process.stderr.write(`Tessera: ${message}\n`);
+  process.stderr.write(`Tessera: ${message}\n`);
+  // macOS shows it before `ready` too: a packaged build started from the Finder has no stderr
+  // anyone sees. Never in the test profile, where a dialog would wait for a click no one makes.
+  if ((app.isReady() || app.isPackaged) && process.env.TESSERA_PROFILE !== 'test') dialog.showErrorBox('Tessera', message);
   app.exit(1);
   throw new Error(message);
 }
@@ -46,9 +49,6 @@ function bundleId(): string | null {
 const chosen = chooseProfile(process.env, { home: homedir(), tmp: tmpdir(), packaged: app.isPackaged, bundleId: bundleId() });
 const launch: Launch = typeof chosen === 'string' ? fail(chosen) : chosen;
 const { profile } = launch;
-// The standard profile reads 0.2's state and settings, which comes in M4. Until then a build
-// never runs as it, so it can't meet the user's sessions or 0.2's web server.
-if (profile.name === 'standard') fail('This build runs with the dev or test profile only (TESSERA_PROFILE).');
 
 // setPath needs folders that exist.
 for (const f of Object.values(profile.folders)) mkdirSync(f, { recursive: true });
@@ -83,13 +83,29 @@ const platform: MainPlatform = electronPlatform({
   log,
 });
 
+/** What scripts/build.sh put in a packaged build's resources; null unpackaged. */
+function buildInfo(): BuildInfo | null {
+  if (!app.isPackaged) return null;
+  try {
+    return parseBuildInfo(readFileSync(join(process.resourcesPath, 'build-info.json'), 'utf8'));
+  } catch {
+    return null;
+  }
+}
+
 async function start(): Promise<void> {
+  if (profile.name === 'standard') {
+    // Before the store listens on mac.sock, which takes over a socket it finds.
+    const [executables, answers] = await Promise.all([runningExecutables(), socketAnswers(macSocket(profile, launch.home))]);
+    const problem = standardConflict({ executables, socketAnswers: answers });
+    if (problem !== null) fail(problem);
+  }
   const env = { ...localEnvironment(process.env, launch.home, profile.zellijSocketDir ?? undefined), HOME: launch.home };
-  app.setAboutPanelOptions({ applicationName: 'Tessera', applicationVersion: app.getVersion(), version: `${profile.name} profile` });
+  const stamp = buildStamp(buildInfo(), app.getVersion(), profile.name);
+  app.setAboutPanelOptions({ applicationName: 'Tessera', ...stamp.about });
   try {
     store = await Store.start({
-      profile, platform, env, isolated: launch.ssh, home: launch.home,
-      writtenBy: `Tessera ${app.getVersion()} (${profile.name})`,
+      profile, platform, env, isolated: launch.ssh, home: launch.home, writtenBy: stamp.writtenBy,
     });
   } catch (e) {
     fail(`Tessera couldn't start: ${e instanceof Error ? e.message : String(e)}`);
@@ -148,4 +164,5 @@ app.on('before-quit', (e) => {
     });
 });
 
-void app.whenReady().then(start);
+// A refusal in start() has shown its message and exited; its throw only stops start().
+void app.whenReady().then(start).catch((e: unknown) => { process.stderr.write(`Tessera: ${String(e)}\n`); });

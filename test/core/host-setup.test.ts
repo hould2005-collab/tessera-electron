@@ -35,12 +35,19 @@ describe('profiles', () => {
   });
   test('the profile at launch: dev unless packaged; test needs its folder and port', () => {
     const o = { home, tmp, packaged: false };
-    const name = (env: Record<string, string>, packaged = false) => {
-      const l = chooseProfile(env, { ...o, packaged });
+    const name = (env: Record<string, string>, packaged = false, bundleId: string | null = packaged ? 'local.zellij-manager' : null) => {
+      const l = chooseProfile(env, { ...o, packaged, bundleId });
       return typeof l === 'string' ? l : l.profile.name;
     };
     expect([name({}), name({}, true), name({ TESSERA_PROFILE: 'dev' }, true)]).toEqual(['dev', 'standard', 'dev']);
-    expect(name({ TESSERA_PROFILE: 'prod' })).toBe('TESSERA_PROFILE is prod: it can be dev or test.');
+    expect(name({ TESSERA_PROFILE: 'standard' }, true)).toBe('standard');
+    // The standard profile only in a release build, with 0.2's bundle id: never unpackaged, and
+    // never the test builds, which must not meet the person's sessions.
+    expect(name({ TESSERA_PROFILE: 'standard' })).toBe('The standard profile is for a packaged build: set TESSERA_PROFILE to dev or test.');
+    expect(name({}, true, 'local.zellij-manager.test')).toBe('This build is local.zellij-manager.test, not local.zellij-manager: set TESSERA_PROFILE to dev or test.');
+    expect(name({}, true, null)).toBe('This build is unnamed, not local.zellij-manager: set TESSERA_PROFILE to dev or test.');
+    expect(name({ TESSERA_PROFILE: 'test', TESSERA_TEST_ROOT: '/r', TESSERA_TEST_PORT: '9000' }, true, 'local.zellij-manager.test')).toBe('test');
+    expect(name({ TESSERA_PROFILE: 'prod' })).toBe('TESSERA_PROFILE is prod: it can be standard, dev or test.');
     expect(name({ TESSERA_PROFILE: 'test', TESSERA_TEST_PORT: '9000' })).toBe('TESSERA_TEST_ROOT must be an absolute folder.');
     expect(name({ TESSERA_PROFILE: 'test', TESSERA_TEST_ROOT: '/tmp/zmT.1', TESSERA_TEST_PORT: '80' })).toBe('TESSERA_TEST_PORT must be a port above 1023.');
     const t = chooseProfile({ TESSERA_PROFILE: 'test', TESSERA_TEST_ROOT: '/tmp/zmT.1/', TESSERA_TEST_PORT: '9000', TESSERA_TEST_SSH: '/tmp/zmT.1/ssh' }, o);
@@ -60,7 +67,7 @@ describe('profiles', () => {
       const l = chooseProfile(env, { ...o, packaged, bundleId });
       return typeof l === 'string' ? l : l.settings;
     };
-    expect([settings({}), settings({ TESSERA_PROFILE: 'dev' }), settings(test), settings({ ...test, TESSERA_TEST_DEFAULTS: '1' })])
+    expect([settings({}, true, 'local.zellij-manager'), settings({ TESSERA_PROFILE: 'dev' }), settings(test), settings({ ...test, TESSERA_TEST_DEFAULTS: '1' })])
       .toEqual(['defaults', 'file', 'file', 'defaults']);
     expect(settings({ ...test, TESSERA_TEST_DEFAULTS: '0' })).toBe('file');
     // Never 0.2's domain (a release build run as test), nor Electron's own (unpackaged).

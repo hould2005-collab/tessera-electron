@@ -34,6 +34,18 @@ ported, their checks move here.
       listed for Open File, and is the file the preview, a ⌘-click and the right-click menu
       take. A link to a web page still goes to the browser.
   - **Keys** (`test/core/keys.test.ts`): the bytes each key press sends.
+  - **The switch (M4):**
+    - which profile and settings a build runs as (`host-setup`'s profiles): the standard
+      profile only in a packaged build with 0.2's bundle id, and UserDefaults for a test build
+      only with a test bundle id;
+    - the settings in UserDefaults (`test/app/defaults-settings.test.ts`), over a stand-in
+      that reads a missing key as its type's zero, as Electron was seen to; the values 0.2
+      reads, pinned (hover previews' raw values, the recent sessions' lines);
+    - where the window opens (`window-frame`), with 0.2's frame flipped from AppKit's;
+    - 0.2 running, wherever it was built from, or something answering on `mac.sock`
+      (`standard-conflict`);
+    - the build's stamp, and reading the bundle's Info.plist and `build-info.json`
+      (`build-info`).
   - **Hosts and `tessera`, M2's decisions** (`test/core`): the connection's states and
     backoff (`connection`), command results (`command-result`), every ssh's arguments and the
     session budget (`ssh`), which tab a session shows (`tabs`), what a `tessera` caller may see

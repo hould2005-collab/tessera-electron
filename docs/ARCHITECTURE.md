@@ -11,7 +11,7 @@ How Tessera 1.0 is built. 0.2's behaviour, which 1.0 matches, is in
 | M1 | `src/core`: ZMCore and the app layer's decisions, with every zm-check case | ZMCore done, the shims included. The app layer's decisions come over with the code that uses them, in M2 and M3 |
 | M2 | `src/host` and `src/app`: connections, polling, transfers, the store, and `tessera`'s isolation and pane verbs | done |
 | M3 | The Electron app at parity, and the features asked for since | on `feat/m3`: step 0's checks are in TESTING.md; the window's decisions are in `src/core` (step 1); main's shell, the app's pages and the demo (step 2); the terminal views, keys, paste and drop (step 3); the sidebar, the detail's panels and the menus (step 4); the palette, the sheets, the questions and the transfer panel (step 5); the viewer, hover previews and the Mac's side of files (step 6); attention on screen (step 7); the Host menu (step 8); favourites and order, Copy as Plain Text, Open in Editor and LazyVim (step 9); the e2e filled out, with pictures of the real window (step 10). Left: the checks by hand, and the merge into `main` ([HANDOFF.md](HANDOFF.md)) |
-| M4 | Switch: the standard profile, install and rollback, checks by hand | on `feat/m4` ([M4-PLAN.md](M4-PLAN.md)): settings in UserDefaults (step 1) |
+| M4 | Switch: the standard profile, install and rollback, checks by hand | on `feat/m4` ([M4-PLAN.md](M4-PLAN.md)): settings in UserDefaults (step 1); the standard profile in a packaged build (step 2) |
 | M5 | Codex and agy GUI | not started |
 
 Parts below marked *(planned)* aren't built yet.
@@ -481,9 +481,17 @@ tests:
 
 **Main** (`src/main`):
 - **`index.ts`:** the profile from the environment (`chooseProfile`: `TESSERA_PROFILE=test`
-  with `TESSERA_TEST_ROOT` and `TESSERA_TEST_PORT`, else dev unpackaged). Until M4 a build
-  refuses the standard profile, so it can't meet the user's sessions or 0.2's files. The
-  profile's folders become Chromium's userData, logs and temp, and the single-instance lock
+  with `TESSERA_TEST_ROOT` and `TESSERA_TEST_PORT`, else dev unpackaged and standard
+  packaged). The standard profile runs only in a packaged build with 0.2's bundle id (read
+  from its Info.plist), so neither an unpackaged run nor a test build meets the user's
+  sessions or 0.2's files. It doesn't start while 0.2 runs (`standardConflict`: a process
+  whose executable is `ZellijManager`, or anything answering on `mac.sock`, looked at before
+  the store listens there; only this user's processes; ps failing refuses too). The other way
+  round isn't covered: 0.2 started while 1.0 runs takes `mac.sock`, and both write
+  `state.json` (BACKLOG.md). A refusal shows a dialog in a packaged build, even before
+  `ready`. A packaged build's `build-info.json` gives About and the "Written by" stamp 0.2's
+  form, "Tessera 1.0.0 (build 412, 1a2b3c4)", with the profile after it when it isn't the
+  standard one. The profile's folders become Chromium's userData, logs and temp, and the single-instance lock
   follows userData. Quitting waits for `store.shutdown()` (tokens revoked, tunnels closed) at
   most 4 s. Sleep and the network come to the store as 0.2 heard them: `resume`, and the
   network coming back (`net.isOnline`, looked at every 5 s, since Electron has no event).

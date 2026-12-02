@@ -7,6 +7,11 @@ Known problems and work not started, most useful first. Take an item off when it
 
 ## Found in 1.0
 
+- **0.2 started while 1.0 runs isn't stopped** (M4 step 2). 1.0 won't start while 0.2 runs,
+  but 0.2 checks nothing: it takes `mac.sock` (so `tessera` on This Mac reaches 0.2), and both
+  write `state.json` and the settings, the last to quit winning. Only one should be open at a
+  time; 0.2 is changed only for bugs found in use.
+
 - **Keys typed between ⌘K and the palette drawing go nowhere** (M3 step 5). Main gives the
   overlay view the keys as soon as the snapshot has a palette; its field exists a frame or two
   later. Keeping the palette drawn while the view is hidden would fix it, if it shows up in use.

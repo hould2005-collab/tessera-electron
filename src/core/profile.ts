@@ -53,11 +53,14 @@ function trimSlash(p: string): string {
   return p.length > 1 ? p.replace(/\/+$/, '') : p;
 }
 
+/** 0.2's bundle id, so its UserDefaults domain. */
+export const standardBundleId = 'local.zellij-manager';
+
 /** Releases: 0.2's identity. `tmp` is os.tmpdir(). */
 export function standardProfile(home: string, tmp: string): Profile {
   return {
     name: 'standard',
-    bundleId: 'local.zellij-manager',
+    bundleId: standardBundleId,
     folders: macFolders(home, tmp, 'ZellijManager'),
     downloads: `${home}/Downloads`,
     hostFolder: '.config/zellij-manager',
@@ -146,7 +149,9 @@ export interface Launch {
  * `TESSERA_TEST_PORT` (and optionally `TESSERA_TEST_HOME`, `TESSERA_TEST_PASTEBOARD`,
  * `TESSERA_TEST_DEFAULTS` and `TESSERA_TEST_SSH`, a folder with `config`, `known_hosts` and
  * `id`); `dev`; or, unset, dev for an unpackaged build and standard for a packaged one.
- * `bundleId` is a packaged build's (null unpackaged). A string is the problem.
+ * `bundleId` is a packaged build's (null unpackaged). Only a packaged build with 0.2's bundle
+ * id runs as the standard profile: its settings are that bundle's UserDefaults, and the test
+ * builds, with their own id, must never meet the person's sessions. A string is the problem.
  */
 export function chooseProfile(
   env: Readonly<Record<string, string | undefined>>,
@@ -154,7 +159,10 @@ export function chooseProfile(
 ): Launch | string {
   const name = env.TESSERA_PROFILE ?? (o.packaged ? 'standard' : 'dev');
   switch (name) {
-    case 'standard': return { profile: standardProfile(o.home, o.tmp), home: o.home, ssh: null, pasteboard: null, settings: 'defaults' };
+    case 'standard':
+      if (!o.packaged) return 'The standard profile is for a packaged build: set TESSERA_PROFILE to dev or test.';
+      if (o.bundleId !== standardBundleId) return `This build is ${o.bundleId ?? 'unnamed'}, not ${standardBundleId}: set TESSERA_PROFILE to dev or test.`;
+      return { profile: standardProfile(o.home, o.tmp), home: o.home, ssh: null, pasteboard: null, settings: 'defaults' };
     case 'dev': return { profile: devProfile(o.home, o.tmp), home: o.home, ssh: null, pasteboard: null, settings: 'file' };
     case 'test': {
       const root = env.TESSERA_TEST_ROOT ?? '', port = Number(env.TESSERA_TEST_PORT ?? '');
@@ -173,6 +181,6 @@ export function chooseProfile(
         settings: defaults ? 'defaults' : 'file',
       };
     }
-    default: return `TESSERA_PROFILE is ${name}: it can be dev or test.`;
+    default: return `TESSERA_PROFILE is ${name}: it can be standard, dev or test.`;
   }
 }
