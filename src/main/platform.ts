@@ -3,6 +3,7 @@
 // and files copied go to a pasteboard of the test's own, so tests never touch the user's
 // clipboard or Notification Center; Playwright reads them from `tesseraTest`.
 
+import { execFile } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
 import { mkdir, rm, writeFile } from 'node:fs/promises';
 import { createServer, type AddressInfo } from 'node:net';
@@ -155,6 +156,15 @@ export function electronPlatform(d: MainPlatformDeps): MainPlatform {
     openPath: async (path) => {
       if (recorded !== null) { recorded.opened.push(path); return true; }
       return (await shell.openPath(path)) === '';
+    },
+    openWith: (path, appName) => {
+      if (recorded !== null) { recorded.opened.push(`${appName}: ${path}`); return Promise.resolve(true); }
+      return new Promise((resolve) => {
+        execFile('/usr/bin/open', ['-a', appName, path], (e) => {
+          if (e !== null) d.log(`couldn't open ${path} with ${appName}: ${e.message}`);
+          resolve(e === null);
+        });
+      });
     },
     reveal: (path) => { if (recorded !== null) recorded.revealed.push(path); else shell.showItemInFolder(path); },
     downloadFinished: (path) => { if (recorded !== null) recorded.downloaded.push(path); else app.dock?.downloadFinished(path); },

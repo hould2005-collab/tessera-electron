@@ -96,7 +96,12 @@ export class Menus {
         return o;
       }
       if (e.submenu !== undefined) { o.submenu = this.template(e.submenu); return o; }
-      o.click = () => { this.run(e); };
+      o.click = (mi) => {
+        // Electron ticks a checkbox as it is clicked. The menu is built again only when the app's
+        // state changes, which an item that asks first (Full Access) doesn't do until answered.
+        if (e.type === 'checkbox') mi.checked = e.checked ?? false;
+        this.run(e);
+      };
       return o;
     });
   }

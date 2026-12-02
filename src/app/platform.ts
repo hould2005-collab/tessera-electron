@@ -51,6 +51,8 @@ export interface Platform {
   beep(): void;
   /** Opens a file of this Mac with its app (Edit Shell Setup Prompt). */
   openPath(path: string): Promise<boolean>;
+  /** Opens a file of this Mac with the app named (`open -a`): TextEdit, when no app opens it. */
+  openWith(path: string, app: string): Promise<boolean>;
   writeClipboard(text: string): void;
   /**
    * A file or folder of this Mac on the clipboard, as Finder's Copy puts it (Copy “name”);

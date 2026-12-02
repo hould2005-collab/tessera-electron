@@ -284,6 +284,39 @@ describe('the shell setup prompt', () => {
     await s.dispatch({ kind: 'copySetupPrompt', host: H2 });
     expect(p.rec.clipboard[1]).toBe('Set up lab please.');
   });
+  test('opened in TextEdit when no app opens it, as in 0.2', async () => {
+    const { s, p, profile } = await store({ state: twoHosts });
+    p.opens.answer = false;
+    await s.dispatch({ kind: 'editSetupPrompt' });
+    const file = join(profile.folders.support, 'Setup Prompt.md');
+    expect(p.rec.opened).toEqual([file, `TextEdit: ${file}`]);
+  });
+});
+
+describe('questions', () => {
+  /** A paste's or a download's question, as the store asks it. */
+  const asked = (s: Store) => (s as unknown as { question(kind: 'paste', title: string, message: string): Promise<boolean> }).question('paste', 'Paste 3 files?', 'Into ~/a');
+  test("a question from the menu bar over a paste's counts as No for the paste", async () => {
+    const { s } = await store({ state: twoHosts });
+    for (const i of [{ kind: 'askFullAccess', host: H2 }, { kind: 'askRemoveHost', host: H2 }] as const) {
+      const paste = asked(s);
+      expect(s.snapshot().confirm?.kind).toBe('paste');
+      await s.dispatch(i);
+      expect(await paste).toBe(false);
+      expect(s.snapshot().confirm).toEqual({ kind: i.kind === 'askFullAccess' ? 'fullAccess' : 'removeHost', host: H2 });
+      await s.dispatch({ kind: 'confirm', yes: false });
+    }
+  });
+  test('a host removed takes its questions with it', async () => {
+    const { s } = await store({ state: twoHosts });
+    await s.dispatch({ kind: 'askInstall', host: H2, agent: 'codex' });
+    await s.dispatch({ kind: 'askFullAccess', host: H2 });
+    await s.dispatch({ kind: 'removeHost', host: H2 });
+    expect([s.snapshot().confirm, s.snapshot().confirmInstall]).toEqual([null, null]);
+    await s.dispatch({ kind: 'askFullAccess', host: H1 });
+    await s.dispatch({ kind: 'removeHost', host: H2 });
+    expect(s.snapshot().confirm).toEqual({ kind: 'fullAccess', host: H1 });
+  });
 });
 
 describe('transfers', () => {

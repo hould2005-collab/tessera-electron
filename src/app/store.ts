@@ -326,8 +326,8 @@ export class Store {
       case 'sheet': this.showSheet(i); break;
       case 'closeOverlay': this.overlay = null; this.changed(); break;
       case 'confirm': await this.answer(i.yes); break;
-      case 'askRemoveHost': this.confirm = { kind: 'removeHost', host: i.host }; this.changed(); break;
-      case 'askFullAccess': this.confirm = { kind: 'fullAccess', host: i.host }; this.changed(); break;
+      case 'askRemoveHost': this.putUp({ kind: 'removeHost', host: i.host }); break;
+      case 'askFullAccess': this.putUp({ kind: 'fullAccess', host: i.host }); break;
       case 'reconnect': this.host(i.host)?.connect(); break;
       case 'favourite': this.setFavourite(i.ref, i.on, i.at ?? null); break;
       case 'moveSession': this.moveSession(i.host, i.from, i.to); break;
@@ -426,6 +426,9 @@ export class Store {
     this.saved.hosts = this.saved.hosts.filter((x) => x.id !== id);
     this.saved.folders = Object.fromEntries(Object.entries(this.saved.folders).filter(([k]) => k !== id));
     this.attached.delete(id);
+    // A question about it would have nothing to show, and the overlay would stay up empty.
+    if (this.confirmInstall?.host === id) this.confirmInstall = null;
+    if ((this.confirm?.kind === 'removeHost' || this.confirm?.kind === 'fullAccess') && this.confirm.host === id) this.confirm = null;
     this.save();
     if (this.favourites.some((r) => r.host === id)) this.setFavourites(S.withoutHost(this.favourites, id));
     if (this.order.some((r) => r.host === id)) this.setOrder(S.withoutHost(this.order, id));
@@ -678,16 +681,24 @@ export class Store {
   private question(kind: 'paste' | 'download', title: string, message: string): Promise<boolean> {
     const id = randomUUID();
     return new Promise((resolve) => {
-      // A newer question replaces an older one, which counts as No.
-      const c = this.confirm;
-      if (c?.kind === 'paste' || c?.kind === 'download') {
-        this.answers.get(c.id)?.(false);
-        this.answers.delete(c.id);
-      }
       this.answers.set(id, resolve);
-      this.confirm = { kind, id, title, message };
-      this.changed();
+      this.putUp({ kind, id, title, message });
     });
+  }
+
+  /**
+   * Puts a question up. A newer question replaces an older one, which counts as No: a paste or
+   * download waiting on it is told so. The menu bar works while one is up, so Full Access or
+   * Remove Host can come over a paste's question.
+   */
+  private putUp(next: Confirm): void {
+    const c = this.confirm;
+    if (c?.kind === 'paste' || c?.kind === 'download') {
+      this.answers.get(c.id)?.(false);
+      this.answers.delete(c.id);
+    }
+    this.confirm = next;
+    this.changed();
   }
 
   /** A session (running, or a remembered folder) still there to go to. */
@@ -1145,7 +1156,8 @@ export class Store {
     const f = this.setupPromptPath;
     await mkdir(this.o.profile.folders.support, { recursive: true });
     await writeFile(f, R.setupPromptFile(defaultTemplate), { flag: 'wx' }).catch(() => undefined);
-    await this.p.openPath(f);
+    // As 0.2: when no app opens .md files, TextEdit does.
+    if (!await this.p.openPath(f)) await this.p.openWith(f, 'TextEdit');
   }
 
   // MARK: View settings
