@@ -708,6 +708,40 @@ accessibility.
   Electron.app --env …` starts it in the background. The checks by hand on the dev app start it
   this way.
 
+## Checks before M5 (step 0)
+
+Run on 2026-12-03 with Codex 0.136.0-alpha.2 (the `codex` in Codex.app): `codex app-server`
+over stdio, in a `CODEX_HOME` of its own, with a stand-in model (`test/support/fake-responses.mjs`,
+a Responses endpoint on 127.0.0.1 named as a provider in that `config.toml`). Driven by
+`test/spikes/m5/run.sh`; the messages are in `test/fixtures/codex/` (this Mac's paths, name and
+ids replaced). Nothing was written to `~/.codex`.
+- **Passed: no login.** With `requires_openai_auth = false` and `cli_auth_credentials_store =
+  "file"`, `initialize`, `thread/start` and turns run; each turn warns that the model's
+  metadata isn't known. The thread says `source: "vscode"`.
+- **Passed: a turn.** `turn/start` answers with the turn (`inProgress`), then `turn/started`,
+  the user's message as `item/started` and `item/completed`, the agent's message started,
+  `item/agentMessage/delta`s, completed with the whole text, and `turn/completed`.
+  `thread/status/changed` goes `active`, then `idle`.
+- **Passed: approvals.** Codex runs commands through `exec_command` (`/bin/zsh -lc '…'`, the
+  user's shell). With `approvalPolicy: "untrusted"`, a command is a server request
+  `item/commandExecution/requestApproval` (ids from 0) after its `item/started`, and the thread's
+  `activeFlags` has `waitingOnApproval`. `availableDecisions` lists `accept`, accept with a
+  policy amendment, and `cancel`; `decline` isn't listed but is taken (the command fails as
+  "rejected by user", and the turn goes on). Each answer is followed by `serverRequest/resolved`.
+- **Found: `turn/start` while a turn runs joins it.** The answer names a new turn, but the input
+  becomes part of the running one. The app waits for a turn to end, or steers.
+- **Passed: interrupt.** `turn/interrupt` answers `{}`, then the turn completes as `interrupted`.
+- **Found: a process killed mid-turn.** Started again, `thread/resume` (which returns the turns)
+  has the cut-off turn as `interrupted`, with the user's message only: the text streamed so far
+  is gone. Killed while an approval waited: the same, the approval isn't asked again, and the
+  command didn't run.
+- **Found: `thread/resume` doesn't keep the policy.** A thread resumed without `approvalPolicy`
+  ran under the config's default. The app gives the same settings on every resume.
+- **Found: a resumed thread is its messages.** `thread/resume` and `thread/read`
+  (`includeTurns`, `itemsView: "full"`) return the user's and the agent's messages, not the
+  commands. Commands seen live stay in the app while it runs; after a restart a tab shows the
+  messages.
+
 ## Not yet checked by hand
 
 From M4, the switch, which only the owner's Mac can show (this one has no 0.2 and no
