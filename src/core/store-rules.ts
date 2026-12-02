@@ -177,6 +177,8 @@ export const startFolder = (status: SessionStatus, name: string): string | null 
 export const ending = { quit: 'Quitting…', delete: 'Deleting…' } as const;
 
 export const unknownHost = 'Unknown host.';
+/** A session that has no row any more (deleted, forgotten, or ended outside the app). */
+export const noSuchSession = (name: string): string => `There’s no session ${displayPathForName(name) ?? name} any more.`;
 
 // Agents
 
@@ -186,7 +188,9 @@ export const unknownHost = 'Unknown host.';
  * agent there would count as looked at ("⌘J cleared two", 0.2). A session that turned the web
  * client away is someone's terminal: its tabs are left be.
  */
-export function focusSteps(refused: boolean): ('willShow' | 'open' | 'markSeen' | 'focus')[] {
+export function focusSteps(refused: boolean, tab = false): ('willShow' | 'open' | 'showTab' | 'markSeen' | 'focus')[] {
+  // An agent tab is the app's own: nothing to ask of zellij, and no terminal needed.
+  if (tab) return ['showTab', 'markSeen'];
   return refused ? ['open', 'markSeen'] : ['willShow', 'open', 'markSeen', 'focus'];
 }
 

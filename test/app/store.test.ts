@@ -12,7 +12,9 @@ import { nameForDisplayPath } from '../../src/core/session-name';
 import { parseState, stateText } from '../../src/core/state-file';
 import * as Sh from '../../src/core/sheets';
 import { dropIntents } from '../../src/core/sidebar';
-import { fakePlatform, type FakePlatform } from './fakes';
+import { agentTabsText, type AgentTab } from '../../src/core/agent-tabs';
+import type { Waiting } from '../../src/core/conversation';
+import { FakeLink, fakePlatform, type FakePlatform } from './fakes';
 
 // Under /tmp: the store's sockets go in its folder, and a socket path must fit in 104 bytes.
 const root = mkdtempSync('/tmp/zmS.');
@@ -33,16 +35,20 @@ const open: Store[] = [];
 afterEach(async () => { await Promise.all(open.splice(0).map((s) => s.shutdown())); });
 
 /** A store in a folder of its own; `state` is written first. */
-async function store(o: { state?: string; settings?: Record<string, unknown>; dir?: string; platform?: FakePlatform } = {}) {
+async function store(o: { state?: string; settings?: Record<string, unknown>; dir?: string; platform?: FakePlatform; tabs?: AgentTab[] } = {}) {
   const dir = o.dir ?? join(root, `p${String(n++)}`);
   const profile = testProfile(dir, 1);
   mkdirSync(profile.folders.support, { recursive: true });
   if (o.state !== undefined) writeFileSync(join(profile.folders.support, 'state.json'), o.state);
+  if (o.tabs !== undefined) writeFileSync(join(profile.folders.support, 'agent-tabs.json'), agentTabsText({ tabs: o.tabs, next: {} }));
   const p = o.platform ?? fakePlatform({ settings: o.settings });
-  const s = await Store.start({ profile, platform: p, env: localEnvironment(process.env, process.env.HOME ?? '/'), isolated, writtenBy: 'Tessera test', home: join(dir, 'home'), timing: { wakeMs: 0, networkMs: 0 } });
+  // Agent tabs' links are stand-ins, one a host, kept here by host id.
+  const links = new Map<string, FakeLink>();
+  const agentLink = (h: { id: string }) => { const l = new FakeLink(); links.set(h.id, l); return l; };
+  const s = await Store.start({ profile, platform: p, env: localEnvironment(process.env, process.env.HOME ?? '/'), isolated, writtenBy: 'Tessera test', home: join(dir, 'home'), timing: { wakeMs: 0, networkMs: 0 }, agentLink });
   open.push(s);
   const state = () => readFileSync(join(profile.folders.support, 'state.json'), 'utf8');
-  return { s, p, dir, profile, state };
+  return { s, p, dir, profile, state, links };
 }
 
 const twoHosts = stateText({
@@ -459,5 +465,147 @@ describe('the viewer', () => {
     await s.dispatch({ kind: 'file', action: 'view', file: f('/srv/a.md') });
     await s.dispatch({ kind: 'removeHost', host: H1 });
     expect(s.snapshot().viewer.tabs).toEqual([]);
+  });
+});
+
+describe('agent tabs (M5)', () => {
+  const A = nameForDisplayPath('~/a'), B = nameForDisplayPath('~/b');
+  const tab = (o: Partial<AgentTab> = {}): AgentTab => ({ host: H1, session: A, kind: 'codex', number: 1, threadId: 't1', title: 'Fix it', folder: '/home/a', ...o });
+  const ref = { host: H1, session: A, number: 1 };
+  const row = (s: Store, host = H1, name = A) => s.snapshot().hosts.find((h) => h.id === host)?.sessions.find((x) => x.ref.name === name);
+  const asking: Waiting = { key: 'k1', turnId: 'u1', itemId: null, ask: { kind: 'command', command: 'ls', cwd: '/', reason: null, network: null }, approve: 'accept', deny: 'decline' };
+  const flush = () => new Promise((r) => setTimeout(r, 0));
+
+  test('a tab from before: shown under its session and opened on its host; a gone host’s dropped', async () => {
+    const { s, links, profile } = await store({ state: twoHosts, tabs: [tab(), tab({ host: 'gone', threadId: 't9' })] });
+    expect(row(s)?.agentTabs).toEqual([{ number: 1, kind: 'codex', title: 'Fix it', state: 'idle', waiting: false, message: '', link: null }]);
+    expect(row(s)?.shownTab).toBeNull();
+    expect(links.get(H1)?.calls).toEqual(['open t1']);
+    await s.conversations.flushed();
+    expect(JSON.parse(readFileSync(join(profile.folders.support, 'agent-tabs.json'), 'utf8'))).toMatchObject({ tabs: [{ threadId: 't1' }] });
+    // Its program's state shows on the row.
+    const l = links.get(H1);
+    if (l === undefined) throw new Error('no link');
+    l.state = { kind: 'down', message: "Codex (codex) isn't installed on gpu.", retrying: false };
+    l.onState();
+    expect(row(s)?.agentTabs[0]?.link).toBe("Codex (codex) isn't installed on gpu.");
+  });
+
+  test('a tab asking: the badge, the waiting list and a notification; looked at, done is no news', async () => {
+    const { s, p, links } = await store({ state: twoHosts, tabs: [tab()] });
+    const l = links.get(H1);
+    if (l === undefined) throw new Error('no link');
+    l.resume('t1', []);
+    l.apply('t1', { kind: 'turnStarted', turnId: 'u1' }, { kind: 'asked', waiting: asking });
+    await flush();
+    expect(s.snapshot().waiting).toEqual([{ host: H1, session: A, paneID: -1 }]);
+    expect(s.snapshot().badge).toBe(1);
+    expect(p.rec.posted.at(-1)).toMatchObject({ host: H1, session: A, paneID: -1, title: 'Codex needs you' });
+    expect(row(s)?.agentTabs[0]).toMatchObject({ state: 'needsYou', waiting: true });
+
+    // Shown, with the app in front: its notification goes; it still needs an answer.
+    Object.assign(p.screen, { active: true, windowShown: true });
+    await s.dispatch({ kind: 'showAgentTab', ref: { host: H1, name: A }, number: 1 });
+    expect([s.snapshot().selection, row(s)?.shownTab]).toEqual([{ host: H1, name: A }, 1]);
+    expect(p.rec.withdrawn).toContain(p.rec.posted.at(-1)?.key);
+    await s.dispatch({ kind: 'agentAnswer', tab: ref, key: 'k1', approve: true });
+    expect(l.calls.at(-1)).toBe('answer t1 k1 true');
+    const posted = p.rec.posted.length;
+    l.apply('t1', { kind: 'resolved', key: 'k1' }, { kind: 'turnEnded', turnId: 'u1', state: 'done', error: null });
+    await flush();
+    expect([p.rec.posted.length, s.snapshot().badge]).toEqual([posted, 0]);
+
+    // Back to the terminal: the next finish is news, and ⌘J's jump shows the tab again.
+    await s.dispatch({ kind: 'showAgentTab', ref: { host: H1, name: A }, number: null });
+    l.apply('t1', { kind: 'turnStarted', turnId: 'u2' });
+    l.apply('t1', { kind: 'turnEnded', turnId: 'u2', state: 'done', error: null });
+    await flush();
+    expect(p.rec.posted.at(-1)).toMatchObject({ paneID: -1, title: 'Codex finished' });
+    expect(s.snapshot().badge).toBe(1);
+    await s.dispatch({ kind: 'focusAgent', host: H1, session: A, paneID: -1 });
+    expect([row(s)?.shownTab, s.snapshot().badge]).toEqual([1, 0]);
+    // Dismissed from the list, as a pane's finish is.
+    await s.dispatch({ kind: 'showAgentTab', ref: { host: H1, name: A }, number: null });
+    l.apply('t1', { kind: 'turnStarted', turnId: 'u3' }, { kind: 'turnEnded', turnId: 'u3', state: 'failed', error: 'Out of credits' });
+    await flush();
+    expect([p.rec.posted.at(-1)?.title, s.snapshot().badge]).toEqual(['Codex failed', 1]);
+    await s.dispatch({ kind: 'markSeen', host: H1, session: A, paneID: -1 });
+    expect(s.snapshot().badge).toBe(0);
+  });
+
+  test('the first prompt names a tab; closing it lets its thread go and keeps its number used', async () => {
+    const { s, links } = await store({ state: twoHosts, tabs: [tab({ title: '' })] });
+    await s.dispatch({ kind: 'agentSend', tab: ref, text: 'Fix the sidebar rows' });
+    expect(row(s)?.agentTabs[0]?.title).toBe('Fix the sidebar rows');
+    await s.dispatch({ kind: 'showAgentTab', ref: { host: H1, name: A }, number: 1 });
+    await s.dispatch({ kind: 'closeAgentTab', tab: ref });
+    expect(links.get(H1)?.calls).toEqual(['open t1', 'send t1 Fix the sidebar rows', 'close t1']);
+    expect([row(s)?.agentTabs, row(s)?.shownTab]).toEqual([[], null]);
+    await s.dispatch({ kind: 'agentAnswer', tab: ref, key: 'k', approve: false });
+    expect(s.snapshot().alert).toBe('That tab is closed.');
+  });
+
+  test("a forgotten folder takes its tabs; a removed host ends its link", async () => {
+    const { s, links } = await store({ state: twoHosts, tabs: [tab({ session: B, threadId: 't2' }), tab({ host: H2, session: nameForDisplayPath('/srv/x'), threadId: 't3' })] });
+    await s.dispatch({ kind: 'forget', host: H1, path: '~/b' });
+    expect(s.conversations.tabs.map((t) => t.threadId)).toEqual(['t3']);
+    expect(links.get(H1)?.calls).toContain('close t2');
+    await s.dispatch({ kind: 'removeHost', host: H2 });
+    expect(s.conversations.tabs).toEqual([]);
+    expect(links.get(H2)?.calls.at(-1)).toBe('closeAll');
+  });
+
+  test("a tab from before: what Codex's record brings is no news; what it does after is", async () => {
+    const { s, p, links } = await store({ state: twoHosts, tabs: [tab()] });
+    const l = links.get(H1);
+    if (l === undefined) throw new Error('no link');
+    l.resume('t1', [{ id: 'u0', state: 'failed', items: [], error: 'Out of credits' }]);
+    await flush();
+    expect([p.rec.posted, s.snapshot().badge]).toEqual([[], 0]);
+    l.apply('t1', { kind: 'turnStarted', turnId: 'u1' });
+    l.apply('t1', { kind: 'turnEnded', turnId: 'u1', state: 'failed', error: 'Out of credits' });
+    await flush();
+    expect([p.rec.posted.at(-1)?.title, s.snapshot().badge]).toEqual(['Codex failed', 1]);
+  });
+
+  test('a tab of a session with no row has nowhere to show: attention leaves it out', async () => {
+    const { s, p, links } = await store({ state: twoHosts, tabs: [tab({ session: 'scratch' })] });
+    links.get(H1)?.resume('t1', []);
+    links.get(H1)?.apply('t1', { kind: 'turnStarted', turnId: 'u1' }, { kind: 'asked', waiting: asking });
+    await flush();
+    expect([p.rec.posted, s.snapshot().badge, s.snapshot().waiting]).toEqual([[], 0, []]);
+  });
+
+  test('a new tab is shown when it starts, unless the person went elsewhere meanwhile; never for a session with no row', async () => {
+    const { s, links } = await store({ state: twoHosts, tabs: [tab()] });
+    const h = s.host(H1);
+    const l = links.get(H1);
+    if (h === undefined || l === undefined) throw new Error('no host');
+    h.home = '/home/me';
+    const starts: ((r: { ok: true; value: string }) => void)[] = [];
+    l.startThread = (cwd) => { l.calls.push(`start ${cwd}`); return new Promise((r) => { starts.push(r); }); };
+    await s.dispatch({ kind: 'select', ref: { host: H1, name: A } });
+    const one = s.dispatch({ kind: 'newConversation', ref: { host: H1, name: A }, agent: 'codex' });
+    await flush();
+    starts.shift()?.({ ok: true, value: 't2' });
+    await one;
+    expect([s.snapshot().selection, row(s)?.shownTab, l.calls.at(-1)]).toEqual([{ host: H1, name: A }, 2, 'start /home/me/a']);
+    // Gone elsewhere while the next started: it waits in its session, not in front.
+    const two = s.dispatch({ kind: 'newConversation', ref: { host: H1, name: A }, agent: 'codex' });
+    await flush();
+    await s.dispatch({ kind: 'select', ref: { host: H1, name: B } });
+    starts.shift()?.({ ok: true, value: 't3' });
+    await two;
+    expect([s.snapshot().selection, row(s)?.shownTab]).toEqual([{ host: H1, name: B }, 3]);
+    await s.dispatch({ kind: 'newConversation', ref: { host: H1, name: 'nosuch' }, agent: 'codex' });
+    expect(s.snapshot().alert).toBe('There’s no session nosuch any more.');
+  });
+
+  test("a new tab on a host that isn't connected says why; agy's aren't there yet", async () => {
+    const { s } = await store({ state: twoHosts });
+    await s.dispatch({ kind: 'newConversation', ref: { host: H1, name: A }, agent: 'codex' });
+    expect(s.snapshot().alert).toBe('gpu is not connected.');
+    await s.dispatch({ kind: 'newConversation', ref: { host: H1, name: A }, agent: 'agy' });
+    expect(s.snapshot().alert).toBe('agy tabs aren’t there yet.');
   });
 });

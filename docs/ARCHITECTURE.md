@@ -12,7 +12,7 @@ How Tessera 1.0 is built. 0.2's behaviour, which 1.0 matches, is in
 | M2 | `src/host` and `src/app`: connections, polling, transfers, the store, and `tessera`'s isolation and pane verbs | done |
 | M3 | The Electron app at parity, and the features asked for since | on `feat/m3`: step 0's checks are in TESTING.md; the window's decisions are in `src/core` (step 1); main's shell, the app's pages and the demo (step 2); the terminal views, keys, paste and drop (step 3); the sidebar, the detail's panels and the menus (step 4); the palette, the sheets, the questions and the transfer panel (step 5); the viewer, hover previews and the Mac's side of files (step 6); attention on screen (step 7); the Host menu (step 8); favourites and order, Copy as Plain Text, Open in Editor and LazyVim (step 9); the e2e filled out, with pictures of the real window (step 10). Left: the checks by hand, and the merge into `main` ([HANDOFF.md](HANDOFF.md)) |
 | M4 | Switch: the standard profile, install and rollback, checks by hand | on `feat/m4` ([M4-PLAN.md](M4-PLAN.md)): settings in UserDefaults (step 1); the standard profile in a packaged build (step 2); the build, install and rollback, and the packaged e2e (step 3); the owner's notes for the switch, [SWITCH.md](SWITCH.md) (step 4) |
-| M5 | Codex and agy GUI | on `feat/m5` ([M5-PLAN.md](M5-PLAN.md)): the checks it rests on, with the real Codex and a stand-in model (step 0); the conversation and Codex's events, in `src/core` (step 1); the Codex connection: JSON-RPC, the client, starting `codex app-server` on a host (step 2); one link a host, reconnecting (step 3) |
+| M5 | Codex and agy GUI | on `feat/m5` ([M5-PLAN.md](M5-PLAN.md)): the checks it rests on, with the real Codex and a stand-in model (step 0); the conversation and Codex's events, in `src/core` (step 1); the Codex connection: JSON-RPC, the client, starting `codex app-server` on a host (step 2); one link a host, reconnecting (step 3); the tabs in the store, and attention (step 4) |
 
 Parts below marked *(planned)* aren't built yet.
 
@@ -844,6 +844,36 @@ session's panes ([M5-PLAN.md](M5-PLAN.md)).
     one before the quoting, and a space in code.
   - The JSON is the exact record, with each question's key and without the answers the app
     keeps.
+- **The tabs** (`src/app/conversations.ts`, `src/core/agent-tabs.ts`): kept in
+  `agent-tabs.json` in the support folder (host, session, kind, number, thread, title,
+  folder), never in `state.json` or the settings 0.2 reads. One link a host and agent, made
+  when a tab needs it.
+  - At launch each tab kept is opened on its host's link, and tabs of hosts that are gone are
+    dropped. A file 1.0 can't read (another version, another shape) is kept aside under a dated
+    name, with an alert, as `state.json` is; one it can't open, or can't put aside, isn't
+    written that run.
+  - A new tab's agent works in the session's folder (the host's home for a session not named
+    after one); its first prompt that goes is its title. It is shown when it has started,
+    unless the person went to another session meanwhile. Numbers count up in each session and
+    are never given again there, even after the session is deleted.
+  - Closing a tab lets its thread go (Codex keeps it). A session deleted, or forgotten while it
+    isn't running, takes its tabs; so does one that has no row when its host lists (ended and
+    deleted outside the app), since its tabs would have nowhere to show. A host removed takes
+    its tabs and ends its link.
+  - The sidebar is told of a tab when its row would change (its title, state, or last line
+    while it isn't working), not on every word it streams; the view (step 5) on every change.
+- **Tabs and attention:** each tab is an agent pane to attention (`tabPane`), with the pane id
+  `-number`, so the badge, ⌘J, notifications and Mark All Seen work for tabs as for panes.
+  - The store gives attention each host's panes and tabs together, and keeps the tabs it last
+    told it of, so a tab's change is news as a pane's is: needing you, finished after work,
+    failed. A tab joins attention once its history is in (Codex's record, or started here),
+    so nothing it did before the app started is news; and only while its session has a row.
+    Quitting, the tabs leave it, so nothing posts on the way out.
+  - A tab is on screen when its session is selected and the tab is shown in place of the
+    terminal (`shownTab`); the panes in the terminal aren't on screen then.
+  - Nothing about a tab goes to zellij: it isn't marked seen there, and going to one (⌘J, a
+    notification) shows it rather than focusing a pane. Going to a pane brings the terminal
+    back in front of a tab.
 
 ## Milestones after M0
 

@@ -6,9 +6,12 @@ import { randomUUID } from 'node:crypto';
 import { chmod, mkdir, readFile, rename, writeFile } from 'node:fs/promises';
 import type { AgentPane, AgentState } from '../core/agents';
 import { agentTitle } from '../core/agents';
+import { linkNote } from '../core/agent-link';
+import * as AT from '../core/agent-tabs';
+import { agentTitles, type AgentKind } from '../core/conversation';
 import { cannotType, editorFolder, editorSession, isAFolder, noSessionForEditor } from '../core/editor-tab';
 import type { PreviewCard } from '../core/hover-preview';
-import type { AgentRow, Answers, AnswerTo, Confirm, FileAction, FileRef, HostCheck, HostRow, Intent, Overlay, Query, ScreenPath, SessionRow, Snapshot } from '../core/api';
+import type { AgentRow, AgentTabRow, Answers, AnswerTo, Confirm, FileAction, FileRef, HostCheck, HostRow, Intent, Overlay, Query, ScreenPath, SessionRow, Snapshot } from '../core/api';
 import { Attention, merge, nextJump, onScreen, waitingOrder, attentionKey, type AttentionOut, type HostAgents } from '../core/attention';
 import { via } from '../core/cli';
 import { isReady } from '../core/connection';
@@ -34,6 +37,7 @@ import { abbreviate, displayPathForName, nameForDisplayPath } from '../core/sess
 import * as S from '../core/sidebar';
 import { tabShown } from '../core/tabs';
 import { callerSocket } from '../core/socket-paths';
+import { CodexLink } from '../host/codex-link';
 import { CommandServer } from '../host/command-server';
 import { Host, type HostDeps, type HostEvents, type HostTiming } from '../host/host';
 import { installZellij, runOnce } from '../host/installs';
@@ -42,6 +46,7 @@ import { appLogs, type Logs } from '../host/logs';
 import { itemName, localSize, TransferJob, type PasteItem } from '../host/transfers';
 import { writeAttachFile } from '../host/attach-terminal';
 import { runCLI } from './cli-runner';
+import { Conversations, type AgentLink } from './conversations';
 import { plainText } from './copy-text';
 import { hoverPreview } from './hover-preview';
 import { MacFiles } from './mac-files';
@@ -59,6 +64,10 @@ export interface StoreOptions {
   /** This Mac's home: mac.sock, the hosts' sockets and the Mac's `tessera` go under it. */
   home: string;
   timing?: Partial<HostTiming & { wakeMs: number; networkMs: number; viewerMs: number }>;
+  /** The app's version, for the agents' programs (Codex's `initialize`). */
+  appVersion?: string;
+  /** The link to a host's agent for its tabs; tests give a stand-in. */
+  agentLink?: (host: Host, kind: AgentKind) => AgentLink;
 }
 
 type Ref = R.SessionRef;
@@ -113,6 +122,13 @@ export class Store {
   private readonly server: CommandServer;
   /** Each ssh host's socket on this Mac, by host id: its path once listening, else null. */
   private readonly sockets = new Map<string, Promise<string | null>>();
+  /** The agent tabs (M5). */
+  readonly conversations: Conversations;
+  /** The agent tab each session shows in place of its terminal, by session key. */
+  private readonly shownTabs = new Map<string, number>();
+  /** Each host's tabs as attention was last told of them, for the next update's `before`. */
+  private readonly toldTabs = new Map<string, AgentPane[]>();
+  private readonly conversationWatchers = new Set<(tab: AT.TabRef) => void>();
 
   private constructor(private readonly o: StoreOptions) {
     this.p = o.platform;
@@ -145,6 +161,30 @@ export class Store {
       now: () => this.p.now(),
     });
     this.server = new CommandServer((a) => runCLI(this, a), { log: (l) => { this.note(l); } });
+    this.conversations = new Conversations({
+      file: `${o.profile.folders.support}/agent-tabs.json`,
+      link: (host, kind) => { const h = this.host(host); return h === undefined ? null : this.agentLink(h, kind); },
+      log: (l) => { this.webLog(l); },
+      changed: () => { this.changed(); },
+      conversationChanged: (tab) => { for (const f of this.conversationWatchers) f(tab); },
+      statesChanged: (host) => { this.tabsChanged(host); },
+      now: () => this.p.now(),
+    });
+  }
+
+  private agentLink(h: Host, kind: AgentKind): AgentLink {
+    if (this.o.agentLink !== undefined) return this.o.agentLink(h, kind);
+    const local = isLocal(h.config);
+    return new CodexLink({
+      name: h.name,
+      get up() { return local || isReady(h.state); },
+      startAgent: (k) => h.startAgent(k),
+    }, {
+      appVersion: this.o.appVersion ?? '1.0.0',
+      log: (l) => { this.webLog(l); },
+      later: (ms, f) => { const t = setTimeout(f, ms); return () => { clearTimeout(t); }; },
+      now: () => this.p.now(),
+    });
   }
 
   /** Reads state.json and the settings, and connects every host. */
@@ -156,6 +196,8 @@ export class Store {
     await store.server.listen('mac', `${store.macSockets}/mac.sock`);
     await store.writeMacScript();
     store.hostList = store.saved.hosts.map((c) => store.makeHost(c));
+    const unreadTabs = await store.conversations.load(store.hostList.map((h) => h.id));
+    if (unreadTabs !== null && store.alert === null) store.alert = unreadTabs;
     await Promise.all(store.sockets.values());
     for (const h of store.hostList) h.connect();
     return store;
@@ -233,6 +275,8 @@ export class Store {
           const ref = { host: h.id, name: item.name };
           return {
             ref, item, agents: (h.agents.get(item.name) ?? []).map((a) => this.agentRow(h, a)),
+            agentTabs: this.conversations.tabsOf(h.id, item.name).map((t) => this.tabRow(h, t)),
+            shownTab: this.shownTabs.get(key(ref)) ?? null,
             refused: this.refused.has(key(ref)), ending: this.ending.get(key(ref)) ?? null, sharing: this.sharing.has(key(ref)),
             shareTried: this.shareTried.has(key(ref)), attached: this.attached.get(h.id)?.has(item.name) ?? false,
             favourite: S.isFavourite(this.favourites, ref),
@@ -264,6 +308,15 @@ export class Store {
       paneID: a.paneID, tabID: a.tabID, agent: a.agent, title: agentTitle(a.agent), label: a.label, message: a.message,
       topic: a.topic, tabName: a.tabName, shown: tabShown(h.shown.tabs(a.session), a),
       state: this.attention.shownState(h.id, a), since: this.attention.since(h.id, a), waiting: this.attention.isWaiting(h.id, a),
+    };
+  }
+
+  private tabRow(h: Host, t: AT.AgentTab): AgentTabRow {
+    const pane = AT.tabPane(t, this.conversations.conversation(t));
+    const state = this.attention.shownState(h.id, pane);
+    return {
+      number: t.number, kind: t.kind, title: t.title, state, waiting: this.attention.isWaiting(h.id, pane),
+      message: state === 'working' ? '' : pane.message, link: linkNote(this.conversations.linkState(t), agentTitles[t.kind]),
     };
   }
 
@@ -299,6 +352,12 @@ export class Store {
       case 'markAllSeen': this.markAllSeen(); break;
       case 'newAgentTab': await this.newAgentTab(i.ref, i.command, true); break;
       case 'newTabWithLastAgent': await this.newTabWithLastAgent(); break;
+      case 'newConversation': this.say(await this.newConversation(i.ref, i.agent)); break;
+      case 'showAgentTab': this.showTab(i.ref, i.number); break;
+      case 'agentSend': this.say(await this.conversations.send(i.tab, i.text)); break;
+      case 'agentInterrupt': this.say(await this.conversations.interrupt(i.tab)); break;
+      case 'agentAnswer': this.say(this.conversations.answer(i.tab, i.key, i.approve)); break;
+      case 'closeAgentTab': this.closeTab(i.tab); break;
       case 'addHost': this.addHost({ id: randomUUID().toUpperCase(), name: i.name, kind: i.kindOf, target: i.target, tokenName: null, fullAccess: false }); break;
       case 'removeHost': await this.removeHost(i.host); break;
       case 'moveHost': this.moveHost(i.from, i.to); break;
@@ -337,7 +396,8 @@ export class Store {
       case 'hints': if (this.hints !== i.shown) { this.hints = i.shown; this.changed(); } break;
       case 'markSeen': {
         const h = this.host(i.host);
-        const a = h?.agents.get(i.session)?.find((x) => x.paneID === i.paneID);
+        // An agent tab's too (a pane id below zero).
+        const a = h === undefined ? undefined : this.agentsOf(h).get(i.session)?.find((x) => x.paneID === i.paneID);
         if (h !== undefined && a !== undefined) this.markAgentSeen(h, a);
         break;
       }
@@ -394,7 +454,12 @@ export class Store {
     }
     const events: HostEvents = {
       changed: () => { this.changed(); },
-      listed: (h) => { this.hostListed(h); this.changed(); },
+      listed: (h) => {
+        this.hostListed(h);
+        this.conversations.sessionsListed(h.id, new Set(this.items(h).map((it) => it.name)));
+        this.conversations.hostUp(h.id);
+        this.changed();
+      },
       configChanged: (h) => { this.hostConfigChanged(h); },
       reloadPages: (h) => {
         for (const name of R.endedViews(this.attached.get(h.id) ?? [], (n) => h.status(n))) {
@@ -405,7 +470,10 @@ export class Store {
         this.changed();
       },
       agentsChanged: (h, before) => {
-        this.apply(this.attention.update({ id: h.id, name: h.name, agents: h.agents }, before, this.hostAgents(), this.seen, this.p.now()));
+        const tabs = this.tabPanes(h);
+        const told = AT.withTabPanes(before, this.toldTabs.get(h.id) ?? []);
+        this.toldTabs.set(h.id, tabs);
+        this.apply(this.attention.update({ id: h.id, name: h.name, agents: AT.withTabPanes(h.agents, tabs) }, told, this.hostAgents(), this.seen, this.p.now()));
       },
       agentsPolled: () => { this.sweep(); },
     };
@@ -432,6 +500,9 @@ export class Store {
     this.saved.hosts = this.saved.hosts.filter((x) => x.id !== id);
     this.saved.folders = Object.fromEntries(Object.entries(this.saved.folders).filter(([k]) => k !== id));
     this.attached.delete(id);
+    this.conversations.hostGone(id);
+    this.toldTabs.delete(id);
+    for (const k of [...this.shownTabs.keys()]) if (R.refFromKey(k).host === id) this.shownTabs.delete(k);
     // A question about it would have nothing to show, and the overlay would stay up empty.
     if (this.confirmInstall?.host === id) this.confirmInstall = null;
     if ((this.confirm?.kind === 'removeHost' || this.confirm?.kind === 'fullAccess') && this.confirm.host === id) this.confirm = null;
@@ -487,7 +558,11 @@ export class Store {
   forget(path: string, host: string): void {
     this.saved.folders[host] = R.forget(this.folders(host), path);
     this.save();
-    this.dropRef({ host, name: nameForDisplayPath(path) });
+    const name = nameForDisplayPath(path);
+    // Its row gone, its agent tabs go too; a running session keeps its row, and them.
+    const h = this.host(host);
+    if (h !== undefined && !this.items(h).some((it) => it.name === name)) this.sessionGone({ host, name });
+    this.dropRef({ host, name });
     if (R.sameRef(this.selection, { host, name: nameForDisplayPath(path) })) this.select(null);
     this.changed();
   }
@@ -831,6 +906,7 @@ export class Store {
     const problem = await this.ended(ref, R.ending.delete, () => h.deleteSession(ref.name));
     if (problem !== null) return problem;
     this.refused.delete(key(ref));
+    this.sessionGone(ref);
     this.dropRef(ref);
     const path = displayPathForName(ref.name);
     if (path !== null) this.forget(path, h.id);
@@ -975,24 +1051,54 @@ export class Store {
 
   private readonly seen = (host: string, a: AgentPane): boolean => {
     const f = this.p.focus();
-    return onScreen({ ...f, selected: R.sameRef(this.selection, { host, name: a.session }), tabs: this.host(host)?.shown.tabs(a.session) }, a);
+    const ref = { host, name: a.session };
+    const selected = R.sameRef(this.selection, ref);
+    const shownTab = this.shownTabs.get(key(ref)) ?? null;
+    if (AT.isTabPane(a.paneID)) return AT.tabOnScreen({ ...f, selected, shownTab }, a);
+    // An agent tab shown in its place hides the terminal, and the panes in it.
+    return shownTab === null && onScreen({ ...f, selected, tabs: this.host(host)?.shown.tabs(a.session) }, a);
   };
 
-  private hostAgents(): HostAgents[] { return this.hostList.map((h) => ({ id: h.id, name: h.name, agents: h.agents })); }
+  private hostAgents(): HostAgents[] { return this.hostList.map((h) => ({ id: h.id, name: h.name, agents: this.agentsOf(h) })); }
+
+  /** A host's agents, its agent tabs among them. */
+  private agentsOf(h: Host): ReadonlyMap<string, readonly AgentPane[]> { return AT.withTabPanes(h.agents, this.tabPanes(h)); }
+
+  /** The host's tabs as attention counts them: once their history is in, and only those with a row to show them in. */
+  private tabPanes(h: Host): AgentPane[] {
+    const tabs = this.conversations.tabs.filter((t) => t.host === h.id && this.conversations.inAttention(t));
+    if (tabs.length === 0) return [];
+    const rows = new Set(this.items(h).map((it) => it.name));
+    return tabs.filter((t) => rows.has(t.session)).map((t) => AT.tabPane(t, this.conversations.conversation(t)));
+  }
+
+  /** A tab of the host changed state: attention hears of it as of a poll. */
+  private tabsChanged(host: string): void {
+    const h = this.host(host);
+    if (h === undefined) return;
+    const tabs = this.tabPanes(h);
+    const told = AT.withTabPanes(h.agents, this.toldTabs.get(h.id) ?? []);
+    this.toldTabs.set(h.id, tabs);
+    this.apply(this.attention.update({ id: h.id, name: h.name, agents: AT.withTabPanes(h.agents, tabs) }, told, this.hostAgents(), this.seen, this.p.now()));
+  }
 
   private sweep(): void { this.apply(this.attention.sweep(this.hostAgents(), this.seen)); }
 
   private apply(out: AttentionOut): void {
     for (const n of out.post) this.p.notifications.post(n);
     if (out.withdraw.length > 0) this.p.notifications.withdraw(out.withdraw);
-    for (const m of out.markSeen) void this.host(m.host)?.markSeen(m);
+    // A tab isn't zellij's: only panes are marked there.
+    for (const m of out.markSeen) if (!AT.isTabPane(m.paneID)) void this.host(m.host)?.markSeen(m);
     this.p.notifications.badge(this.attention.badge(this.hostAgents()));
     this.changed();
   }
 
   /** Every agent of the sessions in the sidebar, in its order, with its host. */
   private sidebarAgents(): [AgentPane, Host][] {
-    return this.hostList.flatMap((h) => this.items(h).flatMap((it) => (h.agents.get(it.name) ?? []).map((a): [AgentPane, Host] => [a, h])));
+    return this.hostList.flatMap((h) => {
+      const agents = this.agentsOf(h);
+      return this.items(h).flatMap((it) => (agents.get(it.name) ?? []).map((a): [AgentPane, Host] => [a, h]));
+    });
   }
 
   /** The agents waiting on the person, most urgent first. */
@@ -1003,10 +1109,12 @@ export class Store {
   /** Shows a session with one of its agents in front. */
   focus(a: AgentPane, h: Host): void {
     const ref = { host: h.id, name: a.session };
-    for (const step of R.focusSteps(this.refused.has(key(ref)))) {
+    for (const step of R.focusSteps(this.refused.has(key(ref)), AT.isTabPane(a.paneID))) {
       switch (step) {
         case 'willShow': h.willShow(a.session, a.tabID); break;
-        case 'open': this.open(ref); break;
+        case 'showTab': this.showTab(ref, AT.tabNumberOf(a.paneID)); break;
+        // A pane is in the terminal, so the terminal comes back in front of a tab.
+        case 'open': this.shownTabs.delete(key(ref)); this.open(ref); break;
         case 'markSeen': {
           // Its notification goes whatever it was.
           const k = attentionKey(h.id, a);
@@ -1023,7 +1131,7 @@ export class Store {
   jump(host: string, session: string, paneID: number): void {
     const h = this.host(host);
     if (h === undefined) return;
-    const a = R.agentToJump(h.agents.get(session), paneID);
+    const a = R.agentToJump(this.agentsOf(h).get(session), paneID);
     if (a === null) this.open({ host, name: session }); else this.focus(a, h);
   }
 
@@ -1064,6 +1172,67 @@ export class Store {
   tabAgent(): string | null {
     const h = this.selection === null ? undefined : this.host(this.selection.host);
     return R.tabAgent(this.lastAgent, h === undefined ? null : h.tools);
+  }
+
+  // MARK: Agent tabs (M5)
+
+  /** Called with each tab whose conversation changed: the view showing it reads it again. */
+  watchConversations(f: (tab: AT.TabRef) => void): () => void {
+    this.conversationWatchers.add(f);
+    return () => { this.conversationWatchers.delete(f); };
+  }
+
+  /**
+   * A conversation with the agent in a new tab of the session, working in its folder; shown,
+   * unless the person went elsewhere while it started.
+   */
+  async newConversation(ref: Ref, agent: AgentKind): Promise<string | null> {
+    const h = this.host(ref.host);
+    if (h === undefined) return R.unknownHost;
+    if (agent !== 'codex') return `${agentTitles[agent]} tabs aren’t there yet.`;
+    const folder = AT.tabFolder(ref.name, h.home);
+    if (folder === null) return `${h.name} is not connected.`;
+    const row = (): boolean => this.items(h).some((it) => it.name === ref.name);
+    if (!row()) return R.noSuchSession(ref.name);
+    const before = this.selection === null ? null : key(this.selection);
+    const r = await this.conversations.newTab(h.id, ref.name, agent, folder);
+    if (!r.ok) return r.message;
+    const tab = { host: h.id, session: ref.name, number: r.value.number };
+    // Deleted or forgotten while it started: the tab has nowhere to be.
+    if (this.host(h.id) !== h || !row()) { this.conversations.close(tab); return R.noSuchSession(ref.name); }
+    const here = this.selection === null ? null : key(this.selection);
+    if (here === before) { this.showTab(ref, tab.number); return null; }
+    this.shownTabs.set(key(ref), tab.number);
+    this.changed();
+    return null;
+  }
+
+  /** Shows the session's terminal, not one of its agent tabs, and opens the session. */
+  showTerminal(ref: Ref): void {
+    this.shownTabs.delete(key(ref));
+    this.open(ref);
+  }
+
+  /** Shows the session with one of its agent tabs in place of its terminal, or its terminal (null). */
+  showTab(ref: Ref, n: number | null): void {
+    const there = n !== null && this.conversations.find({ host: ref.host, session: ref.name, number: n }) !== undefined;
+    if (there) this.shownTabs.set(key(ref), n); else this.shownTabs.delete(key(ref));
+    this.select(ref);
+    // What is on screen changed even when the selection didn't.
+    this.sweep();
+  }
+
+  private closeTab(tab: AT.TabRef): void {
+    const ref = { host: tab.host, name: tab.session };
+    if (this.shownTabs.get(key(ref)) === tab.number) this.shownTabs.delete(key(ref));
+    this.conversations.close(tab);
+    this.sweep();
+  }
+
+  /** A session deleted or forgotten: its agent tabs go. */
+  private sessionGone(ref: Ref): void {
+    this.shownTabs.delete(key(ref));
+    this.conversations.sessionGone(ref.host, ref.name);
   }
 
   async newAgentTab(ref: Ref, command: string, remember: boolean): Promise<void> {
@@ -1308,6 +1477,7 @@ export class Store {
     for (const j of this.jobs.values()) j.cancel();
     await this.server.closeAll();
     this.sockets.clear();
+    await this.conversations.stop();
     await Promise.all(this.hostList.map((h) => h.stop()));
     await this.saving;
   }

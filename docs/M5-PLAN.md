@@ -136,8 +136,9 @@ Each is a commit on `feat/m5` (from `feat/m4`), with its docs, reviewed before i
 - **Tests:** the fake killed mid-turn; the client reconnecting; the thread resumed and merged.
 
 ### 4. The store and the tabs
-- **`src/app`:** agent tabs per session, kept in `agent-tabs.json`; `newAgentTab`, `agentSend`,
-  `agentInterrupt`, `agentAnswer`, `closeAgentTab` intents; each tab's summary in the snapshot
+- **`src/app`:** agent tabs per session, kept in `agent-tabs.json`; `newConversation` (zellij
+  tabs already have `newAgentTab`), `showAgentTab`, `agentSend`, `agentInterrupt`,
+  `agentAnswer`, `closeAgentTab` intents; each tab's summary in the snapshot
   (title, state, waiting on the user); the cleanup rules above.
 - **Attention:** a tab waiting on an approval needs the user, as an agent pane does (the badge,
   ⌘J, a notification); a turn done counts as a pane's agent done.

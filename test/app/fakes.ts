@@ -1,4 +1,8 @@
 // Stand-ins for Electron's pieces (src/app/platform.ts) that record what the store asks of them.
+import type { AgentLink } from '../../src/app/conversations';
+import type { LinkState } from '../../src/core/agent-link';
+import type { Result } from '../../src/core/cli';
+import { applyEvents, emptyConversation, type Conversation, type ConversationEvent, type Turn } from '../../src/core/conversation';
 import type { Notice } from '../../src/core/attention';
 import type { Picture } from '../../src/core/hover-preview';
 import type { PreviewMode } from '../../src/core/path-preview';
@@ -90,4 +94,45 @@ export function fakePlatform(o: { settings?: Record<string, unknown>; fetch?: Fe
     freePort,
     focus: () => ({ ...screen }),
   };
+}
+
+/** A stand-in for an agent's link on a host (CodexLink): conversations the test sets, calls recorded. */
+export class FakeLink implements AgentLink {
+  onChanged: (threadId: string) => void = () => undefined;
+  onState: () => void = () => undefined;
+  state: LinkState = { kind: 'on', version: '0.136.0-alpha.2' };
+  readonly calls: string[] = [];
+  readonly convs = new Map<string, Conversation>();
+  /** What the next startThread gives. */
+  next: Result<string> = { ok: true, value: 'thread-1' };
+  answers = true;
+  /** Threads whose history is in: started, or resumed (`resume`), as the real link has it. */
+  readonly had = new Set<string>();
+
+  conversation(threadId: string): Conversation | null { return this.convs.get(threadId) ?? null; }
+  loaded(threadId: string): boolean { return this.had.has(threadId); }
+  startThread(cwd: string): Promise<Result<string>> {
+    this.calls.push(`start ${cwd}`);
+    if (this.next.ok) { this.convs.set(this.next.value, emptyConversation); this.had.add(this.next.value); }
+    return Promise.resolve(this.next);
+  }
+  openThread(threadId: string): Promise<Result<null>> { this.calls.push(`open ${threadId}`); return Promise.resolve({ ok: true, value: null }); }
+  closeThread(threadId: string): void { this.calls.push(`close ${threadId}`); }
+  send(threadId: string, text: string): Promise<Result<string>> { this.calls.push(`send ${threadId} ${text}`); return Promise.resolve({ ok: true, value: 'turn' }); }
+  interrupt(threadId: string): Promise<Result<null>> { this.calls.push(`interrupt ${threadId}`); return Promise.resolve({ ok: true, value: null }); }
+  answer(threadId: string, key: string, approve: boolean): boolean { this.calls.push(`answer ${threadId} ${key} ${String(approve)}`); return this.answers; }
+  hostUp(): void { this.calls.push('hostUp'); }
+  close(): void { this.calls.push('closeAll'); }
+
+  /** The thread's conversation after `events`, told as the link tells it. */
+  apply(threadId: string, ...events: ConversationEvent[]): void {
+    this.convs.set(threadId, applyEvents(this.convs.get(threadId) ?? emptyConversation, events));
+    this.onChanged(threadId);
+  }
+
+  /** Codex's record of a thread opened from before, come in: its history is in before it is told. */
+  resume(threadId: string, turns: Turn[]): void {
+    this.had.add(threadId);
+    this.apply(threadId, { kind: 'resumed', turns });
+  }
 }

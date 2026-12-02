@@ -130,6 +130,9 @@ describe('agents', () => {
   test("going to an agent marks its tab before the selection changes; a refused session's tabs are left be", () => {
     expect(R.focusSteps(false)).toEqual(['willShow', 'open', 'markSeen', 'focus']);
     expect(R.focusSteps(true)).toEqual(['open', 'markSeen']);
+    // An agent tab: shown, nothing asked of zellij, refused terminal or not.
+    expect(R.focusSteps(false, true)).toEqual(['showTab', 'markSeen']);
+    expect(R.focusSteps(true, true)).toEqual(['showTab', 'markSeen']);
   });
   test('a notification looks its agent up again', () => {
     const a = { paneID: 3 } as AgentPane;

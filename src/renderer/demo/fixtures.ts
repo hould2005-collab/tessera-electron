@@ -18,7 +18,7 @@ function agent(o: Partial<AgentRow> & Pick<AgentRow, 'paneID' | 'tabID' | 'agent
 function row(host: string, path: string, status: SessionStatus, agents: AgentRow[] = []): SessionRow {
   const name = path.startsWith('~') || path.startsWith('/') ? nameForDisplayPath(path) : path;
   return {
-    ref: { host, name }, item: { name, displayPath: name === path ? null : path, status, lastOpened: null }, agents,
+    ref: { host, name }, item: { name, displayPath: name === path ? null : path, status, lastOpened: null }, agents, agentTabs: [], shownTab: null,
     refused: false, ending: null, sharing: false, shareTried: false, attached: false, favourite: false, attach: null,
   };
 }

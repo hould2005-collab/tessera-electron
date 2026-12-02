@@ -17,7 +17,7 @@ export function session(host: string, path: string, status: SessionStatus = 'run
   const name = path.startsWith('~') || path.startsWith('/') ? nameForDisplayPath(path) : path;
   const item: SessionItem = { name, displayPath: name === path ? null : path, status, lastOpened: null };
   return {
-    ref: { host, name }, item, agents: [], refused: false, ending: null, sharing: false, shareTried: false, attached: false,
+    ref: { host, name }, item, agents: [], agentTabs: [], shownTab: null, refused: false, ending: null, sharing: false, shareTried: false, attached: false,
     favourite: false, attach: null, ...o,
   };
 }

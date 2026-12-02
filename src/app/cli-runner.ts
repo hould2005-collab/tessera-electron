@@ -8,6 +8,7 @@
 // away or removing the host ends it.
 
 import type { AgentPane } from '../core/agents';
+import { isTabPane } from '../core/agent-tabs';
 import * as C from '../core/cli';
 import { isReady } from '../core/connection';
 import { commandNote } from '../core/logs';
@@ -198,7 +199,8 @@ async function run(inv: C.CLIInvocation, c: Context): Promise<Answer> {
     }
 
     case 'agents': {
-      const rows: C.AgentRow[] = (cmd.waiting ? m.waitingAgents() : m.allAgents()).filter(([, h]) => c.visible(h)).map(([a, h]) => {
+      // Agent tabs join `tessera` in M5 step 7; until then, panes only.
+      const rows: C.AgentRow[] = (cmd.waiting ? m.waitingAgents() : m.allAgents()).filter(([a, h]) => c.visible(h) && !isTabPane(a.paneID)).map(([a, h]) => {
         const v = m.agentView(h, a);
         return {
           id: c.id({ host: h.id, name: a.session }, a.paneID), agent: a.agent, state: C.stateName(v.state),
@@ -216,7 +218,7 @@ async function run(inv: C.CLIInvocation, c: Context): Promise<Answer> {
       if (a !== undefined) {
         m.focus(a, h);
       } else {
-        m.open(ref);
+        m.showTerminal(ref);
         if (pane !== null) await h.focusPane(pane, ref.name);
       }
       return C.replyOK();
@@ -238,7 +240,7 @@ async function run(inv: C.CLIInvocation, c: Context): Promise<Answer> {
       m.remember(r.value, h.id, cmd.go);
       const problem = await m.startQuietly(ref);
       if (problem !== null) return C.replyFailed(problem);
-      if (cmd.go) m.open(ref);
+      if (cmd.go) m.showTerminal(ref);
       return C.replyOK(c.id(ref));
     }
 

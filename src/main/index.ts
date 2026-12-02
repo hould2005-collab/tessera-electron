@@ -107,7 +107,7 @@ async function start(): Promise<void> {
   app.setAboutPanelOptions({ applicationName: 'Tessera', ...stamp.about });
   try {
     store = await Store.start({
-      profile, platform, env, isolated: launch.ssh, home: launch.home, writtenBy: stamp.writtenBy,
+      profile, platform, env, isolated: launch.ssh, home: launch.home, writtenBy: stamp.writtenBy, appVersion: app.getVersion(),
     });
   } catch (e) {
     fail(`Tessera couldn't start: ${e instanceof Error ? e.message : String(e)}`);

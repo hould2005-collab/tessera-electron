@@ -320,8 +320,14 @@ test("a tab kept from before: its thread opened on a new program, with Codex's r
   await one.until(() => idle(conv(one.l, id)));
   one.l.close();
   const two = link(e);
+  expect(two.l.loaded(id)).toBe(false);
   expect(await two.l.openThread(id)).toEqual({ ok: true, value: null });
   expect(shape(conv(two.l, id))).toEqual([['done', ['user:done', 'agent:done']]]);
+  // Its history is in: what comes next is news, what came with it isn't.
+  expect(two.l.loaded(id)).toBe(true);
   expect((await two.l.openThread('no-such-thread')).ok).toBe(false);
   expect(conv(two.l, 'no-such-thread').turns[0]?.items[0]).toMatchObject({ kind: 'note', error: true });
+  expect(two.l.loaded('no-such-thread')).toBe(false);
+  two.l.closeThread(id);
+  expect(two.l.loaded(id)).toBe(false);
 });

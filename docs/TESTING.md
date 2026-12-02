@@ -64,6 +64,16 @@ ported, their checks move here.
     tabs closing; a thread Codex won't start; a tab closed while its turn runs, with another
     open or starting; a prompt for a closed tab starting nothing. `retryAfter` in
     `test/core/agent-link.test.ts`.
+  - **The tabs (M5)** (`test/app/conversations.test.ts`, the store's "agent tabs" in
+    `test/app/store.test.ts`, with stand-in links; `test/core/agent-tabs.test.ts`):
+    agent-tabs.json kept, read back, kept aside when unreadable or of another version, not
+    written over when it can't be opened, and rid of gone hosts' tabs; numbers never given
+    twice; the first prompt that goes as title; what each intent asks of the link; the sidebar
+    told only when a row would change; a tab asking (badge, waiting list, notification), shown
+    and looked at, done with no news on screen, news off it, and ⌘J's jump showing it; a failed
+    turn in Codex's record no news; a session with no row left out of attention, and its tabs
+    gone when its host lists; a new tab shown only if the person stayed; a forgotten folder and
+    a removed host taking their tabs.
   - **Agents on the Docker hosts (M5)** (`test/hosts/agents.test.ts`): `startAgent` through the
     master with a stand-in codex in sh (no codex; one in `~/.local/bin`; two at most, and one
     ending giving its session back).

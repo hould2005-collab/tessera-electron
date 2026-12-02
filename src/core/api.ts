@@ -2,6 +2,8 @@
 // store sends snapshots, and is sent intents. Plain data only, so it crosses IPC as it is.
 
 import type { AgentState } from './agents';
+import type { TabRef } from './agent-tabs';
+import type { AgentKind } from './conversation';
 import type { HostState } from './connection';
 import type { ToolState } from './host-setup';
 import type { PreviewMode } from './path-preview';
@@ -31,10 +33,28 @@ export interface AgentRow {
   waiting: boolean;
 }
 
+/** An agent tab: a conversation with Codex the app draws, beside the session's panes. */
+export interface AgentTabRow {
+  number: number;
+  kind: AgentKind;
+  /** Its first prompt; empty before one. */
+  title: string;
+  /** As attention shows it: a finish only until looked at. */
+  state: AgentState;
+  waiting: boolean;
+  /** What it asks, or last said; empty while it works. */
+  message: string;
+  /** Its agent's program, when that isn't simply running: starting, or why it stopped. */
+  link: string | null;
+}
+
 export interface SessionRow {
   ref: SessionRef;
   item: SessionItem;
   agents: AgentRow[];
+  agentTabs: AgentTabRow[];
+  /** The agent tab shown in place of the terminal, or null for the terminal. */
+  shownTab: number | null;
   /** It turned the web client away (sharing off): shown as a note, not retried. */
   refused: boolean;
   /** "Quitting…" or "Deleting…" while that happens. */
@@ -171,6 +191,15 @@ export type Intent =
   | { kind: 'markAllSeen' }
   | { kind: 'newAgentTab'; ref: SessionRef; command: string }
   | { kind: 'newTabWithLastAgent' }
+  /** An agent tab (M5): a conversation the app draws, in the session's folder. */
+  | { kind: 'newConversation'; ref: SessionRef; agent: AgentKind }
+  /** Shows one of the session's agent tabs, or its terminal (null). */
+  | { kind: 'showAgentTab'; ref: SessionRef; number: number | null }
+  | { kind: 'agentSend'; tab: TabRef; text: string }
+  | { kind: 'agentInterrupt'; tab: TabRef }
+  /** Approve (once) or Deny the question with `key`. */
+  | { kind: 'agentAnswer'; tab: TabRef; key: string; approve: boolean }
+  | { kind: 'closeAgentTab'; tab: TabRef }
   | { kind: 'addHost'; name: string; kindOf: 'local' | 'ssh'; target: string | null }
   | { kind: 'removeHost'; host: string }
   | { kind: 'moveHost'; from: number; to: number }

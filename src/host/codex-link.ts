@@ -55,6 +55,8 @@ export class CodexLink {
   /** The connection each thread was started or resumed on: another must resume it first. */
   private readonly on = new Map<string, CodexClient>();
   private readonly resuming = new Map<string, Promise<Result<null>>>();
+  /** Threads whose history is in: resumed once, or started here. */
+  private readonly had = new Set<string>();
   private current: LinkState = { kind: 'off' };
   /** Failures in a row (not counting a host that is down). */
   private failures = 0;
@@ -73,6 +75,7 @@ export class CodexLink {
   get state(): LinkState { return this.current; }
   get threadIds(): string[] { return [...this.threads.keys()]; }
   conversation(threadId: string): Conversation | null { return this.threads.get(threadId) ?? null; }
+  loaded(threadId: string): boolean { return this.had.has(threadId); }
 
   /** A new thread in `cwd`, with Codex's own settings for it. Returns its id. */
   async startThread(cwd: string): Promise<Result<string>> {
@@ -85,6 +88,7 @@ export class CodexLink {
       if (this.ended) return fail(closedTab);
       const id = r.value.threadId;
       this.threads.set(id, applyEvent(emptyConversation, { kind: 'resumed', turns: r.value.turns }));
+      this.had.add(id);
       // Gone meanwhile: resumed on the next program, which a retry starts (`failed`).
       if (c.value === this.client) this.on.set(id, c.value);
       this.changed(id);
@@ -112,6 +116,7 @@ export class CodexLink {
     if (c === undefined) return;
     this.threads.delete(threadId);
     this.on.delete(threadId);
+    this.had.delete(threadId);
     // Left running, its turn would go on unseen, and stop at the first question nobody is shown.
     // The program stays for another tab, or for one starting.
     const turn = runningTurn(c);
@@ -168,6 +173,7 @@ export class CodexLink {
   close(): void {
     this.ended = true;
     this.threads.clear();
+    this.had.clear();
     this.stop();
   }
 
@@ -210,6 +216,8 @@ export class CodexLink {
       return r;
     }
     this.on.set(threadId, client);
+    // Before it is told: what the record brings isn't news.
+    this.had.add(threadId);
     this.apply(threadId, [{ kind: 'resumed', turns: r.value }]);
     return { ok: true, value: null };
   }
