@@ -55,6 +55,15 @@ ported, their checks move here.
     codex). Every message the client sends and the
     fake sends back, and step 0's recordings of the real one, are checked against Codex's own
     JSON schema (`codex-schema.test.ts`, with ajv).
+  - **The link (M5)** (`test/host/codex-link.test.ts`, against the fake, which, as Codex,
+    takes a turn only on a thread started or resumed by that process): a turn and the program
+    ending with the last tab; killed mid-turn, with another client's turn meanwhile coming
+    back from Codex's record; killed while it asked; the host down and back; no codex (and
+    hostUp not starting it); a tab from before; a program that crashes on every resume, started
+    again later each time, and one that ran a minute started again at once; starts overtaken by
+    tabs closing; a thread Codex won't start; a tab closed while its turn runs, with another
+    open or starting; a prompt for a closed tab starting nothing. `retryAfter` in
+    `test/core/agent-link.test.ts`.
   - **Agents on the Docker hosts (M5)** (`test/hosts/agents.test.ts`): `startAgent` through the
     master with a stand-in codex in sh (no codex; one in `~/.local/bin`; two at most, and one
     ending giving its session back).
@@ -808,6 +817,12 @@ not with the user's. On an ssh host, ending the app's ssh client is taken to end
 not yet for the real one. Nor has an agent's own session been refused by a host with a low
 MaxSessions, nor an agent's wait for a session ending at the agents' limit (`SessionBudget`'s
 part is in Vitest; `Host.session` and `allowsFewer` aren't).
+
+From M5 step 3: the link against the fake only. Whether a real Codex asks its approvals for a
+sub-agent's work (`collabAgentToolCall`) under the sub-agent's own thread: if so, the link
+denies them as a thread no tab has (the log says so), and the tab shows nothing. And an ssh
+drop is taken for a failure when codex's channel goes before the host is seen down, so its
+next start may wait up to 30 s longer than a host coming back needs.
 
 From M3 step 10, the checks the plan gave to computer use on the dev app, none of them done:
 this Mac hasn't given the Claude app Accessibility and Screen Recording, so it can't press real

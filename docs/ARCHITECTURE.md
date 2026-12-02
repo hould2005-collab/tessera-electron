@@ -12,7 +12,7 @@ How Tessera 1.0 is built. 0.2's behaviour, which 1.0 matches, is in
 | M2 | `src/host` and `src/app`: connections, polling, transfers, the store, and `tessera`'s isolation and pane verbs | done |
 | M3 | The Electron app at parity, and the features asked for since | on `feat/m3`: step 0's checks are in TESTING.md; the window's decisions are in `src/core` (step 1); main's shell, the app's pages and the demo (step 2); the terminal views, keys, paste and drop (step 3); the sidebar, the detail's panels and the menus (step 4); the palette, the sheets, the questions and the transfer panel (step 5); the viewer, hover previews and the Mac's side of files (step 6); attention on screen (step 7); the Host menu (step 8); favourites and order, Copy as Plain Text, Open in Editor and LazyVim (step 9); the e2e filled out, with pictures of the real window (step 10). Left: the checks by hand, and the merge into `main` ([HANDOFF.md](HANDOFF.md)) |
 | M4 | Switch: the standard profile, install and rollback, checks by hand | on `feat/m4` ([M4-PLAN.md](M4-PLAN.md)): settings in UserDefaults (step 1); the standard profile in a packaged build (step 2); the build, install and rollback, and the packaged e2e (step 3); the owner's notes for the switch, [SWITCH.md](SWITCH.md) (step 4) |
-| M5 | Codex and agy GUI | on `feat/m5` ([M5-PLAN.md](M5-PLAN.md)): the checks it rests on, with the real Codex and a stand-in model (step 0); the conversation and Codex's events, in `src/core` (step 1); the Codex connection: JSON-RPC, the client, starting `codex app-server` on a host (step 2) |
+| M5 | Codex and agy GUI | on `feat/m5` ([M5-PLAN.md](M5-PLAN.md)): the checks it rests on, with the real Codex and a stand-in model (step 0); the conversation and Codex's events, in `src/core` (step 1); the Codex connection: JSON-RPC, the client, starting `codex app-server` on a host (step 2); one link a host, reconnecting (step 3) |
 
 Parts below marked *(planned)* aren't built yet.
 
@@ -818,6 +818,22 @@ session's panes ([M5-PLAN.md](M5-PLAN.md)).
     session. It doesn't reconnect by itself.
   - Its last line on stderr goes in the reason only when written in the 5 s before the end.
   - What waits on the user goes when its turn ends, whether or not Codex said so for each.
+- **The link** (`src/host/codex-link.ts`, `src/core/agent-link.ts`): one Codex program a host,
+  carrying the threads of every Codex tab there, and each thread's conversation as the app has
+  it.
+  - It starts the program when a tab needs it, resumes each thread on it (`thread/resume`), and
+    ends it with the last tab. A tab closed while others stay, or one starts, has its running
+    turn interrupted; a question from a thread no tab has is denied (and logged), so no turn
+    hangs on it. With no tab and none starting, the link is off: no program, no retry waiting.
+  - When the program goes, each running turn is cut off and what waited is lost (the tab says
+    so). It starts again at once, then after 1 s, doubling to 30 s while it keeps going within
+    a minute of starting. Not on its own when codex isn't installed (a prompt tries again), nor
+    while the host is down: the host listing again starts it.
+  - A start can be overtaken (the last tab closed, the host removed): each stop moves a
+    generation on, and a start from before ends what it made and says nothing. A new tab's
+    start isn't overtaken by another tab closing.
+  - A prompt during a turn is `turn/steer`; if Codex turns it down because the turn has just
+    ended, it is sent again as `turn/start`, but not when Codex didn't answer or went.
 - **As text** (`conversation-text.ts`): Markdown for `tessera read`, and JSON for `--json`.
   - The Markdown says who said what, each command with its exit and the last 200 lines of its
     output, diffs, how each turn ended, and what waits: all of it (a command in full), with how

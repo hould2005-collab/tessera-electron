@@ -1,0 +1,327 @@
+// A Codex link against the fake app-server on This Mac: the program killed mid-turn and
+// mid-approval, started again and the thread resumed; a host that is down; no codex; a tab
+// kept from before; a program that keeps crashing; and starts overtaken by tabs closing.
+
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { afterEach, expect, test } from 'vitest';
+import { agentLaunch, agentMissingMessage } from '../../src/core/agent-launch';
+import type { LinkState } from '../../src/core/agent-link';
+import type { Conversation } from '../../src/core/conversation';
+import { CodexClient } from '../../src/host/codex-client';
+import { CodexLink } from '../../src/host/codex-link';
+import { start, type PipedChild } from '../../src/host/process';
+
+const fake = join(import.meta.dirname, '../support/fake-codex.mjs');
+const side = { folder: '.config/zellij-manager-test', webPort: null, writtenBy: 'Tessera test' };
+const dirs: string[] = [];
+const links: CodexLink[] = [];
+afterEach(() => {
+  for (const l of links.splice(0)) l.close();
+  for (const d of dirs.splice(0)) rmSync(d, { recursive: true, force: true });
+});
+
+/** A HOME with the fake as `codex` (or none), keeping its threads in one file. */
+function env(withCodex = true): Record<string, string> {
+  const home = mkdtempSync(join(tmpdir(), 'tessera-link-'));
+  dirs.push(home);
+  writeFileSync(join(home, '.zshrc'), '');
+  mkdirSync(join(home, 'bin'));
+  // node linked in, not node's own folder on PATH, where npm puts a real codex.
+  symlinkSync(process.execPath, join(home, 'bin/node'));
+  if (withCodex) {
+    writeFileSync(join(home, 'bin/codex'), `#!/bin/sh\nexec node ${JSON.stringify(fake)} "$@"\n`);
+    chmodSync(join(home, 'bin/codex'), 0o755);
+  }
+  return {
+    HOME: home, LANG: 'en_US.UTF-8', PATH: `${join(home, 'bin')}:/usr/bin:/bin`,
+    FAKE_CODEX_STATE: join(home, 'threads.json'), FAKE_CODEX_LOG: join(home, 'codex.log'),
+  };
+}
+
+type Later = (ms: number, f: () => void) => () => void;
+const realLater: Later = (ms, f) => { const t = setTimeout(f, ms); return () => { clearTimeout(t); }; };
+
+/** This Mac as a link's host, keeping what it started; `up` can be turned off. */
+function link(e: Record<string, string>, later: Later = realLater, now: () => number = () => Date.now()) {
+  const started: PipedChild[] = [];
+  const host = {
+    name: 'This Mac', up: true,
+    startAgent: () => {
+      const c = start('/bin/sh', ['-c', agentLaunch(side, 'codex', { places: [] })], e);
+      started.push(c);
+      return Promise.resolve({ ok: true as const, value: c });
+    },
+  };
+  const l = new CodexLink(host, { appVersion: '1.0.0', log: () => undefined, later, now });
+  links.push(l);
+  const watchers = new Set<() => void>();
+  const states: LinkState[] = [];
+  l.onChanged = () => { for (const w of [...watchers]) w(); };
+  l.onState = () => { states.push(l.state); for (const w of [...watchers]) w(); };
+  /** Waits until `ok` holds. */
+  const until = (ok: () => boolean, ms = 8000) => new Promise<void>((resolve, reject) => {
+    const w = () => { if (ok()) { watchers.delete(w); clearTimeout(t); resolve(); } };
+    const t = setTimeout(() => { watchers.delete(w); reject(new Error(`timed out: ${JSON.stringify(l.state)}`)); }, ms);
+    watchers.add(w);
+    w();
+  });
+  const kill = () => { const pid = started.at(-1)?.pid; if (pid !== undefined && pid > 1) process.kill(-pid, 'SIGKILL'); };
+  return { l, host, started, states, until, kill };
+}
+
+/** Threads made in the fake's state by a program of their own, which then ends. */
+async function threads(e: Record<string, string>, n: number): Promise<string[]> {
+  const r = await CodexClient.connect(start('/bin/sh', ['-c', agentLaunch(side, 'codex', { places: [] })], e), { appVersion: '1.0.0', place: 'This Mac', conversation: () => null, log: () => undefined });
+  if (!r.ok) throw new Error(r.message);
+  const ids: string[] = [];
+  for (let i = 0; i < n; i++) {
+    const t = await r.value.startThread('/p');
+    if (!t.ok) throw new Error(t.message);
+    ids.push(t.value.threadId);
+  }
+  r.value.close();
+  return ids;
+}
+
+/** What the fake was asked, by method. */
+const asked = (e: Record<string, string>, method: string): number =>
+  (existsSync(e.FAKE_CODEX_LOG ?? '') ? readFileSync(e.FAKE_CODEX_LOG ?? '', 'utf8') : '').split('\n').filter((x) => x.startsWith('in ') && x.includes(`"method":"${method}"`)).length;
+const exited = (c: PipedChild | undefined) => new Promise((resolve) => { if (c?.exitCode !== null || c.signalCode !== null) resolve(null); else c.once('exit', resolve); });
+
+const conv = (l: CodexLink, id: string): Conversation => l.conversation(id) ?? { turns: [], waiting: [], dropped: 0, droppedTurn: null, made: 0 };
+const shape = (c: Conversation) => c.turns.map((t) => [t.state, t.items.map((i) => `${i.kind}:${i.status}`)]);
+const idle = (c: Conversation) => c.turns.length > 0 && c.turns.every((t) => t.state !== 'running');
+
+async function thread(l: CodexLink): Promise<string> {
+  const r = await l.startThread('/p');
+  if (!r.ok) throw new Error(r.message);
+  return r.value;
+}
+
+test('a thread started, a turn answered; the program ends with the last tab', async () => {
+  const { l, until, started } = link(env());
+  const id = await thread(l);
+  expect(l.state).toMatchObject({ kind: 'on', version: '0.136.0-alpha.2' });
+  expect((await l.send(id, 'hello')).ok).toBe(true);
+  await until(() => idle(conv(l, id)));
+  expect(shape(conv(l, id))).toEqual([['done', ['user:done', 'agent:done']]]);
+  const exited = new Promise((resolve) => { started[0]?.once('exit', resolve); });
+  l.closeThread(id);
+  await exited;
+  expect([l.state, l.threadIds]).toEqual([{ kind: 'off' }, []]);
+});
+
+test('killed mid-turn: the turn is cut off, the program starts again, and the thread is resumed and merged', async () => {
+  const e = env();
+  const { l, host, until, kill, started } = link(e);
+  const id = await thread(l);
+  await l.send(id, 'slow');
+  await until(() => conv(l, id).turns[0]?.items.some((i) => i.kind === 'agent') === true);
+  // Its host gone with it, so it waits to start again.
+  host.up = false;
+  kill();
+  await until(() => conv(l, id).turns[0]?.state === 'cutOff');
+  // Meanwhile another Codex client takes a turn on the thread: only Codex's record has it.
+  const other = await CodexClient.connect(start('/bin/sh', ['-c', agentLaunch(side, 'codex', { places: [] })], e), { appVersion: '1.0.0', place: 'This Mac', conversation: () => null, log: () => undefined });
+  if (!other.ok) throw new Error(other.message);
+  await other.value.resumeThread(id);
+  await other.value.send(id, 'elsewhere', null);
+  await new Promise((r) => setTimeout(r, 200));
+  other.value.close();
+  host.up = true;
+  l.hostUp();
+  await until(() => l.state.kind === 'on' && started.length === 2 && conv(l, id).turns.length === 2);
+  // What the app saw stays (the agent's half-written text), with the other client's turn after it.
+  expect(shape(conv(l, id))).toEqual([['cutOff', ['user:done', 'agent:failed']], ['done', ['user:done', 'agent:done']]]);
+  expect(asked(e, 'thread/resume')).toBeGreaterThanOrEqual(2);
+  // The fake takes a turn only on a thread resumed in this process: the link did resume it.
+  expect((await l.send(id, 'hello')).ok).toBe(true);
+  await until(() => conv(l, id).turns.length === 3 && idle(conv(l, id)));
+  expect(shape(conv(l, id))[2]).toEqual(['done', ['user:done', 'agent:done']]);
+});
+
+test('killed while it asked: the question is lost, saying so, and an answer to it reaches nothing', async () => {
+  const { l, until, kill } = link(env());
+  const id = await thread(l);
+  await l.send(id, 'run: touch x');
+  await until(() => conv(l, id).waiting.length > 0);
+  const key = conv(l, id).waiting[0]?.key ?? '';
+  kill();
+  await until(() => conv(l, id).turns[0]?.state === 'cutOff' && l.state.kind === 'on');
+  const c = conv(l, id);
+  expect([c.waiting, c.turns[0]?.items.at(-1)]).toMatchObject([[], { kind: 'note', error: true, app: true }]);
+  expect(l.answer(id, key, true)).toBe(false);
+});
+
+test('the host down: no start on its own until it is back, then the thread is resumed', async () => {
+  const { l, host, until, kill, started } = link(env());
+  const id = await thread(l);
+  await l.send(id, 'hello');
+  await until(() => idle(conv(l, id)));
+  host.up = false;
+  kill();
+  await until(() => l.state.kind === 'down');
+  expect(l.state).toEqual({ kind: 'down', message: 'Codex stopped: codex was ended (SIGKILL)', retrying: false });
+  await new Promise((r) => setTimeout(r, 300));
+  expect(started).toHaveLength(1);
+  host.up = true;
+  l.hostUp();
+  await until(() => l.state.kind === 'on');
+  expect(started).toHaveLength(2);
+  expect(shape(conv(l, id))).toEqual([['done', ['user:done', 'agent:done']]]);
+});
+
+test("no codex: the tab says so, and it doesn't try again on its own, nor when its host lists", async () => {
+  const { l, started } = link(env(false));
+  expect(await l.openThread('t1')).toEqual({ ok: false, message: agentMissingMessage('codex', 'This Mac') });
+  expect(l.state).toMatchObject({ kind: 'down', retrying: false });
+  l.hostUp();
+  l.hostUp();
+  await new Promise((r) => setTimeout(r, 300));
+  expect(started).toHaveLength(1);
+  // A prompt tries again (the person may have installed it).
+  expect((await l.send('t1', 'hello')).ok).toBe(false);
+  expect(started).toHaveLength(2);
+});
+
+test('a program that keeps crashing is started again later each time, not at once', async () => {
+  const e = env();
+  const [id = ''] = await threads(e, 1);
+  const delays: number[] = [];
+  // Each retry runs at once, its delay noted, four times.
+  const { l, until } = link({ ...e, FAKE_CODEX_EXIT_ON: 'thread/resume' }, (ms, f) => {
+    delays.push(ms);
+    if (delays.length > 4) return () => undefined;
+    const t = setTimeout(f, 10);
+    return () => { clearTimeout(t); };
+  });
+  void l.openThread(id);
+  await until(() => delays.length > 4, 15_000);
+  expect(delays.slice(0, 5)).toEqual([0, 1000, 2000, 4000, 8000]);
+  // Its host listing again doesn't cut the wait short.
+  const n = delays.length;
+  l.hostUp();
+  await new Promise((r) => setTimeout(r, 300));
+  expect(delays.length).toBe(n);
+  expect(l.state).toMatchObject({ kind: 'down', message: 'Codex stopped: codex exited with 3: fake codex: crashed on thread/resume', retrying: true });
+  // Its only tab closed while it waits: nothing is left to retry.
+  l.closeThread(id);
+  expect(l.state).toEqual({ kind: 'off' });
+}, 20_000);
+
+test('a program that ran a minute or more is started again at once; one that went sooner waits longer', async () => {
+  let clock = 0;
+  const delays: number[] = [];
+  const { l, until, kill, started } = link(env(), (ms, f) => {
+    delays.push(ms);
+    const t = setTimeout(f, 10);
+    return () => { clearTimeout(t); };
+  }, () => clock);
+  await thread(l);
+  for (const [ran, n] of [[61_000, 2], [1000, 3], [1000, 4], [60_000, 5]] as const) {
+    clock += ran;
+    kill();
+    await until(() => l.state.kind === 'on' && started.length === n);
+  }
+  expect(delays).toEqual([0, 1000, 2000, 0]);
+}, 20_000);
+
+test('a new tab that found no codex leaves the link off', async () => {
+  const { l } = link(env(false));
+  expect(await l.startThread('/p')).toEqual({ ok: false, message: agentMissingMessage('codex', 'This Mac') });
+  expect(l.state).toEqual({ kind: 'off' });
+});
+
+test('a prompt for a tab already closed starts nothing', async () => {
+  const { l, started } = link(env());
+  const id = await thread(l);
+  l.closeThread(id);
+  await exited(started[0]);
+  expect(await l.send(id, 'hello')).toEqual({ ok: false, message: 'The conversation is closed.' });
+  expect([started.length, l.state]).toEqual([1, { kind: 'off' }]);
+});
+
+test("the last tab closed while a new one starts: the new one's start goes on", async () => {
+  const { l } = link(env());
+  const a = await thread(l);
+  const b = l.startThread('/p');
+  l.closeThread(a);
+  // An id it doesn't have changes nothing either.
+  l.closeThread('nobody');
+  const r = await b;
+  expect(r.ok).toBe(true);
+  expect(l.state.kind).toBe('on');
+});
+
+test('a tab closed while its program starts, then another opened: the other starts afresh', async () => {
+  const e = env();
+  const [a = '', b = ''] = await threads(e, 2);
+  const { l, started } = link(e);
+  const first = l.openThread(a);
+  l.closeThread(a);
+  const second = await l.openThread(b);
+  expect(second).toEqual({ ok: true, value: null });
+  expect(await first).toMatchObject({ ok: false });
+  expect(l.state.kind).toBe('on');
+  // The overtaken start's program is ended.
+  await exited(started[0]);
+  expect(started).toHaveLength(2);
+});
+
+test('closed for good while a start fails: it stays off and says nothing more', async () => {
+  const { l, states } = link(env(false));
+  const r = l.openThread('t1');
+  l.close();
+  const after = states.length;
+  expect(await r).toMatchObject({ ok: false });
+  await new Promise((res) => setTimeout(res, 200));
+  expect([l.state, states.length]).toEqual([{ kind: 'off' }, after]);
+});
+
+test("a thread Codex won't start leaves no program running for nothing", async () => {
+  const { l, started } = link({ ...env(), FAKE_CODEX_REFUSE: 'thread/start' });
+  expect(await l.startThread('/p')).toEqual({ ok: false, message: "Codex couldn't start a conversation: thread/start refused" });
+  await exited(started[0]);
+  expect(l.state).toEqual({ kind: 'off' });
+});
+
+test('a tab closed while its turn runs, others open: the turn is stopped, not left to run unseen', async () => {
+  const e = env();
+  const { l, until } = link(e);
+  const a = await thread(l);
+  await thread(l);
+  await l.send(a, 'slow');
+  await until(() => conv(l, a).turns[0]?.items.some((i) => i.kind === 'agent') === true);
+  l.closeThread(a);
+  for (let i = 0; i < 20 && asked(e, 'turn/interrupt') === 0; i++) await new Promise((r) => setTimeout(r, 50));
+  expect(asked(e, 'turn/interrupt')).toBe(1);
+});
+
+test('a tab closed while its turn runs and a new one starts: the turn is stopped too', async () => {
+  const e = env();
+  const { l, until } = link(e);
+  const a = await thread(l);
+  await l.send(a, 'slow');
+  await until(() => conv(l, a).turns[0]?.items.some((i) => i.kind === 'agent') === true);
+  const b = l.startThread('/p');
+  l.closeThread(a);
+  expect((await b).ok).toBe(true);
+  for (let i = 0; i < 20 && asked(e, 'turn/interrupt') === 0; i++) await new Promise((r) => setTimeout(r, 50));
+  expect(asked(e, 'turn/interrupt')).toBe(1);
+});
+
+test("a tab kept from before: its thread opened on a new program, with Codex's record", async () => {
+  const e = env();
+  const one = link(e);
+  const id = await thread(one.l);
+  await one.l.send(id, 'hello');
+  await one.until(() => idle(conv(one.l, id)));
+  one.l.close();
+  const two = link(e);
+  expect(await two.l.openThread(id)).toEqual({ ok: true, value: null });
+  expect(shape(conv(two.l, id))).toEqual([['done', ['user:done', 'agent:done']]]);
+  expect((await two.l.openThread('no-such-thread')).ok).toBe(false);
+  expect(conv(two.l, 'no-such-thread').turns[0]?.items[0]).toMatchObject({ kind: 'note', error: true });
+});
