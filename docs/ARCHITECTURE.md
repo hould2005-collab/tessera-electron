@@ -1130,3 +1130,4 @@ Their plans are written when they're reached. The outline:
       the user's own is filled as 0.2 filled it.
 - **M4:** the standard profile, reading 0.2's `state.json` and settings, with install and rollback.
 - **M5:** Codex through `codex app-server` and agy through `agy acp`, over stdio, through the host's ssh ([M5-PLAN.md](M5-PLAN.md)).
+- **M6 (proposed, not approved):** the conversations beside the agents' own apps: a queue for prompts sent while an agent works, a way back when one is stuck, the plan in view, a turn's changes at its end ([M6-PLAN.md](M6-PLAN.md)).
