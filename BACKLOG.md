@@ -50,6 +50,12 @@ Known problems and work not started, most useful first. Take an item off when it
   it reads from the socket's peer when the server doesn't answer, and the row could say that
   the session isn't answering.
 
+- **While hold is unknown or set aside on a host, its kept rows can't be cleared** (M7 step
+  5, commit 3). The app keeps hold's last list so its names stay taken. A session in it that
+  has ended since can't be started (the name is taken) nor deleted (`hold kill` finds no
+  server, and "already closed" is believed only once hold answers), until the next connect.
+  A kill that finds no server could drop the row whatever hold's state.
+
 - **A `bin/hold` that hangs is never replaced** (M7 step 5, commit 3). The app asks its
   version before it writes, and gives hold up on that host after three timeouts, at every
   connect. Writing over a binary whose `version` timed out would mend it.
