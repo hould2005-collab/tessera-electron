@@ -89,6 +89,12 @@ export interface FeedOptions {
   waiting(): string;
   /** The pane to show; unset, the session's first that still runs, else its first. */
   pane?: number;
+  /**
+   * A terminal nobody sees (the app's headless one): it attaches as a standby (`toHold.standby`),
+   * so it drives the pane only while nothing else does; it never sets the pane's size, takes the
+   * pane only for the app's own writes, and answers the program only while it drives.
+   */
+  standby?: boolean;
 }
 
 /** A channel that closes this many times in a row without a replay ending isn't tried again. */
@@ -170,6 +176,8 @@ export class PaneFeed {
     this.pane = o.pane ?? null;
   }
 
+  private get standby(): boolean { return this.o.standby === true; }
+
   /** Input can go to the pane now. */
   get writable(): boolean { return this.live && this.ended === null; }
 
@@ -209,7 +217,8 @@ export class PaneFeed {
   type(bytes: Uint8Array, answer = false): void {
     // An answer is about output: while the terminal is behind or redrawing, about output from
     // before, which hold or an earlier terminal has answered.
-    if (answer && (!this.live || this.paused)) return;
+    // A standby terminal's only while it drives: it never takes the pane to answer.
+    if (answer && (!this.live || this.paused || (this.standby && !this.driver))) return;
     // Whole or not at all: half a bracketed paste leaves the program waiting for its end.
     if (bytes.length > maxWrite) { this.refused('input', 'too long'); return; }
     if (this.input(bytes) || !this.channel || this.live || this.ended !== null || this.gone || this.typedOver) return;
@@ -221,10 +230,11 @@ export class PaneFeed {
    * The app's own write (`tessera send`) through this terminal, which stays the pane's driver.
    * During a replay it waits its turn with what is typed; before the session has said its
    * panes too, and ends 'other' if this terminal's then isn't `pane`. Null when this feed can't
-   * carry it: no channel, another pane, or the pane has ended.
+   * carry it: no channel, another pane, the pane has ended, or the terminal is behind (it would
+   * take the pane from the headless terminal that answers the program meanwhile).
    */
   write(bytes: Uint8Array, pane: number): FeedWrite | null {
-    if (!this.channel || this.gone || this.ended !== null || (this.pane !== null && this.pane !== pane)) return null;
+    if (!this.channel || this.gone || this.paused || this.ended !== null || (this.pane !== null && this.pane !== pane)) return null;
     let waiting: Typed | null = null;
     const end = new Promise<WriteEnd>((done) => {
       if (this.writable) this.marked(bytes, done);
@@ -273,7 +283,7 @@ export class PaneFeed {
   resize(cols: number, rows: number): void {
     const same = this.size?.cols === cols && this.size.rows === rows;
     this.size = { cols, rows };
-    if (!same && this.writable && this.driver && this.pane !== null) this.out.send([toHold.resize(this.pane, cols, rows)]);
+    if (!same && !this.standby && this.writable && this.driver && this.pane !== null) this.out.send([toHold.resize(this.pane, cols, rows)]);
   }
 
   /**
@@ -361,7 +371,7 @@ export class PaneFeed {
           else this.marked(t.bytes, t.done);
         }
         // The terminal changed size while the replay ran.
-        if (r.driver && !r.ended && this.size !== null && (this.size.cols !== r.cols || this.size.rows !== r.rows)) {
+        if (r.driver && !this.standby && !r.ended && this.size !== null && (this.size.cols !== r.cols || this.size.rows !== r.rows)) {
           this.out.send([toHold.resize(p.pane, this.size.cols, this.size.rows)]);
         }
         break;
@@ -370,7 +380,7 @@ export class PaneFeed {
         this.driver = p.body[0] === 1;
         this.out.event({ kind: 'driver', on: this.driver });
         // The pane takes this terminal's size with it.
-        if (this.driver && this.writable && this.size !== null) this.out.send([toHold.resize(p.pane, this.size.cols, this.size.rows)]);
+        if (this.driver && !this.standby && this.writable && this.size !== null) this.out.send([toHold.resize(p.pane, this.size.cols, this.size.rows)]);
         break;
       case 'x':
         // Behind, and not attached: the terminal has neither the program's last output nor a
@@ -431,9 +441,10 @@ export class PaneFeed {
   }
 
   /**
-   * The terminal is too far behind. A new channel takes the pane at once, so what is typed (^C
-   * at a program that prints without end) still reaches it, and attaches only when the
-   * terminal has drawn what it has.
+   * The terminal is too far behind. A new channel holds the pane's place without attaching
+   * until the terminal has drawn what it has. It doesn't take the pane: hold gives it to the
+   * app's headless terminal, which answers the program meanwhile, and the next key typed here
+   * takes it back (^C at a program that prints without end still reaches it at once).
    */
   private pause(): void {
     const pane = this.pane;
@@ -449,7 +460,7 @@ export class PaneFeed {
     this.channel = true;
     this.paused = true;
     this.driver = false;
-    this.out.send([toHold.colours(this.o.colours()), toHold.take(pane)]);
+    this.out.send([toHold.colours(this.o.colours())]);
   }
 
   /** Attaches the pane on the channel, at the terminal's size: a replay follows. */
@@ -461,7 +472,7 @@ export class PaneFeed {
     this.seenAsked = this.seenSent = false;
     this.gen += 1;
     this.out.event({ kind: 'replay', gen: this.gen });
-    this.out.send([toHold.attach(this.pane, this.size.cols, this.size.rows)]);
+    this.out.send([this.standby ? toHold.standby(this.pane) : toHold.attach(this.pane, this.size.cols, this.size.rows)]);
   }
 
   /** The session's own word, after the hello: which panes it has. */

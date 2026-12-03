@@ -10,7 +10,7 @@ import { asBool, asInt, asObject, asObjects, asString, parseJSON } from './json'
 import { utf8Decode, utf8Encode } from './utf8';
 
 /** The protocol the app speaks: `protocol` in hold/main.go. */
-export const holdProtocol = 1;
+export const holdProtocol = 2;
 /** The longest frame hold reads from a client (`maxClientFrame`). */
 export const maxClientFrame = 1 << 20;
 /** The longest frame the link relays from a server. */
@@ -109,6 +109,12 @@ export const toHold = {
   open: (s: PaneSpec): Uint8Array => frame('N', json({ tag: s.tag, cmd: s.cmd, dir: s.dir, cols: s.cols, rows: s.rows })),
   /** Attaches to a pane at a size: its replay follows. `redraw`: whether a cut full-screen program is made to draw again. */
   attach: (pane: number, cols: number, rows: number, redraw: 'auto' | 'always' | 'never' = 'auto'): Uint8Array => paneFrame('a', pane, json({ cols, rows, redraw })),
+  /**
+   * Attaches as a standby driver: hold makes this client the pane's driver only while nobody
+   * else is, and again whenever the driver goes; it never sets the pane's size. The app's
+   * headless terminal for a pane attaches so, under any page that shows it.
+   */
+  standby: (pane: number): Uint8Array => paneFrame('a', pane, json({ cols: 0, rows: 0, redraw: 'never', standby: true })),
   /**
    * Marks that what was sent before it has been read: hold refuses a frame for a pane it
    * doesn't have ('e', "no pane") to the client that sent it only, in turn. `isSync` reads the

@@ -1,7 +1,7 @@
 // A small `hold link` and its sessions in memory, for HoldHolder's tests (no process): it
 // answers the frames the app writes as hold does, as far as the app's verbs go (hold/main.go's
 // protocol). The real hold is in test/thismac and test/hosts.
-import { frame, FrameReader, maxClientFrame, noPane, onChannel, paneFrame, paneOf, sizeOf, type ChannelFrame } from '../../src/core/hold-frames';
+import { frame, FrameReader, holdProtocol, maxClientFrame, noPane, onChannel, paneFrame, paneOf, sizeOf, type ChannelFrame } from '../../src/core/hold-frames';
 import type { Result } from '../../src/core/cli';
 import { utf8Decode, utf8Encode } from '../../src/core/utf8';
 import type { HostDuplex, StreamEnds } from '../../src/host/holder-host';
@@ -22,6 +22,8 @@ export interface SimPane {
   status: number;
   /** The channel that drives it. */
   driver: number | null;
+  /** Channels attached as standbys, oldest first: the pane goes to the first when its driver goes. */
+  standby: number[];
   /** Its program reads nothing: input is refused. */
   full: boolean;
   command: string[];
@@ -38,6 +40,8 @@ export interface SimHold {
   output(session: string, id: number, text: string): void;
   /** The program ends. */
   end(session: string, id: number, status: number): void;
+  /** The pane goes ('g'), and the session with its last. */
+  gone(session: string, id: number): void;
   /** The link's process dies. */
   kill(status?: number): void;
   /** How many times the link was started, and whether one runs now. */
@@ -63,7 +67,9 @@ export interface SimHold {
   /** Marks (`toHold.sync`) go unanswered: a server that stopped reading. */
   mute: boolean;
   /** Called once a channel has been told the session's panes, before it says more. */
-  afterHello: (() => void) | null;
+  afterHello: ((channel: number) => void) | null;
+  /** The server lets a channel's client go, as hold does one that fell too far behind. */
+  close(channel: number, why: string): void;
   /** A pane opened by 'N' is announced only at `open`. */
   slowOpen: boolean;
   open(): void;
@@ -86,6 +92,21 @@ export function simHold(): SimHold {
     for (const [ch, c] of [...conns]) if (c.session === session) { conns.delete(ch); note('-', ch, 'ended'); }
   };
 
+  /** A client gone: its panes go to the client attached first as a standby, as hold's `handOver`. */
+  const forget = (channel: number): boolean => {
+    const had = conns.delete(channel);
+    for (const panes of sim.sessions.values()) {
+      for (const p of panes) {
+        p.standby = p.standby.filter((ch) => ch !== channel);
+        if (p.driver !== channel) continue;
+        p.driver = null;
+        const next = p.standby[0];
+        if (next !== undefined) { p.driver = next; emit(onChannel(next, paneFrame('d', p.id, Uint8Array.of(1)))); }
+      }
+    }
+    return had;
+  };
+
   function handle(f: ChannelFrame): void {
     if (f.channel === 0) {
       const about = paneOf(f.payload);
@@ -96,9 +117,7 @@ export function simHold(): SimHold {
         conns.set(about.pane, { session, greeted: false, attached: new Set() });
         note('+', about.pane);
       } else if (f.type === '-') {
-        const had = conns.delete(about.pane);
-        for (const panes of sim.sessions.values()) for (const p of panes) if (p.driver === about.pane) p.driver = null;
-        note('-', about.pane, had ? 'detached' : 'not attached');
+        note('-', about.pane, forget(about.pane) ? 'detached' : 'not attached');
       }
       return;
     }
@@ -111,7 +130,7 @@ export function simHold(): SimHold {
         c.greeted = true;
         send(frame('S', json({ name: c.session, folder: '/p', panes: panes.map((p) => info(p)) })));
         send(frame('L', u32(0)));
-        sim.afterHello?.();
+        sim.afterHello?.(f.channel);
         return;
       case 'P': return;
       case 'C': sim.colours.set(c.session, JSON.parse(utf8Decode(f.payload))); return;
@@ -143,12 +162,14 @@ export function simHold(): SimHold {
     if (f.type === 'i' && sim.layoutOnInput) all(c.session, frame('L', u32(1)));
     switch (f.type) {
       case 'a': {
-        const a = JSON.parse(utf8Decode(about.body)) as { cols: number; rows: number };
-        drive(p);
+        const a = JSON.parse(utf8Decode(about.body)) as { cols: number; rows: number; standby?: boolean };
+        p.standby = p.standby.filter((ch) => ch !== f.channel);
+        if (a.standby === true) p.standby.push(f.channel);
+        if (a.standby !== true || p.driver === null) drive(p);
         send(paneFrame('z', p.id, Uint8Array.of(p.cols >> 8, p.cols & 0xff, p.rows >> 8, p.rows & 0xff)));
-        if (!p.ended) { p.cols = a.cols; p.rows = a.rows; }
+        if (!p.ended && a.standby !== true) { p.cols = a.cols; p.rows = a.rows; }
         if (p.history !== '') send(paneFrame('o', p.id, utf8Encode(p.history)));
-        send(paneFrame('l', p.id, json({ cols: p.cols, rows: p.rows, trimmed: false, keptBytes: p.history.length, redraw: false, driver: true, ended: p.ended })));
+        send(paneFrame('l', p.id, json({ cols: p.cols, rows: p.rows, trimmed: false, keptBytes: p.history.length, redraw: false, driver: p.driver === f.channel, ended: p.ended })));
         c.attached.add(p.id);
         if (p.ended) send(paneFrame('x', p.id, utf8Encode(String(p.status))));
         return;
@@ -179,7 +200,7 @@ export function simHold(): SimHold {
   }
 
   const newPane = (id: number, more: Partial<SimPane> = {}): SimPane =>
-    ({ id, history: '', input: '', cols: 80, rows: 24, ended: false, status: 0, driver: null, full: false, command: ['/bin/zsh'], folder: '/p', ...more });
+    ({ id, history: '', input: '', cols: 80, rows: 24, ended: false, status: 0, driver: null, standby: [], full: false, command: ['/bin/zsh'], folder: '/p', ...more });
 
   const opening: (() => void)[] = [];
   let kept: Uint8Array[] = [];
@@ -204,7 +225,7 @@ export function simHold(): SimHold {
     running: false,
     refuse: null,
     silent: false,
-    protocol: 1,
+    protocol: holdProtocol,
     duplex: (_script, ends) => {
       if (sim.refuse?.startsWith('link:') === true) return Promise.resolve({ ok: false, message: sim.refuse.slice(5) });
       sim.starts += 1;
@@ -248,11 +269,22 @@ export function simHold(): SimHold {
       p.status = status;
       all(session, paneFrame('x', id, utf8Encode(String(status))));
     },
+    close: (channel, why) => {
+      if (forget(channel)) note('-', channel, why);
+    },
+    gone: (session, id) => {
+      const panes = sim.sessions.get(session) ?? [];
+      const i = panes.findIndex((p) => p.id === id);
+      if (i < 0) throw new Error(`no pane ${String(id)} in ${session}`);
+      panes.splice(i, 1);
+      all(session, paneFrame('g', id));
+      if (panes.length === 0) drop(session);
+    },
     kill: (status = 0) => {
       const t = to;
       to = null;
       sim.running = false;
-      for (const panes of sim.sessions.values()) for (const p of panes) p.driver = null;
+      for (const panes of sim.sessions.values()) for (const p of panes) { p.driver = null; p.standby = []; }
       setImmediate(() => { t?.end(status); });
     },
     channels: () => [...conns.values()].map((c) => c.session),

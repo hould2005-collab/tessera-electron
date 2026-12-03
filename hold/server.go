@@ -428,8 +428,11 @@ func (s *server) serve(conn net.Conn) {
 	for _, pn := range s.panes {
 		delete(pn.clients, c)
 		delete(pn.midSeq, c)
+		pn.dropStandby(c)
 		if pn.driver == c {
-			pn.driver = nil // the server answers queries until a driver attaches or takes it
+			// The server answers queries until a driver attaches or takes it.
+			pn.driver = nil
+			pn.handOver()
 		}
 	}
 	s.mu.Unlock()

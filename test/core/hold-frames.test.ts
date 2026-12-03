@@ -26,8 +26,8 @@ describe('encoding', () => {
   });
   test('what the app sends', () => {
     const body = (f: Uint8Array, skip = 5) => text(f.subarray(skip));
-    expect(body(F.toHold.hello(true))).toBe('{"v":1,"driver":true}');
-    expect(body(F.toHold.hello(false))).toBe('{"v":1,"driver":false}');
+    expect(body(F.toHold.hello(true))).toBe('{"v":2,"driver":true}');
+    expect(body(F.toHold.hello(false))).toBe('{"v":2,"driver":false}');
     expect(body(F.toHold.attach(2, 120, 40), 9)).toBe('{"cols":120,"rows":40,"redraw":"auto"}');
     expect([...F.toHold.attach(2, 1, 1).subarray(0, 9)]).toEqual([0x61, 0, 0, 0, 39, 0, 0, 0, 2]);
     expect([...F.toHold.resize(3, 300, 50)]).toEqual([0x72, 0, 0, 0, 8, 0, 0, 0, 3, 1, 44, 0, 50]);

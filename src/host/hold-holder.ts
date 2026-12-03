@@ -14,13 +14,17 @@
 // ready and again whenever it ends while the host stays connected. A terminal's pane is a
 // `PaneFeed` on a channel of its own; what was attached is attached again when the link is. A
 // verb that writes to a pane (`send`, `keys`, `type`, `write`, a new tab's line) goes through
-// the terminal showing that pane, in turn with what is typed there, and with none through a
-// channel opened for it, which takes the pane for the write and lets it go. Either way the
-// verb is done when hold says it has read that far (`toHold.sync`).
+// the terminal showing that pane, in turn with what is typed there; with none, through the
+// pane's headless terminal; with neither, through a channel opened for it, which takes the
+// pane for the write and lets it go. Each way the verb is done when hold says it has read that
+// far (`toHold.sync`).
 //
-// What later commits and steps bring answers plainly that it isn't there yet, and never
-// throws: the view (commit 4b), a pane's screen (commit 5), tabs, focus and the moves (step
-// 6), the agents (step 7).
+// Every pane listed has a headless terminal in main (commit 5, `PaneMirror`), attached as a
+// standby: hold makes it the pane's driver while no page drives the pane, so it answers the
+// program then, and it gives `screen`, `watch` and the verbs' modes.
+//
+// What later steps bring answers plainly that it isn't there yet, and never throws: tabs,
+// focus and the moves (step 6), the agents (step 7).
 
 import { randomBytes } from 'node:crypto';
 import type { AgentPane } from '../core/agents';
@@ -28,14 +32,16 @@ import type { Result } from '../core/cli';
 import { succeeded, summary, transportFailed } from '../core/command-result';
 import { isReady, PollHealth } from '../core/connection';
 import {
-  holdChannelClosed, holdGaveUp, holdHangs, holdListAfter, holdNotAnswering, holdRefused, holdWaiting, lateTabMs, notYet, parseHoldList, sendParts, sendReturnAfterMs,
+  holdChannelClosed, holdGaveUp, holdHangs, holdListAfter, holdNotAnswering, holdOtherProtocol, holdRefused, holdSpeaks, holdWaiting, lateTabMs, notYet, parseHoldList,
+  sendParts, sendReturnAfterMs,
   type HoldSession, type HoldVersion,
 } from '../core/hold';
 import { holdColours, isSync, maxWrite, openedPane, paneOf, refusal, sessionInfo, toHold, type Frame, type HoldColours, type HoldPane } from '../core/hold-frames';
 import { holdKill, holdLink, holdList, holdNew } from '../core/hold-scripts';
-import { sessionStatus, type NewTab, type Outcome, type PaneWatch, type SessionHolder, type SessionStatus, type TerminalView } from '../core/holder';
+import { sessionStatus, type NewTab, type Outcome, type PaneWatch, type SessionHolder, type SessionStatus, type TerminalView, type WatchEnd } from '../core/holder';
 import { namedKeyBytes, pasteBytes } from '../core/pane-bytes';
 import { otherPane, PaneFeed, type FeedWrite, type PaneEvent, type PaneHandle } from '../core/pane-feed';
+import { goneEnd, watchEveryMs } from '../core/pane-mirror';
 import { expand, nameForDisplayPath } from '../core/session-name';
 import { shq } from '../core/shell';
 import { terminalLook } from '../core/terminal-look';
@@ -45,6 +51,7 @@ import type { PaneSpot } from '../core/viewer';
 import { ensureHold } from './hold-install';
 import { HoldLink } from './hold-link';
 import type { HolderHost } from './holder-host';
+import { PaneMirror } from './pane-mirror';
 
 export interface HoldOptions {
   /** The folder on this Mac with the app's hold binaries and their manifest. */
@@ -55,6 +62,11 @@ export interface HoldOptions {
   pollMs?: number;
   /** How long a verb waits for hold, when a test sets it. */
   jobMs?: number;
+  /**
+   * False: a headless terminal only for a pane read or watched, not for every pane listed or
+   * opened, so a test can look at the verbs' own channels alone.
+   */
+  mirrorAll?: boolean;
 }
 
 export type HoldState = 'unknown' | 'ready' | 'unusable';
@@ -83,6 +95,20 @@ interface Job<T> {
   abandon: (() => string) | null;
 }
 
+/** The app's headless terminal for a pane, with its feed (`mirror`). */
+interface Kept {
+  session: string;
+  pane: number;
+  mirror: PaneMirror;
+  feed: PaneFeed;
+  /** Each told once, when the pane or its session has gone, or the connection with it. */
+  ends: Set<(end: WatchEnd) => void>;
+  /** The watches on it: told as `ends` are, and 'lost' when the link goes down too. */
+  watches: Set<(end: WatchEnd) => void>;
+}
+
+const mirrorKey = (session: string, pane: number): string => `${session}\n${String(pane)}`;
+
 export class HoldHolder implements SessionHolder {
   readonly holder = 'hold';
   live: HoldSession[] = [];
@@ -107,6 +133,13 @@ export class HoldHolder implements SessionHolder {
   private linkWait = linkAgainMs;
   /** The terminals' panes: attached again whenever the link is. */
   private readonly feeds = new Set<{ session: string; feed: PaneFeed }>();
+  /** A headless terminal for every pane listed, shown or not (`mirror`). */
+  private readonly mirrors = new Map<string, Kept>();
+  /**
+   * Panes whose headless terminal gave up on its channel (a server that kept refusing it or
+   * dropping it): the list doesn't make them again until the next connect.
+   */
+  private readonly gaveUp = new Set<string>();
   /** Night, until the app says Day (`setTheme`). */
   private dark = true;
   /** This connection is still the host's, and ready (`ready`). */
@@ -120,12 +153,13 @@ export class HoldHolder implements SessionHolder {
       up: () => {
         this.linkProblem = null;
         this.linkWait = linkAgainMs;
-        for (const f of [...this.feeds]) f.feed.linkUp();
+        for (const f of this.allFeeds()) f.linkUp();
       },
       down: (why) => {
         if (this.linkProblem !== why) host.log(`${host.name}: ${why}`);
         this.linkProblem = why;
-        for (const f of [...this.feeds]) f.feed.stillWaiting();
+        for (const f of this.allFeeds()) f.stillWaiting();
+        this.blind();
         const connected = this.connected;
         const wait = this.linkWait;
         this.linkWait = Math.min(linkAgainMaxMs, wait * 2);
@@ -181,6 +215,19 @@ export class HoldHolder implements SessionHolder {
     this.linkWait = linkAgainMs;
     // Its channels close with it: the terminals say they wait, and attach again with the next link.
     this.link.stop();
+    // The headless ones are made again from the next connection's list; watches end with this one.
+    for (const k of [...this.mirrors.values()]) this.letGo(k, 'lost');
+    this.gaveUp.clear();
+  }
+
+  /**
+   * No screen will come while the link is down: a watch would say nothing, and `wait --quiet`
+   * would take that for quiet. Each ends 'lost'; the terminals stay, and attach with the link.
+   */
+  private blind(): void {
+    for (const k of this.mirrors.values()) {
+      for (const f of [...k.watches]) f('lost');
+    }
   }
 
   /**
@@ -197,7 +244,8 @@ export class HoldHolder implements SessionHolder {
     // The host then knows this holder has answered, as far as it will.
     this.host.events.listed();
     this.link.stop();
-    for (const f of [...this.feeds]) f.feed.stillWaiting();
+    for (const f of this.allFeeds()) f.stillWaiting();
+    this.blind();
     return true;
   }
 
@@ -235,7 +283,7 @@ export class HoldHolder implements SessionHolder {
         this.problem = r.message;
         break;
     }
-    for (const f of [...this.feeds]) f.feed.stillWaiting();
+    for (const f of this.allFeeds()) f.stillWaiting();
   }
 
   // MARK: Sessions
@@ -257,6 +305,13 @@ export class HoldHolder implements SessionHolder {
     this.timeouts = 0;
     // The connection may have dropped while it ran: the list is still the host's word.
     this.live = holdListAfter(this.live, parseHoldList(r.stdout, Math.floor(this.host.now() / 1000)));
+    // Terminals only on a connection that is, and for servers that speak the app's protocol.
+    if (this.o.mirrorAll !== false && this.connected()) {
+      for (const s of this.live) {
+        if (!holdSpeaks(s)) continue;
+        for (const pane of s.panes) if (!this.gaveUp.has(mirrorKey(s.name, pane))) this.mirror(s.name, pane);
+      }
+    }
     this.host.events.listed();
     return true;
   }
@@ -309,23 +364,11 @@ export class HoldHolder implements SessionHolder {
    * that runs; step 6 brings the others.
    */
   panes(session: string, event: (e: PaneEvent) => void): PaneHandle {
-    let channel: number | null = null;
-    const feed: PaneFeed = new PaneFeed({
-      open: () => {
-        channel = this.link.attach(session, { frame: (f) => { feed.frame(f); }, closed: (why) => { channel = null; feed.closed(why); } });
-        return channel !== null;
-      },
-      close: () => {
-        if (channel !== null) this.link.detach(channel);
-        channel = null;
-      },
-      send: (frames) => { if (channel !== null) this.link.send(channel, frames); },
-      event: (e) => {
-        event(e);
-        // Its session may have ended with it: the list says so now, not at the next poll.
-        if (e.kind === 'gone') void this.refreshSessions();
-      },
-    }, { colours: () => this.colours(), waiting: () => this.waiting() });
+    const feed = this.channelFeed(session, {}, (e) => {
+      event(e);
+      // Its session may have ended with it: the list says so now, not at the next poll.
+      if (e.kind === 'gone') void this.refreshSessions();
+    });
     const entry = { session, feed };
     this.feeds.add(entry);
     return {
@@ -339,6 +382,107 @@ export class HoldHolder implements SessionHolder {
     };
   }
 
+  /** A feed on a channel of its own to `session`, opened when its terminal is ready and again with each link. */
+  private channelFeed(session: string, o: { pane?: number; standby?: boolean }, event: (e: PaneEvent) => void): PaneFeed {
+    let channel: number | null = null;
+    const feed: PaneFeed = new PaneFeed({
+      open: () => {
+        channel = this.link.attach(session, { frame: (f) => { feed.frame(f); }, closed: (why) => { channel = null; feed.closed(why); } });
+        return channel !== null;
+      },
+      close: () => {
+        if (channel !== null) this.link.detach(channel);
+        channel = null;
+      },
+      send: (frames) => { if (channel !== null) this.link.send(channel, frames); },
+      event,
+    }, { colours: () => this.colours(), waiting: () => this.waiting(), ...o });
+    return feed;
+  }
+
+  private allFeeds(): PaneFeed[] {
+    return [...[...this.feeds].map((f) => f.feed), ...[...this.mirrors.values()].map((k) => k.feed)];
+  }
+
+  // MARK: The headless terminals
+
+  /**
+   * The app's headless terminal for a pane (`PaneMirror`), made if there is none: attached as a
+   * standby, so it drives the pane only while nothing else does, and then answers the program.
+   * It goes with its pane or session, or with the connection (`away`).
+   */
+  private mirror(session: string, pane: number): Kept {
+    const key = mirrorKey(session, pane);
+    const had = this.mirrors.get(key);
+    if (had !== undefined) return had;
+    let feed: PaneFeed | null = null;
+    const mirror = new PaneMirror({
+      answer: (bytes) => { feed?.type(bytes, true); },
+      drawn: (bytes) => { feed?.drawn(bytes); },
+      colours: () => this.colours(),
+    });
+    feed = this.channelFeed(session, { pane, standby: true }, (e) => {
+      mirror.event(e);
+      if (e.kind === 'gone') void this.mirrorGone(kept);
+    });
+    const kept: Kept = { session, pane, mirror, feed, ends: new Set(), watches: new Set() };
+    this.mirrors.set(key, kept);
+    feed.ready(80, 24);
+    return kept;
+  }
+
+  /**
+   * Its feed has given up: its pane went, or its session, or its channel kept closing. A watch
+   * on it says which, once the list has said.
+   */
+  private async mirrorGone(k: Kept): Promise<void> {
+    const key = mirrorKey(k.session, k.pane);
+    if (this.mirrors.get(key) !== k) return;
+    this.mirrors.delete(key);
+    // Before the list, which would make it again.
+    this.gaveUp.add(key);
+    const connected = this.connected;
+    await this.refreshSessions();
+    // The connection went meanwhile, so `away` didn't see this one: the list is no word on it.
+    if (connected !== this.connected || !connected()) { this.letGo(k, 'lost'); return; }
+    const listed = this.live.find((s) => s.name === k.session);
+    const paneListed = listed?.panes.includes(k.pane) === true;
+    if (!paneListed) this.gaveUp.delete(key);
+    this.letGo(k, goneEnd(listed !== undefined, paneListed));
+  }
+
+  private letGo(k: Kept, end: WatchEnd): void {
+    if (this.mirrors.get(mirrorKey(k.session, k.pane)) === k) this.mirrors.delete(mirrorKey(k.session, k.pane));
+    k.feed.stop();
+    k.mirror.dispose();
+    for (const f of [...k.ends, ...k.watches]) f(end);
+    k.ends.clear();
+    k.watches.clear();
+  }
+
+  /**
+   * Resolves once the headless terminal has the pane's screen ('live'), its pane has gone, or
+   * `ms` has passed.
+   */
+  private shownBy(k: Kept, ms: number): Promise<'live' | 'gone' | 'timeout'> {
+    if (k.mirror.view.live) return Promise.resolve('live');
+    return new Promise((resolve) => {
+      const over = (r: 'live' | 'gone' | 'timeout') => { clearTimeout(timer); off(); k.ends.delete(gone); resolve(r); };
+      const gone = () => { over('gone'); };
+      const timer = setTimeout(() => { over('timeout'); }, ms);
+      const off = k.mirror.onChange(() => { if (k.mirror.view.live) over('live'); });
+      k.ends.add(gone);
+    });
+  }
+
+  /** What the program asked of a terminal, for the app's writes: the headless terminal's, else the page's, else nothing. */
+  private modes(session: string, pane: number): { appCursor: boolean; bracketed: boolean; kitty: boolean } {
+    const m = this.mirrors.get(mirrorKey(session, pane))?.mirror;
+    if (m?.view.live === true) return m.modes;
+    const f = this.shown(session, pane);
+    return { appCursor: f?.appCursor ?? false, bracketed: f?.bracketed ?? false, kitty: false };
+  }
+
   /** The feed of a terminal that shows this pane. */
   private shown(session: string, pane: number): PaneFeed | undefined {
     return [...this.feeds].find((f) => f.session === session && f.feed.pane === pane)?.feed;
@@ -350,7 +494,8 @@ export class HoldHolder implements SessionHolder {
       const w = f.session === session ? f.feed.write(bytes, pane) : null;
       if (w !== null) return w;
     }
-    return null;
+    // With no page on it, the headless terminal's: it takes the pane, and keeps it to answer.
+    return this.mirrors.get(mirrorKey(session, pane))?.feed.write(bytes, pane) ?? null;
   }
 
   /**
@@ -425,14 +570,17 @@ export class HoldHolder implements SessionHolder {
   }
 
   /**
-   * Bytes to a pane's program, as they are. Through the terminal that shows the pane, which
-   * stays its driver; with none, on a channel that takes the pane for the write and lets it go
-   * (hold then answers the program's queries itself again).
+   * Bytes to a pane's program, as they are. Through the page that shows the pane, else the
+   * app's headless terminal for it, which takes the pane and keeps it; with neither able to
+   * carry it (behind, or none yet), on a channel that takes the pane for the write and lets it
+   * go, after which hold gives the pane back to the headless terminal.
    */
   async writeBytes(session: string, pane: number, bytes: Uint8Array): Promise<Outcome> {
     if (bytes.length === 0) return null;
     // Whole or not at all: hold takes 1 MB waiting and drops what comes past it.
     if (bytes.length > maxWrite) return holdRefused('input', 'too long', session, pane);
+    const listed = this.live.find((x) => x.name === session);
+    if (listed !== undefined && !holdSpeaks(listed)) return holdOtherProtocol(session, this.host.name);
     const through = this.through(session, pane, bytes);
     if (through !== null) {
       // A job on a channel of its own would take the pane from the terminal, for good.
@@ -458,11 +606,11 @@ export class HoldHolder implements SessionHolder {
   typeText(session: string, pane: number, text: string): Promise<Outcome> { return this.writeBytes(session, pane, utf8Encode(text)); }
 
   /**
-   * Keys by zellij's names, as a terminal writes them: the arrows as the program asked for them
-   * when a terminal shows the pane and knows; to a program that asked for nothing otherwise.
+   * Keys by zellij's names, as a terminal writes them: the arrows, and kitty's form, as the
+   * program asked the app's headless terminal for the pane (`modes`).
    */
   keys(session: string, pane: number, keys: readonly string[]): Promise<Outcome> {
-    const modes = { appCursor: this.shown(session, pane)?.appCursor ?? false };
+    const modes = this.modes(session, pane);
     let out = '';
     for (const k of keys) {
       const bytes = namedKeyBytes(k, modes);
@@ -474,11 +622,10 @@ export class HoldHolder implements SessionHolder {
 
   /**
    * As a paste, then Return unless `enter` is false. Between the bracketed-paste marks when the
-   * terminal showing the pane says its program asked for them; plain when no terminal shows it
-   * (commit 5 brings one for every pane).
+   * program asked the app's headless terminal for the pane for them (`modes`).
    */
   async send(session: string, pane: number, text: string, enter: boolean): Promise<Outcome> {
-    const bracketed = this.shown(session, pane)?.bracketed ?? false;
+    const bracketed = this.modes(session, pane).bracketed;
     const parts = sendParts(text, enter, bracketed);
     if (parts.paste !== null) {
       const pasted = await this.writeBytes(session, pane, utf8Encode(pasteBytes(parts.paste, bracketed)));
@@ -526,7 +673,10 @@ export class HoldHolder implements SessionHolder {
       };
       j.send([toHold.open({ tag, cmd: first.command, dir: tab.folder ?? '', cols: first.cols, rows: first.rows })]);
     });
-    return r.ok ? r : { ok: false, message: `Could not start ${tab.what}: ${r.message}` };
+    if (!r.ok) return { ok: false, message: `Could not start ${tab.what}: ${r.message}` };
+    // Its program's first questions are answered by the app's terminal, not hold's few answers.
+    if (this.o.mirrorAll !== false) this.mirror(session, r.value);
+    return r;
   }
 
   // MARK: Not there yet
@@ -540,8 +690,66 @@ export class HoldHolder implements SessionHolder {
   markSeen(): Promise<void> { return Promise.resolve(); }
   terminalMove(): Promise<Outcome> { return Promise.resolve(notYet("The terminal's tabs and panes")); }
   moveBusy(): boolean { return false; }
-  screen(): Promise<Result<string>> { return Promise.resolve({ ok: false, message: notYet("Reading a pane's screen") }); }
-  watch(): Result<PaneWatch> { return { ok: false, message: notYet("Watching a pane's screen") }; }
+
+  // MARK: Reading a pane
+
+  /** What a pane shows, from the app's headless terminal for it; its scrollback when `full`, its colours when `ansi`. */
+  async screen(session: string, pane: number, o: { full: boolean; ansi: boolean }): Promise<Result<string>> {
+    const no = this.unread(session);
+    if (no !== null) return { ok: false, message: no };
+    const k = this.mirror(session, pane);
+    switch (await this.shownBy(k, this.o.jobMs ?? jobMs)) {
+      case 'live': return { ok: true, value: k.mirror.screen(o) };
+      case 'gone': return { ok: false, message: this.status(session) === 'closed' ? holdChannelClosed('no session', session, this.host.name) : holdRefused('', 'no pane', session, pane) };
+      case 'timeout': return { ok: false, message: this.linkProblem ?? holdChannelClosed('timeout', session, this.host.name) };
+    }
+  }
+
+  /**
+   * Why a pane can't be read now: the host isn't connected, its hold isn't ready, the session
+   * isn't there, or its server speaks another protocol; null when it can.
+   */
+  private unread(session: string): string | null {
+    if (this.state !== 'ready' || !this.connected()) return this.waiting();
+    const s = this.live.find((x) => x.name === session);
+    if (s === undefined || this.status(session) === 'closed') return holdChannelClosed('no session', session, this.host.name);
+    return holdSpeaks(s) ? null : holdOtherProtocol(session, this.host.name);
+  }
+
+  /**
+   * Each screen as it changes, from the app's headless terminal for the pane: read at most every
+   * `watchEveryMs` while it changes, and said when it differs from the last said.
+   */
+  watch(session: string, pane: number, ansi: boolean, onScreen: (dump: string) => void): Result<PaneWatch> {
+    // One begun with the link down would say nothing until the link is back.
+    const no = this.unread(session) ?? this.linkProblem;
+    if (no !== null) return { ok: false, message: no };
+    const k = this.mirror(session, pane);
+    let timer: NodeJS.Timeout | null = null, last: string | null = null, over = false;
+    let ended: (end: WatchEnd) => void = () => undefined;
+    const done = new Promise<WatchEnd>((resolve) => { ended = resolve; });
+    const look = () => {
+      timer = null;
+      if (over || !k.mirror.view.live) return;
+      const s = k.mirror.screen({ full: false, ansi });
+      if (s === last) return;
+      last = s;
+      onScreen(s);
+    };
+    const off = k.mirror.onChange(() => { if (timer === null && !over) timer = setTimeout(look, watchEveryMs); });
+    const finish = (end: WatchEnd) => {
+      if (over) return;
+      over = true;
+      if (timer !== null) clearTimeout(timer);
+      off();
+      k.watches.delete(finish);
+      ended(end);
+    };
+    k.watches.add(finish);
+    // The screen as it is, at once, as zellij's loop gave it.
+    if (k.mirror.view.live) timer = setTimeout(look, 0);
+    return { ok: true, value: { done, stop: () => { finish('stopped'); } } };
+  }
   /** The app's own page, fed by `panes`. Never null: the page says itself when there is no link. */
   view(): TerminalView | null { return { kind: 'panes' }; }
   /** A line that says so, since it is typed into a terminal. */

@@ -2,7 +2,11 @@
 // names, as a terminal writes them to a program that asked for nothing, and pastes.
 import { describe, expect, test } from 'vitest';
 import { zellijKey } from '../../src/core/pane-keys';
+import type { KeyPress } from '../../src/core/keys';
 import { legacyBytes, namedKeyBytes, pasteBytes } from '../../src/core/pane-bytes';
+import { paneKeyBytes } from '../../src/core/pane-page';
+
+const press = (key: string, held: Partial<KeyPress> = {}): KeyPress => ({ key, code: '', shift: false, ctrl: false, alt: false, meta: false, ...held });
 
 const esc = '\x1b';
 
@@ -38,6 +42,27 @@ describe("keys by zellij's names", () => {
 
   test("what no terminal writes isn't a key: Super, nothing, a word", () => {
     expect([namedKeyBytes('Super c'), namedKeyBytes(''), namedKeyBytes('Ctrl'), namedKeyBytes('hello'), namedKeyBytes('Hyper x'), namedKeyBytes('F13')]).toEqual([null, null, null, null, null, null]);
+  });
+
+  test("kitty's first level, when the program asked: what the old forms can't tell apart as CSI u, the same as the page writes it", () => {
+    const kitty = { appCursor: false, kitty: true };
+    const cases: [string, KeyPress, string][] = [
+      ['Esc', press('Escape'), `${esc}[27u`],
+      ['Shift Enter', press('Enter', { shift: true }), `${esc}[13;2u`],
+      ['Ctrl c', press('c', { ctrl: true }), `${esc}[99;5u`],
+      ['Ctrl Shift c', press('C', { ctrl: true, shift: true }), `${esc}[99;6u`],
+      ['Shift Tab', press('Tab', { shift: true }), `${esc}[9;2u`],
+      ['Ctrl Backspace', press('Backspace', { ctrl: true }), `${esc}[127;5u`],
+      ['Enter', press('Enter'), '\r'],
+      ['Alt b', press('b', { alt: true, code: 'KeyB' }), `${esc}b`],
+      ['Up', press('ArrowUp'), `${esc}[A`],
+    ];
+    for (const [name, k, bytes] of cases) {
+      expect(namedKeyBytes(name, kitty)).toBe(bytes);
+      expect(paneKeyBytes(k, { appCursor: false, kitty: true })).toBe(bytes);
+    }
+    // Asked for nothing: the old forms.
+    expect([namedKeyBytes('Esc'), namedKeyBytes('Shift Enter'), namedKeyBytes('Ctrl c')]).toEqual([esc, '\r', '\x03']);
   });
 
   test('application cursor mode: arrows, Home and End alone as SS3; with a modifier as before', () => {

@@ -115,8 +115,8 @@ describe('hold list', () => {
   test("a session per line, as the app's, with how long ago it started as zellij says it", () => {
     expect(hold.parseHoldList(`${line({})}\n${line({ name: 'b', socket: 'bb', created: now - 3, clients: 2 })}\n`, now)).toEqual({
       sessions: [
-        { name: '~∕proj', holder: 'hold', exited: false, created: '2h 45m 13s ago', folder: '/home/zm/proj', socket: '0123456789abcdef', clients: 0, build: 'b1' },
-        { name: 'b', holder: 'hold', exited: false, created: '3s ago', folder: '/home/zm/proj', socket: 'bb', clients: 2, build: 'b1' },
+        { name: '~∕proj', holder: 'hold', exited: false, created: '2h 45m 13s ago', folder: '/home/zm/proj', socket: '0123456789abcdef', clients: 0, build: 'b1', protocol: 1, panes: [1] },
+        { name: 'b', holder: 'hold', exited: false, created: '3s ago', folder: '/home/zm/proj', socket: 'bb', clients: 2, build: 'b1', protocol: 1, panes: [1] },
       ],
       silent: [],
     });
@@ -127,6 +127,13 @@ describe('hold list', () => {
     const pane = (ended: boolean) => ({ id: 1, ended, status: ended ? 0 : null });
     const exited = (panes: unknown[]) => sessions(line({ panes }))[0]?.exited;
     expect([exited([pane(true)]), exited([pane(true), pane(false)]), exited([pane(false)]), exited([pane(true), pane(true)])]).toEqual([true, false, false, true]);
+  });
+  test("the protocol its server speaks: the app keeps terminals only for its own", () => {
+    const [s] = sessions(line({ protocol: 2 }));
+    expect([s?.protocol, s !== undefined && hold.holdSpeaks(s), hold.holdSpeaks({ protocol: 1 }), sessions(line({ protocol: undefined }))[0]?.protocol]).toEqual([2, true, false, 0]);
+  });
+  test("its panes' ids, for the app's terminal kept for each; one with no id is passed over", () => {
+    expect(sessions(line({ panes: [{ id: 1 }, { id: 4, ended: true }, { command: [] }, { id: 0 }] }))[0]?.panes).toEqual([1, 4]);
   });
   test('none, and lines that are no session', () => {
     expect(hold.parseHoldList('', now)).toEqual({ sessions: [], silent: [] });

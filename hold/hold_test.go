@@ -1225,7 +1225,7 @@ func TestLayout(t *testing.T) {
 	}
 	conn, _ := net.Dial("unix", sockName(name))
 	defer conn.Close()
-	conn.Write(frame('H', []byte(`{"v":1,"driver":false}`)))
+	conn.Write(frame('H', []byte(fmt.Sprintf(`{"v":%d,"driver":false}`, protocol))))
 	readFrame(conn, 1<<20)
 	if k, p, _ := readFrame(conn, 1<<20); k != 'L' || string(p) != "\x00\x00\x00\x02"+big {
 		t.Errorf("at hello: %c and %d bytes", k, len(p))
@@ -1234,7 +1234,7 @@ func TestLayout(t *testing.T) {
 	old, _ := net.Dial("unix", sockName(name))
 	defer old.Close()
 	old.Write(frame('H', []byte(`{"v":0,"driver":true}`)))
-	if k, p, _ := readFrame(old, 1<<20); k != 'E' || !strings.Contains(string(p), "protocol 1") {
+	if k, p, _ := readFrame(old, 1<<20); k != 'E' || !strings.Contains(string(p), fmt.Sprintf("protocol %d", protocol)) {
 		t.Errorf("a hello at v 0: %c %s", k, p)
 	}
 }
@@ -1505,5 +1505,69 @@ func TestLink(t *testing.T) {
 	}
 	if p := paneOf(t, one, 1); p["ended"] != false {
 		t.Errorf("pane %v", p)
+	}
+}
+
+func TestStandby(t *testing.T) {
+	name := start(t, nil, "/bin/sh")
+	size := func() string { p := paneOf(t, name, 1); return fmt.Sprint(p["cols"], "x", p["rows"]) }
+	before := size()
+	const standby = `{"cols":50,"rows":10,"standby":true}`
+
+	// Nobody drives the pane: a standby client does, at the pane's own size.
+	s := attach(t, name, true)
+	if _, end := s.replay(1, standby); end["driver"] != true || size() != before {
+		t.Errorf("standby alone: l %v, size %s (was %s)", end, size(), before)
+	}
+	// A driver attaching takes it, and sets the size; a second standby client takes nothing.
+	d := attach(t, name, true)
+	d.replay(1, `{"cols":100,"rows":30}`)
+	if f := s.next("d", 1); string(f.p) != "\x00" {
+		t.Errorf("the standby client was told %q", f.p)
+	}
+	s2 := attach(t, name, true)
+	if _, end := s2.replay(1, standby); end["driver"] != false || size() != "100x30" {
+		t.Errorf("standby under a driver: l %v, size %s", end, size())
+	}
+	// The driver goes: the oldest standby client drives, without changing the size.
+	d.close()
+	if f := s.next("d", 1); string(f.p) != "\x01" {
+		t.Errorf("after the driver went, the first standby client was told %q", f.p)
+	}
+	s.sendPane('i', 1, []byte("echo standby-$((40+2))\n"))
+	s.until(1, "standby-42")
+	if size() != "100x30" {
+		t.Errorf("size %s", size())
+	}
+	// It goes too: the next one.
+	s.close()
+	if f := s2.next("d", 1); string(f.p) != "\x01" {
+		t.Errorf("the second standby client was told %q", f.p)
+	}
+	// A standby client that takes the pane is a driver like any other, and still a standby
+	// after: when the driver that took it from it goes, it has it again.
+	d2 := attach(t, name, true)
+	d2.replay(1, `{"cols":100,"rows":30}`)
+	s2.next("d", 1)
+	s2.sendPane('d', 1, nil)
+	if f := s2.next("d", 1); string(f.p) != "\x01" {
+		t.Errorf("a standby client that took the pane was told %q", f.p)
+	}
+	if f := d2.next("d", 1); string(f.p) != "\x00" {
+		t.Errorf("the driver it was taken from was told %q", f.p)
+	}
+	d3 := attach(t, name, true)
+	d3.replay(1, `{"cols":100,"rows":30}`)
+	s2.next("d", 1)
+	d3.close()
+	if f := s2.next("d", 1); string(f.p) != "\x01" {
+		t.Errorf("after the driver that took it went, the standby client was told %q", f.p)
+	}
+	d2.close()
+	// One that attaches plainly drives, and sets the size.
+	s2.sendPane('a', 1, []byte(`{"cols":90,"rows":20}`))
+	s2.next("l", 1)
+	if size() != "90x20" {
+		t.Errorf("attached plainly: size %s", size())
 	}
 }

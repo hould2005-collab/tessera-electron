@@ -1177,7 +1177,8 @@ compile it failed and left the last build in `out/hold`. shellcheck passes on it
     own; a key's bytes with nothing asked, with kitty's form asked, and under application
     cursor keys); `pane-feed.test.ts` (typed during a replay kept and sent, and not sent into
     the next channel; within the limit nothing changes; past it the channel is let go, a new
-    one takes the pane and ^C goes; caught up, attached and replayed at the size it has now; a
+    one takes the pane only with a key typed, so ^C goes, and carries no verb's write (commit
+    5); caught up, attached and replayed at the size it has now; a
     replay alone, however long, pauses nothing; the pane ending or going, and the link lost,
     meanwhile). After the review: a pane that ends while its terminal is behind is attached
     at once, and seen only when the page has drawn up to the end, and only for the replay
@@ -1381,6 +1382,22 @@ on this Mac and the Docker hosts, with stand-in programs. Nobody has used it. No
   pane's folder until step 6).
 - **With the dev app:** `TESSERA_HOLDER=hold npm run dev`, which loads the page from Vite's
   server under the dev policy plugin; never run.
+
+From M7 step 5, commit 5 (the app's headless terminals): checked with the stand-in hold in
+`test/host/hold-panes.test.ts` and with a real hold on this Mac in
+`test/thismac/hold-link.test.ts` (a pane's screen read, a cursor-place question answered by
+the headless terminal with no page, and again after the page let go). Not tried:
+- **`tessera read` and `watch` on a hold pane by hand,** with real programs: Claude Code's
+  screen, a full-screen program cut from the history (partial until it draws, BACKLOG),
+  `--ansi` beside zellij's `dump-screen --ansi` for the same output, wide characters and
+  emoji.
+- **Real programs asking while no page shows them:** Codex's cursor-place and colour
+  questions at its start, neovim's kitty-flag query, in a pane no window shows.
+- **Over ssh to a real host:** the doubled output of a shown pane, and the replay of every
+  pane's history to its headless terminal at each connect, on a slow connection.
+- **Memory:** many panes with long histories, and main's size with them.
+- **A second Mac on the same session:** each Mac's headless terminal as a standby, the pane
+  handed to the one attached first when a page goes, and which one answers.
 
 From the review of commit 3 (the fixes after it): what a host does when it isn't reached is
 checked only against a stand-in host (`test/host/hold-holder.test.ts`) and in the decisions

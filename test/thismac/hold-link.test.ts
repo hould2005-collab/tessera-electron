@@ -209,6 +209,40 @@ describe("hold's link on This Mac", () => {
     expect(await kit.host.killSession(keys)).toBeNull();
   }, 90_000);
 
+  test("the app's headless terminal: a pane's screen read and watched, and the program's questions answered while no page shows it", async () => {
+    const s = await fresh('headless');
+    const read = async () => { const r = await kit.host.screen(s, 1, { full: true, ansi: false }); return r.ok ? r.value : ''; };
+    const until = async (f: () => Promise<boolean>, ms = 15_000) => {
+      for (const end = Date.now() + ms; !(await f());) {
+        if (Date.now() > end) throw new Error(`not in time; the screen: ${await read()}`);
+        await new Promise((r) => setTimeout(r, 100));
+      }
+    };
+    // Where is the cursor? A program that asks waits for the answer: the app's terminal gives it.
+    const ask = (tag: string) => `stty -icanon -echo min 0 time 10; printf '\\033[6n'; r=$(dd bs=1 count=12 2>/dev/null); stty sane; echo "${tag}:$r" | tr '\\033' E`;
+    expect(await kit.host.send(s, 1, ask('first'), true)).toBeNull();
+    await until(async () => /first:E\[\d+;1R/.test(await read()));
+    // Watched: each screen as it changes.
+    const screens: string[] = [];
+    const w = kit.host.watch(s, 1, false, (d) => { screens.push(d); });
+    if (!w.ok) throw new Error(w.message);
+    expect(await kit.host.send(s, 1, 'echo watched$((3*3))', true)).toBeNull();
+    await until(() => Promise.resolve(screens.some((d) => d.includes('\nwatched9'))));
+    w.value.stop();
+    expect(await w.value.done).toBe('stopped');
+    // A page on the pane answers for it (this one doesn't); once it has gone, hold gives the pane
+    // back to the app's headless terminal, which answers what is asked after: nothing is typed
+    // meanwhile that could take the pane for it.
+    const t = terminal(kit, s);
+    t.handle.ready(80, 24);
+    await kit.until(() => t.live, 10_000);
+    t.type(`sleep 1; ${ask('again')}\r`);
+    await kit.until(() => t.text.includes('sleep 1'), 10_000);
+    t.handle.stop();
+    await until(async () => /again:E\[\d+;1R/.test(await read()));
+    expect(await kit.host.killSession(s)).toBeNull();
+  });
+
   test('the program ends: the terminal is told its status, and once seen the session has gone', async () => {
     const t = terminal(kit, name);
     t.handle.ready(80, 24);

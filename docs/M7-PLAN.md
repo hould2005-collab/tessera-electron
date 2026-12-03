@@ -365,8 +365,9 @@ Commits:
        (`src/renderer/panes.ts`); the decisions are `src/core/pane-page.ts`.
        ARCHITECTURE.md, "The app's own terminal page".
      - **Flow control is the feed's** (`PaneFeed`, `behindLimit` 4 MB of live output not
-       drawn): the channel is let go, a new one takes the pane without attaching so keys
-       still go, and the pane is attached and replayed when the page has drawn what it had.
+       drawn): the channel is let go, a new one holds its place without attaching, keys
+       typed meanwhile take the pane and go (since commit 5 the headless terminal drives
+       until then), and the pane is attached and replayed when the page has drawn what it had.
      - **Keys are not as zellij's page had them.** That page sent kitty's form and zellij
        translated. Here the page writes legacy bytes, and kitty's first level for a program
        that asked, keeping the flags itself since xterm.js 6.0 has none. Not in the plan.
@@ -402,6 +403,38 @@ Commits:
 5. **Headless terminals.** `@xterm/headless` and the serialize addon come in.
    - A pane not shown keeps a headless terminal, for `screen`, `watch` and answering queries.
    - Exactly one terminal answers for a pane: the page's while it shows it.
+   - **As built:**
+     - Every pane listed has a headless terminal in main (`PaneMirror`,
+       `src/host/pane-mirror.ts`; decisions in `src/core/pane-mirror.ts`), shown or not,
+       10,000 lines of scrollback. ARCHITECTURE.md, "The app's headless terminals".
+     - **hold gained a standby attach** (`a` with `standby`): a client that drives a pane
+       only while nothing else does, never sets its size, and gets the pane back, oldest
+       first, whenever its driver goes. The headless terminal attaches so. hold, not the
+       app, decides which terminal answers.
+     - **hold's protocol is 2:** a server of 1 would take the standby attach for a driver's.
+       A session an older hold started is listed with its protocol; the app keeps no
+       terminal for it and says so when it is read or written to (BACKLOG.md).
+     - **Not as planned:** the headless terminal stays attached under a page instead of being
+       switched for it, so a shown pane's output comes over the link twice (BACKLOG.md). The
+       switch would have to hand the pane between two of the app's terminals at the right
+       byte; this has nothing to switch.
+     - `screen` and `watch` read it, as `dump-screen` gave them; `keys` and `send` follow
+       the modes it has read, kitty's first level included, which commit 4a left for here.
+       A verb with no page on the pane, or whose page is behind, writes through it, so the
+       pane keeps a driver. A page that falls behind no longer takes the pane until a key is
+       typed: the headless terminal answers meanwhile.
+     - After the review: a watch ends `lost` when the link goes down (`wait --quiet` would
+       have taken the silence for quiet) and isn't begun while it is down; a headless
+       terminal that gave up with its pane still listed isn't made again until the next
+       connect; none is made by a list that ends after the connection went; OSC 10 with
+       `?;?` is answered for each colour asked.
+     - The serialize addon came in with the other packages and isn't used yet: its output is
+       a stream to replay, not lines.
+     - Checked: Vitest (`MirrorView`, dumps from a real `@xterm/headless`, the standby feed,
+       kitty named keys; `HoldHolder` with sessions in memory: read, watch and its ends,
+       answers only while no page drives, a page's going handing the pane back); Go
+       (`TestStandby`); `test:host` (a real pane's screen read and watched, DSR 6 answered,
+       and answered again once a page has gone, which fails without the hand-over).
 
 Mapping `SessionHolder` for hold:
 - In step 5: sessions, writing to a pane, reading it, the view, and `newTab`'s verb.

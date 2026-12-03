@@ -23,15 +23,45 @@ Known problems and work not started, most useful first. Take an item off when it
   would then send the next piece when the last was taken, and a paste of any length would
   arrive whole or stop at a known place.
 
-- **A program's questions go unanswered while its terminal is behind** (M7 step 5, commit
-  4). A terminal more than 4 MB behind has the pane but isn't drawing what is live, so its
-  answers (the cursor's place, the colours) are dropped as stale, and hold answers nothing
-  while a driver has the pane. The program waits out its own timeout. A driver could tell
-  hold to answer by itself while it isn't drawing.
+- **A program's questions go unanswered after a key is typed into a terminal that is
+  behind** (M7 step 5, commits 4 and 5). A page more than 4 MB behind lets the pane go, and
+  the app's headless terminal answers meanwhile (a verb's write goes through that one, so it
+  doesn't take the pane back); but a key typed there takes the pane back for the page, which
+  isn't drawing what is live, so its answers (the cursor's place, the colours) are dropped as
+  stale until it has caught up. The program waits out its own timeout.
 
-- **A verb's write behind a long replay can be told "may have been written"** (M7 step 5,
-  commit 4). `tessera send` to a pane whose terminal is replaying waits its turn there, and
-  gives up after 10 s with that message though the write still goes when the replay ends.
+- **A question asked as the pane changes hands can go unanswered** (M7 step 5, commit 5;
+  reasoned, not seen). Each terminal answers by whether it drove the pane when it parsed the
+  question, but its answer goes only if it drives when the answer is sent. A page that
+  attaches just after the headless terminal parsed a DSR 6 takes the pane before its answer
+  goes, and the page sees the question inside its replay, which it doesn't answer; the other
+  way round, a page closed before it answered leaves a question the headless terminal parsed
+  as not its own. Never two answers. hold could track a question across a change of driver.
+
+- **A session an older hold started can't be used** (M7 step 5, commit 5). Its server speaks
+  protocol 1, which refuses the app's hello: its page says "hold refused hello" and gives up,
+  and reading or writing to it says it was started by another version of hold. Only dev and
+  test profiles run hold, so only sessions started before this commit are hit. Ending it from
+  the app still works (`hold kill` asks with no hello), as does its programs ending.
+
+- **A pane shown in a page comes twice over the link** (M7 step 5, commit 5). The app's
+  headless terminal for the pane stays attached under the page, so hold sends the page's
+  channel and the headless terminal's channel the same output, and at each connect every
+  pane's history (up to 4 MB) is replayed to its headless terminal. Over ssh that is twice
+  the bandwidth for what is shown. The headless terminal could be fed from the page's feed
+  while a page shows the pane.
+
+- **Every hold pane has a headless terminal with 10,000 lines in main** (M7 step 5, commit
+  5). xterm.js keeps about 12 bytes a cell, so a full scrollback at 80 columns is about 10 MB
+  a pane, for every pane of every connected host, shown or not. zellij kept that on the
+  host. A smaller scrollback for panes no page shows, or one only while something reads
+  them, would bound it.
+
+- **A headless terminal of a full-screen program can be partial after a connect** (M7 step
+  5, commit 5). It attaches as a standby, and a standby never asks hold for a redraw. When
+  hold's history was cut, the screen it rebuilds lacks what was drawn before the cut, so
+  `tessera read` and `watch` show part of the screen until the program draws it again.
+  Showing the pane in a page asks for the redraw.
 
 - **An ended pane is seen when its view is shown, whether or not anyone is looking** (M7
   step 5, commit 4). The app tells hold as soon as the end is on screen in the session being
@@ -43,9 +73,10 @@ Known problems and work not started, most useful first. Take an item off when it
   back with hold's history, which is the last 4 MB: lines printed before that and not yet
   drawn are never shown. That is the price of ^C working at once; nothing says it happened.
 
-- **A program that asks where the cursor is while the app is away gets no answer** (M7 step 5).
-  hold keeps no screen, so with no driver attached it answers DA1, DSR 5 and the colours the
-  app last gave, but not DSR 6. The program waits out its own timeout (2 s for the Codex-style
+- **A program that asks where the cursor is while no app is connected gets no answer** (M7
+  step 5). While an app is connected its headless terminal for the pane answers (commit 5).
+  With none, hold keeps no screen, so it answers DA1, DSR 5 and the colours the app last
+  gave, but not DSR 6. The program waits out its own timeout (2 s for the Codex-style
   stand-in) and places itself blind. Answering would take a headless terminal on the host, or
   a count of rows and columns kept by hold's parser.
 

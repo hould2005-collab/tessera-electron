@@ -273,8 +273,10 @@ first), 98 for `web_server_bus`. Test roots are under `/tmp/zmT.*` for this reas
         (`drawn`). Once more than 4 MB of live output is sent and not drawn (`behindLimit`;
         a replay doesn't count, being one history hold has bounded), the feed lets its
         channel go, so main forwards nothing more and hold keeps nothing for it. A new
-        channel takes the pane at once without attaching, so ^C still reaches a program
-        that prints without end. When the terminal has drawn what it was sent, the pane is
+        channel holds its place without attaching or taking the pane: hold gives the pane to
+        the app's headless terminal meanwhile (commit 5), which answers the program, and the
+        first key typed takes it back, so ^C still reaches a program that prints without
+        end. When the terminal has drawn what it was sent, the pane is
         attached on that channel and replayed: the terminal comes to now for the cost of
         one history, whatever was printed meanwhile.
       - What is typed during a replay is kept (up to 256 KB) and sent when it ends; what was
@@ -302,11 +304,15 @@ first), 98 for `web_server_bus`. Test roots are under `/tmp/zmT.*` for this reas
         attached at once, so the replay holds the program's last output and the end comes
         after it. One that goes meanwhile is `gone`, and nothing is attached afterwards.
     - **The app's own writes** (`writeBytes`, `typeText`, `keys`, `send`, and `newTab`'s
-      line) go through the terminal that shows the pane when there is one (`PaneFeed.write`),
+      line) go through the page that shows the pane when there is one (`PaneFeed.write`),
       which stays its driver: during a replay, and before the session has said which pane
-      the terminal shows, they wait their turn with what is typed there. With none they go
-      on a channel made for the write, which takes the pane, writes, and is let go; the
-      pane then has no driver, so hold answers the program's queries itself again.
+      the page shows, they wait their turn with what is typed there. A page that is behind
+      doesn't carry them: it would take the pane from the headless terminal that answers
+      meanwhile. Otherwise they go through the app's headless terminal for the pane
+      (commit 5), which takes the pane and keeps it to answer the program. With neither
+      (no terminal yet, or both behind) they go on a channel made for the write, which
+      takes the pane, writes, and is let go; hold then gives the pane back to the headless
+      terminal, or with none answers the program's queries itself.
       - **Done when hold has read it.** The write goes between two marks (`toHold.sync`: a
         frame for a pane no session has), which hold refuses in turn and to this channel
         only. By the second it has taken or refused the write (`e`: no pane, full, ended:
@@ -326,17 +332,18 @@ first), 98 for `web_server_bus`. Test roots are under `/tmp/zmT.*` for this reas
       - More than 768 KB is refused whole, as from a terminal.
       - `keys` takes zellij's key names and writes what a terminal writes
         (`namedKeyBytes`, `legacyBytes` in `src/core/pane-bytes.ts`): the arrows in
-        application cursor mode when the terminal showing the pane says the program asked,
-        and otherwise as to a program that asked for nothing. zellij translated keys for
-        each program, and nothing does now. A name with Super, or one that isn't a key, is
+        application cursor mode, and kitty's first level (`kittyBytes`: Esc, and Enter, Tab,
+        Backspace or Ctrl with a character, with what kitty adds), as the program asked the
+        app's headless terminal for the pane; before it has read that, the page's modes, and
+        otherwise as to a program that asked for nothing. zellij translated keys for each
+        program, and nothing does now. A name with Super, or one that isn't a key, is
         refused.
       - `send` is a paste, then Return on its own 0.2 s later unless told not to
         (`sendParts`; zellij's `paneSend` waits as long, since a Return on the heels of a
         paste can be read as part of it). `pasteBytes`: line ends as Return; between the
-        bracketed-paste marks when the terminal showing the pane says its program asked for
-        them, with any end mark in the text taken out. No text is no paste, and outside the
-        marks a line end at the end of the text is the Return, not a second one. With no
-        terminal showing the pane it is plain, until commit 5 gives every pane one.
+        bracketed-paste marks when the program asked the app's headless terminal for the
+        pane for them, with any end mark in the text taken out. No text is no paste, and
+        outside the marks a line end at the end of the text is the Return, not a second one.
       - `newTab` opens a pane running what the session's first pane runs, in the tab's
         folder, at that pane's size, and types the tab's line into it. Nothing shows it
         until step 6. Its tag names this run of the app (`tab-<random>-N`), since every
@@ -345,9 +352,9 @@ first), 98 for `web_server_bus`. Test roots are under `/tmp/zmT.*` for this reas
       - Day and Night (`setTheme`) gives every channel's server the colours again.
     - `view` is `{ kind: 'panes' }`, never null: the app's own page ("The app's own terminal
       page") needs nothing from the host to load, and says itself when there is no link.
-    - What later commits and steps bring answers that it isn't there yet (`notYet`) and
-      never throws: `screen` and `watch` refuse, the agents are empty, and the moves say
-      so. `clientCount` is the connections hold lists for the
+    - What later steps bring answers that it isn't there yet (`notYet`) and never throws:
+      the agents are empty, and the moves say so. `screen` and `watch` read the app's
+      headless terminals (commit 5, below). `clientCount` is the connections hold lists for the
       session; there is nothing to share.
   - **hold on a host** (`src/host/hold-install.ts`, decisions in `src/core/hold.ts`, scripts in
     `hold-scripts.ts`): the probe's `uname -sm` picks the binary (`holdTarget`:
@@ -655,6 +662,10 @@ emulator. The protocol's own text is at the top of `hold/main.go` and `hold/link
   and resizes are taken, and its terminal answers the program's queries. The one before is
   told (`d`), and can take the pane back. While a pane has no driver, hold answers DA1, DSR 5
   and OSC 10, 11 and 12 (with the colours a driver last gave) itself; not DSR 6 (BACKLOG.md).
+- **A standby driver** (`a` with `standby`, the app's headless terminal) drives a pane only
+  while nothing else does, and never sets its size or forces a redraw. When a pane's driver
+  goes, hold gives the pane to its oldest standby client (`d`), so a terminal still answers
+  the program while the app is connected, whatever its windows show.
 - **An ended pane is kept,** with its output and exit status (`x`), until a driver says it
   has seen it (`k`) or the session is killed: the app may be away when a program ends.
 - **Keepalive.** The server pings each client every 10 s and drops one that hasn't sent a
@@ -791,6 +802,59 @@ page's decisions are `src/core/pane-page.ts`, so they are checked with no xterm.
 - **Which page a view has** is decided when it is made, from the session's holder, and a
   name not listed yet gets the page new sessions have. A view whose session is then listed
   by the other holder is let go and made again (`wrongPage`, in `TerminalPool.placed`).
+
+## The app's headless terminals *(M7 step 5, commit 5)*
+
+zellij kept every pane's screen on the host, and the app read it there (`dump-screen`). hold
+keeps bytes, not screens, so the app keeps a terminal for every hold pane itself: an
+`@xterm/headless` 6.0 terminal in main (`src/host/pane-mirror.ts`), with
+`mirrorScrollback` (10,000) lines above its screen, zellij's default. Its decisions are
+`src/core/pane-mirror.ts`.
+- **One for every pane listed,** shown or not, made at each list (`HoldSession.panes`) while
+  the connection is up, for a new tab's pane at once, and for a pane read or watched before
+  the list has it. It goes with its pane or session, and with the connection (`away`); the
+  next connection's list makes it again. Its feed is a `PaneFeed` with `standby`: flow
+  control and replays as a page's. One whose feed gave up while the list still has its pane
+  (a server that kept dropping it) isn't made again by the list until the next connect.
+- **hold's protocol 2.** A server of protocol 1 would take the standby attach for a driver's
+  and take the pane from the page, so the attach's new meaning is a new protocol. A session
+  an older `bin/hold` started keeps its server, which says its protocol in the list: the app
+  keeps no terminal for it (`holdSpeaks`), and reading it or writing to it says it was
+  started by another version of hold. Its page is refused at the hello (BACKLOG.md).
+- **Exactly one terminal answers.** It attaches as a standby (`toHold.standby`), so hold makes
+  it the pane's driver only while no page drives the pane, and gives the pane back to it when
+  the page lets go. It answers only while it drives, and only past a replay (`MirrorView`,
+  kept in the order xterm.js parses the output, as the page's `PaneView`): DSR 6 and what
+  xterm.js answers itself, kitty's `CSI ? u` (`KittyKeys`), and OSC 10, 11 and 12 with the
+  app's colours (`colourAnswer`), which xterm.js answers only where it draws. It never sets
+  the pane's size, never takes the pane to answer, and a paused one takes nothing.
+- **Not as planned:** the plan had the page's terminal or a headless one for a pane, not
+  both. Here the headless terminal stays attached under a page, so nothing switches in the
+  app, and hold decides who answers. The cost: a shown pane's output comes over the link
+  twice (BACKLOG.md).
+- **`screen`** (`tessera read`) is the headless terminal's (`screenDump`): a line a row, of
+  the screen or (`full`) the scrollback too, written spaces at the ends trimmed; with `ansi`,
+  each run after the SGR that draws it and a reset at the end of a line that set any. It
+  waits for the replay to have been parsed, at most as long as a verb waits.
+- **`watch`** reads the screen at most every `watchEveryMs` (250) while it changes, and says
+  it when it differs from the last; at once when it starts. It ends `paneGone` or
+  `sessionGone` (as the list says once the terminal has gone, `goneEnd`), `lost` with the
+  connection, with the link (no screen comes while it is down, and `wait --quiet` would take
+  that for quiet), or when the terminal gave up with its pane still listed, or `stopped`. One
+  isn't begun while the link is down.
+- **The verbs' modes** come from it: `keys` writes arrows as application cursor mode has
+  them and, for a program that asked for kitty's first level, what the old forms can't tell
+  apart as CSI u (`namedKeyBytes` with `kitty`, the same bytes the page writes); `send`
+  brackets a paste when the program asked. With no live headless terminal, the page's modes.
+- **The verbs write through it** when no page shows the pane, or the page is behind: it takes
+  the pane, and keeps it to answer the program, where a channel of the verb's own left the
+  pane with no driver.
+- **A page that falls behind** lets its channel go, and the new one doesn't take the pane
+  until a key is typed there: meanwhile hold gives the pane to the headless terminal, which
+  answers the program.
+- `@xterm/addon-serialize` is not used: what it gives is a stream to replay, with cursor
+  moves, not lines. It stays for step 6, where a page could start from a headless
+  terminal's screen.
 
 ## The app's state *(M2: the rules are in `src/core`, the store in `src/app`)*
 

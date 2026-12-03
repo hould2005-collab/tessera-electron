@@ -6,7 +6,7 @@ import { spawnSync } from 'node:child_process';
 import { existsSync, readdirSync, statSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { afterAll, beforeAll, describe, expect, test } from 'vitest';
-import { holdVersionLine, notYet, parseHoldVersion } from '../../src/core/hold';
+import { holdVersionLine, parseHoldVersion } from '../../src/core/hold';
 import { holdFolder, holdPath } from '../../src/core/hold-scripts';
 import { nameForDisplayPath } from '../../src/core/session-name';
 import { asInt, asObject, asObjects, asString, parseJSON } from '../../src/core/json';
@@ -76,8 +76,11 @@ describe('hold on This Mac, switched on', () => {
   test("what later steps bring says so, and nothing throws", async () => {
     const h = kit.host;
     expect(h.view(name)).toEqual({ kind: 'panes' });
-    expect(await h.screen(name, 1, { full: false, ansi: false })).toEqual({ ok: false, message: notYet("Reading a pane's screen") });
-    expect(h.watch(name, 1, false, () => undefined)).toEqual({ ok: false, message: notYet("Watching a pane's screen") });
+    // Reading and watching a pane came with the app's headless terminals (hold-link.test.ts).
+    expect((await h.screen(name, 1, { full: false, ansi: false })).ok).toBe(true);
+    const w = h.watch(name, 1, false, () => undefined);
+    expect(w.ok).toBe(true);
+    if (w.ok) w.value.stop();
     expect(h.agents.get(name)).toBeUndefined();
     // Writing to a pane came with the link (hold-link.test.ts).
     expect(await h.send(name, 1, ':', true)).toBeNull();

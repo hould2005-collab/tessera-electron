@@ -60,6 +60,7 @@ type pane struct {
 	clients              map[*client]bool
 	midSeq               map[*client]bool // attached inside a sequence longer than the budget: sent nothing of it
 	driver               *client          // the one client whose terminal answers the program's queries
+	standby              []*client        // attached to drive it only when nobody does, oldest first
 	answered             int
 	drew                 chan struct{} // closed at the next output, for a forced redraw
 
@@ -383,18 +384,48 @@ func (p *pane) setDriver(c *client) {
 	c.send(paneFrame('d', p.id, []byte{1}))
 }
 
+// dropStandby takes c off the pane's standby clients.
+func (p *pane) dropStandby(c *client) {
+	for i, o := range p.standby {
+		if o == c {
+			p.standby = append(p.standby[:i:i], p.standby[i+1:]...)
+			return
+		}
+	}
+}
+
+// handOver gives a pane whose driver has gone to its oldest standby client,
+// so a terminal still answers the program: hold answers only some queries.
+func (p *pane) handOver() {
+	if p.driver == nil && len(p.standby) > 0 {
+		p.setDriver(p.standby[0])
+	}
+}
+
 // attach replays the pane to c and puts it among the pane's live clients,
 // under one hold of the lock, so no output falls between or comes twice.
 func (p *pane) attach(c *client, body []byte) {
 	var a struct {
 		Cols, Rows int
 		Redraw     string
+		Standby    bool
 	}
 	json.Unmarshal(body, &a)
 	if !p.clients[c] {
 		c.grow(p.budget)
 	}
-	if c.driver {
+	standby := c.driver && a.Standby
+	p.dropStandby(c)
+	switch {
+	case standby:
+		// A terminal kept for a pane nobody shows (the app's headless one):
+		// it drives only a pane nobody drives, has no say in its size, and
+		// gets it again whenever the driver goes (handOver).
+		p.standby = append(p.standby, c)
+		if p.driver == nil {
+			p.setDriver(c)
+		}
+	case c.driver:
 		p.setDriver(c)
 		if !p.ended && p.resize(a.Cols, a.Rows) {
 			p.broadcast(paneFrame('z', p.id, sizeBytes(p.cols, p.rows)))
@@ -403,7 +434,7 @@ func (p *pane) attach(c *client, body []byte) {
 	// A full-screen program whose switch to the alternate screen has been
 	// trimmed away drew its screen before the kept history starts. Only the
 	// program can draw it again.
-	redraw := c.driver && !p.ended && (a.Redraw == "always" ||
+	redraw := c.driver && !standby && !p.ended && (a.Redraw == "always" ||
 		(a.Redraw != "never" && p.cur.alt && p.cur.altAt <= p.dropped))
 	c.send(paneFrame('z', p.id, sizeBytes(p.startCols, p.startRows)))
 	if pre := p.trim.prefix(); p.dropped > 0 && len(pre) > 0 {

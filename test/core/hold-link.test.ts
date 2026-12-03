@@ -26,7 +26,7 @@ describe("hold's link, from the app's end", () => {
     mux.read(v.subarray(0, 6));
     expect(mux.ready).toBe(false);
     mux.read(v.subarray(6));
-    expect([mux.ready, mux.version, mux.problem]).toEqual([true, { build: 'fake', protocol: 1 }, null]);
+    expect([mux.ready, mux.version, mux.problem]).toEqual([true, { build: 'fake', protocol: 2 }, null]);
   });
 
   test("a stray frame before the version, in the same read, doesn't lose the version", () => {
@@ -44,8 +44,8 @@ describe("hold's link, from the app's end", () => {
 
   test('another protocol: not ready, with why, and nothing more is read', () => {
     const { link, mux, got, ends } = linked();
-    mux.read(link.version(2));
-    expect([mux.ready, mux.problem]).toEqual([false, "hold's link speaks protocol 2, not 1"]);
+    mux.read(link.version(1));
+    expect([mux.ready, mux.problem]).toEqual([false, "hold's link speaks protocol 1, not 2"]);
     mux.attach('proj', ends('a'));
     mux.read(link.on(1, 'S'));
     expect(got).toEqual([]);
@@ -56,7 +56,7 @@ describe("hold's link, from the app's end", () => {
     mux.read(link.version());
     const a = mux.attach('proj a', ends('a')), b = mux.attach('proj b', ends('b'), false);
     expect([a, b]).toEqual([1, 2]);
-    expect(link.take()).toEqual(['0 + 1 proj a', '1 H {"v":1,"driver":true}', '0 + 2 proj b', '2 H {"v":1,"driver":false}']);
+    expect(link.take()).toEqual(['0 + 1 proj a', '1 H {"v":2,"driver":true}', '0 + 2 proj b', '2 H {"v":2,"driver":false}']);
     mux.send(b, [toHold.take(4), ...toHold.input(4, utf8Encode('ls'))]);
     expect(link.take()).toEqual(['2 d 4', '2 i 4 ls']);
     mux.read(link.attached(a));

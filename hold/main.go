@@ -31,7 +31,9 @@
 //	  'G'  asks for the layout, answered with 'L'
 //	  'L'  sets the layout: uint32 the revision read, then the blob (driver)
 //	  'N'  opens a pane: JSON {tag, cmd, dir, cols, rows, env, budget} (driver)
-//	  'a'  attaches to a pane: JSON {cols, rows, redraw}. A driver becomes the pane's driver.
+//	  'a'  attaches to a pane: JSON {cols, rows, redraw, standby}. A driver becomes the pane's
+//	       driver. With standby it drives only a pane nobody drives, never sets its size, and
+//	       gets the pane again, the oldest first, whenever its driver goes.
 //	  'd'  takes the pane from another driver
 //	  'i'  input (the pane's driver)
 //	  'r'  resize: uint16 cols, uint16 rows (the pane's driver)
@@ -74,8 +76,9 @@ import (
 	"time"
 )
 
-// protocol changes when a frame's meaning does. build is set by scripts/hold.sh.
-const protocol = 1
+// protocol changes when a frame's meaning does (2: an attach may be a standby, which a server
+// of 1 would take as a driver's). build is set by scripts/hold.sh.
+const protocol = 2
 
 var build = "dev"
 

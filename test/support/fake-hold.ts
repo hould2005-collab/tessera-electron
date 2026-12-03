@@ -1,6 +1,6 @@
 // A stand-in for `hold link` and the session servers behind it, for the tests that have no
 // process: it reads what the app writes to the link's stdin, and the test says what comes back.
-import { frame, FrameReader, maxClientFrame, onChannel, paneFrame, type ChannelFrame } from '../../src/core/hold-frames';
+import { frame, FrameReader, holdProtocol, maxClientFrame, onChannel, paneFrame, type ChannelFrame } from '../../src/core/hold-frames';
 import { utf8Decode, utf8Encode } from '../../src/core/utf8';
 
 export const json = (v: unknown): Uint8Array => utf8Encode(JSON.stringify(v));
@@ -45,7 +45,7 @@ export function fakeLink(): FakeLink {
     write: (bytes) => { wrote.push(...reader.push(bytes).map(said)); },
     wrote,
     take: () => wrote.splice(0),
-    version: (protocol = 1) => on(0, 'V', json({ build: 'fake', protocol })),
+    version: (protocol = holdProtocol) => on(0, 'V', json({ build: 'fake', protocol })),
     attached: (channel) => on(0, '+', u32(channel)),
     free: (channel, why) => on(0, '-', cat([u32(channel), utf8Encode(why)])),
     on,

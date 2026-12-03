@@ -6,7 +6,7 @@
 // sessions' sockets are in `hold/` there (AGENTS.md rule 5). The app writes the binary only
 // when the build id it says differs from the one the app carries.
 
-import { maxWrite } from './hold-frames';
+import { holdProtocol, maxWrite } from './hold-frames';
 import type { Result } from './cli';
 import { succeeded, summary, transportFailed, type CommandResult } from './command-result';
 import { asInt, asObject, asObjects, asString, parseJSON } from './json';
@@ -150,6 +150,15 @@ export const holdGaveUp = (inARow: number): boolean => inARow >= holdTimeouts;
 export const holdHangs = (host: string): string =>
   `hold on ${host} didn't answer ${String(holdTimeouts)} times in a row, so it isn't used until the next connect.`;
 
+/**
+ * Whether the app speaks the protocol of the server that keeps a session. One started by an
+ * older `bin/hold` may not: it refuses the app's hello, so the app keeps no terminal for it.
+ */
+export const holdSpeaks = (s: { protocol: number }): boolean => s.protocol === holdProtocol;
+
+export const holdOtherProtocol = (session: string, host: string): string =>
+  `${session} was started by another version of hold on ${host}: end it and start it again to use it here.`;
+
 /** A session as hold lists it: the app's `ListedSession`, with what else hold says of it. */
 export interface HoldSession extends ListedSession {
   holder: 'hold';
@@ -160,6 +169,10 @@ export interface HoldSession extends ListedSession {
   clients: number;
   /** The build of the server that keeps it, which may be older than `bin/hold`. */
   build: string;
+  /** The protocol its server speaks: a session started by an older hold may speak another (`holdSpeaks`). */
+  protocol: number;
+  /** Its panes' ids: the app keeps a headless terminal for each (`PaneMirror`). */
+  panes: number[];
 }
 
 export interface HoldListed {
@@ -193,6 +206,8 @@ export function parseHoldList(text: string, now: number): HoldListed {
       name, holder: 'hold', created: ago(now - created),
       exited: panes.every((p) => p.ended === true),
       folder: asString(o.folder) ?? '', socket, clients: asInt(o.clients) ?? 0, build: asString(o.build) ?? '',
+      protocol: asInt(o.protocol) ?? 0,
+      panes: panes.map((p) => asInt(p.id)).filter((id): id is number => id !== null && id > 0),
     });
   }
   return { sessions, silent: silent.filter((k) => !sessions.some((s) => s.socket === k)) };

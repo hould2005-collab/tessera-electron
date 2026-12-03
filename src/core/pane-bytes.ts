@@ -18,6 +18,11 @@ export interface NamedKey {
 export interface KeyModes {
   /** The program asked for application cursor keys (DECCKM): arrows, Home and End as SS3. */
   appCursor: boolean;
+  /**
+   * The program asked for kitty's first level ("disambiguate"): what the old forms can't tell
+   * apart goes as CSI u, as the page writes it (`paneKeyBytes`).
+   */
+  kitty?: boolean;
 }
 
 /** CSI letter keys; with modifiers, CSI 1;m letter. */
@@ -79,7 +84,26 @@ export function namedKeyBytes(name: string, modes?: KeyModes): string | null {
   const held = words.map(lowercased);
   if (held.some((w) => !['ctrl', 'alt', 'shift'].includes(w))) return null;
   const key = keyNames.find((n) => lowercased(n) === lowercased(base)) ?? base;
-  return legacyBytes({ key, shift: held.includes('shift'), ctrl: held.includes('ctrl'), alt: held.includes('alt') }, modes);
+  const k = { key, shift: held.includes('shift'), ctrl: held.includes('ctrl'), alt: held.includes('alt') };
+  return (modes?.kitty === true ? kittyBytes(k) : null) ?? legacyBytes(k, modes);
+}
+
+/** kitty's numbers for the keys whose old forms say no modifier, or (Esc) start a sequence. */
+const kittyCodes: Record<string, number> = { Esc: 27, Enter: 13, Tab: 9, Backspace: 127 };
+
+/**
+ * A key as kitty's first level writes it, where that differs from the old forms: Esc; Enter,
+ * Tab and Backspace with a modifier; Ctrl with a character. Null for the rest, which go as
+ * they always have (arrows, F keys, Alt with a character). The same as `keyBytes`, for the page.
+ */
+function kittyBytes(k: NamedKey): string | null {
+  const m = 1 + (k.shift ? 1 : 0) + (k.alt ? 2 : 0) + (k.ctrl ? 4 : 0);
+  const mod = m === 1 ? '' : `;${String(m)}`;
+  const code = kittyCodes[k.key];
+  if (code !== undefined) return m === 1 && k.key !== 'Esc' ? null : `\x1b[${String(code)}${mod}u`;
+  const c = k.key === 'Space' ? ' ' : k.key;
+  if (!k.ctrl || graphemes(c).length !== 1) return null;
+  return `\x1b[${String(lowercased(c).codePointAt(0) ?? 0)}${mod}u`;
 }
 
 const pasteStart = '\x1b[200~', pasteEnd = '\x1b[201~';

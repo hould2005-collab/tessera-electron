@@ -11,7 +11,7 @@ import { json, said } from '../support/fake-hold';
 const night: HoldColours = { fg: 'rgb:f8f8/f8f8/f2f2', bg: 'rgb:2828/2a2a/3636', cursor: 'rgb:f8f8/f8f8/f2f2' };
 
 /** A feed whose channel the test plays: `sent` is what it wrote, `events` what it told the terminal. */
-function fed(o: { pane?: number } = {}) {
+function fed(o: { pane?: number; standby?: boolean } = {}) {
   const sent: string[] = [], events: string[] = [];
   const state = { up: true, opens: 0, closes: 0, colours: night, waiting: 'Connecting to hold on box.' };
   const show = (e: PaneEvent): string => {
@@ -491,6 +491,61 @@ describe("the app's own writes, through the terminal's feed", () => {
   });
 });
 
+describe("a standby terminal (the app's headless one)", () => {
+  /** Live on pane 1 as a standby, `driving` or under another terminal that drives it. */
+  const standby = (driving: boolean) => {
+    const f = fed({ pane: 1, standby: true });
+    f.feed.ready(80, 24);
+    f.take();
+    f.session([{ id: 1 }]);
+    const attachedAs = f.take().sent;
+    f.pane('z', 1, Uint8Array.of(0, 100, 0, 30));
+    f.live(1, { cols: 100, rows: 30, driver: driving });
+    f.take();
+    return { ...f, attachedAs };
+  };
+
+  test('attached as a standby, at no size of its own, with no redraw', () => {
+    expect(standby(false).attachedAs).toEqual(['a 1 {"cols":0,"rows":0,"redraw":"never","standby":true}']);
+  });
+
+  test("it never sets the pane's size: not at a resize, nor when it gets the pane", () => {
+    const f = standby(true);
+    f.feed.resize(90, 20);
+    f.pane('d', 1, Uint8Array.of(0));
+    f.pane('d', 1, Uint8Array.of(1));
+    expect(f.take().sent).toEqual([]);
+  });
+
+  test('its answers go while it drives, and never take the pane', () => {
+    const f = standby(false);
+    f.feed.type(utf8Encode('\x1b[2;1R'), true);
+    expect(f.take().sent).toEqual([]);
+    f.pane('d', 1, Uint8Array.of(1));
+    f.take();
+    f.feed.type(utf8Encode('\x1b[2;1R'), true);
+    expect(f.take().sent).toEqual(['i 1 <1b 5b 32 3b 31 52>']);
+    f.pane('d', 1, Uint8Array.of(0));
+    f.feed.type(utf8Encode('\x1b[3;1R'), true);
+    expect(f.take().sent).toEqual([]);
+  });
+
+  test("the app's own write through it takes the pane, as a write does", () => {
+    const f = standby(false);
+    void f.feed.write(utf8Encode('x'), 1);
+    expect(f.take().sent).toEqual([`d ${String(noPane)}`, 'd 1', 'i 1 x', `d ${String(noPane)}`]);
+  });
+
+  test('behind: the new channel takes nothing, and the pane is attached again as a standby', () => {
+    const f = standby(true);
+    for (let i = 0; i < 9; i++) f.pane('o', 1, new Uint8Array(1 << 19).fill(0x2e));
+    expect(f.take().sent).toEqual([`C ${JSON.stringify(night)}`]);
+    f.session([{ id: 1 }]);
+    f.feed.drawn(1 << 30);
+    expect(f.take().sent).toEqual(['a 1 {"cols":0,"rows":0,"redraw":"never","standby":true}']);
+  });
+});
+
 describe('a terminal that falls behind', () => {
   /** Half a megabyte: a megabyte and its header is more than the test's reader takes. */
   const half = new Uint8Array(1 << 19).fill(0x2e);
@@ -514,15 +569,18 @@ describe('a terminal that falls behind', () => {
     expect(f.feed.behind).toBe(0);
   });
 
-  test('past the limit: its channel is let go, a new one takes the pane so keys still reach it, and nothing more is sent to draw', () => {
+  test("past the limit: its channel is let go, the new one doesn't take the pane until a key is typed, and nothing more is sent to draw", () => {
     const f = printed(4);
     f.pane('o', 1, utf8Encode('x'));
-    expect(f.take()).toEqual({ sent: [`C ${JSON.stringify(night)}`, 'd 1'], events: ['output x'] });
+    // Meanwhile hold gives the pane to the app's headless terminal, which answers the program.
+    expect(f.take()).toEqual({ sent: [`C ${JSON.stringify(night)}`], events: ['output x'] });
     expect([f.state.closes, f.state.opens, f.feed.writable]).toEqual([1, 2, true]);
     // The new channel's session: not attached yet.
     f.session([{ id: 1 }]);
     expect(f.take()).toEqual({ sent: [], events: [] });
     // ^C: the pane is taken with it until hold says this channel has it.
+    // The app's own write isn't carried: it would take the pane without anyone typing.
+    expect(f.feed.write(utf8Encode('x'), 1)).toBeNull();
     f.feed.type(Uint8Array.of(3));
     expect(f.take().sent).toEqual(['d 1', 'i 1 <03>']);
     f.pane('d', 1, Uint8Array.of(1));
