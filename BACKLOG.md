@@ -42,6 +42,29 @@ Known problems and work not started, most useful first. Take an item off when it
   in `hold version` that only goes up, and never writing a lower one over a higher that
   speaks the same protocol, would end it.
 
+- **A hold server that takes connections and never answers keeps its row, with no way out**
+  (M7 step 5, commit 3). `hold list` names it as not answering, so the app keeps the session
+  it had: right for a server slow for a poll, wrong for one stuck for good. `hold kill`
+  asks the same server, so Kill and Delete fail too, and the name can't be started again.
+  Only ending the server's process on the host frees it. `hold kill` could signal the pid
+  it reads from the socket's peer when the server doesn't answer, and the row could say that
+  the session isn't answering.
+
+- **A `bin/hold` that hangs is never replaced** (M7 step 5, commit 3). The app asks its
+  version before it writes, and gives hold up on that host after three timeouts, at every
+  connect. Writing over a binary whose `version` timed out would mend it.
+
+- **A host that keeps refusing ssh sessions leaves hold unknown for as long as it does** (M7
+  step 5, commit 3). Only timeouts count toward giving up, since a refused or lost session
+  says nothing about hold. Until it answers, a start there is refused, and at launch the
+  session last looked at isn't shown again and agent tabs wait, because the list isn't whole.
+
+- **`test/host/acp-client.test.ts`, "a change asked about shows its diff; an agent that
+  offers no “once” is denied at once, with a note", timed out once in six runs of the whole
+  Vitest suite** (5 s; it takes 0.6 s alone, and starts two agents, each a shell and node).
+  The file's cases now have 20 s. If it fails again at 20 s it is a hang, not load: look at
+  the second agent's start.
+
 - **While hold isn't answering, nothing in the window says so** (M7 step 5, commit 3). The
   rows of its sessions stay and a start is refused with the reason, but a host whose hold
   stays unknown looks like any other; web.log has one line. The host's panel should say it

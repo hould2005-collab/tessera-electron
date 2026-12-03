@@ -76,6 +76,8 @@ export interface StoreOptions {
   agentLink?: (host: Host, kind: AgentKind) => AgentLink;
   /** Tessera's own holder is switched on, with its binaries in this folder (`HostDeps.hold`); main decides it with the profile. */
   hold?: { binaries: string } | null;
+  /** Makes a host; tests give a stand-in. */
+  host?: (config: HostConfig, deps: HostDeps, events: HostEvents) => Host;
 }
 
 type Ref = R.SessionRef;
@@ -496,7 +498,8 @@ export class Store {
       listed: (h) => {
         this.hostListed(h);
         this.tellThemes();
-        this.conversations.sessionsListed(h.id, new Set(this.items(h).map((it) => it.name)));
+        // A list some holder has still to add to lacks sessions that run: their tabs stay.
+        if (h.listComplete) this.conversations.sessionsListed(h.id, new Set(this.items(h).map((it) => it.name)));
         this.conversations.hostUp(h.id);
         this.changed();
       },
@@ -517,7 +520,7 @@ export class Store {
       },
       agentsPolled: () => { this.sweep(); },
     };
-    return new Host(c, deps, events);
+    return this.o.host === undefined ? new Host(c, deps, events) : this.o.host(c, deps, events);
   }
 
   addHost(c: HostConfig): Host {
@@ -878,7 +881,7 @@ export class Store {
     const k = this.history.recent[0];
     const last = k === undefined ? undefined : R.refFromKey(k);
     const r = R.restoreOnListed({
-      pending: this.restorePending, selected: this.selection !== null, last, listed: h.id,
+      pending: this.restorePending, selected: this.selection !== null, last, listed: h.id, complete: h.listComplete,
       lastHostKnown: last !== undefined && this.host(last.host) !== undefined, exists: last !== undefined && this.exists(last),
     });
     this.restorePending = r.pending;

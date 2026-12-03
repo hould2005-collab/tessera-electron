@@ -275,8 +275,12 @@ Commits:
          not a host without hold: the state is unknown, the list and the poll stay, the
          check is made again at each poll, and a start refuses meanwhile rather than going
          to zellij.
-       - A write the host turned down is remembered by build id for this run of the app,
-         so a `noexec` home doesn't get the binary at every reconnect.
+       - A write the host turned down, or that timed out, is remembered by build id for
+         this run of the app, so a `noexec` home or a slow link doesn't get the binary at
+         every reconnect or poll.
+       - Unknown has an end: three timeouts in a row of the check or the list make hold
+         unusable until the next connect, with its last list kept and new sessions in
+         zellij.
      - **`HoldHolder`** (`src/host/hold-holder.ts`): `hold list`, `new` and `kill`, with its
        own poll. `hold list` asks every server at once and names one that didn't answer
        (`answering: false`); such a server keeps the session it had. `hold new` ending with
@@ -292,6 +296,9 @@ Commits:
        to both is the running one's, else zellij's. Who had it is taken only from a list
        made when both holders had listed on the connection (`MergedSessions`): zellij lists
        first, and would otherwise keep an ended name from the session running in hold.
+       Nothing of that is kept across a start of the app: there a name both run is hold's.
+       The store acts on a host's list (the session shown again at launch, agent tabs of
+       sessions gone) only once it is whole (`Host.listComplete`).
      - **`clientCount`, `shareSession` and `setTheme`** are in `SessionHolder` now and go to
        the session's holder. hold's answer the connections it lists, nothing to share, and
        nothing to switch.

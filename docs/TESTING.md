@@ -1093,7 +1093,9 @@ compile it failed and left the last build in `out/hold`. shellcheck passes on it
     one holder's list is its running one whatever the list before says; a start refused for
     a listed name. `MergedSessions` with the lists arriving one holder at a time: zellij
     first with an ended name hold runs (hold's, and it stays hold's), zellij polling several
-    times before hold answers, both running, a connection made again, a host closed.
+    times before hold answers, both running, a connection made again, a host closed; and
+    the app started again with both running a name, which is the preferred holder's in
+    whatever order they list. `restoreOnListed` deciding nothing on a list that isn't whole.
 - **`HoldHolder` against a stand-in host** (`test/host/hold-holder.test.ts`, with a poll of
   15 ms): a check that times out, loses the connection or is refused a session leaves the
   state unknown, says so once, is made again at each poll, and a start is refused meanwhile
@@ -1102,7 +1104,14 @@ compile it failed and left the last build in `out/hold`. shellcheck passes on it
   with nothing asked; a write turned down is made once however often the host connects
   (with and without an older hold to keep), and one that wasn't reached is made again;
   `hold new` ending with 0 is a start whatever the list after it does; a silent server
-  keeps its session.
+  keeps its session. Three timeouts in a row of the check, or of the list, make hold
+  unusable, said once, with nothing more asked and the last list kept (a kill that works
+  takes its row); an answer between them starts the count again; a write that timed out
+  isn't sent again.
+- **The store with a stand-in host** (`test/app/store.test.ts`, `StoreOptions.host`): with
+  only zellij's list in, the session last looked at isn't decided and an agent tab of a hold
+  session stays; the whole list shows the session again, or decides it has gone; one holder's
+  first list is the whole list.
 - **This Mac** (`test/thismac/hold.test.ts`, in the test profile's HOME): the host is ready
   with no step of the connect being hold's, then the check writes `bin/hold`, which says
   the app's build; a session starts in hold, in its folder, and
@@ -1272,6 +1281,11 @@ checked only against a stand-in host (`test/host/hold-holder.test.ts`) and in th
   sends the signals to a local sh and dash.
 - **`scripts/build.sh` on a Mac without Go**, and with an `out/hold` lost between the two
   steps: the first is checked with a PATH that has none, the second only by reading.
+- **A hold that really hangs** (a `bin/hold` stopped in `version`, a link too slow for the
+  write): the three timeouts and the remembered write are checked with a stand-in host and
+  a 15 ms poll, never with the real 15 s and 300 s.
+- **The app started with `TESSERA_HOLDER=hold` and a hold session selected last time:** that
+  it shows again is checked in the store with a stand-in host, not in the window.
 
 Day and Night: the e2e switches a session on This Mac (above), and the pictures are of the
 demo; `SessionThemes`' decisions are in Vitest. With a throwaway zellij 0.46.1 and the terminal

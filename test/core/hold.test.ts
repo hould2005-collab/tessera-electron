@@ -169,8 +169,10 @@ describe('a check of the host\'s hold: not reached is not unusable', () => {
   test('asking its version', () => {
     expect(hold.afterHoldAsked(r({ status: 0, stdout: '{"build":"4dbdd0eefb4f9c96","protocol":1}\n' }), 'box')).toEqual({ there: carried });
     expect(hold.afterHoldAsked(r({ status: 0 }), 'box')).toEqual({ there: null });
-    expect(hold.afterHoldAsked(refused, 'box')).toEqual({ kind: 'unreached', message: "Couldn't ask box for its hold: the host allows no more ssh sessions on this connection (MaxSessions)" });
-    expect(hold.afterHoldAsked(timedOut, 'box')).toEqual({ kind: 'unreached', message: "Couldn't ask box for its hold: it timed out" });
+    expect(hold.afterHoldAsked(refused, 'box')).toEqual({ kind: 'unreached', timedOut: false, message: "Couldn't ask box for its hold: the host allows no more ssh sessions on this connection (MaxSessions)" });
+    // It ran and hung: said apart, since a few of those in a row is an answer.
+    expect(hold.afterHoldAsked(timedOut, 'box')).toEqual({ kind: 'unreached', timedOut: true, message: "Couldn't ask box for its hold: it timed out" });
+    expect(hold.afterHoldAsked(lost, 'box')).toMatchObject({ timedOut: false });
     expect(hold.afterHoldAsked(lost, 'box')).toMatchObject({ kind: 'unreached' });
     // The script itself always ends with 0: anything else isn't its word.
     expect(hold.afterHoldAsked(r({ status: 1, stderr: 'sh: oops' }), 'box')).toMatchObject({ kind: 'unreached' });
@@ -187,10 +189,19 @@ describe('a check of the host\'s hold: not reached is not unusable', () => {
     expect(hold.afterHoldWrite(no, older, carried, 'box')).toEqual({ check: { kind: 'ready', version: older, wrote: false, note: why }, failed: why });
   });
   test("a write that didn't reach the host is neither remembered nor a reason to give hold up", () => {
-    for (const x of [refused, timedOut, lost, mayHaveRun]) {
-      expect(hold.afterHoldWrite(x, null, carried, 'box')).toMatchObject({ check: { kind: 'unreached' }, failed: null });
+    for (const x of [refused, lost, mayHaveRun]) {
+      expect(hold.afterHoldWrite(x, null, carried, 'box')).toMatchObject({ check: { kind: 'unreached', timedOut: false }, failed: null });
       expect(hold.afterHoldWrite(x, older, carried, 'box')).toMatchObject({ check: { kind: 'ready', version: older, wrote: false }, failed: null });
     }
+  });
+  test('a write that timed out is remembered like one turned down: the same 3 MB would time out at every poll', () => {
+    const why = "Couldn't write hold on box: it timed out";
+    expect(hold.afterHoldWrite(timedOut, null, carried, 'box')).toEqual({ check: { kind: 'unusable', message: why }, failed: why });
+    expect(hold.afterHoldWrite(timedOut, older, carried, 'box')).toEqual({ check: { kind: 'ready', version: older, wrote: false, note: why }, failed: why });
+  });
+  test('timeouts in a row: the third gives hold up on that host', () => {
+    expect([0, 1, 2, 3, 4].map((n) => hold.holdGaveUp(n))).toEqual([false, false, false, true, true]);
+    expect(hold.holdHangs('box')).toBe("hold on box didn't answer 3 times in a row, so it isn't used until the next connect.");
   });
   test('a write not made again', () => {
     expect(hold.withoutWrite(null, carried, 'why', 'unusable')).toEqual({ kind: 'unusable', message: 'why' });

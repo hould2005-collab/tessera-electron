@@ -41,9 +41,12 @@ describe('getting around', () => {
   });
   test('at launch, the session last looked at once its host lists', () => {
     const last = { host: H1, name: 'x' };
-    const base = { pending: true, selected: false, last, lastHostKnown: true, listed: H1, exists: true };
+    const base = { pending: true, selected: false, last, lastHostKnown: true, listed: H1, complete: true, exists: true };
     expect(R.restoreOnListed(base)).toEqual({ pending: false, select: last });
     expect(R.restoreOnListed({ ...base, exists: false })).toEqual({ pending: false, select: null });
+    // Its host listed, but a holder there has still to: it may be that one's, so still waiting.
+    expect(R.restoreOnListed({ ...base, complete: false })).toEqual({ pending: true, select: null });
+    expect(R.restoreOnListed({ ...base, complete: false, exists: false })).toEqual({ pending: true, select: null });
     // Another host listed first: still waiting.
     expect(R.restoreOnListed({ ...base, listed: H2 })).toEqual({ pending: true, select: null });
     // Its host was removed: given up.

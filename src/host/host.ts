@@ -196,6 +196,12 @@ export class Host implements HostSessions {
    * in it, unlisted.
    */
   get fresh(): HolderKind { return this.hold !== null && this.hold.state !== 'unusable' ? 'hold' : 'zellij'; }
+  /**
+   * Every holder has listed on this connection, or was found unusable: `live` is all of the
+   * host's sessions. With zellij alone, from its first list. The store waits for it before it
+   * acts on a host's first list.
+   */
+  get listComplete(): boolean { return this.merged.complete; }
   /** hold on this host, for the tests: its state, what its binary says, what is wrong, how often this connection wrote it. Null where it is off. */
   get holdState(): { state: HoldState; version: HoldHolder['version']; problem: string | null; writes: number } | null {
     return this.hold === null ? null : { state: this.hold.state, version: this.hold.version, problem: this.hold.problem, writes: this.hold.writes };
@@ -461,7 +467,9 @@ export class Host implements HostSessions {
     const before = this.agents;
     // Whose a name two holders list has been is remembered only from a list made when both had
     // listed on this connection: it stays that holder's.
-    this.live = this.merged.update(holder, [...this.holders.values()].map((h) => ({ holder: h.holder, live: h.live })));
+    // A name both run and neither had (the app started again) is hold's wherever the switch is
+    // on, whatever hold's state: the same answer at every start.
+    this.live = this.merged.update(holder, [...this.holders.values()].map((h) => ({ holder: h.holder, live: h.live })), this.hold === null ? undefined : 'hold');
     this.agents = this.mergedAgents();
     this.events.listed(this);
     // A session that changes holder in the list takes its agents with it, with no poll to say so.

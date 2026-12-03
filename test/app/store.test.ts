@@ -4,7 +4,9 @@
 import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { afterAll, afterEach, describe, expect, test } from 'vitest';
-import { Store } from '../../src/app/store';
+import { Store, type StoreOptions } from '../../src/app/store';
+import { Host, type HostEvents } from '../../src/host/host';
+import type { ListedSession } from '../../src/core/parsing';
 import { localEnvironment } from '../../src/core/environment';
 import type { HostConfig } from '../../src/core/host-config';
 import { testProfile } from '../../src/core/profile';
@@ -35,7 +37,7 @@ const open: Store[] = [];
 afterEach(async () => { await Promise.all(open.splice(0).map((s) => s.shutdown())); });
 
 /** A store in a folder of its own; `state` is written first. */
-async function store(o: { state?: string; settings?: Record<string, unknown>; dir?: string; platform?: FakePlatform; tabs?: AgentTab[] } = {}) {
+async function store(o: { state?: string; settings?: Record<string, unknown>; dir?: string; platform?: FakePlatform; tabs?: AgentTab[]; host?: StoreOptions['host'] } = {}) {
   const dir = o.dir ?? join(root, `p${String(n++)}`);
   const profile = testProfile(dir, 1);
   mkdirSync(profile.folders.support, { recursive: true });
@@ -46,7 +48,7 @@ async function store(o: { state?: string; settings?: Record<string, unknown>; di
   const links = new Map<string, FakeLink>();
   const byKind = new Map<string, FakeLink>();
   const agentLink = (h: { id: string }, kind: string) => { const l = new FakeLink(); links.set(h.id, l); byKind.set(`${h.id} ${kind}`, l); return l; };
-  const s = await Store.start({ profile, platform: p, env: localEnvironment(process.env, process.env.HOME ?? '/'), isolated, writtenBy: 'Tessera test', home: join(dir, 'home'), timing: { wakeMs: 0, networkMs: 0 }, agentLink });
+  const s = await Store.start({ profile, platform: p, env: localEnvironment(process.env, process.env.HOME ?? '/'), isolated, writtenBy: 'Tessera test', home: join(dir, 'home'), timing: { wakeMs: 0, networkMs: 0 }, agentLink, host: o.host });
   open.push(s);
   const state = () => readFileSync(join(profile.folders.support, 'state.json'), 'utf8');
   return { s, p, dir, profile, state, links, byKind };
@@ -476,6 +478,66 @@ describe('the viewer', () => {
     await s.dispatch({ kind: 'file', action: 'view', file: f('/srv/a.md') });
     await s.dispatch({ kind: 'removeHost', host: H1 });
     expect(s.snapshot().viewer.tabs).toEqual([]);
+  });
+});
+
+describe("a host with two holders: what the store does at a host's first list waits for every holder's", () => {
+  /** A host that connects to nothing: the test sets its list and says when it is complete. */
+  class StandIn extends Host {
+    complete = false;
+    override get listComplete(): boolean { return this.complete; }
+    override connect(): void { /* nothing to reach */ }
+  }
+  const one = stateText({ hosts: [entry(H1, 'gpu')], folders: {} });
+  const zellij: ListedSession = { name: 'other', holder: 'zellij', exited: false, created: '1s ago' };
+  const held: ListedSession = { name: 'scratch', holder: 'hold', exited: false, created: '1s ago' };
+  async function standIn(o: { tabs?: AgentTab[] } = {}) {
+    let made: { host: StandIn; events: HostEvents } | undefined;
+    const r = await store({
+      state: one, settings: { RecentSessions: [`${H1}\tscratch`] }, tabs: o.tabs,
+      host: (c, deps, events) => { made = { host: new StandIn(c, deps, events), events }; return made.host; },
+    });
+    if (made === undefined) throw new Error('no host made');
+    const { host, events } = made;
+    const lists = (live: ListedSession[], complete: boolean) => { host.live = live; host.complete = complete; events.listed(host); };
+    return { ...r, lists };
+  }
+
+  test('the session last looked at is hold\'s: zellij\'s list alone decides nothing, and the whole list shows it again', async () => {
+    const { s, lists } = await standIn();
+    lists([zellij], false);
+    lists([zellij], false);
+    expect(s.selected).toBeNull();
+    lists([zellij, held], true);
+    expect(s.selected).toEqual({ host: H1, name: 'scratch' });
+  });
+
+  test('the whole list without it decides too: it is not shown when it turns up later', async () => {
+    const { s, lists } = await standIn();
+    lists([zellij], true);
+    lists([zellij, held], true);
+    expect(s.selected).toBeNull();
+  });
+
+  test('one holder: its first list is the whole list, as before', async () => {
+    const { s, lists } = await standIn();
+    lists([{ ...held, holder: 'zellij' }], true);
+    expect(s.selected).toEqual({ host: H1, name: 'scratch' });
+  });
+
+  test("an agent tab of a hold session stays while only zellij has listed, and goes when the whole list hasn't its session", async () => {
+    const tab: AgentTab = { host: H1, session: 'scratch', kind: 'codex', number: 1, threadId: 't1', title: 'Fix it', folder: '/home/a' };
+    const { s, lists, profile } = await standIn({ tabs: [tab] });
+    const saved = async () => {
+      await s.conversations.flushed();
+      return (JSON.parse(readFileSync(join(profile.folders.support, 'agent-tabs.json'), 'utf8')) as { tabs: unknown[] }).tabs.length;
+    };
+    lists([zellij], false);
+    expect(await saved()).toBe(1);
+    lists([zellij, held], true);
+    expect(await saved()).toBe(1);
+    lists([zellij], true);
+    expect(await saved()).toBe(0);
   });
 });
 

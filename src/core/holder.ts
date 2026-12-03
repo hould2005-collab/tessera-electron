@@ -143,6 +143,9 @@ export type HostSessions = Omit<SessionHolder, 'holder'>;
  *  - the holder that had it in `before`, for as long as that holder still lists it: a session
  *    never changes holder between two lists while both list it;
  *  - else the running one;
+ *  - else, both running, `prefer`'s: the holder the host starts new sessions in when its
+ *    switch is on. Nothing remembers who had a name across a start of the app, so this is
+ *    what gives the same answer each time;
  *  - else the earlier holder's.
  *
  * `before` must be a list made when every holder had listed (`MergedSessions`): one made while
@@ -151,7 +154,7 @@ export type HostSessions = Omit<SessionHolder, 'holder'>;
  * A name twice in one holder's own list (zellij printing an ended and a live line for it) is
  * that holder's running one, whatever `before` says, as it was before there were two holders.
  */
-export function mergeLists(lists: readonly (readonly ListedSession[])[], before: readonly ListedSession[] = []): ListedSession[] {
+export function mergeLists(lists: readonly (readonly ListedSession[])[], before: readonly ListedSession[] = [], prefer?: HolderKind): ListedSession[] {
   const had = new Map(before.map((s) => [s.name, s.holder]));
   const out: ListedSession[] = [];
   const at = new Map<string, number>();
@@ -164,7 +167,7 @@ export function mergeLists(lists: readonly (readonly ListedSession[])[], before:
         out.push(s);
       } else if (had.get(s.name) === first.holder) {
         // It stays with the holder that had it.
-      } else if (had.get(s.name) === s.holder || (first.exited && !s.exited)) {
+      } else if (had.get(s.name) === s.holder || (first.exited && !s.exited) || (!first.exited && !s.exited && s.holder === prefer)) {
         out[i] = s;
       }
     }
@@ -192,8 +195,9 @@ function oncePerName(list: readonly ListedSession[]): ListedSession[] {
  * A host's merged list over time. The holders list one at a time, and a holder that hasn't
  * listed since the connect began has a list that says nothing (empty at first, old after a
  * drop). So whose a name is, is remembered only from a merge made when every holder had
- * listed: until the first one, a name two holders list is the running one's, else the
- * earlier holder's.
+ * listed: until the first one, a name two holders list is the running one's, else
+ * `prefer`'s, else the earlier holder's. `complete` is also what the store waits for before
+ * it acts on a host's first list: a holder found unusable has listed (nothing, or what it had).
  */
 export class MergedSessions {
   live: ListedSession[] = [];
@@ -217,9 +221,9 @@ export class MergedSessions {
   complete = false;
 
   /** `holder` has just listed; `lists` are every holder's as they stand, in the holders' order. */
-  update(holder: HolderKind, lists: readonly { holder: HolderKind; live: readonly ListedSession[] }[]): ListedSession[] {
+  update(holder: HolderKind, lists: readonly { holder: HolderKind; live: readonly ListedSession[] }[], prefer?: HolderKind): ListedSession[] {
     this.listed.add(holder);
-    this.live = mergeLists(lists.map((l) => l.live), this.settled);
+    this.live = mergeLists(lists.map((l) => l.live), this.settled, prefer);
     this.complete = lists.every((l) => this.listed.has(l.holder));
     if (this.complete) this.settled = this.live;
     return this.live;

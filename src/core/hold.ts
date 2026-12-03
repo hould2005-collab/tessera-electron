@@ -94,11 +94,13 @@ export function holdUsable(there: HoldVersion | null, carried: HoldVersion): boo
  *    a write that failed for good with no older hold to use). New sessions are zellij's.
  *  - `unreached`: the host didn't answer (a refused ssh session, a timeout, a lost connection),
  *    which says nothing about its hold: what was known stays, and it is asked again.
+ *    `timedOut`: the command ran there and hung, which a few times in a row is an answer
+ *    (`holdGaveUp`).
  */
 export type HoldCheck =
   | { kind: 'ready'; version: HoldVersion; wrote: boolean; note: string | null }
   | { kind: 'unusable'; message: string }
-  | { kind: 'unreached'; message: string };
+  | { kind: 'unreached'; message: string; timedOut: boolean };
 
 /** The command ran on the host and ended by itself, so its status is the host's own word. */
 export function holdAnswered(r: CommandResult): boolean {
@@ -106,8 +108,8 @@ export function holdAnswered(r: CommandResult): boolean {
 }
 
 /** After `holdVersionScript`: what it says is there, or that the host wasn't reached (the script itself never fails). */
-export function afterHoldAsked(asked: CommandResult, host: string): { there: HoldVersion | null } | { kind: 'unreached'; message: string } {
-  if (!holdAnswered(asked) || asked.status !== 0) return { kind: 'unreached', message: `Couldn't ask ${host} for its hold: ${summary(asked)}` };
+export function afterHoldAsked(asked: CommandResult, host: string): { there: HoldVersion | null } | { kind: 'unreached'; message: string; timedOut: boolean } {
+  if (!holdAnswered(asked) || asked.status !== 0) return { kind: 'unreached', message: `Couldn't ask ${host} for its hold: ${summary(asked)}`, timedOut: asked.timedOut };
   return { there: parseHoldVersion(asked.stdout) };
 }
 
@@ -116,20 +118,36 @@ export function afterHoldAsked(asked: CommandResult, host: string): { there: Hol
  * protocol stays in use; without one, `otherwise` says whether there is no hold or no answer.
  */
 export function withoutWrite(there: HoldVersion | null, carried: HoldVersion, why: string, otherwise: 'unusable' | 'unreached'): HoldCheck {
-  return there !== null && holdUsable(there, carried) ? { kind: 'ready', version: there, wrote: false, note: why } : { kind: otherwise, message: why };
+  if (there !== null && holdUsable(there, carried)) return { kind: 'ready', version: there, wrote: false, note: why };
+  return otherwise === 'unusable' ? { kind: 'unusable', message: why } : { kind: 'unreached', message: why, timedOut: false };
 }
 
 /**
  * After `installHoldScript`. `failed` is a write the host itself turned down (no room, a home
- * that runs nothing, the wrong bytes): the same build would fail again, so it isn't sent again
- * in this run of the app. One that never reached the host is tried again.
+ * that runs nothing, the wrong bytes) or one that timed out (a link too slow for 3 MB in the
+ * time given, a binary whose `version` hangs): the same build would fail again, so it isn't
+ * sent again in this run of the app, rather than at every poll. One that never reached the
+ * host (a refused or lost ssh session) is tried again.
  */
 export function afterHoldWrite(sent: CommandResult, there: HoldVersion | null, carried: HoldVersion, host: string): { check: HoldCheck; failed: string | null } {
   if (holdAnswered(sent) && succeeded(sent)) return { check: { kind: 'ready', version: { build: carried.build, protocol: carried.protocol }, wrote: true, note: null }, failed: null };
   const why = `Couldn't write hold on ${host}: ${summary(sent)}`;
-  const definite = holdAnswered(sent);
+  const definite = holdAnswered(sent) || sent.timedOut;
   return { check: withoutWrite(there, carried, why, definite ? 'unusable' : 'unreached'), failed: definite ? why : null };
 }
+
+/** How many of hold's commands may time out in a row on a host before the app stops asking. */
+export const holdTimeouts = 3;
+
+/**
+ * hold's version check or its list timed out `inARow` times: the command ran and hung each
+ * time, so hold isn't used on this host until the next connect, rather than every start being
+ * refused for as long as it hangs. Its last list stays, so no name it held is started again.
+ */
+export const holdGaveUp = (inARow: number): boolean => inARow >= holdTimeouts;
+
+export const holdHangs = (host: string): string =>
+  `hold on ${host} didn't answer ${String(holdTimeouts)} times in a row, so it isn't used until the next connect.`;
 
 /** A session as hold lists it: the app's `ListedSession`, with what else hold says of it. */
 export interface HoldSession extends ListedSession {

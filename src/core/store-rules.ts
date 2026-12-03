@@ -91,11 +91,13 @@ export const recentLines = (recent: readonly SessionRef[]): string[] => recent.s
 /**
  * At launch the session last looked at is shown again once its host lists its sessions,
  * unless something else was chosen first. `pending` goes false once that is decided.
+ * `complete`: every holder of the host that listed has (`Host.listComplete`). Until then the
+ * session may be one of a holder still to list, so nothing is decided.
  */
-export function restoreOnListed(o: { pending: boolean; selected: boolean; last: SessionRef | undefined; lastHostKnown: boolean; listed: string; exists: boolean }): { pending: boolean; select: SessionRef | null } {
+export function restoreOnListed(o: { pending: boolean; selected: boolean; last: SessionRef | undefined; lastHostKnown: boolean; listed: string; complete: boolean; exists: boolean }): { pending: boolean; select: SessionRef | null } {
   if (!o.pending || o.selected || o.last === undefined) return { pending: o.pending, select: null };
   if (!o.lastHostKnown) return { pending: false, select: null };
-  if (o.last.host !== o.listed) return { pending: true, select: null };
+  if (o.last.host !== o.listed || !o.complete) return { pending: true, select: null };
   return { pending: false, select: o.exists ? o.last : null };
 }
 

@@ -106,6 +106,29 @@ describe('the sessions of two holders', () => {
       expect(names(m.update('hold', lists([s('zellij', 'x')], [s('hold', 'x')])))).toEqual(['zellij:x']);
       expect(names(m.update('zellij', lists([s('zellij', 'x', true)], [s('hold', 'x')])))).toEqual(['zellij:x (ended)']);
     });
+    test('the app started again with both running a name: the preferred holder has it, each time, in whatever order they list', () => {
+      // Nothing is kept of who had it: hold did, before the app quit.
+      const both = lists([s('zellij', 'x'), s('zellij', 'z')], [s('hold', 'x'), s('hold', 'h')]);
+      for (const order of [['zellij', 'hold'], ['hold', 'zellij'], ['zellij', 'zellij', 'hold']] as const) {
+        const m = new MergedSessions();
+        m.begin();
+        for (const holder of order) m.update(holder, both, 'hold');
+        expect([m.complete, names(m.live)]).toEqual([true, ['hold:x', 'zellij:z', 'hold:h']]);
+        // Settled: it stays hold's when hold's ends and zellij's runs on.
+        expect(names(m.update('hold', lists([s('zellij', 'x')], [s('hold', 'x', true)]), 'hold'))).toEqual(['hold:x (ended)']);
+      }
+      // Before hold has listed there is only zellij's to show; then it is hold's.
+      const m = new MergedSessions();
+      expect(names(m.update('zellij', lists([s('zellij', 'x')], []), 'hold'))).toEqual(['zellij:x']);
+      expect(names(m.update('hold', lists([s('zellij', 'x')], [s('hold', 'x')]), 'hold'))).toEqual(['hold:x']);
+    });
+    test('the preference is for two that run: one that had it keeps it, and a running one beats an ended one', () => {
+      expect(names(mergeLists([[s('zellij', 'x')], [s('hold', 'x')]], [s('zellij', 'x')], 'hold'))).toEqual(['zellij:x']);
+      expect(names(mergeLists([[s('zellij', 'x')], [s('hold', 'x', true)]], [], 'hold'))).toEqual(['zellij:x']);
+      expect(names(mergeLists([[s('zellij', 'x', true)], [s('hold', 'x', true)]], [], 'hold'))).toEqual(['zellij:x (ended)']);
+      expect(names(mergeLists([[s('zellij', 'x')], [s('hold', 'x')]], [], 'zellij'))).toEqual(['zellij:x']);
+      expect(names(mergeLists([[s('zellij', 'x')], [s('hold', 'x')]], []))).toEqual(['zellij:x']);
+    });
     test('the connection made again: what was settled holds while the lists come in again, and no half list replaces it', () => {
       const m = new MergedSessions();
       m.begin();

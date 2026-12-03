@@ -6,7 +6,9 @@
 // (`unknown`: not checked yet, or the host didn't answer the check), there and usable
 // (`ready`), or not to be had on this connection (`unusable`). Unknown is not unusable: the
 // sessions it listed before may well be running, so their list stays, the check is made again
-// at each poll, and no session is started meanwhile, in either holder.
+// at each poll, and no session is started meanwhile, in either holder. That can't last for
+// good: a check or a list that times out three times in a row (it ran, and hung) makes hold
+// unusable until the next connect, with its last list kept.
 //
 // What later commits and steps bring answers plainly that it isn't there yet, and never
 // throws: the link and the view (commit 4), a pane's screen (commit 5), tabs, focus and the
@@ -16,7 +18,7 @@ import type { AgentPane } from '../core/agents';
 import type { Result } from '../core/cli';
 import { succeeded, summary, transportFailed } from '../core/command-result';
 import { PollHealth } from '../core/connection';
-import { holdListAfter, holdNotAnswering, notYet, parseHoldList, type HoldSession, type HoldVersion } from '../core/hold';
+import { holdGaveUp, holdHangs, holdListAfter, holdNotAnswering, notYet, parseHoldList, type HoldSession, type HoldVersion } from '../core/hold';
 import { holdKill, holdList, holdNew } from '../core/hold-scripts';
 import { sessionStatus, type NewTab, type Outcome, type PaneWatch, type SessionHolder, type SessionStatus, type TerminalView } from '../core/holder';
 import { expand, nameForDisplayPath } from '../core/session-name';
@@ -51,6 +53,8 @@ export class HoldHolder implements SessionHolder {
   writes = 0;
   /** The builds whose write this host turned down, with why: not sent again in this run of the app. */
   private readonly failed = new Map<string, string>();
+  /** The check's and the list's timeouts in a row on this connection. */
+  private timeouts = 0;
   private pollTimer: NodeJS.Timeout | null = null;
 
   constructor(private readonly host: HolderHost, private readonly o: HoldOptions) {}
@@ -87,6 +91,23 @@ export class HoldHolder implements SessionHolder {
     this.pollTimer = null;
     this.state = 'unknown';
     this.problem = null;
+    this.timeouts = 0;
+  }
+
+  /**
+   * A check or a list timed out. True when that was one too many: hold is then unusable until
+   * the next connect, said once. Its list stays as it was: the sessions may be running, and a
+   * name among them isn't started again.
+   */
+  private hung(): boolean {
+    this.timeouts += 1;
+    if (!holdGaveUp(this.timeouts) || this.state === 'unusable') return false;
+    this.state = 'unusable';
+    this.problem = holdHangs(this.host.name);
+    this.host.log(`${this.host.name}: ${this.problem}`);
+    // The host then knows this holder has answered, as far as it will.
+    this.host.events.listed();
+    return true;
   }
 
   /** One check, with one line in the log for how it ended (a host that keeps not answering says so once). */
@@ -94,6 +115,7 @@ export class HoldHolder implements SessionHolder {
     const host = this.host;
     const r = await ensureHold(host, this.o.binaries, this.o.system(), this.failed);
     if (!live()) return;
+    if (r.kind !== 'unreached') this.timeouts = 0;
     switch (r.kind) {
       case 'ready':
         this.version = r.version;
@@ -102,7 +124,7 @@ export class HoldHolder implements SessionHolder {
         // Listed before it is ready: a session isn't started while what runs there isn't known.
         // A list that failed is the next poll's to make good.
         await this.list();
-        if (!live()) return;
+        if (!live() || this.state !== 'unknown') return;
         this.state = 'ready';
         this.problem = null;
         break;
@@ -116,6 +138,7 @@ export class HoldHolder implements SessionHolder {
         host.events.listed();
         break;
       case 'unreached':
+        if (r.timedOut && this.hung()) break;
         if (this.problem !== r.message) host.log(`${host.name}: hold isn't answering yet: ${r.message}`);
         this.problem = r.message;
         break;
@@ -136,7 +159,9 @@ export class HoldHolder implements SessionHolder {
   private async list(): Promise<boolean> {
     const r = await this.host.run(holdList(this.host.side), { timeoutMs: 15_000, rerun: true });
     if (r.sessionRefused) return true;
+    if (r.timedOut) this.hung();
     if (transportFailed(r) || !succeeded(r)) return false;
+    this.timeouts = 0;
     // The connection may have dropped while it ran: the list is still the host's word.
     this.live = holdListAfter(this.live, parseHoldList(r.stdout, Math.floor(this.host.now() / 1000)));
     this.host.events.listed();
@@ -165,6 +190,11 @@ export class HoldHolder implements SessionHolder {
     // hold waits for the server to go: 2 s to the SIGKILL, and the last output after it.
     const r = await this.host.run(holdKill(this.host.side, name), { timeoutMs: 25_000 });
     const listed = await this.refreshSessions();
+    if (succeeded(r) && this.state !== 'ready' && this.status(name) !== 'closed') {
+      // No list is made now: the one kept says so itself.
+      this.live = this.live.filter((s) => s.name !== name);
+      this.host.events.listed();
+    }
     return succeeded(r) || (this.state === 'ready' && listed && this.status(name) === 'closed') ? null : summary(r);
   }
 

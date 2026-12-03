@@ -65,7 +65,7 @@ function connected(system?: string) {
 const until = (f: () => boolean) => expect.poll(f, { interval: 5, timeout: 3000 }).toBe(true);
 
 describe('a host that is not reached is not a host without hold', () => {
-  test.each([['a timeout', timedOut, "it timed out"], ['a lost connection', lost, 'Connection closed'], ['a refused ssh session', refused, 'the host allows no more ssh sessions on this connection (MaxSessions)']])(
+  test.each([['a lost connection', lost, 'Connection closed'], ['a refused ssh session', refused, 'the host allows no more ssh sessions on this connection (MaxSessions)']])(
     '%s on the check: unknown, said once, asked again at each poll; a start is refused and nothing is run', async (_what, r, why) => {
       const f = connected();
       f.answers.version = r;
@@ -108,9 +108,9 @@ describe('a host that is not reached is not a host without hold', () => {
     f.answers.list = ok(`${line('a', 'aa')}\n`);
     f.holder.ready(() => true);
     await until(() => f.holder.live.length === 1);
-    f.answers.list = timedOut;
+    f.answers.list = lost;
     const lists = f.count('list');
-    await until(() => f.count('list') >= lists + 3);
+    await until(() => f.count('list') >= lists + 4);
     expect([f.holder.state, f.holder.live.map((s) => s.name), f.count('version')]).toEqual(['ready', ['a'], 1]);
   });
 
@@ -124,6 +124,79 @@ describe('a host that is not reached is not a host without hold', () => {
     const lists = f.count('list');
     await new Promise((r) => setTimeout(r, 60));
     expect(f.count('list')).toBe(lists);
+  });
+});
+
+describe('a hold that hangs is given up after three timeouts in a row, until the next connect', () => {
+  const hangs = "hold on box didn't answer 3 times in a row, so it isn't used until the next connect.";
+  const quiet = () => new Promise((r) => setTimeout(r, 80));
+
+  test('the check (a bin/hold whose version hangs): two leave it unknown, the third makes it unusable, said once, and nothing more is asked', async () => {
+    const f = connected();
+    f.answers.version = timedOut;
+    f.holder.ready(() => true);
+    await until(() => f.count('version') >= 2);
+    expect(f.holder.state).toBe('unknown');
+    expect(await f.holder.startSession('~/proj')).toBe(holdNotAnswering('box'));
+    await until(() => f.holder.state === 'unusable');
+    await quiet();
+    expect([f.count('version'), f.count('install'), f.count('list'), f.holder.problem, f.listed()]).toEqual([3, 0, 0, hangs, 1]);
+    expect(f.log).toEqual(["box: hold isn't answering yet: Couldn't ask box for its hold: it timed out", `box: ${hangs}`]);
+    // The next connect asks again.
+    f.answers.version = says(carried);
+    f.holder.away();
+    f.holder.ready(() => true);
+    await until(() => f.holder.state === 'ready');
+  });
+
+  test('the list: the last one is kept, so its names stay taken; a kill that works takes its row', async () => {
+    const f = connected();
+    f.answers.list = ok(`${line('a', 'aa')}\n${line('b', 'bb')}\n`);
+    f.holder.ready(() => true);
+    await until(() => f.holder.live.length === 2);
+    const told = f.listed();
+    f.answers.list = timedOut;
+    await until(() => f.holder.state === 'unusable');
+    await quiet();
+    const lists = f.count('list');
+    await quiet();
+    expect([f.count('list'), f.holder.problem, f.listed(), f.log.at(-1)]).toEqual([lists, hangs, told + 1, `box: ${hangs}`]);
+    expect([f.holder.live.map((s) => s.name), f.holder.status('a')]).toEqual([['a', 'b'], 'running']);
+    expect(await f.holder.killSession('a')).toBeNull();
+    expect([f.holder.live.map((s) => s.name), f.listed()]).toEqual([['b'], told + 2]);
+    f.answers.kill = timedOut;
+    expect(await f.holder.killSession('b')).toBe('it timed out');
+    expect(f.holder.live.map((s) => s.name)).toEqual(['b']);
+  });
+
+  test('an answer between them starts the count again; a lost connection neither counts nor clears it', async () => {
+    const f = connected();
+    f.answers.list = ok(`${line('a', 'aa')}\n`);
+    f.holder.ready(() => true);
+    await until(() => f.holder.live.length === 1);
+    for (let i = 0; i < 3; i++) {
+      f.answers.list = timedOut;
+      expect(await f.holder.refreshSessions()).toBe(false);
+      expect(await f.holder.refreshSessions()).toBe(false);
+      f.answers.list = lost;
+      expect(await f.holder.refreshSessions()).toBe(false);
+      f.answers.list = ok(`${line('a', 'aa')}\n`);
+      expect(await f.holder.refreshSessions()).toBe(true);
+      expect(f.holder.state).toBe('ready');
+    }
+  });
+
+  test('a write that timed out is not sent again at the next poll, nor at the next connect', async () => {
+    const f = connected();
+    f.answers.version = ok('');
+    f.answers.install = timedOut;
+    f.holder.ready(() => true);
+    await until(() => f.holder.state === 'unusable');
+    f.holder.away();
+    f.holder.ready(() => true);
+    await until(() => f.holder.state === 'unusable');
+    await quiet();
+    expect([f.count('install'), f.holder.problem]).toEqual([1, "Couldn't write hold on box: it timed out (not tried again until the app starts again)"]);
   });
 });
 

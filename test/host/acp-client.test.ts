@@ -95,7 +95,8 @@ async function session(client: AcpClient, cwd = '/p') {
   return t.value.threadId;
 }
 
-describe('the ACP client, against the fake agent', () => {
+// Each case starts a shell, its rc file and node, some twice: under the whole suite's load one took past vitest's 5 s.
+describe('the ACP client, against the fake agent', { timeout: 20_000 }, () => {
   test('it starts through the launch script, which found agy; initialize gives its version', async () => {
     const p = place();
     const { client } = await connect(p.env);

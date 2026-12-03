@@ -208,7 +208,14 @@ first), 98 for `web_server_bus`. Test roots are under `/tmp/zmT.*` for this reas
       (no hold to be had on this connection). Unknown is not unusable: a refused ssh
       session, a timeout or a lost connection says nothing about hold, so the list stays as
       it was (its sessions may well be running), and the check is made again at each poll.
-      Only `unusable` clears the list and stops the poll, until the next connection.
+      `unusable` stops the poll until the next connection.
+    - **Unknown can't last for good.** A check or a list that times out ran on the host and
+      hung (a `bin/hold` whose `version` hangs, a stuck server). After three of those in a
+      row (`holdGaveUp`; any answer starts the count again, a refused or lost ssh session
+      neither counts nor clears it) hold is unusable until the next connect, said once in
+      web.log. New sessions then start in zellij, and hold's last list is kept, so a name it
+      held can't be started again; a kill that works takes the row out of that list. A host
+      that can have no hold at all (no build, a write turned down) has its list cleared.
     - `hold list` gives `live` (`parseHoldList`: a session whose panes have all ended lists
       as ended). A server that didn't answer the list keeps the session its socket had in
       the list before (`holdListAfter`), so a server slow for one poll neither loses its row
@@ -240,13 +247,14 @@ first), 98 for `web_server_bus`. Test roots are under `/tmp/zmT.*` for this reas
       and an older hold that speaks the same protocol is there, which stays in use
       (`holdUsable`, `withoutWrite`).
     - **unusable:** no build for the system, no manifest in the app, or a write the host
-      itself turned down (no room, a home that runs nothing, the wrong bytes) with no usable
-      older hold. The host's new sessions are then zellij's (`Host.fresh`). It never fails
+      itself turned down (no room, a home that runs nothing, the wrong bytes) or that timed
+      out, with no usable older hold. The host's new sessions are then zellij's (`Host.fresh`). It never fails
       the connect.
     - **unreached:** the host didn't answer the question or the write (`holdAnswered`). It
       is asked again at the next poll.
-    - A write the host turned down is remembered by build id (`afterHoldWrite`), per host,
-      for this run of the app: that build isn't sent again at each reconnect. The next start
+    - A write the host turned down, or that timed out, is remembered by build id
+      (`afterHoldWrite`), per host, for this run of the app: that build isn't sent again at
+      each reconnect, nor at each poll. The next start
       of the app tries again.
 
     Its sessions' sockets are in `hold/` beside `bin/`, and stay while the sessions run
@@ -266,7 +274,9 @@ first), 98 for `web_server_bus`. Test roots are under `/tmp/zmT.*` for this reas
     - **A name two holders list anyway** is listed once, where the name first stood, and
       stays with the holder that had it, for as long as that holder still lists it. So a
       session never changes holder between two lists while both list it. One that neither
-      had is the running one's, else the earlier holder's (zellij's).
+      had is the running one's; when both run it, hold's wherever the switch is on (`prefer`);
+      else the earlier holder's (zellij's). Who had a name isn't kept across a start of the
+      app, so that preference is what gives the same answer at every start.
     - **Who had it** is kept by `MergedSessions`, and only from a merge made when every
       holder had listed on this connection. The holders list one at a time, and a holder
       that hasn't listed yet has a list that says nothing (empty at first, old after a
@@ -274,6 +284,11 @@ first), 98 for `web_server_bus`. Test roots are under `/tmp/zmT.*` for this reas
       first, would keep an ended session's name from the one running in hold. A connection
       made again starts the count of who has listed afresh and keeps what was settled;
       `Host.stop`, which clears the holders' lists, clears that too.
+    - **The whole list** (`Host.listComplete`): every holder has listed on this connection,
+      or was found unusable. With zellij alone that is its first list. The store waits for
+      it before it acts on what a host lists: showing the session last looked at again
+      (`restoreOnListed`), and dropping the agent tabs of sessions that are gone. zellij's
+      list alone would decide both without hold's sessions.
 - **A host's connection** is a state machine (`src/core/connection.ts`): idle, connecting (with
   its step), ready, failed (with why).
   - Each connect flow has a generation number, and only the newest may change the state. In 0.2
