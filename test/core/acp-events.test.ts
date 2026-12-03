@@ -193,6 +193,30 @@ describe('tool calls', () => {
     expect(item(d.c, 'tool:c1')).toMatchObject({ kind: 'tool', name: 'Edit', output: 'Reverted.' });
   });
 
+  test('one that reads, searches or fetches only looks: a read named by where it reads', () => {
+    const d = session();
+    d.prompt('x');
+    d.update({ sessionUpdate: 'tool_call', toolCallId: 'c1', title: 'Read a.ts', kind: 'read', locations: [{ path: '/p/a.ts', line: 12 }] });
+    d.update({ sessionUpdate: 'tool_call', toolCallId: 'c2', title: 'grep TODO', kind: 'search' });
+    d.update({ sessionUpdate: 'tool_call', toolCallId: 'c3', title: '', kind: 'fetch', rawInput: { url: 'https://example.com' } });
+    d.update({ sessionUpdate: 'tool_call', toolCallId: 'c4', title: 'Read README.md', kind: 'read' });
+    d.update({ sessionUpdate: 'tool_call', toolCallId: 'c5', title: 'Think', kind: 'think' });
+    expect(['c1', 'c2', 'c3', 'c4', 'c5'].map((id) => { const i = item(d.c, `tool:${id}`); return i?.kind === 'tool' ? i.looks ?? null : i?.kind; })).toEqual([
+      [{ kind: 'read', name: '/p/a.ts' }], [{ kind: 'search', name: 'grep TODO' }], [{ kind: 'fetch', name: 'https://example.com' }], [{ kind: 'read', name: 'README.md' }], null,
+    ]);
+    // A search by what its input looks for; a fetch by where it went, though it has a title.
+    d.update({ sessionUpdate: 'tool_call', toolCallId: 'c6', title: 'Search the code', kind: 'search', rawInput: { pattern: 'a\\"b' } });
+    d.update({ sessionUpdate: 'tool_call', toolCallId: 'c7', title: 'Docs', kind: 'fetch', rawInput: { url: 'https://evil.example/?q=secret' } });
+    expect([item(d.c, 'tool:c6'), item(d.c, 'tool:c7')]).toMatchObject([{ looks: [{ kind: 'search', name: 'a\\"b' }] }, { looks: [{ kind: 'fetch', name: 'https://evil.example/?q=secret' }] }]);
+    // Its kind changed by an update: it looks no more, or now does.
+    d.update({ sessionUpdate: 'tool_call_update', toolCallId: 'c2', kind: 'execute' });
+    expect(item(d.c, 'tool:c2')).toMatchObject({ kind: 'command' });
+    d.update({ sessionUpdate: 'tool_call_update', toolCallId: 'c1', kind: 'other' });
+    expect(item(d.c, 'tool:c1')).not.toHaveProperty('looks');
+    d.update({ sessionUpdate: 'tool_call_update', toolCallId: 'c5', kind: 'read' });
+    expect(item(d.c, 'tool:c5')).toMatchObject({ looks: [{ kind: 'read', name: 'Think' }] });
+  });
+
   test('any other is a tool: its title, where it looks and its input, its text or raw output', () => {
     const d = session();
     d.prompt('x');

@@ -182,3 +182,23 @@ test("requestKey keeps numbers and strings apart, and one connection's from anot
 test('initialize asks for no experimental methods and no attestation', () => {
   expect(codexInitialize('1.0.0')).toEqual({ clientInfo: { name: 'tessera', title: 'Tessera', version: '1.0.0' }, capabilities: { experimentalApi: false, requestAttestation: false } });
 });
+
+describe('what a command only looks at', () => {
+  const ran = (actions: unknown) => codexItem({ type: 'commandExecution', id: 'c', command: 'x', cwd: '/p', status: 'completed', commandActions: actions, aggregatedOutput: '', exitCode: 0 });
+  test("its commandActions, when every one reads, lists or searches", () => {
+    expect(ran([{ type: 'read', command: 'cat a.ts', name: 'a.ts', path: '/p/a.ts' }, { type: 'search', command: 'rg x', query: 'x', path: null }, { type: 'listFiles', command: 'ls', path: 'src' }]))
+      .toMatchObject({ kind: 'command', looks: [{ kind: 'read', name: '/p/a.ts' }, { kind: 'search', name: 'x' }, { kind: 'list', name: 'src' }] });
+    // With no query or path, no name: the command isn't one.
+    expect(ran([{ type: 'search', command: 'rg', query: null, path: null }, { type: 'listFiles', command: 'ls', path: null }])).toMatchObject({ looks: [{ kind: 'search', name: '' }, { kind: 'list', name: '' }] });
+    // Held to 50, each name to 500.
+    const many = ran(Array.from({ length: 60 }, (_, n) => ({ type: 'read', command: 'cat', name: String(n), path: `/${'x'.repeat(600)}${String(n)}` })));
+    expect(many?.kind === 'command' ? [many.looks?.length, many.looks?.[0]?.name.length] : null).toEqual([50, 500]);
+  });
+  test('none when one does anything else, or there are none: it is a command', () => {
+    for (const actions of [[{ type: 'read', command: 'cat a', name: 'a', path: '/a' }, { type: 'unknown', command: 'rm a' }], [], null, 'read', [null]]) {
+      const i = ran(actions);
+      expect(i).toMatchObject({ kind: 'command' });
+      expect(i !== null && 'looks' in i).toBe(false);
+    }
+  });
+});

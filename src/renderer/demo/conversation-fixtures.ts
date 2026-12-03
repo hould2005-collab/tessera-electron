@@ -52,6 +52,8 @@ export function demoConversation(): Conversation {
         id: 't2', state: 'done', error: null,
         items: [
           makeItem('u2', { kind: 'user', text: 'Why does parse fail?' }, 'done'),
+          makeItem('l2a', { kind: 'command', command: 'sed -n 1,80p src/parse.ts', cwd: '/Users/me/code/api', output: 'export function parse(text: string) {\n', exitCode: 0, looks: [{ kind: 'read', name: '/Users/me/code/api/src/parse.ts' }] }, 'done'),
+          makeItem('l2b', { kind: 'command', command: 'rg -n "slice\\(0, -1\\)" src', cwd: '/Users/me/code/api', output: 'src/parse.ts:41:  return lines.slice(0, -1);\n', exitCode: 0, looks: [{ kind: 'search', name: 'slice\\(0, -1\\)' }] }, 'done'),
           makeItem('r2', { kind: 'reasoning', text: 'Looking at parse.ts' }, 'done'),
           makeItem('c2', { kind: 'command', command: 'npm test', cwd: '/Users/me/code/api', output: 'FAIL parse.test.ts\n  expected 3 lines, got 2\n', exitCode: 1 }, 'failed'),
           makeItem('f2', { kind: 'fileChange', changes: [{ path: '/Users/me/code/api/src/parse.ts', change: 'update', movedTo: null, diff: '@@ -40,3 +40,3 @@\n-  return lines.slice(0, -1);\n+  return lines;\n' }] }, 'done'),

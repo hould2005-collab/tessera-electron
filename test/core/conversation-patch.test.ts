@@ -73,3 +73,22 @@ test("a patch for what the page hasn't got isn't applied: it asks for the whole"
   const other = applyEvents(emptyConversation, [{ kind: 'turnStarted', turnId: 'u0' }, { kind: 'turnStarted', turnId: 'u1' }]);
   expect(applyPatch(other, patch)).toBeNull();
 });
+
+test("an item's looks changed, gained or lost: sent whole, so the page's run is the conversation's", () => {
+  const tool = (looks?: { kind: 'read' | 'search'; name: string }[], output = '') => applyEvents(base, [
+    { kind: 'item', turnId: 'u1', item: makeItem('t1', { kind: 'tool', name: 'Read a', detail: '', output, ...(looks === undefined ? {} : { looks }) }) },
+  ]);
+  const cmd = (looks?: { kind: 'read'; name: string }[]) => applyEvents(base, [
+    { kind: 'item', turnId: 'u1', item: makeItem('c1', { kind: 'command', command: 'cat a', cwd: '/p', output: '', exitCode: null, ...(looks === undefined ? {} : { looks }) }) },
+  ]);
+  const whole = (p: ConversationPatch) => JSON.stringify(p).includes('"kind":"whole"');
+  for (const [a, b] of [
+    [tool([{ kind: 'read', name: '/a' }]), tool(undefined, 'more')],
+    [tool(undefined), tool([{ kind: 'read', name: '/a' }], 'x')],
+    [tool([{ kind: 'read', name: '/a' }]), tool([{ kind: 'search', name: '/a' }], 'x')],
+    [cmd(undefined), cmd([{ kind: 'read', name: '/a' }])],
+  ] as const) expect(whole(roundTrip(a, b).patch)).toBe(true);
+  // The same looks: only what was added.
+  const same = roundTrip(tool([{ kind: 'read', name: '/a' }]), tool([{ kind: 'read', name: '/a' }], 'more'));
+  expect(whole(same.patch)).toBe(false);
+});

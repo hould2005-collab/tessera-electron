@@ -17,6 +17,7 @@ import {
   type Item,
   type ItemBody,
   type ItemStatus,
+  type Look,
   type PlanStep,
   type Turn,
   type TurnState,
@@ -86,6 +87,34 @@ function fileChanges(v: unknown): FileChange[] {
   });
 }
 
+/** The most of a look's name kept: it is shown in a line. */
+function lookName(s: string): string {
+  if (s.length <= 500) return s;
+  const c = s.charCodeAt(498);
+  return `${s.slice(0, c >= 0xd800 && c <= 0xdbff ? 498 : 499)}…`;
+}
+/** The most looks of a command kept: each is a name in a line. */
+const mostLooks = 50;
+
+/**
+ * A command's `commandActions` when all it does is look: read files, list folders, search.
+ * Nothing when one of them is anything else (`unknown`) or there are none.
+ */
+function commandLooks(v: unknown): Look[] | null {
+  const actions = asObjects(v) ?? [];
+  const looks = actions.flatMap((a): Look[] => {
+    const command = asString(a.command) ?? '';
+    switch (a.type) {
+      // No query or path is no name: the command isn't one, and is in the run when opened.
+      case 'read': return [{ kind: 'read', name: lookName(asString(a.path) ?? asString(a.name) ?? command) }];
+      case 'listFiles': return [{ kind: 'list', name: lookName(asString(a.path) ?? '') }];
+      case 'search': return [{ kind: 'search', name: lookName(asString(a.query) ?? '') }];
+      default: return [];
+    }
+  });
+  return looks.length > 0 && looks.length === actions.length && Array.isArray(v) && v.length === actions.length ? looks.slice(0, mostLooks) : null;
+}
+
 function planSteps(v: unknown): PlanStep[] {
   return (asObjects(v) ?? []).flatMap((s): PlanStep[] => {
     const step = asString(s.step);
@@ -112,11 +141,13 @@ export function codexItem(v: unknown): Item | null {
     }
     case 'plan':
       return makeItem(id, { kind: 'plan', text: asString(i.text) ?? '', steps: [] }, 'done');
-    case 'commandExecution':
+    case 'commandExecution': {
+      const looks = commandLooks(i.commandActions);
       return makeItem(id, {
         kind: 'command', command: asString(i.command) ?? '', cwd: asString(i.cwd) ?? '',
-        output: asString(i.aggregatedOutput) ?? '', exitCode: asInt(i.exitCode),
+        output: asString(i.aggregatedOutput) ?? '', exitCode: asInt(i.exitCode), ...(looks === null ? {} : { looks }),
       }, status);
+    }
     case 'fileChange':
       return makeItem(id, { kind: 'fileChange', changes: fileChanges(i.changes) }, status);
     case 'mcpToolCall': {

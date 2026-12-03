@@ -119,11 +119,14 @@ cases, reviewed before it lands.
   and the buttons and the key wait again when the page comes back into view or gets the keys.
   The conversation's keys (Return, Esc and ⌘., ⌘Return) are in the shortcuts list too.
 
-### 7. Reads and searches together
+### 7. Reads and searches together (done)
 - A run of reads, listings and searches in a turn shows as one row, "Read 4 files, 2 searches",
   which opens to them. Codex: its items' `commandActions` (`read`, `listFiles`, `search`; in
   `test/fixtures/codex/schema`), not kept now. ACP: the `read`, `search` and `fetch` tool kinds.
   Other commands and file changes keep their own rows.
+- As built: a single look is a row too ("Read parse.ts"), the thinking between looks goes in
+  the run, a declined one stands alone and failed ones are counted ("1 failed": a search that
+  finds nothing fails). `tessera read` lists them one by one.
 
 Codex's record of a thread after a restart has its messages only, so steps 3, 4 and 7 show for
 the turns the app saw live, as commands do now. agy's replay is as M5 found it.
@@ -153,7 +156,7 @@ the turns the app saw live, as commands do now. agy's replay is as M5 found it.
   Google's (2026-11-09): the `agy acp` binary unmodified, one user, interactive, Gemini models.
   Tessera runs it that way. The owner should check.
 - A real Codex's plan updates, its turn diffs and its `commandActions` (steps 3, 4, 7). The fake
-  sends `commandActions` of kind `unknown` only.
+  sends them as the schema has them (its "edit:" and "look" turns), not as Codex was seen to.
 
 ## Verification
 

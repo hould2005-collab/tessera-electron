@@ -146,6 +146,8 @@ describe('the messages, against Codex\'s schema', () => {
     await turn('fail');
     await turn('edit: notes.md');
     expect(c.turns.at(-1)?.items.map((i) => i.kind)).toEqual(['user', 'fileChange', 'turnDiff', 'agent']);
+    await turn('look');
+    expect(c.turns.at(-1)?.items.map((i) => (i.kind === 'command' ? i.looks?.map((l) => l.kind).join() : i.kind))).toEqual(['user', 'read', 'reasoning', 'search', 'list', 'agent']);
     const slow = await client.send(id, 'slow', null);
     const turnId = slow.ok ? slow.value : '';
     await until((x) => x.turns.at(-1)?.items.some((i) => i.kind === 'agent') === true);

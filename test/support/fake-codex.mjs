@@ -11,6 +11,9 @@
 // - "ask": asks a question (item/tool/requestUserInput), which the app answers with an error;
 //   then "No answer."
 // - "fail": the turn fails with "Out of credits".
+// - "look": without asking, as Codex runs what only looks: reads notes.md (`cat`), thinks,
+//   searches for TODO (`rg`, which finds nothing and fails) and lists the folder (`ls`), each a
+//   command with its `commandActions`; then "Looked."
 // - "edit: FILE": adds a line, "Edited.", to FILE in the thread's folder (when it is there),
 //   without asking; says the change (a fileChange item, its path whole) and the turn's diff
 //   (turn/diff/updated, its path from the folder, as Codex's are from the repository); then
@@ -154,6 +157,21 @@ async function runTurn(threadId, u, text) {
     const answer = await ask('item/tool/requestUserInput', { threadId, turnId: u.id, itemId: newId('ask'), questions: [{ id: 'q', header: 'Which?', question: 'Which one?', isOther: false, isSecret: false, options: null }] });
     if (u.status !== 'inProgress') return;
     await agentSays(threadId, u, [answer.error !== undefined ? 'No answer.' : 'Answered.']);
+  } else if (text.trim() === 'look') {
+    const cwd = threads[threadId].cwd;
+    const ran = (command, actions, output, exitCode) => {
+      const itemId = newId('call');
+      const item = (s, out, code) => ({ type: 'commandExecution', id: itemId, command, cwd, processId: null, source: 'agent', status: s, commandActions: actions, aggregatedOutput: out, exitCode: code, durationMs: s === 'inProgress' ? null : 0 });
+      notify('item/started', { item: item('inProgress', null, null), threadId, turnId: u.id, startedAtMs: Date.now() });
+      notify('item/completed', { item: item(exitCode === 0 ? 'completed' : 'failed', output, exitCode), threadId, turnId: u.id, completedAtMs: Date.now() });
+    };
+    ran('cat notes.md', [{ type: 'read', command: 'cat notes.md', name: 'notes.md', path: join(cwd, 'notes.md') }], '# Notes\n', 0);
+    const thought = { type: 'reasoning', id: newId('think'), summary: ['Looking for what is left to do'], content: [] };
+    notify('item/started', { item: thought, threadId, turnId: u.id, startedAtMs: Date.now() });
+    notify('item/completed', { item: thought, threadId, turnId: u.id, completedAtMs: Date.now() });
+    ran('rg -n TODO', [{ type: 'search', command: 'rg -n TODO', query: 'TODO', path: null }], '', 1);
+    ran('ls', [{ type: 'listFiles', command: 'ls', path: null }], 'notes.md\n', 0);
+    await agentSays(threadId, u, ['Looked.']);
   } else if (text.startsWith('edit: ')) {
     const file = text.slice('edit: '.length).trim();
     const path = join(threads[threadId].cwd, file);

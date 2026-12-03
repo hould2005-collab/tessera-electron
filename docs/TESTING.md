@@ -1031,6 +1031,11 @@ narrowest case (200 px, waiting on you, a long Antigravity title) in
 `conversation-sidebar.png` shows a short title at its usual width. Neither is with VoiceOver
 or Voice Control, which now hear "Codex · title, conversation".
 
+From M6 step 7, the runs of looks with the fake Codex's `commandActions` (which it makes up
+from the schema) and Vitest's ACP tool calls only: what a real Codex says of the commands it
+runs (whether `sed -n`, `rg` and `ls` come as read, search and list, and how often it thinks
+between them), and a real agy's tool kinds. agy's runs aren't in an e2e.
+
 From M6 step 6, ⌘Return with Playwright's keys only, in the demo page and the agy e2e: not
 on a keyboard by hand (a real key held down), with an input method's candidate window open,
 or with VoiceOver. The wait after the page gets the keys again is checked with a focus event

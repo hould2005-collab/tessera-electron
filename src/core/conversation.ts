@@ -11,14 +11,20 @@ export const conversationAgents: readonly AgentKind[] = ['codex', 'agy'];
 
 export interface FileChange { path: string; change: 'add' | 'delete' | 'update'; movedTo: string | null; diff: string }
 export interface PlanStep { step: string; status: 'pending' | 'inProgress' | 'completed' }
+/**
+ * What a command or tool call only looks at (M6): a file read, a folder listed, a search, a
+ * page fetched. Codex says it of a command (`commandActions`), ACP of a tool call (its kind).
+ */
+export interface Look { kind: 'read' | 'list' | 'search' | 'fetch'; name: string }
 
 export type ItemBody =
   | { kind: 'user'; text: string }
   | { kind: 'agent'; text: string }
   | { kind: 'reasoning'; text: string }
-  | { kind: 'command'; command: string; cwd: string; output: string; exitCode: number | null }
+  /** `looks`: all it does is look (`look-runs.ts`); none, or something more. */
+  | { kind: 'command'; command: string; cwd: string; output: string; exitCode: number | null; looks?: Look[] }
   | { kind: 'fileChange'; changes: FileChange[] }
-  | { kind: 'tool'; name: string; detail: string; output: string }
+  | { kind: 'tool'; name: string; detail: string; output: string; looks?: Look[] }
   | { kind: 'plan'; text: string; steps: PlanStep[] }
   /** All a turn changed, as Codex says it (`turn/diff/updated`): shown at the turn's end (turn-changes.ts), not in its place. */
   | { kind: 'turnDiff'; changes: FileChange[] }
@@ -128,11 +134,13 @@ function capItem(item: Item): Item {
   }
 }
 
+const lookSize = (looks: readonly Look[] | undefined): number => (looks ?? []).reduce((n, l) => n + l.name.length, 0);
+
 /** The characters an item keeps, for `maxTotalText`. */
 function size(i: Item): number {
   switch (i.kind) {
-    case 'command': return i.command.length + i.cwd.length + i.output.length;
-    case 'tool': return i.name.length + i.detail.length + i.output.length;
+    case 'command': return i.command.length + i.cwd.length + i.output.length + lookSize(i.looks);
+    case 'tool': return i.name.length + i.detail.length + i.output.length + lookSize(i.looks);
     case 'fileChange': case 'turnDiff': return i.changes.reduce((n, f) => n + f.path.length + f.diff.length, 0);
     case 'plan': return i.text.length + i.steps.reduce((n, s) => n + s.step.length, 0);
     default: return i.text.length;

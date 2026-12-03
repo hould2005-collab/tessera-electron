@@ -75,6 +75,10 @@
 .c-diff .meta { color: var(--comment); }
 .c-more { display: block; margin-top: 6px; }
 
+/* Reads and searches together: the rows inside a little in from the run's. */
+.c-looks > .c-fold-body { padding: 0 6px 6px 18px; }
+.c-looks .c-fold { background: var(--sidebar); }
+
 /* What a turn changed, at its end. */
 .c-counts { margin-left: auto; flex: none; font: 11.5px var(--mono); }
 .c-counts .add { color: var(--green); }

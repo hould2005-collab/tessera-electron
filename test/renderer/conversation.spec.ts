@@ -395,6 +395,31 @@ test('the plan in view: the last turn’s newest, a line that opens to its steps
   await expect(line).toHaveCount(0);
 });
 
+test('reads and searches in a row are one row, opening to each; a command that does more keeps its own', async () => {
+  await open();
+  const turn = page.locator('.c-turn').nth(1);
+  const looks = turn.locator('.c-looks');
+  await expect(looks).toHaveCount(1);
+  await expect(looks.locator('> summary')).toHaveText('Read parse.ts, 1 search');
+  await expect(looks.locator('.c-command')).toHaveCount(0);
+  await looks.locator('> summary').click();
+  await expect(looks.locator('.c-command .c-code')).toHaveText(['sed -n 1,80p src/parse.ts', 'rg -n "slice\\(0, -1\\)" src']);
+  // npm test does more than look: its own row, after the run.
+  await expect(turn.locator('> .c-command .c-code')).toHaveText(['npm test']);
+  await page.screenshot({ path: join(repo, 'test-results/pictures/conversation-looks.png') });
+  // A run still going says so; a search that found nothing is counted.
+  await showWhole(running([
+    { id: 'x1', kind: 'command', command: 'rg nothing', cwd: '/p', output: '', exitCode: 1, looks: [{ kind: 'search', name: 'nothing' }], status: 'failed', cut: 0 },
+    { id: 'x2', kind: 'tool', name: 'Read a.ts', detail: '', output: '', looks: [{ kind: 'read', name: '/p/a.ts' }], status: 'running', cut: 0 },
+  ]));
+  await expect(page.locator('.c-looks > summary')).toHaveText('Read a.ts, 1 searchrunning');
+  await showWhole(running([
+    { id: 'x1', kind: 'command', command: 'rg nothing', cwd: '/p', output: '', exitCode: 1, looks: [{ kind: 'search', name: 'nothing' }], status: 'failed', cut: 0 },
+    { id: 'x2', kind: 'tool', name: 'Read a.ts', detail: '', output: '', looks: [{ kind: 'read', name: '/p/a.ts' }], status: 'done', cut: 0 },
+  ]));
+  await expect(page.locator('.c-looks .c-status').first()).toHaveText('1 failed');
+});
+
 test('what a turn changed, at its end: the files, each to its diffs; a name opens the file', async () => {
   await open();
   const row = page.locator('.c-turn').nth(1).locator('.c-changes');

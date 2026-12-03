@@ -19,6 +19,7 @@ import {
   type FileChange,
   type Item,
   type ItemStatus,
+  type Look,
   type PlanStep,
   type Waiting,
 } from './conversation';
@@ -442,6 +443,29 @@ const cap = (s: string): string => (s.length > 100_000 ? `${s.slice(0, 99_999)}â
 
 const toolDetail = (t: AcpTool): string => [t.places.join('\n'), t.input].filter((x) => x !== '').join('\n');
 
+const lookFields = (t: AcpTool): { looks?: Look[] } => { const looks = toolLooks(t); return looks === null ? {} : { looks }; };
+
+/** A string field of a tool's input, as it is kept (JSON): `query`, `url`. */
+const inputField = (t: AcpTool, ...names: string[]): string | undefined =>
+  names.map((n) => new RegExp(`"${n}":"((?:[^"\\\\]|\\\\.)*)"`).exec(t.input)?.[1]).find((v) => v !== undefined)?.replace(/\\(.)/g, '$1');
+
+/**
+ * A tool call that only looks, by its kind (the agent's word for it: one that changes a file
+ * says so with its diffs, and is a file change): a file read, named by its place without a line,
+ * else its title; a search by what its input looks for, else its title; a page fetched by its
+ * address, which says where it went, else its title.
+ */
+function toolLooks(t: AcpTool): Look[] | null {
+  const title = t.title.replace(/^(?:read|search(?:ed)?|fetch(?:ed)?)\s+/i, '');
+  const name = t.kind === 'read' ? t.places[0]?.replace(/:\d+$/, '') ?? title
+    : t.kind === 'search' ? inputField(t, 'query', 'pattern') ?? title
+      : inputField(t, 'url') ?? title;
+  switch (t.kind) {
+    case 'read': case 'search': case 'fetch': return [{ kind: t.kind, name: brief(name, 500) }];
+    default: return null;
+  }
+}
+
 /**
  * An agent's tool call id as an item's: under a name of its own, so it can never be an id the
  * app makes (a prompt's, a message's, a plan's, a note's).
@@ -484,7 +508,7 @@ function tooled(s: AcpSession, turnId: string, id: string, u: JSONObject, fresh:
   const output = tool.said ? text : tool.rawOutput;
   const made = changes.length > 0 ? makeItem(itemId, { kind: 'fileChange', changes }, status)
     : tool.kind === 'execute' ? makeItem(itemId, { kind: 'command', command: tool.command ?? tool.title, cwd: tool.cwd, output, exitCode: null }, status)
-      : makeItem(itemId, { kind: 'tool', name: tool.title !== '' ? tool.title : tool.kind, detail: toolDetail(tool), output }, status);
+      : makeItem(itemId, { kind: 'tool', name: tool.title !== '' ? tool.title : tool.kind, detail: toolDetail(tool), output, ...lookFields(tool) }, status);
   return { session: withTool(s, id, tool), item: { ...made, cut: made.cut + cut }, tool };
 }
 

@@ -187,6 +187,16 @@ test("what a turn changed, at its end; a file's name opens it in the viewer, whi
   expect(await a().app.evaluate(() => (globalThis as unknown as { tesseraTest: TesseraTest }).tesseraTest.store.snapshot().viewer.tabs.map((x) => x.path)))
     .toEqual([join(a().home, 'proj/notes.md')]);
   expect(readFileSync(join(a().home, 'proj/notes.md'), 'utf8')).toBe('# Notes\nEdited.\n');
+  // Reads and searches in a row: one row, the thinking between them in it.
+  await box.pressSequentially('look');
+  await box.press('Enter');
+  await expect(page.locator('.c-md').last()).toHaveText('Looked.');
+  const looks = page.locator('.c-turn').last().locator('.c-looks');
+  await expect(looks.locator('> summary')).toHaveText('Read notes.md, 1 search, 1 listing1 failed');
+  await looks.locator('> summary').click();
+  await expect(looks.locator('.c-command .c-code')).toHaveText(['cat notes.md', 'rg -n TODO', 'ls']);
+  await expect(looks.locator('.c-reasoning')).toHaveCount(1);
+  await shoot('conversation-looks-app');
   expect(await viewShown()).toBe(true);
   await dispatch({ kind: 'viewer', action: 'fill' });
   await until('the conversation hidden', async () => !(await viewShown()));
@@ -233,8 +243,9 @@ test('the app quit and started again: the tab is back under its session, with it
   await until('the conversation shown', async () => (await row()).shownTab === 1 && await viewShown());
   const page = await conversationPage();
   // Codex's record of the thread: its messages, the commands it ran and the files it changed not among them.
-  await expect(page.locator('.c-turn')).toHaveCount(5);
+  await expect(page.locator('.c-turn')).toHaveCount(6);
   await expect(page.locator('.c-changes')).toHaveCount(0);
+  await expect(page.locator('.c-looks')).toHaveCount(0);
   await expect(page.locator('.c-md').first()).toHaveText('Hello from the fake.');
   await expect(page.locator('.c-title')).toHaveText('hello');
 });

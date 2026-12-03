@@ -3,7 +3,7 @@
 // The conversation is never changed in place (conversation.ts), so whatever is the same object
 // as before is unchanged, and a text that grew is sent as what was added.
 
-import type { Conversation, Item, ItemStatus, Turn, TurnState, Waiting } from './conversation';
+import type { Conversation, Item, ItemStatus, Look, Turn, TurnState, Waiting } from './conversation';
 
 export type ItemPatch =
   | { kind: 'whole'; item: Item }
@@ -34,6 +34,13 @@ function grown(before: string, after: string): string | null {
   return after.length >= before.length && after.startsWith(before) ? after.slice(before.length) : null;
 }
 
+/** Two items' looks the same, kind and name, in order. */
+function sameLooks(a: readonly Look[] | undefined, b: readonly Look[] | undefined): boolean {
+  if (a === b) return true;
+  if (a?.length !== b?.length) return false;
+  return (a ?? []).every((l, n) => l.kind === b?.[n]?.kind && l.name === b[n].name);
+}
+
 function itemPatch(was: Item | undefined, now: Item): ItemPatch | null {
   if (was === now) return null;
   const whole: ItemPatch = { kind: 'whole', item: now };
@@ -46,11 +53,12 @@ function itemPatch(was: Item | undefined, now: Item): ItemPatch | null {
     case 'note':
       added = { to: 'text', text: was.kind === 'note' && was.error === now.error && was.app === now.app ? grown(was.text, now.text) : null };
       break;
+    // Its looks changed (an agent's tool call taking another kind): the page gets it whole.
     case 'command':
-      added = { to: 'output', text: was.kind === 'command' && was.command === now.command && was.cwd === now.cwd && was.exitCode === now.exitCode ? grown(was.output, now.output) : null };
+      added = { to: 'output', text: was.kind === 'command' && was.command === now.command && was.cwd === now.cwd && was.exitCode === now.exitCode && sameLooks(was.looks, now.looks) ? grown(was.output, now.output) : null };
       break;
     case 'tool':
-      added = { to: 'output', text: was.kind === 'tool' && was.name === now.name && was.detail === now.detail ? grown(was.output, now.output) : null };
+      added = { to: 'output', text: was.kind === 'tool' && was.name === now.name && was.detail === now.detail && sameLooks(was.looks, now.looks) ? grown(was.output, now.output) : null };
       break;
     default:
       return whole;

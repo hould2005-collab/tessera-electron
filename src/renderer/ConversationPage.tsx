@@ -9,6 +9,7 @@ import { approvesOnce, askView, composerHint, fileHref, withUnsent, type Convers
 import { applyPatch } from '../core/conversation-patch';
 import { planLine, type PlanLine } from '../core/plan-line';
 import { turnChanges, type ChangedFile, type TurnChanges } from '../core/turn-changes';
+import { lookRuns, type LookRun } from '../core/look-runs';
 import { noQueue, sendNowTitle, type QueueView } from '../core/prompt-queue';
 
 /** Close enough to the end that new text keeps it in view. */
@@ -318,7 +319,7 @@ const TurnView = memo(function TurnView({ turn, send }: { turn: Turn; send: (tex
   const changes = turnChanges(turn);
   return (
     <section className="c-turn">
-      {turn.items.map((i) => <ItemView key={i.id} item={i} />)}
+      {lookRuns(turn.items).map((p) => (p.kind === 'item' ? <ItemView key={p.item.id} item={p.item} /> : <LookRow key={`looks:${p.id}`} run={p} />))}
       {changes === null ? null : <ChangesRow changes={changes} />}
       {turn.state === 'running' ? <div className="c-working"><span className="mini-spinner" />Working…</div> : null}
       {turn.state === 'interrupted' ? <div className="c-end">Stopped.</div> : null}
@@ -333,6 +334,16 @@ const TurnView = memo(function TurnView({ turn, send }: { turn: Turn; send: (tex
     </section>
   );
 });
+
+/** Reads, listings and searches in a row, as one: "Read 4 files, 2 searches", opening to each. */
+function LookRow({ run }: { run: LookRun }): React.JSX.Element {
+  const end = run.running ? 'running' : run.failed > 0 ? `${String(run.failed)} failed` : '';
+  return (
+    <Fold className="c-looks" status={run.failed > 0 && !run.running ? 'failed' : undefined} summary={<><span>{run.line}</span><span className="c-status">{end}</span></>}>
+      {run.items.map((i) => <ItemView key={i.id} item={i} />)}
+    </Fold>
+  );
+}
 
 /** +12 −4, coloured as a diff's lines are. */
 function Counts({ added, removed }: { added: number; removed: number }): React.JSX.Element {

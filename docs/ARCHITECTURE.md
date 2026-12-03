@@ -13,7 +13,7 @@ How Tessera 1.0 is built. 0.2's behaviour, which 1.0 matches, is in
 | M3 | The Electron app at parity, and the features asked for since | on `feat/m3`: step 0's checks are in TESTING.md; the window's decisions are in `src/core` (step 1); main's shell, the app's pages and the demo (step 2); the terminal views, keys, paste and drop (step 3); the sidebar, the detail's panels and the menus (step 4); the palette, the sheets, the questions and the transfer panel (step 5); the viewer, hover previews and the Mac's side of files (step 6); attention on screen (step 7); the Host menu (step 8); favourites and order, Copy as Plain Text, Open in Editor and LazyVim (step 9); the e2e filled out, with pictures of the real window (step 10). Left: the checks by hand, and the merge into `main` ([HANDOFF.md](HANDOFF.md)) |
 | M4 | Switch: the standard profile, install and rollback, checks by hand | on `feat/m4` ([M4-PLAN.md](M4-PLAN.md)): settings in UserDefaults (step 1); the standard profile in a packaged build (step 2); the build, install and rollback, and the packaged e2e (step 3); the owner's notes for the switch, [SWITCH.md](SWITCH.md) (step 4) |
 | M5 | Codex and agy GUI | on `feat/m5` ([M5-PLAN.md](M5-PLAN.md)): the checks it rests on, with the real Codex and a stand-in model (step 0); the conversation and Codex's events, in `src/core` (step 1); the Codex connection: JSON-RPC, the client, starting `codex app-server` on a host (step 2); one link a host, reconnecting (step 3); the tabs in the store, and attention (step 4); the conversation's view, page and preload (step 5); the tabs in the sidebar, menus and palette (step 6); the `tessera` verbs for conversations (step 7); agy over ACP: its events, client and stand-in, one link for both agents (step 8); the docs (step 9). Left: the checks by hand ([TESTING.md](TESTING.md)), and the merges into `main` |
-| M6 | The conversations beside the agents' own apps | on `feat/m6` ([M6-PLAN.md](M6-PLAN.md)), from `feat/m5`: steps 1 (the queue), 2 (Start Again), 3 (the plan in view), 5 (the sidebar line), 4 (a turn's changes) and 6 (⌘Return on the approval bar) built |
+| M6 | The conversations beside the agents' own apps | on `feat/m6` ([M6-PLAN.md](M6-PLAN.md)), from `feat/m5`: steps 1 (the queue), 2 (Start Again), 3 (the plan in view), 5 (the sidebar line), 4 (a turn's changes), 6 (⌘Return on the approval bar) and 7 (reads and searches together) built; all seven |
 
 Parts below marked *(planned)* aren't built yet.
 
@@ -821,6 +821,10 @@ session's panes ([M5-PLAN.md](M5-PLAN.md)).
     answered with an error, and the tab says so. `initialize` asks for no experimental methods
     and no attestation.
   - An error Codex will try again is a note; one it won't ends the turn, which carries it.
+  - A command's `commandActions`, when every one reads a file, lists a folder or searches,
+    are kept as its `looks` (M6), at most 50, each name held to 500 characters: a read by its
+    path, a listing by its path and a search by its query (none, no name). One `unknown`, or
+    none, and it is a command only.
   - The turn's whole diff (`turn/diff/updated`, git's form, sent again whole with each change
     in the turn) is one item of the turn's, `diff-<turn>`, split by file each time
     (`splitDiff`: a hunk's lines taken by its counts, so a removed line reading "--- a/x"
@@ -851,7 +855,12 @@ session's panes ([M5-PLAN.md](M5-PLAN.md)).
     message until another kind of update comes, or the chunk's `messageId` changes; then the
     message is done. A tool call is a file change when its content has diffs, a command when
     its kind is `execute` (what its `rawInput.command` says, else its title), else a tool with
-    its title, the places it names and its input. An update gives only what changed, so each
+    its title, the places it names and its input. A tool of kind `read`, `search` or `fetch`
+    only looks (M6), as the agent says (one that changes a file says so with its diffs and is
+    a file change): a read named by its first place, without a line, else its title; a search
+    by its input's `query` or `pattern`, else its title; a fetch by its input's `url`, which
+    says where it went, else its title (a leading "Read", "Search" or "Fetch" taken off a
+    title). An update gives only what changed, so each
     call's title, kind, input and places are kept as merged so far (200 at once, each held to
     a length, forgotten at the next prompt). Its text and diffs are not kept there: they are
     its item's, under the conversation's limits, and an update without content leaves them as
@@ -1075,6 +1084,17 @@ session's panes ([M5-PLAN.md](M5-PLAN.md)).
     whole again. Never in the store's snapshots.
   - Commands, file changes, tools and thinking are folded, drawn only when opened; a diff past
     2,000 lines asks before drawing the rest. A cut-off turn offers its prompt again.
+  - Reads and searches together (M6, `look-runs.ts`): a run of items that only look (a
+    command with `looks`, an agy tool call of kind read, search or fetch), with the thinking
+    between them, is one row: "Read parse.ts", or "Read 4 files, 2 searches, 1 listing", a
+    file named the same way twice counted once. Names are on one line, held to 80 characters,
+    their controls and bidi marks shown (`visibleControls`): the line stands for the commands
+    until the run is opened. It opens to each item's own row. One declined is a row of its
+    own; one failed stays in the run, which says how many (a search that finds nothing fails
+    as a command). Thinking after a run's last look isn't in it, and goes into it when another
+    look comes, so a Thinking row opened there closes into the run. `tessera read` prints them
+    one by one, as before. A change in an item's looks sends the page the item whole
+    (`conversation-patch.ts`).
   - What a turn changed (M6, `turn-changes.ts`): once a turn has ended (stopped and cut off
     too), a row at its end, "2 files changed +4 −1", which opens to the files, each to its
     diffs. Codex's turn diff when it has one: its paths are relative to the repository, which
