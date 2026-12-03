@@ -14,7 +14,7 @@ How Tessera 1.0 is built. 0.2's behaviour, which 1.0 matches, is in
 | M4 | Switch: the standard profile, install and rollback, checks by hand | on `feat/m4` ([M4-PLAN.md](M4-PLAN.md)): settings in UserDefaults (step 1); the standard profile in a packaged build (step 2); the build, install and rollback, and the packaged e2e (step 3); the owner's notes for the switch, [SWITCH.md](SWITCH.md) (step 4) |
 | M5 | Codex and agy GUI | on `feat/m5` ([M5-PLAN.md](M5-PLAN.md)): the checks it rests on, with the real Codex and a stand-in model (step 0); the conversation and Codex's events, in `src/core` (step 1); the Codex connection: JSON-RPC, the client, starting `codex app-server` on a host (step 2); one link a host, reconnecting (step 3); the tabs in the store, and attention (step 4); the conversation's view, page and preload (step 5); the tabs in the sidebar, menus and palette (step 6); the `tessera` verbs for conversations (step 7); agy over ACP: its events, client and stand-in, one link for both agents (step 8); the docs (step 9). Left: the checks by hand ([TESTING.md](TESTING.md)), and the merges into `main` |
 | M6 | The conversations beside the agents' own apps | on `feat/m6` ([M6-PLAN.md](M6-PLAN.md)), from `feat/m5`: all seven steps built, 1 (the queue), 2 (Start Again), 3 (the plan in view), 4 (a turn's changes), 5 (the sidebar line), 6 (⌘Return on the approval bar) and 7 (reads and searches together); `check`, `e2e`, `test:host`, `e2e:packaged` and `check:hosts` (Docker through OrbStack) pass here |
-| M7 | The terminal's tabs, panes and keys become Tessera's | on `feat/m7` ([M7-PLAN.md](M7-PLAN.md)), from `feat/m6`: ⌘ keys for zellij's tabs and panes (step 1); ⌃Space and one key, as in tmux (step 2); the holder interface, with zellij behind it (step 3); a prototype of two holders, tmux's control mode and `hold`, and `hold` chosen (step 4); `Host` split into the connection and a `ZellijHolder` (step 5, commit 1); `hold` built at `hold/` (commit 2); `hold` shipped in the app, written on hosts on connect, and its sessions listed, started and ended, behind `TESSERA_HOLDER=hold` in the dev and test profiles (commit 3: nothing shows them yet); Day and Night, asked for beside them |
+| M7 | The terminal's tabs, panes and keys become Tessera's | on `feat/m7` ([M7-PLAN.md](M7-PLAN.md)), from `feat/m6`: ⌘ keys for zellij's tabs and panes (step 1); ⌃Space and one key, as in tmux (step 2); the holder interface, with zellij behind it (step 3); a prototype of two holders, tmux's control mode and `hold`, and `hold` chosen (step 4); `Host` split into the connection and a `ZellijHolder` (step 5, commit 1); `hold` built at `hold/` (commit 2); `hold` shipped in the app, written on hosts on connect, and its sessions listed, started and ended, behind `TESSERA_HOLDER=hold` in the dev and test profiles (commit 3: nothing shows them yet); the app's end of `hold link`, one a host, and writing to a hold pane (commit 4a); Day and Night, asked for beside them |
 
 Parts below marked *(planned)* aren't built yet.
 
@@ -227,10 +227,62 @@ first), 98 for `web_server_bus`. Test roots are under `/tmp/zmT.*` for this reas
       list after it that failed, or lacks it, is logged and left to the next poll.
     - `killSession` runs `hold kill`, and `deleteSession` is the same, since hold keeps
       nothing to resume.
+    - **The link** (`src/host/hold-link.ts`; what goes over it is `LinkMux` in
+      `src/core/hold-link.ts`, the frames `src/core/hold-frames.ts`). While hold is ready on
+      a connection that is, one `hold link` runs for the host (`HolderHost.duplex`): a
+      process on This Mac, and over ssh one session of the connection, taken from the budget
+      as `holder`. It is started when the check ends ready and stopped with the connection.
+      When it ends by itself, never starts, or speaks another protocol, the reason is logged
+      once and it is started again after 1 s, doubling to 30 s, while the connection stands;
+      the host stays ready meanwhile, and the list and the poll don't use it.
+      - **A channel for each thing the app does with a session**, not one a session: each is
+        a connection of its own to the session's server, so a pane can be let go and
+        attached again with nothing said about the rest, and a replay is told from live
+        output by the channel it came on. Numbers are never used again (the link may say
+        one is free twice). The app says hello on each as a driver, and `LinkMux` answers
+        each server's ping on its channel, so the page needn't be awake for the app to stay
+        a session's client.
+      - A frame longer than the link relays (64 MB), or a link that says another protocol
+        first, ends the link with the reason.
+    - **A terminal's pane** (`Host.panes(session, event)` → `PaneHandle`; the decisions are
+      `PaneFeed` in `src/core/pane-feed.ts`). The terminal says it is ready with its size;
+      the feed opens a channel, gives hold the colours, attaches the session's first running
+      pane (step 6 brings the others), and tells the terminal, in order: `replay` (start
+      from nothing), `size`, `output`, `live` (the replay ended; whether this terminal is the
+      pane's driver, and whether hold makes the program draw again), then `driver`, `ended`
+      with the status, `gone`, `refused`, and `waiting` with why there is no link (not
+      connected, hold not checked yet, the link's own reason). When the link is back the
+      feed attaches again and a new replay follows. A channel its server closed is opened
+      again, three times without a replay ending before the feed gives up (`gone`).
+      - Input goes only once the replay has ended. A terminal that isn't the pane's driver
+        (another took it) takes the pane back with its next input, and the pane then takes
+        its size: the plan's "on a key".
+      - Only the driver resizes. A size that changed during the replay is sent at its end.
+      - `seen` (`k`) is sent for an ended pane; the session ends with its last pane, the
+        feed says `gone`, and the list is asked again at once.
+    - **The app's own writes** (`writeBytes`, `typeText`, `keys`, `send`, and `newTab`'s
+      line) go through the terminal that shows the pane when there is one, which stays its
+      driver. With none they go on a channel made for the write: it takes the pane, writes,
+      asks for the layout, and is done when that is answered, since hold answers in order
+      and has by then taken or refused the write (`e`: no pane, full). Then the channel is
+      let go and the pane has no driver, so hold answers the program's queries itself again.
+      Ten seconds without an answer fail it.
+      - `keys` takes zellij's key names and writes what a terminal writes to a program that
+        asked for nothing (`namedKeyBytes`, `legacyBytes` in `src/core/pane-bytes.ts`): zellij
+        translated keys for each program, and nothing does now. A name with Super, or one
+        that isn't a key, is refused.
+      - `send` is a paste, then Return unless told not to (`pasteBytes`: line ends as
+        Return; between the bracketed-paste marks when the terminal showing the pane says
+        its program asked for them, with any end mark in the text taken out). With no
+        terminal showing the pane it is plain, until commit 5 gives every pane one.
+      - `newTab` opens a pane running what the session's first pane runs, in the tab's
+        folder, at that pane's size, and types the tab's line into it. Nothing shows it
+        until step 6.
+      - Day and Night (`setTheme`) gives every channel's server the colours again.
     - What later commits and steps bring answers that it isn't there yet (`notYet`) and
-      never throws: `view` is null, `screen` and `watch` refuse, the agents are empty, moves
-      and writes say so. `clientCount` is the connections hold lists for the session;
-      sharing and Day and Night have nothing to do.
+      never throws: `view` is null (commit 4b), `screen` and `watch` refuse, the agents are
+      empty, and the moves say so. `clientCount` is the connections hold lists for the
+      session; there is nothing to share.
   - **hold on a host** (`src/host/hold-install.ts`, decisions in `src/core/hold.ts`, scripts in
     `hold-scripts.ts`): the probe's `uname -sm` picks the binary (`holdTarget`:
     Darwin arm64 and x86_64, Linux aarch64, arm64 and x86_64; anything else has none). A
@@ -312,10 +364,11 @@ first), 98 for `web_server_bus`. Test roots are under `/tmp/zmT.*` for this reas
   - The test profile adds its own `-F` config, known hosts and key, and no agent: OpenSSH finds
     `~/.ssh` from the password database, not `$HOME`.
 - **sshd's session limit.** sshd allows 10 sessions per connection (MaxSessions), and each
-  channel, direct run, transfer, hidden client, watch and agent's program takes one.
-  `SessionBudget` keeps the app under it: at most 3 channels, 3 watches and 2 agents (always
-  leaving a session for the rest, so none on a host that allows one), and anything else waits
-  for a free session. An idle channel gives its session up to a run that needs one, one at a
+  channel, direct run, transfer, hidden client, watch, agent's program and hold's link takes
+  one. `SessionBudget` keeps the app under it: at most 3 channels, 3 watches, 2 agents and 1
+  link (`holder`). The agents and the link together always leave a session for the rest, so
+  there are none on a host that allows one, and a running link leaves the agents one fewer.
+  Anything else waits for a free session. An idle channel gives its session up to a run that needs one, one at a
   time, and the session counts as free only once the channel's ssh has ended: sshd turns away
   one asked for sooner. (A channel ended for running past its time is killed here at once, and
   its session may stay sshd's a moment longer: BACKLOG.) A session sshd still refuses (a host
@@ -488,7 +541,7 @@ first), 98 for `web_server_bus`. Test roots are under `/tmp/zmT.*` for this reas
   that began before the switch, or while it waits for the terminal, isn't taken for that
   session. 0.2 kept this in HostRuntime.
 
-## hold *(M7 step 5: the binary and its protocol; the app ships it, writes it on hosts and starts sessions in it where `TESSERA_HOLDER=hold` switches it on, and shows none yet)*
+## hold *(M7 step 5: the binary and its protocol; the app ships it, writes it on hosts, starts sessions in it and writes to their panes over one link a host where `TESSERA_HOLDER=hold` switches it on, and shows none yet)*
 
 `hold/` is a Go module of its own, standard library only (the PTYs through `syscall`), built
 by `scripts/hold.sh` into one static binary per platform (about 3 MB). It keeps a host's

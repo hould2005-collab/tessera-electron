@@ -31,7 +31,7 @@ for (const [label, side] of [['standard', hostSide(standardProfile('/h', '/tmp')
     tools: setup.tools(side), ...Object.fromEntries(setup.agents.map((a) => [`installAgent ${a.command}`, setup.installAgent(side, a)])),
     agentCodex: agentLaunch(side, 'codex'), agentAgy: agentLaunch(side, 'agy'), agentTools: agentTools(side),
     holdVersion: hold.holdVersionScript(side), installHold: hold.installHoldScript(side, 3080318, { build: '4dbdd0eefb4f9c96', protocol: 1 }),
-    holdList: hold.holdList(side), holdNew: hold.holdNew(side, s, '/home/zm/x y'), holdKill: hold.holdKill(side, s),
+    holdList: hold.holdList(side), holdNew: hold.holdNew(side, s, '/home/zm/x y'), holdKill: hold.holdKill(side, s), holdLink: hold.holdLink(side),
   }).map(([k, v]) => [`${label} ${k}`, v])));
 }
 Object.assign(scripts, {

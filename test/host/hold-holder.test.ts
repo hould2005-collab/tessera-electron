@@ -11,6 +11,7 @@ import { holdNotAnswering, holdVersionLine } from '../../src/core/hold';
 import { devProfile, hostSide } from '../../src/core/profile';
 import { HoldHolder } from '../../src/host/hold-holder';
 import type { HolderHost } from '../../src/host/holder-host';
+import { simHold } from '../support/sim-hold';
 
 const binaries = mkdtempSync(join(tmpdir(), 'zm-holder-'));
 const carried = { build: 'b2', protocol: 1 };
@@ -34,6 +35,8 @@ function fake(system = 'Linux aarch64') {
   const answers: Record<Asked, CommandResult> = { version: says(carried), install: ok(), list: ok(), new: ok(), kill: ok() };
   const asked: Asked[] = [];
   const log: string[] = [];
+  const sim = simHold();
+  const state: { kind: 'ready' } | { kind: 'connecting'; step: string } = { kind: 'ready' };
   let listed = 0;
   const what = (script: string): Asked =>
     script.includes('cat > "$t"') ? 'install' : script.includes('" list ') ? 'list' : script.includes('" new ') ? 'new' : script.includes('" kill ') ? 'kill' : 'version';
@@ -43,16 +46,17 @@ function fake(system = 'Linux aarch64') {
     return Promise.resolve(answers[a]);
   };
   const host: HolderHost = {
-    name: 'box', isLocal: false, side: hostSide(devProfile('/Users/me', '/tmp/'), 'x'), home: '/home/zm', state: { kind: 'ready' },
+    name: 'box', isLocal: false, side: hostSide(devProfile('/Users/me', '/tmp/'), 'x'), home: '/home/zm', state,
     run: answer, runDirect: answer,
     stream: () => ({ ok: false, message: 'none' }),
-    reconnect: () => undefined, now: () => now * 1000, sleep: () => new Promise(() => undefined),
+    duplex: (script, to) => sim.duplex(script, to),
+    reconnect: () => undefined, now: () => now * 1000, sleep: (ms) => new Promise((r) => setTimeout(r, Math.min(ms, 20))),
     log: (l) => { log.push(l); },
     events: { listed: () => { listed += 1; }, agentsChanged: () => undefined, agentsPolled: () => undefined },
   };
   const holder = new HoldHolder(host, { binaries, system: () => system, pollMs: 15 });
   const count = (a: Asked) => asked.filter((x) => x === a).length;
-  return { holder, answers, asked, log, count, listed: () => listed };
+  return { holder, answers, asked, log, count, listed: () => listed, sim };
 }
 
 const open: HoldHolder[] = [];

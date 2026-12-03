@@ -321,6 +321,36 @@ Commits:
      there is no view yet, so Resume leads nowhere, and a new session of that name is
      refused while the ended one is listed. Decide with the view: show its last screen and
      then let it go (`hold kill`, as Delete does now), or start a new one in its place.
+   - **As built, in two commits. 4a, the link and writing to a pane:**
+     - `src/core/hold-frames.ts` (the frames, read across reads split anywhere, with a
+       limit), `hold-link.ts` (`LinkMux`: channels, the hello, the pings answered),
+       `pane-feed.ts` (`PaneFeed`: one terminal's pane, from the hello to its end) and
+       `pane-bytes.ts` (keys and pastes as bytes); `src/host/hold-link.ts` runs the process
+       through `HolderHost.duplex`, and `HoldHolder` starts it, starts it again, and has
+       the verbs. ARCHITECTURE.md, "Hosts", has how each works.
+     - **A channel per attached pane and per write, not per session.** hold makes a client
+       its driver pane by pane and replays on attach, so a connection of its own is the
+       only way to let one pane go and attach it again (4b's flow control) without
+       disturbing the others. A session's server sees a few more clients.
+     - **The budget:** `holder` is a use of its own, at most 1, and with the agents leaves
+       one session free; a host whose link runs has room for one agent fewer when the
+       channels and watches are all taken.
+     - **A second Mac takes a pane on a key**, not on focus: the terminal that isn't the
+       driver takes the pane with its next input.
+     - **Key names become legacy bytes** (what xterm writes with no protocol asked for).
+       zellij chose the form each program had asked for; the app's verbs don't know a
+       pane's modes until commit 5's headless terminal, so Shift+Enter and the like go as
+       the plain key.
+     - Not in the plan: a write with no terminal showing the pane waits for hold to have
+       read it (a layout query answered in order), so `tessera send` to a pane that has
+       gone, or a program that reads nothing, says so rather than ending well.
+     - Checked: Vitest (frames split inside the header and the length, over-long frames,
+       the link's channels and pings, the feed, key names, pastes, the budget;
+       `HoldHolder` against a link and sessions kept in memory, `test/support/sim-hold.ts`);
+       `test:host` (`hold-link.test.ts`: the verbs with no terminal, a round trip, a resize,
+       the link killed and the pane replayed, a server pinging every 300 ms kept for 2.5 s,
+       an end seen); `check:hosts` (the link as one ssh session on Debian and Alpine, a
+       write and a round trip through it, the link killed on the host and started again).
 5. **Headless terminals.** `@xterm/headless` and the serialize addon come in.
    - A pane not shown keeps a headless terminal, for `screen`, `watch` and answering queries.
    - Exactly one terminal answers for a pane: the page's while it shows it.

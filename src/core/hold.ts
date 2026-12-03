@@ -219,3 +219,35 @@ function ago(seconds: number): string {
 
 /** What a hold session can't do yet, said plainly (commits 4 and 5, steps 6 and 7 bring them). */
 export const notYet = (what: string): string => `${what} isn't there yet for this kind of session.`;
+
+/**
+ * What a hold session's terminal says while it has no link to its pane (M7 step 5, commit 4):
+ * the host isn't connected, its hold hasn't answered yet or can't be used, or the link is
+ * being started.
+ */
+export function holdWaiting(o: { host: string; connected: boolean; state: 'unknown' | 'ready' | 'unusable'; problem: string | null }): string {
+  if (!o.connected) return `Not connected to ${o.host}.`;
+  switch (o.state) {
+    case 'unknown': return `hold isn't answering on ${o.host} yet.`;
+    case 'unusable': return o.problem ?? `${o.host} has no hold.`;
+    case 'ready': return o.problem ?? `Connecting to hold on ${o.host}.`;
+  }
+}
+
+/** Why hold didn't take what a verb wrote to a pane (`tessera send`, `keys`, `type`, `write`), from its refusal. */
+export function holdRefused(what: string, why: string, session: string, pane: number): string {
+  if (why === 'no pane') return `${session} has no pane ${String(pane)}.`;
+  if (what === 'input' && why === 'full') return `The program in pane ${String(pane)} isn't reading: nothing more was written.`;
+  if (what === 'open') return `hold couldn't open a pane in ${session}: ${why}`;
+  return `hold refused ${what === '' ? 'it' : what}: ${why}`;
+}
+
+/** Why a verb's channel to a session closed before its work was done. */
+export function holdChannelClosed(why: 'no session' | 'ended' | 'refused' | 'link' | 'timeout', session: string, host: string): string {
+  switch (why) {
+    case 'no session': return `${session} isn't running in hold on ${host}.`;
+    case 'ended': return `${session} ended.`;
+    case 'timeout': return `hold on ${host} didn't answer for ${session}.`;
+    case 'refused': case 'link': return `The link to hold on ${host} dropped.`;
+  }
+}

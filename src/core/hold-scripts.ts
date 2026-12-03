@@ -70,3 +70,11 @@ ${places(h)}{ mkdir -p "$D" && chmod 700 "$D"; } || { echo "Couldn't create $D" 
 export function holdKill(h: HostSide, name: string): string {
   return `${places(h)}"$H" kill -d "$D" -n ${shq(name)} 2>&1`;
 }
+
+/**
+ * Relays frames between its stdin and stdout and the sessions (src/core/hold-link.ts), until
+ * its stdin ends. `exec`, so ending the process ends the link, with no shell left between.
+ */
+export function holdLink(h: HostSide): string {
+  return `${places(h)}exec "$H" link -d "$D"`;
+}

@@ -1,0 +1,294 @@
+// One pane fed to a terminal (src/core/pane-feed.ts), with a stand-in for the link: what the
+// feed sends hold and what it tells the terminal, from the hello to the pane's end, and again
+// when the link or the channel is lost.
+import { describe, expect, test } from 'vitest';
+import { FrameReader, frame, paneFrame, type HoldColours } from '../../src/core/hold-frames';
+import type { ChannelEnd } from '../../src/core/hold-link';
+import { PaneFeed, type PaneEvent } from '../../src/core/pane-feed';
+import { utf8Decode, utf8Encode } from '../../src/core/utf8';
+import { json, said } from '../support/fake-hold';
+
+const night: HoldColours = { fg: 'rgb:f8f8/f8f8/f2f2', bg: 'rgb:2828/2a2a/3636', cursor: 'rgb:f8f8/f8f8/f2f2' };
+
+/** A feed whose channel the test plays: `sent` is what it wrote, `events` what it told the terminal. */
+function fed(o: { pane?: number } = {}) {
+  const sent: string[] = [], events: string[] = [];
+  const state = { up: true, opens: 0, closes: 0, colours: night, waiting: 'Connecting to hold on box.' };
+  const show = (e: PaneEvent): string => {
+    switch (e.kind) {
+      case 'output': return `output ${utf8Decode(e.bytes)}`;
+      case 'size': return `size ${String(e.cols)}x${String(e.rows)}`;
+      case 'live': return `live ${String(e.cols)}x${String(e.rows)}${e.driver ? ' driver' : ''}${e.redraw ? ' redraw' : ''}${e.trimmed ? ' trimmed' : ''}`;
+      case 'driver': return `driver ${e.on ? 'on' : 'off'}`;
+      case 'ended': return `ended ${String(e.status)}`;
+      case 'waiting': return `waiting: ${e.text}`;
+      case 'refused': return `refused ${e.what}: ${e.why}`;
+      case 'replay': case 'gone': return e.kind;
+    }
+  };
+  const feed = new PaneFeed({
+    open: () => { if (state.up) state.opens += 1; return state.up; },
+    close: () => { state.closes += 1; },
+    send: (frames) => {
+      const r = new FrameReader({ channels: false, limit: 1 << 20 });
+      for (const f of frames) sent.push(...r.push(f).map((x) => said({ ...x, channel: 1 }).slice(2)));
+    },
+    event: (e) => { events.push(show(e)); },
+  }, { colours: () => state.colours, waiting: () => state.waiting, ...o });
+  const get = (b: Uint8Array) => { for (const f of new FrameReader({ channels: false, limit: 1 << 20 }).push(b)) feed.frame(f); };
+  const session = (panes: { id: number; ended?: boolean }[]) => { get(frame('S', json({ name: 'proj', panes: panes.map((p) => ({ ended: false, ...p })) }))); };
+  const pane = (type: string, id: number, body: Uint8Array | string | object = new Uint8Array(0)) => {
+    get(paneFrame(type, id, body instanceof Uint8Array ? body : typeof body === 'string' ? utf8Encode(body) : json(body)));
+  };
+  const live = (id: number, more: object = {}) => { pane('l', id, { cols: 80, rows: 24, driver: true, ...more }); };
+  const take = () => ({ sent: sent.splice(0), events: events.splice(0) });
+  return { feed, state, sent, events, session, pane, live, take, closed: (why: ChannelEnd) => { feed.closed(why); } };
+}
+
+/** Attached to pane 1 and live, as its driver. */
+function attached() {
+  const f = fed();
+  f.feed.ready(80, 24);
+  f.session([{ id: 1 }]);
+  f.pane('z', 1, Uint8Array.of(0, 80, 0, 24));
+  f.live(1);
+  f.take();
+  return f;
+}
+
+describe('attaching', () => {
+  test("nothing until the terminal is there; then a channel, the colours, and on the session's word the pane at the terminal's size", () => {
+    const f = fed();
+    f.feed.linkUp();
+    expect([f.state.opens, f.sent]).toEqual([0, []]);
+    f.feed.ready(100, 30);
+    expect([f.state.opens, f.take()]).toEqual([1, { sent: [`C ${JSON.stringify(night)}`], events: [] }]);
+    f.session([{ id: 1 }]);
+    expect(f.take()).toEqual({ sent: ['a 1 {"cols":100,"rows":30,"redraw":"auto"}'], events: ['replay'] });
+    expect(f.feed.pane).toBe(1);
+  });
+
+  test("the session's first pane that still runs, else its first; a pane asked for by number is that one or none", () => {
+    const first = fed();
+    first.feed.ready(80, 24);
+    first.session([{ id: 2, ended: true }, { id: 5 }, { id: 7 }]);
+    expect(first.feed.pane).toBe(5);
+    const ended = fed();
+    ended.feed.ready(80, 24);
+    ended.session([{ id: 2, ended: true }, { id: 3, ended: true }]);
+    expect(ended.feed.pane).toBe(2);
+    const asked = fed({ pane: 7 });
+    asked.feed.ready(80, 24);
+    asked.session([{ id: 5 }, { id: 7 }]);
+    expect(asked.sent.at(-1)).toBe('a 7 {"cols":80,"rows":24,"redraw":"auto"}');
+    const none = fed({ pane: 9 });
+    none.feed.ready(80, 24);
+    none.session([{ id: 5 }]);
+    expect([none.events, none.state.closes]).toEqual([['gone'], 1]);
+    const empty = fed();
+    empty.feed.ready(80, 24);
+    empty.session([]);
+    expect(empty.events).toEqual(['gone']);
+  });
+
+  test("the replay comes in order: sizes and output, then live; other panes' frames are passed over", () => {
+    const f = fed();
+    f.feed.ready(80, 24);
+    f.session([{ id: 1 }, { id: 2 }]);
+    f.take();
+    f.pane('z', 1, Uint8Array.of(0, 120, 0, 40));
+    f.pane('o', 1, 'old ');
+    f.pane('o', 2, 'not mine');
+    f.pane('z', 1, Uint8Array.of(0, 80, 0, 24));
+    f.pane('o', 1, 'new');
+    f.pane('x', 2, '0');
+    f.pane('g', 2);
+    expect(f.feed.writable).toBe(false);
+    f.live(1, { redraw: true, trimmed: true });
+    f.pane('o', 1, 'live');
+    expect(f.take()).toEqual({ sent: [], events: ['size 120x40', 'output old ', 'size 80x24', 'output new', 'live 80x24 driver redraw trimmed', 'output live'] });
+    expect(f.feed.writable).toBe(true);
+  });
+
+  test('a terminal that changed size while the replay ran says its size when the replay ends', () => {
+    const f = fed();
+    f.feed.ready(80, 24);
+    f.session([{ id: 1 }]);
+    f.feed.resize(90, 20);
+    expect(f.take().sent.slice(1)).toEqual(['a 1 {"cols":80,"rows":24,"redraw":"auto"}']);
+    f.live(1);
+    expect(f.take().sent).toEqual(['r 1 <00 5a 00 14>']);
+  });
+});
+
+describe('typing, and whose the pane is', () => {
+  test('input and resizes go to the pane; the same size again says nothing', () => {
+    const f = attached();
+    expect(f.feed.input(utf8Encode('ls\r'))).toBe(true);
+    f.feed.resize(80, 24);
+    f.feed.resize(120, 40);
+    expect(f.take().sent).toEqual(['i 1 ls<0d>'.replace('ls<0d>', '<6c 73 0d>'), 'r 1 <00 78 00 28>']);
+    expect(f.feed.input(new Uint8Array(0))).toBe(false);
+  });
+
+  test('input during a replay is not taken: the terminal keeps it until the replay ends', () => {
+    const f = fed();
+    f.feed.ready(80, 24);
+    expect(f.feed.input(utf8Encode('x'))).toBe(false);
+    f.session([{ id: 1 }]);
+    expect(f.feed.input(utf8Encode('x'))).toBe(false);
+    f.live(1);
+    expect(f.feed.input(utf8Encode('x'))).toBe(true);
+  });
+
+  test('another terminal took the pane: this one sets no size, and takes the pane back with the next thing typed', () => {
+    const f = attached();
+    f.pane('d', 1, Uint8Array.of(0));
+    f.feed.resize(100, 30);
+    expect(f.take()).toEqual({ sent: [], events: ['driver off'] });
+    f.feed.input(utf8Encode('a'));
+    expect(f.take().sent).toEqual(['d 1', 'i 1 a']);
+    // hold says it has it: the pane takes this terminal's size.
+    f.pane('d', 1, Uint8Array.of(1));
+    expect(f.take()).toEqual({ sent: ['r 1 <00 64 00 1e>'], events: ['driver on'] });
+    f.feed.input(utf8Encode('b'));
+    expect(f.take().sent).toEqual(['i 1 b']);
+  });
+
+  test('attached where another terminal stays the driver (an observer of the replay): the first key takes it', () => {
+    const f = fed();
+    f.feed.ready(80, 24);
+    f.session([{ id: 1 }]);
+    f.live(1, { driver: false, cols: 120, rows: 40 });
+    f.take();
+    f.feed.input(utf8Encode('q'));
+    expect(f.take().sent).toEqual(['d 1', 'i 1 q']);
+  });
+
+  test('Day or Night changed: hold is given the colours it answers with', () => {
+    const f = attached();
+    f.state.colours = { fg: 'rgb:1f1f/1f1f/1f1f', bg: 'rgb:ffff/fbfb/ebeb', cursor: 'rgb:1f1f/1f1f/1f1f' };
+    f.feed.colours();
+    expect(f.take().sent).toEqual([`C ${JSON.stringify(f.state.colours)}`]);
+  });
+
+  test('what hold refuses is told', () => {
+    const f = attached();
+    f.pane('e', 1, { what: 'input', why: 'full' });
+    expect(f.take().events).toEqual(['refused input: full']);
+  });
+});
+
+describe("the pane's end", () => {
+  test('the program ended: its status is told, nothing more is written, and seen lets the pane go', () => {
+    const f = attached();
+    f.feed.seen();
+    expect(f.take().sent).toEqual([]);
+    f.pane('o', 1, 'bye');
+    f.pane('x', 1, '3');
+    expect(f.take().events).toEqual(['output bye', 'ended 3']);
+    expect([f.feed.writable, f.feed.input(utf8Encode('x'))]).toEqual([false, false]);
+    f.feed.resize(10, 10);
+    f.feed.seen();
+    expect(f.take().sent).toEqual(['k 1']);
+    // hold lets it go, and its session with it.
+    f.pane('g', 1);
+    f.closed('ended');
+    expect([f.take().events, f.state.closes, f.state.opens]).toEqual([['gone'], 1, 1]);
+  });
+
+  test('a session whose pane had ended before the app came: its last output, its status, and gone once seen', () => {
+    const f = fed();
+    f.feed.ready(80, 24);
+    f.session([{ id: 1, ended: true }]);
+    f.pane('o', 1, 'last words');
+    f.live(1, { driver: true, ended: true });
+    f.pane('x', 1, '0');
+    expect(f.take()).toEqual({ sent: [`C ${JSON.stringify(night)}`, 'a 1 {"cols":80,"rows":24,"redraw":"auto"}'], events: ['replay', 'output last words', 'live 80x24 driver', 'ended 0'] });
+    f.feed.seen();
+    expect(f.take().sent).toEqual(['k 1']);
+    // The server closed with its last pane, before the pane's own goodbye was read.
+    f.closed('ended');
+    expect([f.take().events, f.state.opens]).toEqual([['gone'], 1]);
+  });
+
+  test('the pane went between the session saying it and the attach', () => {
+    const f = fed();
+    f.feed.ready(80, 24);
+    f.session([{ id: 1 }]);
+    f.pane('e', 1, { what: 'attach', why: 'no pane' });
+    expect(f.take().events).toEqual(['replay', 'gone']);
+  });
+
+  test('gone is said once, and nothing follows it', () => {
+    const f = attached();
+    f.pane('g', 1);
+    f.pane('o', 1, 'late');
+    f.closed('ended');
+    f.feed.linkUp();
+    f.feed.stillWaiting();
+    expect([f.take().events, f.state.opens]).toEqual([['gone'], 1]);
+  });
+
+  test('the terminal goes: its channel is let go, and nothing is said after', () => {
+    const f = attached();
+    f.feed.stop();
+    f.pane('o', 1, 'late');
+    f.feed.linkUp();
+    expect([f.take(), f.state.closes, f.state.opens]).toEqual([{ sent: [], events: [] }, 1, 1]);
+  });
+});
+
+describe('losing the link, or the channel', () => {
+  test('no link yet: the terminal is told why it waits, and the feed starts when the link is up', () => {
+    const f = fed();
+    f.state.up = false;
+    f.state.waiting = "hold isn't answering on box yet.";
+    f.feed.ready(80, 24);
+    expect(f.take().events).toEqual(["waiting: hold isn't answering on box yet."]);
+    f.state.waiting = 'box has no hold.';
+    f.feed.stillWaiting();
+    expect(f.take().events).toEqual(['waiting: box has no hold.']);
+    f.state.up = true;
+    f.feed.linkUp();
+    f.session([{ id: 1 }]);
+    expect(f.take()).toEqual({ sent: [`C ${JSON.stringify(night)}`, 'a 1 {"cols":80,"rows":24,"redraw":"auto"}'], events: ['replay'] });
+    // Attached, it isn't waiting.
+    f.feed.stillWaiting();
+    expect(f.events).toEqual([]);
+  });
+
+  test('the link dropped and came back: the same pane is attached again, at the size the terminal has now, and replayed', () => {
+    const f = attached();
+    f.state.up = false;
+    f.closed('link');
+    expect(f.take().events).toEqual(['waiting: Connecting to hold on box.']);
+    expect([f.feed.writable, f.feed.input(utf8Encode('x'))]).toEqual([false, false]);
+    f.feed.resize(132, 43);
+    expect([f.state.opens, f.take()]).toEqual([1, { sent: [], events: [] }]);
+    f.state.up = true;
+    f.feed.linkUp();
+    // A pane opened since is not taken in its place.
+    f.session([{ id: 1 }, { id: 2 }]);
+    expect([f.state.opens, f.take()]).toEqual([2, { sent: [`C ${JSON.stringify(night)}`, 'a 1 {"cols":132,"rows":43,"redraw":"auto"}'], events: ['replay'] }]);
+  });
+
+  test("its server dropped the client: attached again at once; a session that has gone isn't", () => {
+    const f = attached();
+    f.closed('ended');
+    expect([f.state.opens, f.take()]).toEqual([2, { sent: [`C ${JSON.stringify(night)}`], events: [] }]);
+    f.closed('no session');
+    expect([f.state.opens, f.take().events]).toEqual([2, ['gone']]);
+  });
+
+  test('a channel that keeps closing before a replay ends is given up; a replay that ends starts the count again', () => {
+    const f = attached();
+    f.closed('ended');
+    f.session([{ id: 1 }]);
+    f.live(1);
+    for (let i = 0; i < 2; i++) f.closed('ended');
+    expect(f.state.opens).toBe(4);
+    f.closed('refused');
+    expect([f.state.opens, f.events.at(-1)]).toEqual([4, 'gone']);
+  });
+});

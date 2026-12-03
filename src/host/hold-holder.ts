@@ -10,22 +10,37 @@
 // good: a check or a list that times out three times in a row (it ran, and hung) makes hold
 // unusable until the next connect, with its last list kept.
 //
+// Its panes are reached through one `hold link` for the host (commit 4), started once hold is
+// ready and again whenever it ends while the host stays connected. A terminal's pane is a
+// `PaneFeed` on a channel of its own; what was attached is attached again when the link is. A
+// verb that writes to a pane (`send`, `keys`, `type`, `write`, a new tab's line) goes through
+// the terminal showing that pane, and with none through a channel opened for it, which takes
+// the pane for the write and lets it go.
+//
 // What later commits and steps bring answers plainly that it isn't there yet, and never
-// throws: the link and the view (commit 4), a pane's screen (commit 5), tabs, focus and the
-// moves (step 6), the agents (step 7).
+// throws: the view (commit 4b), a pane's screen (commit 5), tabs, focus and the moves (step
+// 6), the agents (step 7).
 
 import type { AgentPane } from '../core/agents';
 import type { Result } from '../core/cli';
 import { succeeded, summary, transportFailed } from '../core/command-result';
-import { PollHealth } from '../core/connection';
-import { holdGaveUp, holdHangs, holdListAfter, holdNotAnswering, notYet, parseHoldList, type HoldSession, type HoldVersion } from '../core/hold';
-import { holdKill, holdList, holdNew } from '../core/hold-scripts';
+import { isReady, PollHealth } from '../core/connection';
+import {
+  holdChannelClosed, holdGaveUp, holdHangs, holdListAfter, holdNotAnswering, holdRefused, holdWaiting, notYet, parseHoldList, type HoldSession, type HoldVersion,
+} from '../core/hold';
+import { holdColours, openedPane, paneOf, refusal, sessionInfo, toHold, type Frame, type HoldColours, type HoldPane } from '../core/hold-frames';
+import { holdKill, holdLink, holdList, holdNew } from '../core/hold-scripts';
 import { sessionStatus, type NewTab, type Outcome, type PaneWatch, type SessionHolder, type SessionStatus, type TerminalView } from '../core/holder';
+import { namedKeyBytes, pasteBytes } from '../core/pane-bytes';
+import { PaneFeed, type PaneEvent, type PaneHandle } from '../core/pane-feed';
 import { expand, nameForDisplayPath } from '../core/session-name';
 import { shq } from '../core/shell';
+import { terminalLook } from '../core/terminal-look';
 import type { FocusedPane } from '../core/transfer';
+import { utf8Encode } from '../core/utf8';
 import type { PaneSpot } from '../core/viewer';
 import { ensureHold } from './hold-install';
+import { HoldLink } from './hold-link';
 import type { HolderHost } from './holder-host';
 
 export interface HoldOptions {
@@ -38,6 +53,21 @@ export interface HoldOptions {
 }
 
 export type HoldState = 'unknown' | 'ready' | 'unusable';
+
+/** How long a verb waits for hold to have read what it wrote. */
+const jobMs = 10_000;
+/** How soon a link that ended is started again: a second, then twice as long each time it ends without having come up, to half a minute. */
+const linkAgainMs = 1000, linkAgainMaxMs = 30_000;
+
+/** One job on a channel of its own: frames sent, then a mark that says hold has read them. */
+interface Job<T> {
+  send(frames: readonly Uint8Array[]): void;
+  /** Done with `value` once hold has read what was sent, unless it refuses something first. */
+  mark(value: T): void;
+  fail(message: string): void;
+  /** The session's other frames, for a job that waits on one. */
+  onFrame: ((f: Frame) => void) | null;
+}
 
 export class HoldHolder implements SessionHolder {
   readonly holder = 'hold';
@@ -56,8 +86,45 @@ export class HoldHolder implements SessionHolder {
   /** The check's and the list's timeouts in a row on this connection. */
   private timeouts = 0;
   private pollTimer: NodeJS.Timeout | null = null;
+  /** The relay to the host's sessions. */
+  private readonly link: HoldLink;
+  /** Why the link isn't up, when hold itself is ready. */
+  private linkProblem: string | null = null;
+  private linkWait = linkAgainMs;
+  /** The terminals' panes: attached again whenever the link is. */
+  private readonly feeds = new Set<{ session: string; feed: PaneFeed }>();
+  /** Night, until the app says Day (`setTheme`). */
+  private dark = true;
+  /** This connection is still the host's, and ready (`ready`). */
+  private connected: () => boolean = () => false;
+  private tags = 0;
 
-  constructor(private readonly host: HolderHost, private readonly o: HoldOptions) {}
+  constructor(private readonly host: HolderHost, private readonly o: HoldOptions) {
+    this.link = new HoldLink(host, () => holdLink(host.side), {
+      up: () => {
+        this.linkProblem = null;
+        this.linkWait = linkAgainMs;
+        for (const f of [...this.feeds]) f.feed.linkUp();
+      },
+      down: (why) => {
+        if (this.linkProblem !== why) host.log(`${host.name}: ${why}`);
+        this.linkProblem = why;
+        for (const f of [...this.feeds]) f.feed.stillWaiting();
+        const connected = this.connected;
+        const wait = this.linkWait;
+        this.linkWait = Math.min(linkAgainMaxMs, wait * 2);
+        void host.sleep(wait).then(() => { if (connected === this.connected) this.startLink(); });
+      },
+    });
+  }
+
+  /** The link runs while hold is ready on a connection that is. */
+  private startLink(): void {
+    if (this.state === 'ready' && this.connected()) void this.link.start();
+  }
+
+  /** The link's process is up and speaks the app's protocol, for the tests. */
+  get linkUp(): boolean { return this.link.up; }
 
   // MARK: Connecting
 
@@ -69,6 +136,7 @@ export class HoldHolder implements SessionHolder {
    */
   ready(live: () => boolean): void {
     this.away();
+    this.connected = live;
     this.writes = 0;
     const every = this.o.pollMs ?? PollHealth.everyMs;
     const tick = async () => {
@@ -92,6 +160,11 @@ export class HoldHolder implements SessionHolder {
     this.state = 'unknown';
     this.problem = null;
     this.timeouts = 0;
+    this.connected = () => false;
+    this.linkProblem = null;
+    this.linkWait = linkAgainMs;
+    // Its channels close with it: the terminals say they wait, and attach again with the next link.
+    this.link.stop();
   }
 
   /**
@@ -107,6 +180,8 @@ export class HoldHolder implements SessionHolder {
     this.host.log(`${this.host.name}: ${this.problem}`);
     // The host then knows this holder has answered, as far as it will.
     this.host.events.listed();
+    this.link.stop();
+    for (const f of [...this.feeds]) f.feed.stillWaiting();
     return true;
   }
 
@@ -127,6 +202,7 @@ export class HoldHolder implements SessionHolder {
         if (!live() || this.state !== 'unknown') return;
         this.state = 'ready';
         this.problem = null;
+        this.startLink();
         break;
       case 'unusable':
         this.state = 'unusable';
@@ -143,6 +219,7 @@ export class HoldHolder implements SessionHolder {
         this.problem = r.message;
         break;
     }
+    for (const f of [...this.feeds]) f.feed.stillWaiting();
   }
 
   // MARK: Sessions
@@ -201,6 +278,168 @@ export class HoldHolder implements SessionHolder {
   /** The same: hold keeps nothing to resume a session from. */
   deleteSession(name: string): Promise<Outcome> { return this.killSession(name); }
 
+  // MARK: Panes
+
+  /** Why a terminal's pane has no link now. */
+  private waiting(): string {
+    return holdWaiting({ host: this.host.name, connected: isReady(this.host.state), state: this.state, problem: this.state === 'ready' ? this.linkProblem : this.problem });
+  }
+
+  private colours(): HoldColours { return holdColours(this.dark ? terminalLook.theme : terminalLook.light); }
+
+  /**
+   * A terminal's pane of a session: what it shows comes as `event`s once the terminal is
+   * `ready`, and again as a replay each time the link comes back. The session's first pane
+   * that runs; step 6 brings the others.
+   */
+  panes(session: string, event: (e: PaneEvent) => void): PaneHandle {
+    let channel: number | null = null;
+    const feed: PaneFeed = new PaneFeed({
+      open: () => {
+        channel = this.link.attach(session, { frame: (f) => { feed.frame(f); }, closed: (why) => { channel = null; feed.closed(why); } });
+        return channel !== null;
+      },
+      close: () => {
+        if (channel !== null) this.link.detach(channel);
+        channel = null;
+      },
+      send: (frames) => { if (channel !== null) this.link.send(channel, frames); },
+      event: (e) => {
+        event(e);
+        // Its session may have ended with it: the list says so now, not at the next poll.
+        if (e.kind === 'gone') void this.refreshSessions();
+      },
+    }, { colours: () => this.colours(), waiting: () => this.waiting() });
+    const entry = { session, feed };
+    this.feeds.add(entry);
+    return {
+      ready: (cols, rows) => { feed.ready(cols, rows); },
+      input: (bytes) => { feed.input(bytes); },
+      resize: (cols, rows) => { feed.resize(cols, rows); },
+      seen: () => { feed.seen(); },
+      modes: (m) => { feed.bracketed = m.bracketed; },
+      stop: () => { feed.stop(); this.feeds.delete(entry); },
+    };
+  }
+
+  /** The feed of a terminal that shows this pane and can take input now. */
+  private shown(session: string, pane: number): PaneFeed | undefined {
+    return [...this.feeds].find((f) => f.session === session && f.feed.pane === pane && f.feed.writable)?.feed;
+  }
+
+  /**
+   * One job on a channel of its own: `begin` is given the session's panes and sends its
+   * frames; the job is done when hold has read them (`mark`), fails when hold refuses one, the
+   * channel closes, or nothing answers in time. The channel is let go either way.
+   */
+  private job<T>(session: string, pane: number, begin: (j: Job<T>, panes: readonly HoldPane[]) => void): Promise<Result<T>> {
+    return new Promise((resolve) => {
+      let channel: number | null = null;
+      let over = false, greeted = false;
+      let marked: { value: T } | null = null;
+      const done = (r: Result<T>) => {
+        if (over) return;
+        over = true;
+        clearTimeout(timer);
+        if (channel !== null) this.link.detach(channel);
+        channel = null;
+        resolve(r);
+      };
+      const fail = (message: string) => { done({ ok: false, message }); };
+      const timer = setTimeout(() => { fail(holdChannelClosed('timeout', session, this.host.name)); }, jobMs);
+      const job: Job<T> = {
+        send: (frames) => { if (channel !== null) this.link.send(channel, frames); },
+        // The layout is answered in turn: by then hold has read, and refused or taken, what came before.
+        mark: (value) => { marked = { value }; job.send([toHold.layout()]); },
+        fail,
+        onFrame: null,
+      };
+      channel = this.link.attach(session, {
+        frame: (f) => {
+          switch (f.type) {
+            case 'S': {
+              const info = sessionInfo(f.payload);
+              if (info === null) fail(`hold on ${this.host.name} sent a session that can't be read.`);
+              else begin(job, info.panes);
+              break;
+            }
+            case 'L':
+              // The first follows the hello.
+              if (!greeted) greeted = true;
+              else if (marked !== null) done({ ok: true, value: marked.value });
+              break;
+            case 'E': { const r = refusal(f.payload); fail(holdRefused(r.what, r.why, session, pane)); break; }
+            case 'e': { const r = refusal(paneOf(f.payload)?.body ?? f.payload); fail(holdRefused(r.what, r.why, session, pane)); break; }
+            default: job.onFrame?.(f);
+          }
+        },
+        closed: (why) => { channel = null; fail(holdChannelClosed(why, session, this.host.name)); },
+      });
+      if (channel === null) fail(this.waiting());
+    });
+  }
+
+  /**
+   * Bytes to a pane's program, as they are. Through the terminal that shows the pane, which
+   * stays its driver; with none, on a channel that takes the pane for the write and lets it go
+   * (hold then answers the program's queries itself again).
+   */
+  async writeBytes(session: string, pane: number, bytes: Uint8Array): Promise<Outcome> {
+    if (bytes.length === 0 || this.shown(session, pane)?.input(bytes) === true) return null;
+    const r = await this.job<null>(session, pane, (j, panes) => {
+      const p = panes.find((x) => x.id === pane);
+      if (p === undefined) { j.fail(holdRefused('input', 'no pane', session, pane)); return; }
+      if (p.ended) { j.fail(`Pane ${String(pane)} of ${session} has ended.`); return; }
+      j.send([toHold.take(pane), ...toHold.input(pane, bytes)]);
+      j.mark(null);
+    });
+    return r.ok ? null : r.message;
+  }
+
+  typeText(session: string, pane: number, text: string): Promise<Outcome> { return this.writeBytes(session, pane, utf8Encode(text)); }
+
+  /** Keys by zellij's names, as a terminal writes them to a program that asked for nothing. */
+  keys(session: string, pane: number, keys: readonly string[]): Promise<Outcome> {
+    let out = '';
+    for (const k of keys) {
+      const bytes = namedKeyBytes(k);
+      if (bytes === null) return Promise.resolve(`“${k}” can't be written to a program in this kind of session.`);
+      out += bytes;
+    }
+    return this.writeBytes(session, pane, utf8Encode(out));
+  }
+
+  /**
+   * As a paste, then Return unless `enter` is false. Between the bracketed-paste marks when the
+   * terminal showing the pane says its program asked for them; plain when no terminal shows it
+   * (commit 5 brings one for every pane).
+   */
+  send(session: string, pane: number, text: string, enter: boolean): Promise<Outcome> {
+    const bracketed = this.shown(session, pane)?.bracketed ?? false;
+    return this.writeBytes(session, pane, utf8Encode(`${pasteBytes(text, bracketed)}${enter ? '\r' : ''}`));
+  }
+
+  /**
+   * A new pane running what the session's first pane runs (its shell), in the tab's folder,
+   * with the tab's line typed into it. Nothing shows it yet: the app's own tabs are step 6's.
+   */
+  async newTab(session: string, tab: NewTab): Promise<Result<number>> {
+    const tag = `tab-${String(++this.tags)}`;
+    const r = await this.job<number>(session, 0, (j, panes) => {
+      const first = panes[0];
+      if (first === undefined || first.command.length === 0) { j.fail(`${session} has no pane to take its shell from.`); return; }
+      j.onFrame = (f) => {
+        const p = f.type === 'n' ? paneOf(f.payload) : null;
+        const opened = p === null ? null : openedPane(p.body);
+        if (opened?.tag !== tag) return;
+        j.send([toHold.take(opened.id), ...toHold.input(opened.id, utf8Encode(`${tab.line}\r`))]);
+        j.mark(opened.id);
+      };
+      j.send([toHold.open({ tag, cmd: first.command, dir: tab.folder ?? '', cols: first.cols, rows: first.rows })]);
+    });
+    return r.ok ? r : { ok: false, message: `Could not start ${tab.what}: ${r.message}` };
+  }
+
   // MARK: Not there yet
 
   shownTabs(): ReadonlySet<number> | undefined { return undefined; }
@@ -212,14 +451,9 @@ export class HoldHolder implements SessionHolder {
   markSeen(): Promise<void> { return Promise.resolve(); }
   terminalMove(): Promise<Outcome> { return Promise.resolve(notYet("The terminal's tabs and panes")); }
   moveBusy(): boolean { return false; }
-  newTab(_session: string, tab: NewTab): Promise<Result<number>> { return Promise.resolve({ ok: false, message: notYet(`A tab for ${tab.what}`) }); }
-  send(): Promise<Outcome> { return Promise.resolve(notYet('Typing into a pane')); }
-  keys(): Promise<Outcome> { return Promise.resolve(notYet('Pressing keys in a pane')); }
-  typeText(): Promise<Outcome> { return Promise.resolve(notYet('Typing into a pane')); }
-  writeBytes(): Promise<Outcome> { return Promise.resolve(notYet('Writing to a pane')); }
   screen(): Promise<Result<string>> { return Promise.resolve({ ok: false, message: notYet("Reading a pane's screen") }); }
   watch(): Result<PaneWatch> { return { ok: false, message: notYet("Watching a pane's screen") }; }
-  /** Commit 4 brings the view: until then the session runs with nothing to show it. */
+  /** Commit 4b brings the view: until then the session runs with nothing to show it. */
   view(): TerminalView | null { return null; }
   /** A line that says so, since it is typed into a terminal. */
   attachCommand(): string { return `echo ${shq(notYet('Opening it in a terminal'))}`; }
@@ -232,6 +466,16 @@ export class HoldHolder implements SessionHolder {
   }
   /** Nothing to turn on: a hold session is the app's to show. */
   shareSession(): Promise<Outcome> { return Promise.resolve(null); }
-  /** Nothing to switch: the app's own page draws it (commit 4), in the look it is given. */
-  setTheme(): Promise<boolean> { return Promise.resolve(true); }
+  /**
+   * Nothing to switch where it is drawn: the app's own page follows Day and Night by itself.
+   * hold is given the colours, which it answers a program with while the app is away. They
+   * are the app's, not a session's: every session the app has a channel to is told.
+   */
+  setTheme(_session: string, dark: boolean): Promise<boolean> {
+    if (dark !== this.dark) {
+      this.dark = dark;
+      for (const f of this.feeds) f.feed.colours();
+    }
+    return Promise.resolve(true);
+  }
 }

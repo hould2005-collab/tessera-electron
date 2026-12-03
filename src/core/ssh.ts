@@ -133,13 +133,13 @@ export function zellijProblem(kv: Readonly<Record<string, string>>, place: strin
 /**
  * sshd allows 10 sessions per connection unless the host sets MaxSessions lower. Everything
  * that runs on the master takes one while it runs: the channels, direct runs, transfers, the
- * hidden client, watches, and each agent's program (one a kind: `codex app-server`, `agy
- * acp`). The app keeps under the limit so a request waits for a free one rather than being
- * refused.
+ * hidden client, watches, each agent's program (one a kind: `codex app-server`, `agy acp`),
+ * and hold's link (one a host: `hold link`, which carries every hold session's panes). The app
+ * keeps under the limit so a request waits for a free one rather than being refused.
  */
-export const sessionLimits = { total: 10, channels: 3, watches: 3, agents: 2 } as const;
+export const sessionLimits = { total: 10, channels: 3, watches: 3, agents: 2, holders: 1 } as const;
 
-export type SessionUse = 'channel' | 'direct' | 'transfer' | 'client' | 'watch' | 'agent';
+export type SessionUse = 'channel' | 'direct' | 'transfer' | 'client' | 'watch' | 'agent' | 'holder';
 
 /** The sessions one master carries, counted as they open and close. */
 export class SessionBudget {
@@ -164,24 +164,35 @@ export class SessionBudget {
   }
 
   /**
-   * Whether one more may open now. A watch or an agent past its own limit is refused for good
-   * ('limit'); anything else waits for a free session ('wait').
+   * How many agents may hold a session: they and hold's link keep theirs for as long as they
+   * run, so together they always leave one for the rest.
+   */
+  private agentRoom(): number {
+    return Math.min(sessionLimits.agents, Math.max(0, this.total - 1 - this.inUse('holder')));
+  }
+
+  /**
+   * Whether one more may open now. A watch, an agent or hold's link past its own limit is
+   * refused for good ('limit'); anything else waits for a free session ('wait').
    */
   check(use: SessionUse): 'ok' | 'wait' | 'limit' {
     if (use === 'watch' && this.inUse('watch') >= sessionLimits.watches) return 'limit';
     // An agent keeps its session as long as its tabs are open, so it always leaves one for the rest.
-    if (use === 'agent' && this.inUse('agent') >= Math.min(sessionLimits.agents, this.total - 1)) return 'limit';
+    if (use === 'agent' && this.inUse('agent') >= this.agentRoom()) return 'limit';
+    // The link is kept as long as the host is connected: one, and none on a host with a single
+    // session. It comes before the agents: on a host with few, they give way to it (`agentsOver`).
+    if (use === 'holder' && (this.inUse('holder') >= sessionLimits.holders || this.total < 2)) return 'limit';
     // Channels keep their sessions while idle, so on a host with few they leave one for the rest.
     if (use === 'channel' && this.inUse('channel') >= Math.min(sessionLimits.channels, Math.max(1, this.total - 1))) return 'limit';
     return this.inUse() < this.total ? 'ok' : 'wait';
   }
 
   /**
-   * How many agents hold sessions past what is left for them after a refusal lowered the total
-   * (they always leave one for the rest): the newest of them give way.
+   * How many agents hold sessions past what is left for them, after a refusal lowered the total
+   * or hold's link took one (they always leave one for the rest): the newest of them give way.
    */
   agentsOver(): number {
-    return Math.max(0, this.inUse('agent') - Math.min(sessionLimits.agents, Math.max(0, this.total - 1)));
+    return Math.max(0, this.inUse('agent') - this.agentRoom());
   }
 
   take(use: SessionUse): boolean {

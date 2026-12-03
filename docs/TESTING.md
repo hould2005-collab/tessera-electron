@@ -1115,7 +1115,7 @@ compile it failed and left the last build in `out/hold`. shellcheck passes on it
 - **This Mac** (`test/thismac/hold.test.ts`, in the test profile's HOME): the host is ready
   with no step of the connect being hold's, then the check writes `bin/hold`, which says
   the app's build; a session starts in hold, in its folder, and
-  zellij doesn't list it; what isn't there yet says so; a second start is refused, and so is
+  zellij doesn't list it; what isn't there yet says so (a write now goes through); a second start is refused, and so is
   one for a name zellij got since the last poll; the host stopped and a new `Host` made (the
   app quit and came back) lists the session, same server, and writes nothing (the file's
   inode and time unchanged, one line in the log); the poll sees a session end by itself; a
@@ -1127,6 +1127,34 @@ compile it failed and left the last build in `out/hold`. shellcheck passes on it
   host's own `sh`; a session starts in its folder; with the app's ssh connection closed the
   server and its program run on, and a new connection lists the session and writes nothing;
   a kill over ssh ends both. shellcheck has hold's five scripts for both profiles.
+- **The link and writing to a pane (commit 4a).**
+  - Vitest: `hold-frames.test.ts` (every frame the app writes, byte for byte; frames read one
+    byte at a time and split inside the header, the length and the channel; a frame over the
+    limit stops the reader with why; what hold says, parsed, and what can't be parsed);
+    `hold-link.test.ts` (ready only on the app's protocol; the hello on each channel; pings
+    answered on their channel and passed to nobody; a channel closed by the link, and its
+    number never used again; a link gone; an over-long frame); `pane-feed.test.ts` (the
+    events in order; input held back during a replay and after the end; a pane taken back on
+    input; resizes by the driver only, and the one made during a replay sent at its end; the
+    link lost and back; a channel closed three times; an end seen); `pane-bytes.test.ts` (key
+    names to bytes, application cursor keys, what can't be written; a paste, with the end
+    mark inside it taken out); `ssh.test.ts` (the link's session in the budget).
+  - `test/host/hold-panes.test.ts`: `HoldHolder` against a link and sessions kept in memory
+    (`test/support/sim-hold.ts`, which answers as hold does as far as the verbs go): the link
+    started when hold is ready, started again when it ends, not started on another protocol;
+    a terminal's events; each verb with and without a terminal showing the pane; a write
+    refused (no pane, an ended pane, a program not reading, a session gone, no link);
+    `newTab`; the colours at each hello and on Day and Night.
+  - This Mac (`test/thismac/hold-link.test.ts`, the real binary): one link process; `send`,
+    `typeText`, `keys` and `writeBytes` to a pane no terminal shows, found in the replay
+    after; a terminal's replay, what it types coming back as output, `stty size` after its
+    attach and after a resize; the link's process killed, the terminal told it waits, a new
+    process, and the replay with what was there before; a session started with `-k 300`
+    kept for 2.5 s with no channel lost; `exit 3` told, seen, and the session gone.
+  - Docker (`test/hosts/hold.test.ts`): the link is one ssh session of the connection
+    (`sessionsInUse('holder')`), a write and a round trip go through it, and with the link
+    killed on the host the app starts another and the pane is replayed, the connection
+    standing throughout. Its script parses under each host's `sh`, and shellcheck has it.
 - **The packaged app** (`test/packaged`): the four binaries and the manifest are in
   `Contents/Resources/hold`, the Linux ones byte for byte as built, the macOS ones signed
   again and each passing `codesign --verify --strict`; this Mac's runs from there and says

@@ -32,6 +32,12 @@ export interface HostStream {
   stop(): void;
 }
 
+/** A process on the host the holder writes to as well as reads. */
+export interface HostDuplex extends HostStream {
+  /** To its stdin, in order. */
+  write(bytes: Uint8Array): void;
+}
+
 /** What a holder tells the host, which tells the store. */
 export interface HolderEvents {
   /** Its sessions were listed (every poll). */
@@ -61,6 +67,12 @@ export interface HolderHost {
    * connection has a session for it, and may refuse.
    */
   stream(script: () => Result<string>, to: StreamEnds): Result<HostStream>;
+  /**
+   * A script kept running, whose stdin the holder writes and whose output it reads as it comes
+   * (hold's link): an ssh session of its own (a process of its own on This Mac), held until it
+   * ends. One a host; refused when the connection has no session to spare for it.
+   */
+  duplex(script: string, to: StreamEnds): Promise<Result<HostDuplex>>;
 
   /** Connects again from the start: what the holder talked to has gone. */
   reconnect(): void;

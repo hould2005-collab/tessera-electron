@@ -39,10 +39,11 @@ import { catScript, channelLoop, placeScript, sizeInBytes, sizeScript, tarScript
 import { existScript, isWithin, listScript, parseList, parseStat, readScript, readWithinScript, statScript, type FileInfo, type PaneSpot } from '../core/viewer';
 import { fetchProblem } from '../core/web-sign-in';
 import { holderFor, mergeAgents, MergedSessions, sameAgents, sessionStatus, startProblem, type HolderKind, type HostSessions, type NewTab, type Outcome, type PaneWatch, type SessionHolder, type SessionStatus, type TerminalView } from '../core/holder';
+import type { PaneEvent, PaneHandle } from '../core/pane-feed';
 import { ShellChannel } from './channel';
 import { HiddenClient } from './hidden-client';
 import { HoldHolder, type HoldState } from './hold-holder';
-import type { HolderEvents, HolderHost, HostRunOptions, HostStream, StreamEnds } from './holder-host';
+import type { HolderEvents, HolderHost, HostDuplex, HostRunOptions, HostStream, StreamEnds } from './holder-host';
 import { installZellij, runOnce } from './installs';
 import type { LogFile } from './logs';
 import { macRelay, type Relay } from './relay';
@@ -158,6 +159,8 @@ export class Host implements HostSessions {
   /** The host's end of `tessera`'s socket while it is forwarded. */
   private forwarded: string | null = null;
   private readonly watchers = new Set<ChildProcess>();
+  /** hold's link, while it runs. */
+  private readonly duplexes = new Set<ChildProcess>();
   /** The agents' programs running for this host's agent tabs. */
   private readonly agentPrograms = new Set<ChildProcess>();
 
@@ -206,6 +209,10 @@ export class Host implements HostSessions {
   get holdState(): { state: HoldState; version: HoldHolder['version']; problem: string | null; writes: number } | null {
     return this.hold === null ? null : { state: this.hold.state, version: this.hold.version, problem: this.hold.problem, writes: this.hold.writes };
   }
+  /** hold's link is up, for the tests. */
+  get holdLinkUp(): boolean { return this.hold?.linkUp === true; }
+  /** The ssh sessions in use on the connection, for the tests. */
+  sessionsInUse(use?: SessionUse): number { return this.budget.inUse(use); }
 
   /** Full access for `tessera` on this host: the person turns it on or off. */
   setFullAccess(on: boolean): void {
@@ -259,6 +266,7 @@ export class Host implements HostSessions {
     if (this.forwarded !== null) await this.run(`rm -f ${shq(this.forwarded)}`, { timeoutMs: 3000 });
     this.forwarded = null;
     for (const w of this.watchers) stopGroup(w);
+    for (const d of this.duplexes) stopGroup(d);
     for (const a of this.agentPrograms) stopGroup(a);
     this.closeChannels();
     await this.master?.stop();
@@ -416,6 +424,7 @@ export class Host implements HostSessions {
       run: (script, o) => this.run(script, o),
       runDirect: (script, o) => this.runDirect(script, o),
       stream: (script, to) => this.stream(script, to),
+      duplex: (script, to) => this.duplex(script, to),
       reconnect: () => { this.connect(); },
       now: () => deps.now(),
       sleep: (ms) => this.sleep(ms),
@@ -438,6 +447,7 @@ export class Host implements HostSessions {
       run: (script, o) => this.run(script, o),
       runDirect: (script, o) => this.runDirect(script, o),
       stream: (script, to) => this.stream(script, to),
+      duplex: (script, to) => this.duplex(script, to),
       reconnect: () => { this.connect(); },
       now: () => deps.now(),
       sleep: (ms) => this.sleep(ms),
@@ -580,6 +590,13 @@ export class Host implements HostSessions {
   /** Where the panes of a session are, and their folders. */
   paneSpots(session: string): Promise<PaneSpot[]> { return this.of(session).paneSpots(session); }
   focusedPane(session: string, cursor: { x: number; y: number } | null): Promise<FocusedPane | null> { return this.of(session).focusedPane(session, cursor); }
+  /**
+   * A terminal's pane of a hold session (`HoldHolder.panes`); null for a session that isn't
+   * hold's, whose terminal is its holder's own page.
+   */
+  panes(session: string, event: (e: PaneEvent) => void): PaneHandle | null {
+    return this.hold !== null && this.of(session) === this.hold ? this.hold.panes(session, event) : null;
+  }
   /** How the session's terminal is shown; null while it can't be. */
   view(session: string): TerminalView | null { return this.of(session).view(session); }
   /** What to type in a terminal on this Mac to attach to a session of this host. */
@@ -627,6 +644,60 @@ export class Host implements HostSessions {
     child.on('exit', (code) => { finish(code); });
     child.on('error', () => { finish(null); });
     return { ok: true, value: { stop: () => { stopGroup(child); } } };
+  }
+
+  /**
+   * A holder's own process, written to and read as it runs (hold's link). Over ssh it holds one
+   * of the connection's sessions until it ends: the one kept for a holder, refused when the
+   * host allows too few.
+   */
+  private async duplex(script: string, to: StreamEnds): Promise<Result<HostDuplex>> {
+    // Read again after the wait: it may have been stopped or dropped meanwhile.
+    const closed = () => this.stopped;
+    if (closed()) return { ok: false, message: `${this.name} is closed.` };
+    const master = this.master;
+    let release: (() => void) | null = null;
+    if (master !== null) {
+      const noSpare = { ok: false, message: `${this.name} has no ssh session to spare for hold's link.` } as const;
+      if (this.budget.check('holder') === 'limit') return noSpare;
+      release = await this.session('holder');
+      if (release === null) return noSpare;
+      if (closed() || !master.running) { release(); return { ok: false, message: `${this.name} is not connected.` }; }
+      // It keeps its session for as long as the host is connected: agents past what is left give way.
+      for (const a of [...this.agentPrograms].reverse().slice(0, this.budget.agentsOver())) stopGroup(a);
+    }
+    const child = master === null
+      ? start('/bin/sh', ['-c', script], this.deps.env)
+      : start(sshPath, sshArgs(this.setup, { kind: 'script', script: this.prelude + script }), this.deps.env);
+    this.duplexes.add(child);
+    let stderr = '';
+    child.stdout.on('data', (b: Buffer) => { to.data(new Uint8Array(b)); });
+    child.stderr.on('data', (d: Buffer | string) => { stderr = (stderr + String(d)).slice(-2000); });
+    let over = false;
+    const finish = (code: number | null) => {
+      if (over) return;
+      over = true;
+      this.duplexes.delete(child);
+      const refused = release !== null && sessionWasRefused(stderr);
+      if (refused) {
+        this.dropDeadChannels();
+        this.budget.refusedAt(this.budget.inUse());
+      }
+      release?.();
+      if (refused) this.allowsFewer();
+      else if (code !== 0 && code !== null && stderr.trim() !== '') this.deps.log(`${this.name}: ${stderr.trim().split('\n').at(-1) ?? ''}`);
+      to.end(code);
+    };
+    // 'close', not 'exit': by then the last of its output and of stderr is in.
+    child.once('close', (code) => { finish(code); });
+    child.once('error', () => { if (child.pid === undefined) finish(null); });
+    return {
+      ok: true,
+      value: {
+        write: (bytes) => { if (!over && child.stdin.writable) child.stdin.write(bytes); },
+        stop: () => { stopGroup(child); },
+      },
+    };
   }
 
   /**
@@ -929,7 +1000,7 @@ export class Host implements HostSessions {
    * gives its session up to a run that needs one; channels don't say when they go idle, so a
    * wait looks again every 250 ms.
    */
-  private async session(use: 'agent'): Promise<(() => void) | null>;
+  private async session(use: 'agent' | 'holder'): Promise<(() => void) | null>;
   private async session(use: 'direct' | 'transfer' | 'client'): Promise<() => void>;
   private async session(use: SessionUse): Promise<(() => void) | null> {
     while (this.budget.check(use) === 'wait') {
@@ -948,7 +1019,7 @@ export class Host implements HostSessions {
         this.waiting.push(done);
       });
     }
-    // Only an agent can meet its own limit here (null); the rest only ever wait.
+    // Only an agent or hold's link can meet its own limit here (null); the rest only ever wait.
     if (!this.budget.take(use)) return null;
     let released = false;
     return () => {

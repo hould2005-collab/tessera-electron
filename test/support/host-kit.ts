@@ -8,8 +8,10 @@ import type { AgentPane } from '../../src/core/agents';
 import type { HostState } from '../../src/core/connection';
 import { parseHoldManifest, type HoldManifest } from '../../src/core/hold';
 import type { HostConfig } from '../../src/core/host-config';
+import type { PaneEvent, PaneHandle } from '../../src/core/pane-feed';
 import { hostSide, type Profile } from '../../src/core/profile';
 import type { SSHSetup } from '../../src/core/ssh';
+import { utf8Decode, utf8Encode } from '../../src/core/utf8';
 import type { WebCookie } from '../../src/core/web-sign-in';
 import { Host, type HostDeps } from '../../src/host/host';
 import { LogFile } from '../../src/host/logs';
@@ -113,3 +115,25 @@ export function hostKit(o: KitOptions): Kit {
 }
 
 export const isState = (h: Host, kind: HostState['kind']): boolean => h.state.kind === kind;
+
+/** A terminal's end of a pane: what it was told, and the output since the last replay began. */
+export function terminal(kit: Kit, session: string) {
+  const events: PaneEvent['kind'][] = [];
+  let text = '', live = false, waits = 0;
+  const handle = kit.host.panes(session, (e) => {
+    events.push(e.kind);
+    if (e.kind === 'replay') { text = ''; live = false; }
+    else if (e.kind === 'output') text += utf8Decode(e.bytes);
+    else if (e.kind === 'live') live = true;
+    else if (e.kind === 'waiting') { live = false; waits += 1; }
+  });
+  if (handle === null) throw new Error(`${session} isn't hold's`);
+  const h: PaneHandle = handle;
+  return {
+    events, handle: h,
+    get text() { return text; },
+    get live() { return live; },
+    get waits() { return waits; },
+    type: (s: string) => { h.input(utf8Encode(s)); },
+  };
+}

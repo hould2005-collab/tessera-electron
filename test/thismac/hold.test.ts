@@ -79,7 +79,8 @@ describe('hold on This Mac, switched on', () => {
     expect(await h.screen(name, 1, { full: false, ansi: false })).toEqual({ ok: false, message: notYet("Reading a pane's screen") });
     expect(h.watch(name, 1, false, () => undefined)).toEqual({ ok: false, message: notYet("Watching a pane's screen") });
     expect(h.agents.get(name)).toBeUndefined();
-    expect(await h.send(name, 1, 'x', true)).toBe(notYet('Typing into a pane'));
+    // Writing to a pane came with the link (hold-link.test.ts).
+    expect(await h.send(name, 1, ':', true)).toBeNull();
     expect([await h.clientCount(name), await h.shareSession(name, 80, 24), await h.setTheme(name, false)]).toEqual([0, null, true]);
     expect([h.shownTabs(name), h.moveBusy(name), await h.paneSpots(name), await h.focusedPane(name, null)]).toEqual([undefined, false, [], null]);
   });

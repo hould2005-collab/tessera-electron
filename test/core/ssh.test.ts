@@ -149,6 +149,44 @@ describe("the master's sessions", () => {
     b.refusedAt(2);
     expect([b.limit, b.agentsOver()]).toEqual([1, 1]);
   });
+  test("hold's link: one a host, counted with the rest, and none on a host with a single session", () => {
+    const b = new ssh.SessionBudget();
+    expect([b.check('holder'), b.take('holder'), b.check('holder'), b.inUse('holder'), b.inUse()]).toEqual(['ok', true, 'limit', 1, 1]);
+    // With it the app's own uses come to nine of the ten: one is always left for a direct run.
+    for (let i = 0; i < 3; i++) b.take('channel');
+    for (let i = 0; i < 3; i++) b.take('watch');
+    b.take('agent'); b.take('agent');
+    expect([b.inUse(), b.check('direct'), b.check('agent')]).toEqual([9, 'ok', 'limit']);
+    b.release('holder');
+    expect(b.check('holder')).toBe('ok');
+    expect(new ssh.SessionBudget(1).check('holder')).toBe('limit');
+    expect(new ssh.SessionBudget(2).take('holder')).toBe(true);
+  });
+  test('the link waits for a free session like any run, and takes it when one is', () => {
+    const b = new ssh.SessionBudget(3);
+    for (let i = 0; i < 2; i++) b.take('channel');
+    b.take('direct');
+    expect([b.check('holder'), b.take('holder')]).toEqual(['wait', false]);
+    b.release('direct');
+    expect(b.take('holder')).toBe(true);
+  });
+  test('the link and the agents keep their sessions, so together they leave one for the rest: the agents give way', () => {
+    const three = new ssh.SessionBudget(3);
+    expect([three.take('holder'), three.take('agent'), three.check('agent'), three.check('direct')]).toEqual([true, true, 'limit', 'ok']);
+    const two = new ssh.SessionBudget(2);
+    expect([two.take('holder'), two.check('agent'), two.check('direct')]).toEqual([true, 'limit', 'ok']);
+    // Agents were there first: the link still starts, and one of them is over.
+    const late = new ssh.SessionBudget(3);
+    late.take('agent'); late.take('agent');
+    expect([late.agentsOver(), late.take('holder'), late.agentsOver(), late.check('direct')]).toEqual([0, true, 1, 'wait']);
+    late.release('agent');
+    expect([late.agentsOver(), late.check('direct')]).toEqual([0, 'ok']);
+    // A refusal that lowers the total counts the link too.
+    const b = new ssh.SessionBudget();
+    b.take('holder'); b.take('agent'); b.take('agent'); b.take('direct');
+    b.refusedAt(4);
+    expect([b.limit, b.agentsOver()]).toEqual([3, 1]);
+  });
   test('releasing what was never taken does nothing', () => {
     const b = new ssh.SessionBudget();
     b.release('watch');

@@ -1,0 +1,130 @@
+// hold's link on This Mac (M7 step 5, commit 4), in the test profile's own HOME, with the real
+// binary: what is typed reaches a session's program and its output comes back; the app's verbs
+// write with no terminal showing the pane; the link killed, the app starts it again and the
+// pane is replayed; and a server that pings often keeps the app, since the app answers.
+import { spawnSync } from 'node:child_process';
+import { existsSync } from 'node:fs';
+import { join } from 'node:path';
+import { afterAll, beforeAll, describe, expect, test } from 'vitest';
+import { holdFolder, holdPath } from '../../src/core/hold-scripts';
+import { asObject, asString, parseJSON } from '../../src/core/json';
+import { nameForDisplayPath } from '../../src/core/session-name';
+import { utf8Encode } from '../../src/core/utf8';
+import { hostKit, isState, terminal, type Kit } from '../support/host-kit';
+import { thisMac, type ThisMac } from './harness';
+
+describe("hold's link on This Mac", () => {
+  let mac: ThisMac, kit: Kit;
+  const bin = () => join(mac.home, holdPath(mac.side)), sockets = () => join(mac.home, holdFolder(mac.side));
+  const sh = (script: string) => {
+    const r = spawnSync('/bin/sh', ['-c', script], { env: mac.env, encoding: 'utf8', timeout: 30_000 });
+    return { ok: r.status === 0, out: r.stdout };
+  };
+  const listed = () => sh(`"${bin()}" list -d "${sockets()}"`).out.split('\n').filter((l) => l !== '').map((l) => asObject(parseJSON(l)) ?? {});
+  /** The link's processes: the test's own, told by its socket folder. */
+  const links = () => spawnSync('ps', ['-axww', '-o', 'pid=,command='], { encoding: 'utf8' }).stdout.split('\n')
+    .filter((l) => l.includes(`link -d ${sockets()}`)).map((l) => Number(l.trim().split(/\s+/)[0]));
+  const name = nameForDisplayPath('~/link proj');
+
+  beforeAll(async () => {
+    mac = await thisMac();
+    kit = hostKit({ kind: 'local', profile: mac.profile, env: mac.env, hold: true, pollMs: 500 });
+    kit.host.connect();
+    await kit.until(() => isState(kit.host, 'ready'), 60_000);
+    await kit.until(() => kit.host.holdState?.state !== 'unknown', 60_000);
+    // A plain sh, so no rc file or first-run question of the person's shell is in the output.
+    expect(sh('mkdir -p "$HOME/link proj"').ok).toBe(true);
+    expect(sh(`cd "$HOME/link proj" && "${bin()}" new -d "${sockets()}" -n '${name}' -x 80 -y 24 -c "$PWD" -e PS1='$ ' -- /bin/sh`).ok).toBe(true);
+    await kit.until(() => kit.host.status(name) === 'running', 10_000);
+  });
+  afterAll(async () => {
+    if (existsSync(bin())) for (const s of listed()) sh(`"${bin()}" kill -d "${sockets()}" -n '${(asString(s.name) ?? '').replaceAll("'", `'\\''`)}'`);
+    await kit.host.stop();
+    expect(links()).toEqual([]);
+    mac.stop();
+  });
+
+  test('the link is one local process, up once hold is ready', async () => {
+    await kit.until(() => kit.host.holdLinkUp, 10_000);
+    expect(links().length).toBe(1);
+  });
+
+  test("the app's verbs write to a pane no terminal shows", async () => {
+    expect(await kit.host.send(name, 1, 'echo sent$((40+2))', true)).toBeNull();
+    expect(await kit.host.typeText(name, 1, 'echo typed$((1')).toBeNull();
+    expect(await kit.host.keys(name, 1, ['+', '1', ')', ')', 'Enter'])).toBeNull();
+    expect(await kit.host.writeBytes(name, 1, utf8Encode('echo bytes$((2+1))\r'))).toBeNull();
+    expect(await kit.host.send(name, 9, 'x', true)).toBe(`${name} has no pane 9.`);
+    expect(await kit.host.send('nothing here', 1, 'x', true)).not.toBeNull();
+  });
+
+  test('a terminal gets the replay, then what it types comes back as output', async () => {
+    const t = terminal(kit, name);
+    t.handle.ready(100, 30);
+    await kit.until(() => t.live, 10_000);
+    expect([...new Set(t.events)]).toEqual(['replay', 'driver', 'size', 'output', 'live']);
+    const told = t.events.length;
+    // What the verbs wrote before any terminal was there is in the replay.
+    for (const said of ['sent42', 'typed2', 'bytes3']) expect(t.text).toContain(said);
+    t.type('echo round$((6*7)); stty size\r');
+    await kit.until(() => t.text.includes('round42') && t.text.includes('30 100'), 10_000);
+    t.handle.resize(90, 20);
+    t.type('stty size\r');
+    await kit.until(() => t.text.includes('20 90'), 10_000);
+    // The verbs go through the terminal that shows the pane, and it stays the pane's driver.
+    expect(await kit.host.send(name, 1, 'echo again$((2+2))', true)).toBeNull();
+    await kit.until(() => t.text.includes('again4'), 10_000);
+    expect(t.events.slice(told)).not.toContain('driver');
+    t.handle.stop();
+  });
+
+  test('the link killed: the app starts it again, and the pane is replayed', async () => {
+    const t = terminal(kit, name);
+    t.handle.ready(80, 24);
+    await kit.until(() => t.live, 10_000);
+    t.type('echo before$((1+1))\r');
+    await kit.until(() => t.text.includes('before2'), 10_000);
+    const [pid] = links();
+    expect(pid).toBeGreaterThan(0);
+    process.kill(pid ?? 0);
+    await kit.until(() => t.waits === 1, 10_000);
+    await kit.until(() => t.live && kit.host.holdLinkUp, 20_000);
+    expect(links().length).toBe(1);
+    expect(links()[0]).not.toBe(pid);
+    expect(t.events.slice(t.events.lastIndexOf('replay'))).toContain('live');
+    expect(t.text).toContain('before2');
+    t.type('echo after$((2+3))\r');
+    await kit.until(() => t.text.includes('after5'), 10_000);
+    t.handle.stop();
+  });
+
+  test('a server that pings every 300 ms keeps the app: its pings are answered', async () => {
+    const quick = 'quick pings';
+    expect(sh(`"${bin()}" new -d "${sockets()}" -n '${quick}' -x 80 -y 24 -c "$HOME" -k 300 -e PS1='$ ' -- /bin/sh`).ok).toBe(true);
+    await kit.until(() => kit.host.status(quick) === 'running', 10_000);
+    const t = terminal(kit, quick);
+    t.handle.ready(80, 24);
+    await kit.until(() => t.live, 10_000);
+    // Eight pings' worth: a client silent for two is dropped.
+    await new Promise((r) => setTimeout(r, 2500));
+    t.type('echo still$((5+5))\r');
+    await kit.until(() => t.text.includes('still10'), 10_000);
+    expect([t.waits, t.events.filter((e) => e === 'replay').length]).toEqual([0, 1]);
+    t.handle.stop();
+    expect(await kit.host.killSession(quick)).toBeNull();
+  });
+
+  test('the program ends: the terminal is told its status, and once seen the session has gone', async () => {
+    const t = terminal(kit, name);
+    t.handle.ready(80, 24);
+    await kit.until(() => t.live, 10_000);
+    t.type('exit 3\r');
+    await kit.until(() => t.events.includes('ended'), 10_000);
+    expect(listed().map((s) => asString(s.name))).toEqual([name]);
+    t.handle.seen();
+    await kit.until(() => t.events.includes('gone'), 10_000);
+    await kit.until(() => kit.host.status(name) === 'closed', 10_000);
+    expect(listed()).toEqual([]);
+    t.handle.stop();
+  });
+});

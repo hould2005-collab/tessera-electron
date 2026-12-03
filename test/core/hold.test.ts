@@ -212,7 +212,7 @@ describe('a check of the host\'s hold: not reached is not unusable', () => {
 
 const scripts = (h: typeof dev): [string, string][] => [
   ['version', hold.holdVersionScript(h)], ['install', hold.installHoldScript(h, 3080318, carried)], ['list', hold.holdList(h)],
-  ['new', hold.holdNew(h, "~∕it's x", "/home/zm/it's x")], ['kill', hold.holdKill(h, "~∕it's x")],
+  ['new', hold.holdNew(h, "~∕it's x", "/home/zm/it's x")], ['kill', hold.holdKill(h, "~∕it's x")], ['link', hold.holdLink(h)],
 ];
 
 describe("hold's scripts", () => {
