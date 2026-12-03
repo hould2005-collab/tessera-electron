@@ -44,7 +44,8 @@ describe.each<HostKind>(['debian', 'alpine'])('%s', (kind) => {
   };
 
   test("none there: the tab says it isn't installed", async () => {
-    expect(await client()).toEqual({ ok: false, message: agentMissingMessage('codex', h.alias) });
+    // Its `lastWords` (M6 step 2) are the link's to drop for a missing program.
+    expect(await client()).toMatchObject({ ok: false, message: agentMissingMessage('codex', h.alias) });
   });
 
   test("found in ~/.local/bin, it starts past the login shell and answers", async () => {

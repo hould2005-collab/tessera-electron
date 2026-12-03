@@ -950,8 +950,9 @@ From M4, the switch, which only the owner's Mac can show (this one has no 0.2 an
   web server reused; and the reverse.
 - 0.2's `./build.sh --rollback` run while 1.0 runs: its 5 s wait against 1.0's 4 s at quit.
 
-From M5 step 2: `test/hosts/agents.test.ts` and shellcheck on the launch script haven't run
-here (no Docker on this Mac); CI runs them. The launch script with a real login shell's setup
+From M5 step 2: `test/hosts/agents.test.ts` and shellcheck on the launch script first ran
+here in M6, once OrbStack was on this Mac; one of its cases still expected a failed start
+without the program's last words (M6 step 2) and was put right. The launch script with a real login shell's setup
 (Homebrew's or nvm's lines in `.zshrc`) is checked with stand-ins in a HOME of the test's own,
 not with the user's. On an ssh host, ending the app's ssh client is taken to end the remote
 `codex app-server` (its input ends): the Docker stand-in is an sh loop, so that holds for it,
@@ -986,9 +987,9 @@ app's environment; a turn with a model; its tool calls as commands and file chan
 options (that it offers `allow_once` and `reject_once`); Stop; a prompt while it works; quit
 and start again (whether it has `loadSession`, what it replays, and whether the user's
 messages come back so turns split right); agy on an ssh host; a session in a folder agy
-hasn't been trusted in. `npm run check:hosts` wasn't run for this step (no Docker here): CI
-runs it; `test/hosts/agents.test.ts` starts only codex's launch there, and `agentTools` runs
-on no Linux host or dash there yet (only its syntax, and shellcheck in CI). `e2e:packaged`
+hasn't been trusted in. `npm run check:hosts` wasn't run for this step (no Docker here
+then; it passes on M6); `test/hosts/agents.test.ts` starts only codex's launch there, and
+`agentTools` runs on no Linux host or dash there yet (only its syntax, and shellcheck). `e2e:packaged`
 wasn't run either. New Antigravity Conversation is checked as data in the menus, not clicked.
 With no test in the app (the store or the real windows), only the shared code Codex's tests
 cover: attention and notifications for an Antigravity tab (needs-you, done, failed; the Dock
@@ -1010,6 +1011,18 @@ and no ssh host was connected (step 0 ran the real `codex app-server` with a sta
   (Codex's as stopped, agy's replay as done). The e2e quits with finished turns only.
 - The conversation's page in the dev app, with a real agent's long output (steps 5 and 6).
   Its pictures, with the fake and the demo, were looked at.
+
+From M6, by hand, with computer use (the Claude app now has Accessibility and Screen
+Recording) in the built app in the test profile with the fake Codex, on This Mac:
+- a turn's changes row ("1 file changed +1 −0") opening to its file, and a real click on the
+  file's name opening it in the viewer with the fake's line in it;
+- a run of looks reading "Read notes.md, 1 search, 1 listing" with "1 failed";
+- ⌘Return, as macOS key events: with the box empty it approved the command once; with text
+  in the box it did nothing (the text stayed, the question stayed up);
+- the shortcuts list showing the conversation's keys, from the palette's `?` and from Help ▸
+  Keyboard Shortcuts. ⌘/ sent by computer use opened nothing from the conversation or the
+  terminal, where ⌘K did; this Mac has Karabiner-Elements, and ⌘/ wasn't tried on a real key.
+- Found: an accessibility press on that file name did nothing (BACKLOG.md).
 
 From M6 step 1, the queue against the fakes only: a real Codex's `turn/steer` from Send Now
 and `tessera send --now`, and its answer to `turn/start` before or after it says the turn
@@ -1036,17 +1049,17 @@ from the schema) and Vitest's ACP tool calls only: what a real Codex says of the
 runs (whether `sed -n`, `rg` and `ls` come as read, search and list, and how often it thinks
 between them), and a real agy's tool kinds. agy's runs aren't in an e2e.
 
-From M6 step 6, ⌘Return with Playwright's keys only, in the demo page and the agy e2e: not
-on a keyboard by hand (a real key held down), with an input method's candidate window open,
-or with VoiceOver. The wait after the page gets the keys again is checked with a focus event
+From M6 step 6, ⌘Return with Playwright's keys in the demo page and the agy e2e, and with
+macOS key events in the app (below): not a real key held down (the events computer use sends
+don't repeat), with an input method's candidate window open, or with VoiceOver. The wait after the page gets the keys again is checked with a focus event
 sent in the demo page, not with the viewer's fill ending or another app in the app's window.
 
 From M6 step 4, the changes row with the fake's, the demo's and Vitest's diffs only: a real
 Codex's `turn/diff/updated` (its paths, taken here as relative to the repository; what it
 sends for a turn outside one, for a binary file, a rename, and a name git quotes) and its
 file changes' diffs (a whole file's text for an add, taken here as such), and a real agy's
-edits. A file's name opening the viewer is checked in the e2e with the fake; with VoiceOver,
-a link inside the row's fold, not at all.
+edits. A file's name opening the viewer is checked in the e2e with the fake, and with a real
+click in the app (below); an accessibility press on it is refused (BACKLOG.md).
 
 From M6 step 3, the plan line with the demo's plans only: the plans a real Codex
 (`turn/plan/updated`, and plan mode's text) and a real agy send as a turn goes, and how the
@@ -1059,8 +1072,8 @@ drop is taken for a failure when codex's channel goes before the host is seen do
 next start may wait up to 30 s longer than a host coming back needs.
 
 From M3 step 10, the checks the plan gave to computer use on the dev app, none of them done:
-this Mac hasn't given the Claude app Accessibility and Screen Recording, so it can't press real
-keys or see the screen. The e2e drives the real app instead (its keys sent with
+this Mac hadn't given the Claude app Accessibility and Screen Recording then (it has since M6,
+whose checks by hand are above), so it couldn't press real keys or see the screen. The e2e drives the real app instead (its keys sent with
 `sendInputEvent`, its menu items clicked as macOS clicks them), and `pictures.spec.ts` shows
 the real window. Left, with real keys and the real screen:
 - ⌘ shortcuts typed in a terminal, ⌃⇥, and ⌘ held alone for the hints;
@@ -1071,9 +1084,9 @@ the real window. Left, with real keys and the real screen:
 
 Also from step 10: the plan's e2e on one Docker host (a session's view loading over the tunnel
 with its partition's cookie, and the host's Full Access) isn't written. It needs Docker where
-Electron runs, and neither this Mac nor CI's macOS runner has it. The tunnel, the cookie and
+Electron runs: this Mac has it since M6 (OrbStack), CI's macOS runner hasn't. The tunnel, the cookie and
 Full Access are `check:hosts`' and the store's; the view on a tunnel is not checked. And
-`check:hosts` hasn't run on M3's steps here (no Docker): CI runs it first.
+`check:hosts` didn't run on M3's steps here (no Docker then); it passes on M6.
 
 Left for the person, as the plan says: input methods (Squirrel, and the case 0.2 needed
 `shiftedInput` for); how scrolling and resizing feel; the LazyVim prompt run on one of their

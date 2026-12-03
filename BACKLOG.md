@@ -7,6 +7,15 @@ Known problems and work not started, most useful first. Take an item off when it
 
 ## Found in 1.0
 
+- **VoiceOver and Voice Control can't follow a link in a conversation** (M5 step 5, seen in
+  M6). Main follows a link only within 1 s of a mouse or key event in the page, so a page
+  can't open links on its own. An accessibility press, the kind VoiceOver and Voice Control
+  make, raises no such event: pressing the file name in a turn's changes row through
+  accessibility did nothing, where a real click opened the viewer. VoiceOver itself wasn't
+  tried. Taking a link
+  while `app.isAccessibilitySupportEnabled()` is true, still at most one per 500 ms, would let
+  them through.
+
 - **agy installed by hand, with no agy tab on the host, shows in the menus only after the
   host connects again** (M5 step 8). New Antigravity Conversation is hidden on a host whose
   last check found no agy; the check runs when the host connects and after the app's own
@@ -112,8 +121,9 @@ Known problems and work not started, most useful first. Take an item off when it
 
 - **No e2e on an ssh host** (M3 step 10). The plan had one on a Debian container: a session's
   view loading over the tunnel with its partition's cookie, and the host's Full Access. It
-  needs Docker where Electron runs, and neither this Mac nor CI's macOS runner has it. A
-  self-hosted Mac runner with OrbStack, or a Linux job running Electron under Xvfb, would.
+  needs Docker where Electron runs. This Mac has it now (OrbStack, since M6), so the test can
+  be written and run here; CI's macOS runner still hasn't. A self-hosted Mac runner with
+  OrbStack, or a Linux job running Electron under Xvfb, would.
 
 - **Attention, against 0.2** (M3 step 7):
   - A notification left in Notification Center from an earlier run does nothing when clicked:
