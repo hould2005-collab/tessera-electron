@@ -78,6 +78,9 @@ reopen_app() {
 
 plist() { /usr/libexec/PlistBuddy -c "Print :$1" "$2/Contents/Info.plist"; }
 
+# An app without hold's binaries looks whole and starts, and then can't put hold on a host.
+has_hold() { [ -s "$1/Contents/Resources/hold/manifest.json" ]; }
+
 # Stops after a step that failed, opening the app again if it was quit for it.
 fail() {
   echo "$1" >&2
@@ -117,6 +120,8 @@ if [ "${1:-}" = "--rollback" ]; then
 fi
 
 if [ -z "${TESSERA_BUILT:-}" ]; then
+  # Said before anything is built, not as "go: not found" half way.
+  command -v go >/dev/null 2>&1 || { echo "A build needs Go, for hold's binaries (scripts/hold.sh): no go on the PATH." >&2; exit 1; }
   version=$(tr -d ' \n' < VERSION)
   # It goes into JSON, the Info.plist and each host's config.kdl as it is.
   case "$version" in
@@ -134,6 +139,7 @@ if [ -z "${TESSERA_BUILT:-}" ]; then
   npx electron-vite build
   # hold's binaries for the hosts (out/hold), which go into Resources. It needs Go, and downloads nothing.
   scripts/hold.sh
+  [ -s out/hold/manifest.json ] || { echo "No out/hold/manifest.json: scripts/hold.sh didn't build hold, so there is nothing to package." >&2; exit 1; }
   # Read by the app for About and the Written by stamp (src/core/build-info.ts).
   printf '{"version":"%s","build":"%s","commit":"%s"}\n' "$version" "$build" "$commit" > out/build-info.json
   # In a config of its own, not as -c.x=y: electron-builder's parser takes 1.10 for 1.1.
@@ -145,11 +151,13 @@ if [ -z "${TESSERA_BUILT:-}" ]; then
   for built in "$dist"/electron-builder/mac*/"$name.app"; do mv "$built" "$app"; break; done
   rm -rf "$dist/electron-builder"
   codesign --verify --deep --strict "$app"
+  has_hold "$app" || { echo "$app was built without hold (Contents/Resources/hold/manifest.json): see extraResources in electron-builder.json." >&2; exit 1; }
   echo "Built $app: $version (build $build, $commit)"
 fi
 
 if [ "${1:-}" = "--install" ]; then
   [ -d "$app" ] || { echo "No app at $app." >&2; exit 1; }
+  has_hold "$app" || { echo "$app has no hold (Contents/Resources/hold/manifest.json), so it isn't installed: build it with scripts/build.sh, which needs Go." >&2; exit 1; }
   # Whatever TESSERA_BUNDLE_ID says, only 0.2's bundle id goes into /Applications.
   if [ -z "${TESSERA_APPLICATIONS:-}" ] && [ "$(plist CFBundleIdentifier "$app" 2>/dev/null || true)" != "$standard_id" ]; then
     echo "$app isn't $standard_id: only that is installed in /Applications." >&2

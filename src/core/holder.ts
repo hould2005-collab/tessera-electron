@@ -140,28 +140,90 @@ export type HostSessions = Omit<SessionHolder, 'holder'>;
  * The sessions of every holder of a host as one list, in the holders' order. A name is one
  * session to the app, so a name two holders list (0.2 opening a folder that has a session in
  * hold) is listed once, where the name first stood. Whose it is:
- *  - the holder that had it in `before`, the list as it was, for as long as that holder still
- *    lists it: a session never changes holder between two lists while both list it;
+ *  - the holder that had it in `before`, for as long as that holder still lists it: a session
+ *    never changes holder between two lists while both list it;
  *  - else the running one;
  *  - else the earlier holder's.
+ *
+ * `before` must be a list made when every holder had listed (`MergedSessions`): one made while
+ * a holder's list was still unknown gives every name to the others.
+ *
+ * A name twice in one holder's own list (zellij printing an ended and a live line for it) is
+ * that holder's running one, whatever `before` says, as it was before there were two holders.
  */
 export function mergeLists(lists: readonly (readonly ListedSession[])[], before: readonly ListedSession[] = []): ListedSession[] {
   const had = new Map(before.map((s) => [s.name, s.holder]));
   const out: ListedSession[] = [];
   const at = new Map<string, number>();
-  for (const s of lists.flat()) {
+  for (const list of lists) {
+    for (const s of oncePerName(list)) {
+      const i = at.get(s.name);
+      const first = i === undefined ? undefined : out[i];
+      if (i === undefined || first === undefined) {
+        at.set(s.name, out.length);
+        out.push(s);
+      } else if (had.get(s.name) === first.holder) {
+        // It stays with the holder that had it.
+      } else if (had.get(s.name) === s.holder || (first.exited && !s.exited)) {
+        out[i] = s;
+      }
+    }
+  }
+  return out;
+}
+
+/** One holder's list with each name once: the running entry, else the first, where the name first stood. */
+function oncePerName(list: readonly ListedSession[]): ListedSession[] {
+  const out: ListedSession[] = [];
+  const at = new Map<string, number>();
+  for (const s of list) {
     const i = at.get(s.name);
-    const first = i === undefined ? undefined : out[i];
-    if (i === undefined || first === undefined) {
+    if (i === undefined) {
       at.set(s.name, out.length);
       out.push(s);
-    } else if (had.get(s.name) === first.holder) {
-      // It stays with the holder that had it.
-    } else if (had.get(s.name) === s.holder || (first.exited && !s.exited)) {
+    } else if (out[i]?.exited === true && !s.exited) {
       out[i] = s;
     }
   }
   return out;
+}
+
+/**
+ * A host's merged list over time. The holders list one at a time, and a holder that hasn't
+ * listed since the connect began has a list that says nothing (empty at first, old after a
+ * drop). So whose a name is, is remembered only from a merge made when every holder had
+ * listed: until the first one, a name two holders list is the running one's, else the
+ * earlier holder's.
+ */
+export class MergedSessions {
+  live: ListedSession[] = [];
+  /** The last list merged with every holder listed: who had what. */
+  private settled: readonly ListedSession[] = [];
+  private readonly listed = new Set<HolderKind>();
+
+  /** A connect begins, or the connection dropped: no holder has listed on the new one yet. */
+  begin(): void {
+    this.listed.clear();
+    this.complete = false;
+  }
+
+  /** The holders' lists were cleared (the host is closed): nobody has anything. */
+  reset(): void {
+    this.begin();
+    this.settled = [];
+  }
+
+  /** Every holder had listed since the connect began, at the last update. */
+  complete = false;
+
+  /** `holder` has just listed; `lists` are every holder's as they stand, in the holders' order. */
+  update(holder: HolderKind, lists: readonly { holder: HolderKind; live: readonly ListedSession[] }[]): ListedSession[] {
+    this.listed.add(holder);
+    this.live = mergeLists(lists.map((l) => l.live), this.settled);
+    this.complete = lists.every((l) => this.listed.has(l.holder));
+    if (this.complete) this.settled = this.live;
+    return this.live;
+  }
 }
 
 /**

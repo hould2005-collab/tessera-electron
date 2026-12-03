@@ -1,6 +1,12 @@
 // hold as the holder of a host's sessions (`SessionHolder`), where `TESSERA_HOLDER=hold`
-// switches it on (M7 step 5, commit 3): its binary put on the host on connect, and its
-// sessions listed, started and ended. It reaches the host only through `HolderHost`.
+// switches it on (M7 step 5, commit 3): its binary put on the host once the host is ready, and
+// its sessions listed, started and ended. It reaches the host only through `HolderHost`.
+//
+// What it knows of the host's hold is one of three (`state`): not yet known on this connection
+// (`unknown`: not checked yet, or the host didn't answer the check), there and usable
+// (`ready`), or not to be had on this connection (`unusable`). Unknown is not unusable: the
+// sessions it listed before may well be running, so their list stays, the check is made again
+// at each poll, and no session is started meanwhile, in either holder.
 //
 // What later commits and steps bring answers plainly that it isn't there yet, and never
 // throws: the link and the view (commit 4), a pane's screen (commit 5), tabs, focus and the
@@ -10,7 +16,7 @@ import type { AgentPane } from '../core/agents';
 import type { Result } from '../core/cli';
 import { succeeded, summary, transportFailed } from '../core/command-result';
 import { PollHealth } from '../core/connection';
-import { notYet, parseHoldList, type HoldSession, type HoldVersion } from '../core/hold';
+import { holdListAfter, holdNotAnswering, notYet, parseHoldList, type HoldSession, type HoldVersion } from '../core/hold';
 import { holdKill, holdList, holdNew } from '../core/hold-scripts';
 import { sessionStatus, type NewTab, type Outcome, type PaneWatch, type SessionHolder, type SessionStatus, type TerminalView } from '../core/holder';
 import { expand, nameForDisplayPath } from '../core/session-name';
@@ -18,94 +24,121 @@ import { shq } from '../core/shell';
 import type { FocusedPane } from '../core/transfer';
 import type { PaneSpot } from '../core/viewer';
 import { ensureHold } from './hold-install';
-import type { ConnectFlow, HolderHost } from './holder-host';
+import type { HolderHost } from './holder-host';
 
 export interface HoldOptions {
   /** The folder on this Mac with the app's hold binaries and their manifest. */
   binaries: string;
+  /** The host's `uname -sm`, as the probe last said it. */
+  system(): string;
   /** The session poll's interval, when a test sets one. */
   pollMs?: number;
 }
+
+export type HoldState = 'unknown' | 'ready' | 'unusable';
 
 export class HoldHolder implements SessionHolder {
   readonly holder = 'hold';
   live: HoldSession[] = [];
   /** Step 7 brings them. */
   readonly agents: ReadonlyMap<string, readonly AgentPane[]> = new Map();
-  /** What the host's `bin/hold` says of itself, once a connect has found or written one. */
+  state: HoldState = 'unknown';
+  /** What the host's `bin/hold` says of itself, once a check has found or written one. */
   version: HoldVersion | null = null;
-  /** Why this host's new sessions can't be hold's (no build for its system, a write that failed), or null. */
-  problem: string | null = 'not connected yet';
-  /** How many times a connect wrote the binary: none when the host had this build. */
+  /** Why it is unusable, or what the last check that didn't reach the host said; null when ready or not yet checked. */
+  problem: string | null = null;
+  /** How many times a check wrote the binary since the connection was made: none when the host had this build. */
   writes = 0;
+  /** The builds whose write this host turned down, with why: not sent again in this run of the app. */
+  private readonly failed = new Map<string, string>();
   private pollTimer: NodeJS.Timeout | null = null;
 
   constructor(private readonly host: HolderHost, private readonly o: HoldOptions) {}
 
-  /** The host has a hold the app can use: new sessions start in it. */
-  get usable(): boolean { return this.problem === null; }
-
   // MARK: Connecting
 
   /**
-   * Its part of the connect flow, after the probe: the binary checked and written if its
-   * build id differs, then the first list. A problem is logged and leaves the host to zellij;
-   * it never fails the connect. False when the flow was replaced meanwhile.
+   * The host shows as ready: its hold is checked (and written if its build id differs), then
+   * listed, and from then on polled. Nothing of the connect waits for it: zellij's sessions
+   * show at once, hold's when the check is done. While the host doesn't answer the check, it
+   * is made again at each poll. `live`: this connection is still the host's, and ready.
    */
-  async connect(flow: ConnectFlow, system: string): Promise<boolean> {
-    const host = this.host;
-    if (!flow.step('Looking for hold')) return false;
-    const r = await ensureHold(host, this.o.binaries, system);
-    if (!flow.live()) return false;
-    if (r.ok) {
-      this.problem = null;
-      this.version = r.value.version;
-      if (r.value.wrote) {
-        this.writes += 1;
-        host.log(`${host.name}: wrote hold ${r.value.version.build}`);
-      }
-      if (r.value.note !== null) host.log(`${host.name}: ${r.value.note}; keeping hold ${r.value.version.build}`);
-      await this.refreshSessions();
-    } else {
-      this.problem = r.message;
-      this.version = null;
-      host.log(`${host.name}: no hold here: ${r.message}`);
-      if (this.live.length > 0) {
-        this.live = [];
-        host.events.listed();
-      }
-    }
-    return flow.live();
-  }
-
-  /** The host shows as ready: the list is polled. `live`: this connection is still the host's, and ready. */
   ready(live: () => boolean): void {
-    this.stopPolls();
-    if (!this.usable) return;
+    this.away();
+    this.writes = 0;
     const every = this.o.pollMs ?? PollHealth.everyMs;
     const tick = async () => {
       this.pollTimer = null;
       if (!live()) return;
-      await this.refreshSessions();
-      if (live()) this.pollTimer = setTimeout(() => { void tick(); }, every);
+      if (this.state === 'unknown') await this.check(live);
+      else await this.refreshSessions();
+      // With none to be had there is nothing to poll, until the next connection.
+      if (live() && this.state !== 'unusable') this.pollTimer = setTimeout(() => { void tick(); }, every);
     };
-    this.pollTimer = setTimeout(() => { void tick(); }, every);
+    void tick();
   }
 
-  stopPolls(): void {
+  /**
+   * The connection is being made again, or closed: the poll stops, and what the host's hold is
+   * isn't known until the next check. The list stays as it was: its sessions outlive the app.
+   */
+  away(): void {
     if (this.pollTimer !== null) clearTimeout(this.pollTimer);
     this.pollTimer = null;
+    this.state = 'unknown';
+    this.problem = null;
+  }
+
+  /** One check, with one line in the log for how it ended (a host that keeps not answering says so once). */
+  private async check(live: () => boolean): Promise<void> {
+    const host = this.host;
+    const r = await ensureHold(host, this.o.binaries, this.o.system(), this.failed);
+    if (!live()) return;
+    switch (r.kind) {
+      case 'ready':
+        this.version = r.version;
+        if (r.wrote) this.writes += 1;
+        host.log(`${host.name}: ${r.wrote ? `wrote hold ${r.version.build}` : r.note === null ? `hold ${r.version.build} is there` : `${r.note}; keeping hold ${r.version.build}`}`);
+        // Listed before it is ready: a session isn't started while what runs there isn't known.
+        // A list that failed is the next poll's to make good.
+        await this.list();
+        if (!live()) return;
+        this.state = 'ready';
+        this.problem = null;
+        break;
+      case 'unusable':
+        this.state = 'unusable';
+        this.problem = r.message;
+        this.version = null;
+        host.log(`${host.name}: no hold here: ${r.message}`);
+        // Said even when it had none: the host then knows this holder has answered.
+        this.live = [];
+        host.events.listed();
+        break;
+      case 'unreached':
+        if (this.problem !== r.message) host.log(`${host.name}: hold isn't answering yet: ${r.message}`);
+        this.problem = r.message;
+        break;
+    }
   }
 
   // MARK: Sessions
 
-  /** Lists the sessions. A host with no hold has none, which is no failure. */
+  /**
+   * Lists the sessions. False when the host wasn't reached or the list failed: the list then
+   * stays as it was. A host with no hold has none, and one not checked yet isn't asked;
+   * neither is a failure. A server that didn't answer in time keeps the session it had.
+   */
   async refreshSessions(): Promise<boolean> {
-    if (!this.usable) return true;
+    return this.state !== 'ready' || this.list();
+  }
+
+  private async list(): Promise<boolean> {
     const r = await this.host.run(holdList(this.host.side), { timeoutMs: 15_000, rerun: true });
     if (r.sessionRefused) return true;
     if (transportFailed(r) || !succeeded(r)) return false;
-    this.live = parseHoldList(r.stdout, Math.floor(this.host.now() / 1000));
+    // The connection may have dropped while it ran: the list is still the host's word.
+    this.live = holdListAfter(this.live, parseHoldList(r.stdout, Math.floor(this.host.now() / 1000)));
     this.host.events.listed();
     return true;
   }
@@ -114,12 +147,17 @@ export class HoldHolder implements SessionHolder {
 
   async startSession(displayPath: string): Promise<Outcome> {
     const host = this.host;
-    if (this.problem !== null) return `Couldn't start a session on ${host.name}: ${this.problem}`;
+    if (this.state === 'unknown') return holdNotAnswering(host.name);
+    if (this.state === 'unusable') return `Couldn't start a session on ${host.name}: ${this.problem ?? 'it has no hold'}`;
     const name = nameForDisplayPath(displayPath);
     const r = await host.run(holdNew(host.side, name, expand(displayPath, host.home)), { timeoutMs: 30_000 });
     if (r.status === 3) return `The folder ${displayPath} no longer exists on ${host.name}.`;
-    await this.refreshSessions();
-    return this.status(name) === 'running' ? null : `hold did not start the session: ${summary(r)}`;
+    const listed = await this.refreshSessions();
+    if (!succeeded(r)) return `hold did not start the session: ${summary(r)}`;
+    // `hold new` ends with 0 only once the server listens and the program runs: it started,
+    // whatever the list after it says. A list that failed is the next poll's to make good.
+    if (!listed || this.status(name) === 'closed') host.log(`${host.name}: started ${name}, but couldn't list it yet`);
+    return null;
   }
 
   /** Ends the session and its programs. One that had already gone is no problem. */
@@ -127,7 +165,7 @@ export class HoldHolder implements SessionHolder {
     // hold waits for the server to go: 2 s to the SIGKILL, and the last output after it.
     const r = await this.host.run(holdKill(this.host.side, name), { timeoutMs: 25_000 });
     const listed = await this.refreshSessions();
-    return succeeded(r) || (listed && this.status(name) === 'closed') ? null : summary(r);
+    return succeeded(r) || (this.state === 'ready' && listed && this.status(name) === 'closed') ? null : summary(r);
   }
 
   /** The same: hold keeps nothing to resume a session from. */

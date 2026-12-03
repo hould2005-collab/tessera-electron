@@ -25,6 +25,8 @@ export function holdVersionScript(h: HostSide): string {
  * checked (a transfer cut short), made executable and asked its version (the right system's,
  * and this build), then moved over the old one in one step. Servers already running keep the
  * binary they started from: the file they run is replaced, not written into.
+ * The file under its own name is executable in a folder on the sessions' PATH, so it goes
+ * however the script ends: dash runs no EXIT trap when a signal ends it, so those are trapped too.
  * Exit 5: couldn't write; 6: what arrived isn't this build's hold.
  */
 export function installHoldScript(h: HostSide, size: number, version: HoldVersion): string {
@@ -33,6 +35,7 @@ export function installHoldScript(h: HostSide, size: number, version: HoldVersio
 mkdir -p "$B" || { echo "Couldn't create $B" >&2; exit 5; }
 t="$B/hold.$$"
 trap 'rm -f "$t"' EXIT
+trap 'rm -f "$t"; exit 1' HUP INT TERM
 cat > "$t" || { echo "Couldn't write $t" >&2; exit 5; }
 got=$(wc -c < "$t" | tr -d ' ')
 [ "$got" = ${shq(String(size))} ] || { echo "Received $got bytes of hold, not ${String(size)}." >&2; exit 6; }

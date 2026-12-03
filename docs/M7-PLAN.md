@@ -262,23 +262,36 @@ Commits:
        and `extraResources` carries `out/hold`. Signing signs the two macOS binaries again,
        so they no longer match the manifest's size and sha256; the app sends the file's own
        length, and the build id is what it checks.
-     - **Installed** (`src/core/hold.ts`, `hold-scripts.ts`, `src/host/hold-install.ts`), as
-       planned: after zellij's part of the connect, `bin/hold version` over the channel,
-       and on another build id the binary by `runDirect`, into `bin/hold.$$`, its size and
-       its version line checked, then `mv -f`. When a write fails and the hold there speaks
-       the app's protocol, that one stays in use; otherwise the host's new sessions are
-       zellij's (`Host.fresh`), with the reason in web.log.
+     - **Installed** (`src/core/hold.ts`, `hold-scripts.ts`, `src/host/hold-install.ts`):
+       `bin/hold version` over the channel, and on another build id the binary by
+       `runDirect`, into `bin/hold.$$`, its size and its version line checked, then `mv -f`.
+       When a write fails and the hold there speaks the app's protocol, that one stays in
+       use; otherwise the host's new sessions are zellij's (`Host.fresh`), with the reason
+       in web.log.
+       - Not as planned, after the review: the check runs once the host is ready, not as a
+         step of the connect, so a 3 MB write over a slow link holds nothing up; zellij's
+         sessions show first and hold's when the check is done.
+       - A host that wasn't reached (a refused session, a timeout, a lost connection) is
+         not a host without hold: the state is unknown, the list and the poll stay, the
+         check is made again at each poll, and a start refuses meanwhile rather than going
+         to zellij.
+       - A write the host turned down is remembered by build id for this run of the app,
+         so a `noexec` home doesn't get the binary at every reconnect.
      - **`HoldHolder`** (`src/host/hold-holder.ts`): `hold list`, `new` and `kill`, with its
-       own poll. A session's shell is the one zellij's sessions run (`preferredShell`: zsh
+       own poll. `hold list` asks every server at once and names one that didn't answer
+       (`answering: false`); such a server keeps the session it had. `hold new` ending with
+       0 is a start, whatever the list after it says. A session's shell is the one zellij's sessions run (`preferredShell`: zsh
        where the host has it, else the login shell), not always the login shell, so the two
        kinds of session and the editor probe agree. Its first pane is 80×24 until a terminal
        attaches. A session whose panes have all ended lists as ended (`exited`), which the
        sidebar shows as it shows a zellij session kept to resume; what Resume does for it is
        commit 4's.
      - **One name, one session.** `Host.startSession` refuses a name any holder lists
-       (`startProblem`), asking both holders again first when there are two. `mergeLists`
-       takes the list as it was: a name two holders list stays with the holder that had it
-       while that holder lists it; one new to both is the running one's, else zellij's.
+       (`startProblem`), asking both holders again first when there are two. A name two
+       holders list stays with the holder that had it while that holder lists it; one new
+       to both is the running one's, else zellij's. Who had it is taken only from a list
+       made when both holders had listed on the connection (`MergedSessions`): zellij lists
+       first, and would otherwise keep an ended name from the session running in hold.
      - **`clientCount`, `shareSession` and `setTheme`** are in `SessionHolder` now and go to
        the session's holder. hold's answer the connections it lists, nothing to share, and
        nothing to switch.
@@ -296,6 +309,11 @@ Commits:
    - One pane fills the view; step 6 adds tabs and splits.
    - Checked: frames across split reads, acknowledgements, paste brackets and key bytes in
      Vitest; a dropped link replayed in `test:host`; an e2e with the switch on.
+   - Left by commit 3 for here: **an ended hold session has no way on.** It lists as ended,
+     so the sidebar offers Resume as for a zellij session, but hold starts nothing again and
+     there is no view yet, so Resume leads nowhere, and a new session of that name is
+     refused while the ended one is listed. Decide with the view: show its last screen and
+     then let it go (`hold kill`, as Delete does now), or start a new one in its place.
 5. **Headless terminals.** `@xterm/headless` and the serialize addon come in.
    - A pane not shown keeps a headless terminal, for `screen`, `watch` and answering queries.
    - Exactly one terminal answers for a pane: the page's while it shows it.

@@ -1051,7 +1051,9 @@ What the prototype found, and where it stands:
 New in step 5, each with its test: panes opened and closed, with their ids in the frames and
 `TESSERA_SESSION` and `TESSERA_PANE` (`TestPanes`, `TestInputAndOutput`); one driver per pane
 (`TestDrivers`), and what an observer is refused (`TestObserver`); the layout's revisions
-(`TestLayout`); `hold list`, which removes a stale socket and nothing else (`TestList`);
+(`TestLayout`); `hold list`, which removes a stale socket and nothing else (`TestList`), and
+with two servers that never answer takes one wait of 5 s, not two, and lists both as not
+answering beside the session that does (`TestListSilent`);
 `hold link` with two sessions on two channels, detaching, a session that isn't there and one
 that ends (`TestLink`); kill (`TestKill`), and a pane asked for while a kill runs
 (`TestKillWhileOpening`); a second `new` under a live name, and on a dead
@@ -1077,19 +1079,40 @@ compile it failed and left the last build in `out/hold`. shellcheck passes on it
 `scripts/hold.sh` run first, and say so when `out/hold` isn't there.
 - **Vitest** (`test/core/hold.test.ts`, `holder.test.ts`): the switch (dev and test only, the
   standard profile never, another value refused); the binary for each `uname -sm`; the
-  manifest; when the binary is written; `hold list` parsed; the scripts under `sh -n` and
-  `dash -n`; and the install script run under sh and dash against a stand-in for the binary
-  (written and executable, cut short, another build than said, something that doesn't run, a
-  new build replacing the old in one step, a folder that can't be made). `mergeLists` keeping
-  a name with the holder that had it, list after list, and a start refused for a listed name.
-- **This Mac** (`test/thismac/hold.test.ts`, in the test profile's HOME): the connect writes
-  `bin/hold`, which says the app's build; a session starts in hold, in its folder, and
+  manifest; when the binary is written; the scripts under `sh -n` and `dash -n`; and the
+  install script run under sh and dash against a stand-in for the binary (written and
+  executable, cut short, another build than said, something that doesn't run, a new build
+  replacing the old in one step, a folder that can't be made, and ended by SIGHUP, SIGINT
+  and SIGTERM while the bytes come: the file under its own name is gone and the status is 1).
+  - `hold list` parsed: sessions, lines that are none, a server that didn't answer as its
+    socket, and `holdListAfter` keeping that socket's session and no other.
+  - A check's end (`holdAnswered`, `afterHoldAsked`, `afterHoldWrite`, `withoutWrite`): a
+    refused session, a timeout and a lost connection are not reached, for the question and
+    for the write; a write turned down is remembered, one not reached isn't.
+  - `mergeLists`: a name kept with the holder that had it, list after list; a name twice in
+    one holder's list is its running one whatever the list before says; a start refused for
+    a listed name. `MergedSessions` with the lists arriving one holder at a time: zellij
+    first with an ended name hold runs (hold's, and it stays hold's), zellij polling several
+    times before hold answers, both running, a connection made again, a host closed.
+- **`HoldHolder` against a stand-in host** (`test/host/hold-holder.test.ts`, with a poll of
+  15 ms): a check that times out, loses the connection or is refused a session leaves the
+  state unknown, says so once, is made again at each poll, and a start is refused meanwhile
+  with nothing run; a connection made again keeps the list while the check is out; a list
+  not reached keeps the list and the poll; no build for the system is unusable, told once,
+  with nothing asked; a write turned down is made once however often the host connects
+  (with and without an older hold to keep), and one that wasn't reached is made again;
+  `hold new` ending with 0 is a start whatever the list after it does; a silent server
+  keeps its session.
+- **This Mac** (`test/thismac/hold.test.ts`, in the test profile's HOME): the host is ready
+  with no step of the connect being hold's, then the check writes `bin/hold`, which says
+  the app's build; a session starts in hold, in its folder, and
   zellij doesn't list it; what isn't there yet says so; a second start is refused, and so is
   one for a name zellij got since the last poll; the host stopped and a new `Host` made (the
   app quit and came back) lists the session, same server, and writes nothing (the file's
-  inode and time unchanged); the poll sees a session end by itself; a kill ends the server
-  and its program; a stand-in saying another build is replaced on the next connect; and an
-  app with no hold to give still connects, logs why, and starts its sessions in zellij.
+  inode and time unchanged, one line in the log); the poll sees a session end by itself; a
+  kill ends the server and its program; a stand-in saying another build is replaced on the
+  next connect; and an app with no hold to give still connects, logs why, and starts its
+  sessions in zellij.
 - **Docker** (`test/hosts/hold.test.ts`, Debian with dash and Alpine with busybox, over ssh):
   the Linux binary arrives whole and says the app's build; the scripts parse under each
   host's own `sh`; a session starts in its folder; with the app's ssh connection closed the
@@ -1234,6 +1257,21 @@ From M7 step 5, commit 3 (hold shipped and installed): everything above ran on t
   looked at.
 - **0.2 beside it:** a folder that 0.2 opens in zellij while hold has its session is checked
   with a zellij session started by hand in the test profile, not with 0.2.
+
+From the review of commit 3 (the fixes after it): what a host does when it isn't reached is
+checked only against a stand-in host (`test/host/hold-holder.test.ts`) and in the decisions
+(`test/core`). Not tried:
+- **A real connection that drops, or a host at its MaxSessions, while hold is checked or
+  listed:** that the row of a hold session stays through it, that a start says "hold isn't
+  answering yet" and works a poll later, and how that reads in the window.
+- **A real host that turns the write down** (a `noexec` home, a full disk): that it is sent
+  once and not at each reconnect, and what web.log says.
+- **A hold server that is really stuck** (stopped with SIGSTOP, or swapping): the Go test
+  uses sockets nobody accepts on. Its row should stay; nothing shows that it is stuck.
+- **The install script ended by a real ssh going away** half way through a write: the test
+  sends the signals to a local sh and dash.
+- **`scripts/build.sh` on a Mac without Go**, and with an `out/hold` lost between the two
+  steps: the first is checked with a PATH that has none, the second only by reading.
 
 Day and Night: the e2e switches a session on This Mac (above), and the pictures are of the
 demo; `SessionThemes`' decisions are in Vitest. With a throwaway zellij 0.46.1 and the terminal

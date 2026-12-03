@@ -20,7 +20,12 @@ describe.each<HostKind>(['debian', 'alpine'])('hold on %s, switched on', (kind) 
   const side = () => hostSide(profile(), 'Tessera test');
   const bin = () => `"$HOME/${hold.holdPath(side())}"`, sockets = () => `"$HOME/${hold.holdFolder(side())}"`;
   const open = () => hostKit({ kind: 'ssh', target: h.alias, profile: profile(), env: h.env, isolated: h.isolated, hold: true });
-  const connect = async (kit: Kit) => { kit.host.connect(); await kit.until(() => isState(kit.host, 'ready'), 60_000); };
+  /** Ready, and then hold's check done: it comes after, and holds nothing up. */
+  const connect = async (kit: Kit) => {
+    kit.host.connect();
+    await kit.until(() => isState(kit.host, 'ready'), 60_000);
+    await kit.until(() => kit.host.holdState?.state !== 'unknown', 60_000);
+  };
   /** What hold itself lists, asked in the container, apart from the app and its ssh. */
   const listed = () => h.exec(`${bin()} list -d ${sockets()}`).stdout.split('\n').filter((l) => l !== '').map((l) => asObject(parseJSON(l)) ?? {});
   const alive = (pid: number) => h.exec(`kill -0 ${String(pid)}`).status === 0;
@@ -37,7 +42,7 @@ describe.each<HostKind>(['debian', 'alpine'])('hold on %s, switched on', (kind) 
     await connect(k);
     const target = hold.holdTarget(k.host.system);
     expect(target).toEqual({ ok: true, value: `linux-${process.arch === 'arm64' ? 'arm64' : 'amd64'}` });
-    expect(k.host.holdState).toEqual({ version: { build: manifest.build, protocol: manifest.protocol }, problem: null, writes: 1 });
+    expect(k.host.holdState).toEqual({ state: 'ready', version: { build: manifest.build, protocol: manifest.protocol }, problem: null, writes: 1 });
     expect(h.exec(`${bin()} version`).stdout.trim()).toBe(hold.holdVersionLine(manifest));
     // The bytes that arrived are the ones built: the same size, executable, and nothing left beside it.
     const size = manifest.targets[target.ok ? target.value : '']?.size;
@@ -78,7 +83,7 @@ describe.each<HostKind>(['debian', 'alpine'])('hold on %s, switched on', (kind) 
 
     k = open();
     await connect(k);
-    expect(k.host.holdState).toEqual({ version: { build: manifest.build, protocol: manifest.protocol }, problem: null, writes: 0 });
+    expect(k.host.holdState).toEqual({ state: 'ready', version: { build: manifest.build, protocol: manifest.protocol }, problem: null, writes: 0 });
     expect(h.exec(`ls -li ${bin()}`).stdout).toBe(written);
     expect(k.host.live.find((x) => x.name === name)).toMatchObject({ holder: 'hold', exited: false });
     expect(asInt(listed()[0]?.pid)).toBe(server);

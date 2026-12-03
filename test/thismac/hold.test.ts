@@ -25,7 +25,12 @@ describe('hold on This Mac, switched on', () => {
   const listed = () => sh(`"${bin()}" list -d "${sockets()}"`).out.split('\n').filter((l) => l !== '').map((l) => asObject(parseJSON(l)) ?? {});
   const alive = (pid: number) => spawnSync('kill', ['-0', String(pid)]).status === 0;
   const open = () => hostKit({ kind: 'local', profile: mac.profile, env: mac.env, hold: true, pollMs: 500 });
-  const connect = async (k: Kit) => { k.host.connect(); await k.until(() => isState(k.host, 'ready'), 60_000); };
+  /** Ready, and then hold's check done: it comes after, and holds nothing up. */
+  const connect = async (k: Kit) => {
+    k.host.connect();
+    await k.until(() => isState(k.host, 'ready'), 60_000);
+    await k.until(() => k.host.holdState?.state !== 'unknown', 60_000);
+  };
   const name = nameForDisplayPath('~/hold proj');
 
   beforeAll(async () => {
@@ -42,13 +47,14 @@ describe('hold on This Mac, switched on', () => {
   test('connecting writes bin/hold in the config folder, and it says the build the app carries', async () => {
     expect(existsSync(bin())).toBe(false);
     await connect(kit);
-    expect(kit.host.holdState).toEqual({ version: { build: manifest.build, protocol: manifest.protocol }, problem: null, writes: 1 });
+    expect(kit.host.holdState).toEqual({ state: 'ready', version: { build: manifest.build, protocol: manifest.protocol }, problem: null, writes: 1 });
     expect(kit.host.fresh).toBe('hold');
     expect(statSync(bin()).mode & 0o777).toBe(0o755);
     expect(sh(`"${bin()}" version`).out.trim()).toBe(holdVersionLine(manifest));
     expect(readdirSync(join(bin(), '..')).sort()).toEqual(['hold', 'tessera']);
     expect(kit.rec.log).toContain(`This Mac: wrote hold ${manifest.build}`);
-    expect(kit.rec.states.some((s) => s.kind === 'connecting' && s.step === 'Looking for hold')).toBe(true);
+    // No step of the connect is hold's: the host was ready before it was asked.
+    expect(kit.rec.states.filter((s) => s.kind === 'connecting' && /hold/i.test(s.step))).toEqual([]);
   });
 
   test("a session starts in hold, in its folder, running the sessions' shell", async () => {
@@ -101,8 +107,8 @@ describe('hold on This Mac, switched on', () => {
     expect(alive(pid)).toBe(true);
     kit = open();
     await connect(kit);
-    expect(kit.host.holdState).toEqual({ version: { build: manifest.build, protocol: manifest.protocol }, problem: null, writes: 0 });
-    expect(kit.rec.log.filter((l) => l.includes('wrote hold'))).toEqual([]);
+    expect(kit.host.holdState).toEqual({ state: 'ready', version: { build: manifest.build, protocol: manifest.protocol }, problem: null, writes: 0 });
+    expect(kit.rec.log.filter((l) => l.includes('hold'))).toEqual([`This Mac: hold ${manifest.build} is there`]);
     const after = statSync(bin());
     expect([after.ino, after.mtimeMs]).toEqual([before.ino, before.mtimeMs]);
     expect(kit.host.live.find((s) => s.name === name)).toMatchObject({ holder: 'hold', exited: false });
@@ -139,7 +145,7 @@ describe('hold on This Mac, switched on', () => {
     await kit.host.stop();
     kit = open();
     await connect(kit);
-    expect(kit.host.holdState).toEqual({ version: { build: manifest.build, protocol: manifest.protocol }, problem: null, writes: 1 });
+    expect(kit.host.holdState).toEqual({ state: 'ready', version: { build: manifest.build, protocol: manifest.protocol }, problem: null, writes: 1 });
     expect(parseHoldVersion(sh(`"${bin()}" version`).out)?.build).toBe(manifest.build);
   });
 
@@ -149,7 +155,7 @@ describe('hold on This Mac, switched on', () => {
     kit = hostKit({ kind: 'local', profile: mac.profile, env: mac.env, hold: { binaries: nowhere } });
     await connect(kit);
     const problem = `The app has no hold to install (${nowhere}/manifest.json): scripts/hold.sh builds it.`;
-    expect(kit.host.holdState).toEqual({ version: null, problem, writes: 0 });
+    expect(kit.host.holdState).toEqual({ state: 'unusable', version: null, problem, writes: 0 });
     expect(kit.rec.log).toContain(`This Mac: no hold here: ${problem}`);
     expect(kit.host.fresh).toBe('zellij');
     expect(await kit.host.startSession('~/hold proj')).toBeNull();

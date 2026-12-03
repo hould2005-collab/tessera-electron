@@ -184,9 +184,11 @@ test("switched on, the packaged app finds hold in its Resources and writes it on
   t = await launchApp({ executable, defaults: true, holder: 'hold', state: JSON.stringify({ hosts: [{ id: MAC, name: 'This Mac', kind: 'local' }], folders: {} }) });
   const hold = () => a().app.evaluate(() => (globalThis as unknown as { tesseraTest: TesseraTest }).tesseraTest.store.hosts[0]?.holdState ?? null);
   await ready();
+  // hold's check comes after ready.
+  await until('hold checked', async () => (await hold())?.state !== 'unknown', 60_000);
   const manifest = parseHoldManifest(readFileSync(join(app, 'Contents/Resources/hold/manifest.json'), 'utf8'));
   if (manifest === null) throw new Error('no manifest');
-  expect(await hold()).toEqual({ version: { build: manifest.build, protocol: manifest.protocol }, problem: null, writes: 1 });
+  expect(await hold()).toEqual({ state: 'ready', version: { build: manifest.build, protocol: manifest.protocol }, problem: null, writes: 1 });
   const written = join(a().home, '.config/zellij-manager-test/bin/hold');
   expect(execFileSync(written, ['version'], { encoding: 'utf8' }).trim()).toBe(holdVersionLine(manifest));
 });

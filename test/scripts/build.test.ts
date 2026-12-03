@@ -15,10 +15,14 @@ let t: string;
 beforeEach(() => { t = mkdtempSync(join(tmpdir(), 'zm-build.')); });
 afterEach(() => { rmSync(t, { recursive: true, force: true }); });
 
-/** A stand-in app: an Info.plist with a version and build, and a file saying which it is. */
-function standIn(name: string, version: string, build: string): string {
+/** A stand-in app: an Info.plist with a version and build, a file saying which it is, and hold's manifest unless `hold` is false. */
+function standIn(name: string, version: string, build: string, hold = true): string {
   const app = join(t, 'made', name, 'Tessera.app');
   mkdirSync(join(app, 'Contents/MacOS'), { recursive: true });
+  if (hold) {
+    mkdirSync(join(app, 'Contents/Resources/hold'), { recursive: true });
+    writeFileSync(join(app, 'Contents/Resources/hold/manifest.json'), '{"build":"b","protocol":1,"targets":{}}\n');
+  }
   writeFileSync(join(app, 'Contents/Info.plist'), `<?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0"><dict>
@@ -90,6 +94,25 @@ describe('scripts/build.sh --install and --rollback', { timeout: 20_000 }, () =>
     expect([which(installed()), which(kept())]).toEqual(['two', 'one']);
     expect(existsSync(join(t, 'Previous/old.app'))).toBe(false);
     expect(existsSync(`${installed()}.new`)).toBe(false);
+  });
+
+  test("an app built without hold isn't installed: said, and the installed one stays", () => {
+    mkdirSync(join(t, 'Applications'));
+    run(['--install'], standIn('one', '1.0.0', '60'));
+    const r = run(['--install'], standIn('two', '1.0.1', '61', false));
+    expect(r.status).toBe(1);
+    expect(r.out).toContain('Tessera.app has no hold (Contents/Resources/hold/manifest.json), so it isn\'t installed');
+    expect([which(installed()), which(kept())]).toEqual(['one', null]);
+    expect(r.calls).toEqual([]);
+  });
+
+  // The PATH these runs have is the system's own folders, where no Go is; were one there, this would build.
+  const systemGo = ['/usr/bin', '/bin', '/usr/sbin', '/sbin'].some((d) => existsSync(join(d, 'go')));
+  test.skipIf(systemGo)('a build without Go stops before anything is built, and says so', () => {
+    const r = run([], undefined, { TESSERA_DIST: join(t, 'dist') });
+    expect(r.status).toBe(1);
+    expect(r.out).toBe("A build needs Go, for hold's binaries (scripts/hold.sh): no go on the PATH.\n");
+    expect(existsSync(join(t, 'dist'))).toBe(false);
   });
 
   test('a first install says nothing was kept', () => {

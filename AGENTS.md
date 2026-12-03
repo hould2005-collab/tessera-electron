@@ -33,7 +33,9 @@ Each `src` folder has its own tsconfig, and `eslint.config.js` sets which folder
   `npm run check:hold`). It needs Go 1.22 or later, and downloads nothing.
 - hold's binaries: `scripts/hold.sh` builds `out/hold/hold-{darwin,linux}-{arm64,amd64}` and
   `manifest.json` (the build id, the protocol version, each binary's size and sha256).
-  `scripts/build.sh` runs it, so a build needs Go; `npm run test:host` and
+  `scripts/build.sh` runs it, so a build needs Go (1.22 or later) on the PATH: without it,
+  or without `out/hold/manifest.json` after it, the build stops and says so rather than
+  package an app with no hold. `npm run test:host` and
   `npm run check:hosts` need it run first, for the cases that switch hold on.
 - The app in Playwright: `npm run e2e`. The packaged app, built with a test bundle id:
   `npm run e2e:packaged`.

@@ -500,7 +500,10 @@ func TestResize(t *testing.T) {
 		}
 	}
 	c.sendPane('i', 1, []byte("stty size\n"))
-	c.until(1, "30 100\r\n")
+	// Up to the prompt: macOS's sh (bash 3.2) reads the terminal's size and
+	// sets it again as it gets ready for a line, and a size given between
+	// the two would be undone.
+	c.until(1, "30 100\r\n$ ")
 
 	// The history holds both sizes in order; an attach with a new size is
 	// applied before the replay, which so ends at it.
@@ -1243,6 +1246,53 @@ func TestList(t *testing.T) {
 	}
 	if out, err := exec.Command(bin, "list", "-d", filepath.Join(tmp, "nowhere")).CombinedOutput(); err != nil || len(out) != 0 {
 		t.Errorf("list of no folder: %v: %s", err, out)
+	}
+}
+
+// Servers that are there but don't answer are each named as not answering,
+// and asked at once: two take no longer than one.
+func TestListSilent(t *testing.T) {
+	live := start(t, nil, "/bin/sh", "-c", "exec sleep 60")
+	stuck := []string{"00000000000000a1", "00000000000000a2"}
+	for _, sock := range stuck {
+		// Listening, never accepting: a dial is taken, and nothing comes back.
+		ln, err := net.Listen("unix", sock)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer ln.Close()
+	}
+	began := time.Now()
+	out, err := exec.Command(bin, "list", "-d", dir).Output()
+	if err != nil {
+		t.Fatalf("hold list: %v", err)
+	}
+	if took := time.Since(began); took < 4*time.Second || took > 8*time.Second {
+		t.Errorf("it took %v: each silent server is given 5 s, all at once", took)
+	}
+	silent, named := map[string]bool{}, false
+	for _, line := range strings.Split(strings.TrimSpace(string(out)), "\n") {
+		var m map[string]any
+		if err := json.Unmarshal([]byte(line), &m); err != nil {
+			t.Fatalf("line %q: %v", line, err)
+		}
+		if m["answering"] == false {
+			if _, has := m["name"]; has || len(m) != 2 {
+				t.Errorf("a silent entry says more than its socket: %v", m)
+			}
+			silent[m["socket"].(string)] = true
+		} else if m["name"] == live && m["socket"] == sockName(live) {
+			named = true
+		}
+	}
+	if !named || len(silent) != 2 || !silent[stuck[0]] || !silent[stuck[1]] {
+		t.Errorf("listed %s", out)
+	}
+	// Nobody removed them: a server is behind each.
+	for _, sock := range stuck {
+		if _, err := os.Lstat(sock); err != nil {
+			t.Errorf("%s went: %v", sock, err)
+		}
 	}
 }
 

@@ -7,7 +7,7 @@
 // no screen: the client's terminal is the only emulator.
 //
 //	hold new     -d DIR -n NAME -x COLS -y ROWS [-c FOLDER] [-w FOLDER] [-b BYTES] [-e K=V]... [-l LOG] -- CMD ARGS...
-//	hold list    -d DIR            one line of JSON per session
+//	hold list    -d DIR            one line of JSON per session; {socket, answering: false} for one that didn't answer
 //	hold link    -d DIR            relays frames between stdin/stdout and sessions (link.go)
 //	hold kill    -d DIR -n NAME    ends a session and its programs
 //	hold version                   {"build":…,"protocol":…}
@@ -69,6 +69,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"strings"
+	"sync"
 	"syscall"
 	"time"
 )
@@ -300,28 +301,64 @@ func cmdList(o *options) int {
 	if err != nil {
 		return fail(err)
 	}
+	// Every socket is asked at once: servers that don't answer each take the
+	// whole wait, and one after another they would outlast whoever runs this.
+	var socks []string
 	for _, e := range entries {
-		if !isSockName(e.Name()) || e.Type()&os.ModeSocket == 0 {
-			continue
+		if isSockName(e.Name()) && e.Type()&os.ModeSocket != 0 {
+			socks = append(socks, e.Name())
 		}
-		conn, err := ask(e.Name(), 'I', 5*time.Second)
-		if errors.Is(err, syscall.ECONNREFUSED) {
-			// Left by a server that died. Checked again with the folder
-			// held, so a `hold new` binding the name right now keeps its socket.
-			if unlock, err := lockDir(); err == nil {
-				clearStale(e.Name())
-				unlock()
-			}
+	}
+	lines := make([][]byte, len(socks))
+	var wg sync.WaitGroup
+	for i, sock := range socks {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			lines[i] = listOne(sock)
+		}()
+	}
+	wg.Wait()
+	for _, line := range lines {
+		if line != nil {
+			fmt.Println(string(line))
 		}
-		if err != nil {
-			continue
-		}
-		if _, p, err := readFrame(conn, maxClientFrame); err == nil {
-			fmt.Println(string(p))
-		}
-		conn.Close()
 	}
 	return 0
+}
+
+// listOne is a session's JSON; nothing for a socket left by a server that
+// died, which goes; and for a socket whose server is there but didn't answer
+// in time, the socket's name with "answering": false, so whoever lists knows
+// a session may be behind it and doesn't take the name for free.
+func listOne(sock string) []byte {
+	silent := jsonOf(map[string]any{"socket": sock, "answering": false})
+	conn, err := ask(sock, 'I', 5*time.Second)
+	if errors.Is(err, syscall.ECONNREFUSED) {
+		// Checked again with the folder held, so a `hold new` binding the
+		// name right now keeps its socket.
+		unlock, lerr := lockDir()
+		if lerr != nil {
+			return nil
+		}
+		defer unlock()
+		if live, _ := clearStale(sock); live {
+			return silent
+		}
+		return nil
+	}
+	if err != nil {
+		if _, lerr := os.Lstat(sock); lerr != nil {
+			return nil // it went meanwhile
+		}
+		return silent
+	}
+	defer conn.Close()
+	_, p, err := readFrame(conn, maxClientFrame)
+	if err != nil {
+		return silent
+	}
+	return p
 }
 
 func cmdKill(o *options) int {

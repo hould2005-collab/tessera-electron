@@ -2,11 +2,12 @@
 // it is written, the scripts, and `hold list`. The install script runs here against a stand-in for the
 // binary (an sh script that says a version), under sh and dash; the real one goes to This Mac
 // in test/thismac and to the Docker hosts in test/hosts.
-import { spawnSync } from 'node:child_process';
+import { spawn, spawnSync } from 'node:child_process';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterAll, describe, expect, test } from 'vitest';
+import { commandResult, type CommandResult } from '../../src/core/command-result';
 import * as holdCore from '../../src/core/hold';
 import type { HoldVersion } from '../../src/core/hold';
 import * as holdScripts from '../../src/core/hold-scripts';
@@ -109,26 +110,92 @@ describe('hold list', () => {
     name: '~∕proj', folder: '/home/zm/proj', created: now - 9913, protocol: 1, build: 'b1', pid: 7, socket: '0123456789abcdef', layoutRev: 0, clients: 0,
     panes: [{ id: 1, command: ['/bin/zsh'], folder: '/home/zm/proj', pid: 8, cols: 80, rows: 24, ended: false, status: null }], ...o,
   });
+  const silent = (socket: string) => JSON.stringify({ answering: false, socket });
+  const sessions = (text: string) => hold.parseHoldList(text, now).sessions;
   test("a session per line, as the app's, with how long ago it started as zellij says it", () => {
-    expect(hold.parseHoldList(`${line({})}\n${line({ name: 'b', created: now - 3, clients: 2 })}\n`, now)).toEqual([
-      { name: '~∕proj', holder: 'hold', exited: false, created: '2h 45m 13s ago', folder: '/home/zm/proj', clients: 0, build: 'b1' },
-      { name: 'b', holder: 'hold', exited: false, created: '3s ago', folder: '/home/zm/proj', clients: 2, build: 'b1' },
-    ]);
+    expect(hold.parseHoldList(`${line({})}\n${line({ name: 'b', socket: 'bb', created: now - 3, clients: 2 })}\n`, now)).toEqual({
+      sessions: [
+        { name: '~∕proj', holder: 'hold', exited: false, created: '2h 45m 13s ago', folder: '/home/zm/proj', socket: '0123456789abcdef', clients: 0, build: 'b1' },
+        { name: 'b', holder: 'hold', exited: false, created: '3s ago', folder: '/home/zm/proj', socket: 'bb', clients: 2, build: 'b1' },
+      ],
+      silent: [],
+    });
   });
   test.each([[0, '0s ago'], [-5, '0s ago'], [59, '59s ago'], [60, '1m 0s ago'], [3600, '1h 0m 0s ago'], [90061, '1d 1h 1m 1s ago']])(
-    'started %i s ago: %s', (s, said) => { expect(hold.parseHoldList(line({ created: now - s }), now)[0]?.created).toBe(said); });
+    'started %i s ago: %s', (s, said) => { expect(sessions(line({ created: now - s }))[0]?.created).toBe(said); });
   test('ended once every pane has: kept until seen, listed as ended', () => {
     const pane = (ended: boolean) => ({ id: 1, ended, status: ended ? 0 : null });
-    const exited = (panes: unknown[]) => hold.parseHoldList(line({ panes }), now)[0]?.exited;
+    const exited = (panes: unknown[]) => sessions(line({ panes }))[0]?.exited;
     expect([exited([pane(true)]), exited([pane(true), pane(false)]), exited([pane(false)]), exited([pane(true), pane(true)])]).toEqual([true, false, false, true]);
   });
   test('none, and lines that are no session', () => {
-    expect(hold.parseHoldList('', now)).toEqual([]);
+    expect(hold.parseHoldList('', now)).toEqual({ sessions: [], silent: [] });
     const text = ['hold: no such folder', '{"name":"x"}', line({ name: '' }), line({ panes: 'none' }), line({ name: 'ok' }), '[1]', '{', line({ name: 'ok', clients: 9 })].join('\n');
-    expect(hold.parseHoldList(text, now).map((s) => [s.name, s.clients])).toEqual([['ok', 0]]);
+    expect(sessions(text).map((s) => [s.name, s.clients])).toEqual([['ok', 0]]);
   });
   test('a name keeps its line: only \\n ends one', () => {
-    expect(hold.parseHoldList(line({ name: 'a\u0085b' }), now).map((s) => s.name)).toEqual(['a\u0085b']);
+    expect(sessions(line({ name: 'a\u0085b' })).map((s) => s.name)).toEqual(['a\u0085b']);
+  });
+  test("a server that didn't answer is its socket, not a session", () => {
+    const listed = hold.parseHoldList([line({ name: 'a', socket: 'aa' }), silent('bb'), silent('bb'), silent(''), '{"answering":false}', silent('aa')].join('\n'), now);
+    expect(listed.sessions.map((s) => s.name)).toEqual(['a']);
+    // Once each, and not one whose server answered in the same list.
+    expect(listed.silent).toEqual(['bb']);
+  });
+  test('a silent server keeps the session its socket had; one nobody knew stays out', () => {
+    const [a, b, c] = sessions([line({ name: 'a', socket: 'aa' }), line({ name: 'b', socket: 'bb', clients: 1 }), line({ name: 'c', socket: 'cc' })].join('\n'));
+    if (a === undefined || b === undefined || c === undefined) throw new Error('not parsed');
+    const after = (text: string) => hold.holdListAfter([a, b, c], hold.parseHoldList(text, now + 60));
+    // b is slow this time, c has gone: b stays as it was listed, c goes.
+    expect(after([line({ name: 'a', socket: 'aa' }), silent('bb'), silent('zz')].join('\n'))).toEqual([{ ...a, created: '2h 46m 13s ago' }, b]);
+    // Every server silent: all three stay.
+    expect(after([silent('aa'), silent('bb'), silent('cc')].join('\n'))).toEqual([a, b, c]);
+    // None silent: the list is the list.
+    expect(after(line({ name: 'c', socket: 'cc' })).map((s) => s.name)).toEqual(['c']);
+    expect(after('')).toEqual([]);
+    // A name that answers under another socket isn't doubled by the old one's silence.
+    expect(after([line({ name: 'b', socket: 'b2' }), silent('bb')].join('\n')).map((s) => [s.name, s.socket])).toEqual([['b', 'b2']]);
+  });
+});
+
+describe('a check of the host\'s hold: not reached is not unusable', () => {
+  const r = (o: Partial<CommandResult> & { status: number | null }) => commandResult(o);
+  const refused = r({ status: 0, overSSH: true, sessionRefused: true }), timedOut = r({ status: null, timedOut: true, overSSH: true });
+  const lost = r({ status: 255, overSSH: true, stderr: 'Connection closed' }), mayHaveRun = r({ status: null, overSSH: true, stderr: 'Lost the connection to box; it may have run.' });
+  test('whether the host answered', () => {
+    expect([refused, timedOut, lost, mayHaveRun, r({ status: null, couldNotStart: true })].map((x) => hold.holdAnswered(x))).toEqual([false, false, false, false, false]);
+    expect([r({ status: 0 }), r({ status: 6, overSSH: true }), r({ status: 255 })].map((x) => hold.holdAnswered(x))).toEqual([true, true, true]);
+  });
+  test('asking its version', () => {
+    expect(hold.afterHoldAsked(r({ status: 0, stdout: '{"build":"4dbdd0eefb4f9c96","protocol":1}\n' }), 'box')).toEqual({ there: carried });
+    expect(hold.afterHoldAsked(r({ status: 0 }), 'box')).toEqual({ there: null });
+    expect(hold.afterHoldAsked(refused, 'box')).toEqual({ kind: 'unreached', message: "Couldn't ask box for its hold: the host allows no more ssh sessions on this connection (MaxSessions)" });
+    expect(hold.afterHoldAsked(timedOut, 'box')).toEqual({ kind: 'unreached', message: "Couldn't ask box for its hold: it timed out" });
+    expect(hold.afterHoldAsked(lost, 'box')).toMatchObject({ kind: 'unreached' });
+    // The script itself always ends with 0: anything else isn't its word.
+    expect(hold.afterHoldAsked(r({ status: 1, stderr: 'sh: oops' }), 'box')).toMatchObject({ kind: 'unreached' });
+  });
+  const older = { build: 'older', protocol: 1 }, other = { build: 'older', protocol: 0 };
+  test('a write that worked', () => {
+    expect(hold.afterHoldWrite(r({ status: 0 }), older, carried, 'box')).toEqual({ check: { kind: 'ready', version: carried, wrote: true, note: null }, failed: null });
+  });
+  test('a write the host turned down is remembered, and leaves the host to zellij unless an older hold speaks alike', () => {
+    const no = r({ status: 6, overSSH: true, stderr: "hold doesn't run here: Permission denied" });
+    const why = "Couldn't write hold on box: hold doesn't run here: Permission denied";
+    expect(hold.afterHoldWrite(no, null, carried, 'box')).toEqual({ check: { kind: 'unusable', message: why }, failed: why });
+    expect(hold.afterHoldWrite(no, other, carried, 'box')).toEqual({ check: { kind: 'unusable', message: why }, failed: why });
+    expect(hold.afterHoldWrite(no, older, carried, 'box')).toEqual({ check: { kind: 'ready', version: older, wrote: false, note: why }, failed: why });
+  });
+  test("a write that didn't reach the host is neither remembered nor a reason to give hold up", () => {
+    for (const x of [refused, timedOut, lost, mayHaveRun]) {
+      expect(hold.afterHoldWrite(x, null, carried, 'box')).toMatchObject({ check: { kind: 'unreached' }, failed: null });
+      expect(hold.afterHoldWrite(x, older, carried, 'box')).toMatchObject({ check: { kind: 'ready', version: older, wrote: false }, failed: null });
+    }
+  });
+  test('a write not made again', () => {
+    expect(hold.withoutWrite(null, carried, 'why', 'unusable')).toEqual({ kind: 'unusable', message: 'why' });
+    expect(hold.withoutWrite(older, carried, 'why', 'unusable')).toEqual({ kind: 'ready', version: older, wrote: false, note: 'why' });
+    expect(hold.holdNotAnswering('box')).toBe("hold isn't answering on box yet: try again in a moment.");
   });
 });
 
@@ -200,6 +267,19 @@ describe.each(['/bin/sh', '/bin/dash'].filter((s) => existsSync(s)))('the instal
     expect(hold.parseHoldVersion(run(hold.holdVersionScript(dev)).out)).toEqual({ build: 'next', protocol: 2 });
     expect(statSync(join(bin, 'hold')).ino).not.toBe(before);
     expect(left()).toEqual(['hold']);
+  });
+  test.each(['SIGHUP', 'SIGINT', 'SIGTERM'] as const)('ended by %s while the bytes come: the file under its own name goes', async (signal) => {
+    const child = spawn(shell, ['-c', hold.installHoldScript(dev, 1 << 20, carried)], { env: { HOME: home, PATH: '/usr/bin:/bin' }, stdio: ['pipe', 'ignore', 'ignore'] });
+    const ended = new Promise<number | null>((done) => { child.on('exit', (code) => { done(code); }); });
+    const own = join(bin, `hold.${String(child.pid)}`);
+    child.stdin.write('some of it');
+    await expect.poll(() => existsSync(own)).toBe(true);
+    child.kill(signal);
+    // A shell runs its trap once the command it waits for (cat) is over: the session's input closing, as when ssh goes.
+    child.stdin.end();
+    // 1 is the trap's: without it the signal ends the shell (no status), and the file stays.
+    expect(await ended).toBe(1);
+    expect(existsSync(own)).toBe(false);
   });
   test("a folder that can't be written: said, exit 5", () => {
     const elsewhere = hostSide({ ...devProfile('/Users/me', '/tmp/'), hostFolder: '.config/zm-file' }, 'x');

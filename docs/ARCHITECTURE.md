@@ -199,45 +199,81 @@ first), 98 for `web_server_bus`. Test roots are under `/tmp/zmT.*` for this reas
     the attach command), the cookie jar and fetch, the token's name, `openTunnel`,
     `startClient` (the hidden client, with its ssh session) and reloading the pages.
   - **`HoldHolder`** (`src/host/hold-holder.ts`) is hold as a `SessionHolder`, made only where
-    the switch is on ("Profiles"). Its part of the connect flow comes after zellij's: the
-    binary checked and written (below), then its first list, before the host shows as ready;
-    then it polls the list as zellij's holder does. `hold list` gives `live`
-    (`parseHoldList`: a session whose panes have all ended lists as ended); `startSession`
-    runs `hold new` in the folder with the shell zellij's sessions run (`preferredShell`), at
-    80×24 until a terminal attaches; `killSession` runs `hold kill`, and `deleteSession` is
-    the same, since hold keeps nothing to resume. What later commits and steps bring answers
-    that it isn't there yet (`notYet`) and never throws: `view` is null, `screen` and `watch`
-    refuse, the agents are empty, moves and writes say so. `clientCount` is the connections
-    hold lists for the session; sharing and Day and Night have nothing to do.
+    the switch is on ("Profiles"). Nothing of the connect flow is its: once the host is ready
+    (zellij's sessions listed and shown) it checks the host's hold (below), then lists its
+    sessions, which appear then; after that it polls the list as zellij's holder does. One
+    line in web.log says how the check ended.
+    - **What it knows of the host's hold is one of three** (`state`): `unknown` (not checked
+      on this connection yet, or the host didn't answer the check), `ready`, or `unusable`
+      (no hold to be had on this connection). Unknown is not unusable: a refused ssh
+      session, a timeout or a lost connection says nothing about hold, so the list stays as
+      it was (its sessions may well be running), and the check is made again at each poll.
+      Only `unusable` clears the list and stops the poll, until the next connection.
+    - `hold list` gives `live` (`parseHoldList`: a session whose panes have all ended lists
+      as ended). A server that didn't answer the list keeps the session its socket had in
+      the list before (`holdListAfter`), so a server slow for one poll neither loses its row
+      nor frees its name. A list that failed leaves everything as it was.
+    - `startSession` runs `hold new` in the folder with the shell zellij's sessions run
+      (`preferredShell`), at 80×24 until a terminal attaches. While the state is unknown it
+      refuses ("hold isn't answering on … yet"): a session of that name may be running there
+      unlisted, so zellij isn't used instead. `hold new` ending with 0 means it started; a
+      list after it that failed, or lacks it, is logged and left to the next poll.
+    - `killSession` runs `hold kill`, and `deleteSession` is the same, since hold keeps
+      nothing to resume.
+    - What later commits and steps bring answers that it isn't there yet (`notYet`) and
+      never throws: `view` is null, `screen` and `watch` refuse, the agents are empty, moves
+      and writes say so. `clientCount` is the connections hold lists for the session;
+      sharing and Day and Night have nothing to do.
   - **hold on a host** (`src/host/hold-install.ts`, decisions in `src/core/hold.ts`, scripts in
-    `hold-scripts.ts`): on connect the probe's `uname -sm` picks the binary (`holdTarget`:
+    `hold-scripts.ts`): the probe's `uname -sm` picks the binary (`holdTarget`:
     Darwin arm64 and x86_64, Linux aarch64, arm64 and x86_64; anything else has none). A
     script over the channel asks `bin/hold version` in the profile's config folder. Only when
     its build id differs from the manifest's (`holdNeedsWriting`) does the binary go, as the
     input of `installHoldScript` in an ssh session of its own (`runDirect`; on This Mac the
     same script by `sh -c`): written under a name of its own in `bin/`, its size checked,
     made executable, asked its version (which must be the app's line exactly), then
-    `mv -f` over the old one. Servers already running keep the binary they started from. The
-    same build id writes nothing. A problem (no build for the system, no manifest in the
-    app, a write that failed) is logged to web.log and never fails the connect: the host
-    then starts its new sessions in zellij (`Host.fresh`), unless an older hold that speaks
-    the same protocol is there, which stays in use (`holdUsable`). Its sessions' sockets are
-    in `hold/` beside `bin/`, and stay while the sessions run (AGENTS.md rule 5).
+    `mv -f` over the old one. The file under its own name goes however the script ends: by
+    an EXIT trap, and by one for HUP, INT and TERM (dash runs no EXIT trap for a signal).
+    Servers already running keep the binary they started from. The same build id writes
+    nothing. How a check ends (`HoldCheck`):
+    - **ready:** the host has the app's build, or it was written, or the write wasn't made
+      and an older hold that speaks the same protocol is there, which stays in use
+      (`holdUsable`, `withoutWrite`).
+    - **unusable:** no build for the system, no manifest in the app, or a write the host
+      itself turned down (no room, a home that runs nothing, the wrong bytes) with no usable
+      older hold. The host's new sessions are then zellij's (`Host.fresh`). It never fails
+      the connect.
+    - **unreached:** the host didn't answer the question or the write (`holdAnswered`). It
+      is asked again at the next poll.
+    - A write the host turned down is remembered by build id (`afterHoldWrite`), per host,
+      for this run of the app: that build isn't sent again at each reconnect. The next start
+      of the app tries again.
+
+    Its sessions' sockets are in `hold/` beside `bin/`, and stay while the sessions run
+    (AGENTS.md rule 5).
   - **Routing** (`src/core/holder.ts`): a listed session says whose it is
     (`ListedSession.holder`); `mergeLists` makes the holders' lists one; `holderFor` gives a
     session's holder, and one not listed goes to the holder a new session starts in
-    (`Host.fresh`: hold where it is on and usable, else zellij); `mergeAgents` gives each
-    session its own holder's agents. zellij's parser stays 0.2's (`sessions`), and its holder
-    marks the list as its own (`listedBy`). The client count, sharing and Day and Night go to
-    the session's holder like every other verb.
+    (`Host.fresh`: hold where it is on, unless this host can have none, then zellij);
+    `mergeAgents` gives each session its own holder's agents. zellij's parser stays 0.2's
+    (`sessions`), and its holder marks the list as its own (`listedBy`). The client count,
+    sharing and Day and Night go to the session's holder like every other verb.
     - **A name is one session.** `Host.startSession` refuses a name any holder lists
       (`startProblem`); with two holders it asks both again first, since 0.2 may have opened
       the folder in zellij since the last poll.
+    - **A name twice in one holder's own list** (zellij printing an ended and a live line)
+      is that holder's running one, as before there were two holders, whatever follows.
     - **A name two holders list anyway** is listed once, where the name first stood, and
-      stays with the holder that had it in the list before, for as long as that holder still
-      lists it (`mergeLists` is given the list as it was). So a session never changes holder
-      between two lists while both list it. One that neither had before is the running
-      one's, else the earlier holder's (zellij's).
+      stays with the holder that had it, for as long as that holder still lists it. So a
+      session never changes holder between two lists while both list it. One that neither
+      had is the running one's, else the earlier holder's (zellij's).
+    - **Who had it** is kept by `MergedSessions`, and only from a merge made when every
+      holder had listed on this connection. The holders list one at a time, and a holder
+      that hasn't listed yet has a list that says nothing (empty at first, old after a
+      drop): a merge with such a list never settles whose a name is, or zellij, which lists
+      first, would keep an ended session's name from the one running in hold. A connection
+      made again starts the count of who has listed afresh and keeps what was settled;
+      `Host.stop`, which clears the holders' lists, clears that too.
 - **A host's connection** is a state machine (`src/core/connection.ts`): idle, connecting (with
   its step), ready, failed (with why).
   - Each connect flow has a generation number, and only the newest may change the state. In 0.2
@@ -509,8 +545,10 @@ emulator. The protocol's own text is at the top of `hold/main.go` and `hold/link
   when output may be from before the first) or after 500 ms.
 - **`hold list -d DIR`** prints one JSON line per session: `name`, `folder`, `created`,
   `protocol`, `build`, `pid`, `socket`, `layoutRev`, `clients`, and `panes` (each `id`,
-  `command`, `folder`, `pid`, `cols`, `rows`, `ended`, `status`, and counters). It removes
-  only sockets nobody listens on.
+  `command`, `folder`, `pid`, `cols`, `rows`, `ended`, `status`, and counters). It asks every
+  server at once, each with 5 s to answer, so one that is stuck costs 5 s, not 5 s each. A
+  socket whose server is there but didn't answer is a line too: `{"socket":…,"answering":false}`,
+  so the app can tell slow from gone. It removes only sockets nobody listens on.
 - **`hold link -d DIR`** is one relay for a host, so the app needs one ssh session there, not
   one per pane. On its stdin and stdout every frame has a channel number before it. The
   client attaches a session to a channel of its choosing (`+` on channel 0, with the name)
@@ -988,7 +1026,10 @@ the other and rolls back to it:
   - **hold** (M7 step 5): after `electron-vite build`, `scripts/hold.sh` builds hold's four
     binaries and their manifest into `out/hold` (it needs Go, and downloads nothing), and
     `extraResources` puts the folder in `Contents/Resources/hold`, before signing, so the
-    app's signature covers them.
+    app's signature covers them. An app without them would look whole, so `build.sh` stops
+    with why: before anything is built when there is no `go`, before electron-builder when
+    `out/hold/manifest.json` isn't there, and before installing any app (one given by
+    `TESSERA_BUILT` too) whose Resources have no manifest.
 - **`--install`:** copies the new app in beside the installed one (`Tessera.app.new`), quits the
   installed app (by bundle id, only when its process runs; ended after 10 s, then waited for,
   since 1.0 refuses to start while 0.2 is still there), moves it to

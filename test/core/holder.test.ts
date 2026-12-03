@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'vitest';
 import type { AgentPane } from '../../src/core/agents';
-import { agentsAfterPoll, holderFor, mergeAgents, mergeLists, sameAgents, sessionStatus, startProblem, type HolderKind } from '../../src/core/holder';
+import { agentsAfterPoll, holderFor, mergeAgents, MergedSessions, mergeLists, sameAgents, sessionStatus, startProblem, type HolderKind } from '../../src/core/holder';
 import type { ListedSession } from '../../src/core/parsing';
 
 const pane = (title: string) =>
@@ -63,6 +63,82 @@ describe('the sessions of two holders', () => {
   });
   test('a list of before that names neither holder of it changes nothing', () => {
     expect(names(mergeLists([[s('zellij', 'x', true)], [s('hold', 'x')]], [s('zellij', 'other')]))).toEqual(['hold:x']);
+  });
+
+  test("twice in one holder's own list: the running one, whatever the list before says", () => {
+    // zellij printing an ended and a live line for one name, as before there were two holders.
+    expect(names(mergeLists([[s('zellij', 'x', true), s('zellij', 'y'), s('zellij', 'x')]]))).toEqual(['zellij:x', 'zellij:y']);
+    expect(names(mergeLists([[s('zellij', 'x'), s('zellij', 'x', true)]]))).toEqual(['zellij:x']);
+    expect(names(mergeLists([[s('zellij', 'x', true), s('zellij', 'x', true)]]))).toEqual(['zellij:x (ended)']);
+    for (const before of [[s('zellij', 'x', true)], [s('zellij', 'x')], [s('hold', 'x')]]) {
+      expect(names(mergeLists([[s('zellij', 'x', true), s('zellij', 'x')], []], before))).toEqual(['zellij:x']);
+    }
+    // And then between the holders as ever: hold had it, and still lists it.
+    expect(names(mergeLists([[s('zellij', 'x', true), s('zellij', 'x')], [s('hold', 'x', true)]], [s('hold', 'x')]))).toEqual(['hold:x (ended)']);
+  });
+
+  describe('the lists arriving one holder at a time', () => {
+    const lists = (zellij: ListedSession[], hold: ListedSession[]) => [{ holder: 'zellij' as const, live: zellij }, { holder: 'hold' as const, live: hold }];
+    test("on connect zellij lists first: a name hold runs isn't zellij's for good", () => {
+      const m = new MergedSessions();
+      m.begin();
+      // hold hasn't listed: its list is empty because it is unknown.
+      expect(names(m.update('zellij', lists([s('zellij', 'x', true)], [])))).toEqual(['zellij:x (ended)']);
+      expect(m.complete).toBe(false);
+      // Now it has: the running one's, not the one that happened to list first.
+      expect(names(m.update('hold', lists([s('zellij', 'x', true)], [s('hold', 'x')])))).toEqual(['hold:x']);
+      expect(m.complete).toBe(true);
+      // From here it stays hold's while hold lists it, whatever zellij's does.
+      expect(names(m.update('zellij', lists([s('zellij', 'x')], [s('hold', 'x')])))).toEqual(['hold:x']);
+      expect(names(m.update('hold', lists([s('zellij', 'x')], [s('hold', 'x', true)])))).toEqual(['hold:x (ended)']);
+    });
+    test('zellij polling many times before hold answers gives it nothing to keep', () => {
+      const m = new MergedSessions();
+      m.begin();
+      for (let i = 0; i < 3; i++) m.update('zellij', lists([s('zellij', 'x')], []));
+      expect(names(m.update('zellij', lists([s('zellij', 'x', true)], [])))).toEqual(['zellij:x (ended)']);
+      expect(names(m.update('hold', lists([s('zellij', 'x', true)], [s('hold', 'x')])))).toEqual(['hold:x']);
+    });
+    test('both running and neither had it: the earlier holder, then it keeps it', () => {
+      const m = new MergedSessions();
+      m.begin();
+      m.update('zellij', lists([s('zellij', 'x')], []));
+      expect(names(m.update('hold', lists([s('zellij', 'x')], [s('hold', 'x')])))).toEqual(['zellij:x']);
+      expect(names(m.update('zellij', lists([s('zellij', 'x', true)], [s('hold', 'x')])))).toEqual(['zellij:x (ended)']);
+    });
+    test('the connection made again: what was settled holds while the lists come in again, and no half list replaces it', () => {
+      const m = new MergedSessions();
+      m.begin();
+      m.update('zellij', lists([s('zellij', 'x', true)], []));
+      m.update('hold', lists([s('zellij', 'x', true)], [s('hold', 'x')]));
+      m.begin();
+      expect(m.complete).toBe(false);
+      // zellij lists first again, now running; hold's list is the one from before the drop.
+      expect(names(m.update('zellij', lists([s('zellij', 'x')], [s('hold', 'x')])))).toEqual(['hold:x']);
+      expect(names(m.update('hold', lists([s('zellij', 'x')], [s('hold', 'x')])))).toEqual(['hold:x']);
+      expect(m.complete).toBe(true);
+    });
+    test('the host closed, its lists cleared: nobody has anything', () => {
+      const m = new MergedSessions();
+      m.update('zellij', lists([s('zellij', 'x', true)], []));
+      m.update('hold', lists([s('zellij', 'x', true)], [s('hold', 'x')]));
+      m.reset();
+      m.update('zellij', lists([s('zellij', 'x')], []));
+      expect(names(m.update('hold', lists([s('zellij', 'x')], [s('hold', 'x')])))).toEqual(['zellij:x']);
+    });
+    test('hold with none to be had says so (an empty list), and the names are zellij\'s', () => {
+      const m = new MergedSessions();
+      m.update('zellij', lists([s('zellij', 'x', true)], []));
+      m.update('hold', lists([s('zellij', 'x', true)], [s('hold', 'x')]));
+      expect(names(m.update('hold', lists([s('zellij', 'x', true)], [])))).toEqual(['zellij:x (ended)']);
+      // And stays zellij's when hold lists one again.
+      expect(names(m.update('hold', lists([s('zellij', 'x', true)], [s('hold', 'x')])))).toEqual(['zellij:x (ended)']);
+    });
+    test('one holder alone is complete at its first list', () => {
+      const m = new MergedSessions();
+      expect(names(m.update('zellij', [{ holder: 'zellij', live: [s('zellij', 'x', true), s('zellij', 'x')] }]))).toEqual(['zellij:x']);
+      expect(m.complete).toBe(true);
+    });
   });
 
   test('starting a session refuses a name any holder lists', () => {

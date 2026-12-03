@@ -7,6 +7,7 @@
 // when the build id it says differs from the one the app carries.
 
 import type { Result } from './cli';
+import { succeeded, summary, transportFailed, type CommandResult } from './command-result';
 import { asInt, asObject, asObjects, asString, parseJSON } from './json';
 import type { ListedSession } from './parsing';
 
@@ -86,37 +87,110 @@ export function holdUsable(there: HoldVersion | null, carried: HoldVersion): boo
   return there?.protocol === carried.protocol;
 }
 
+/**
+ * How a check of a host's hold ended.
+ *  - `ready`: there is one the app can use.
+ *  - `unusable`: there is none and there won't be on this connection (no build for the system,
+ *    a write that failed for good with no older hold to use). New sessions are zellij's.
+ *  - `unreached`: the host didn't answer (a refused ssh session, a timeout, a lost connection),
+ *    which says nothing about its hold: what was known stays, and it is asked again.
+ */
+export type HoldCheck =
+  | { kind: 'ready'; version: HoldVersion; wrote: boolean; note: string | null }
+  | { kind: 'unusable'; message: string }
+  | { kind: 'unreached'; message: string };
+
+/** The command ran on the host and ended by itself, so its status is the host's own word. */
+export function holdAnswered(r: CommandResult): boolean {
+  return r.status !== null && !r.timedOut && !r.sessionRefused && !transportFailed(r);
+}
+
+/** After `holdVersionScript`: what it says is there, or that the host wasn't reached (the script itself never fails). */
+export function afterHoldAsked(asked: CommandResult, host: string): { there: HoldVersion | null } | { kind: 'unreached'; message: string } {
+  if (!holdAnswered(asked) || asked.status !== 0) return { kind: 'unreached', message: `Couldn't ask ${host} for its hold: ${summary(asked)}` };
+  return { there: parseHoldVersion(asked.stdout) };
+}
+
+/**
+ * A write that isn't made or didn't work, for `why`: an older hold that speaks the app's
+ * protocol stays in use; without one, `otherwise` says whether there is no hold or no answer.
+ */
+export function withoutWrite(there: HoldVersion | null, carried: HoldVersion, why: string, otherwise: 'unusable' | 'unreached'): HoldCheck {
+  return there !== null && holdUsable(there, carried) ? { kind: 'ready', version: there, wrote: false, note: why } : { kind: otherwise, message: why };
+}
+
+/**
+ * After `installHoldScript`. `failed` is a write the host itself turned down (no room, a home
+ * that runs nothing, the wrong bytes): the same build would fail again, so it isn't sent again
+ * in this run of the app. One that never reached the host is tried again.
+ */
+export function afterHoldWrite(sent: CommandResult, there: HoldVersion | null, carried: HoldVersion, host: string): { check: HoldCheck; failed: string | null } {
+  if (holdAnswered(sent) && succeeded(sent)) return { check: { kind: 'ready', version: { build: carried.build, protocol: carried.protocol }, wrote: true, note: null }, failed: null };
+  const why = `Couldn't write hold on ${host}: ${summary(sent)}`;
+  const definite = holdAnswered(sent);
+  return { check: withoutWrite(there, carried, why, definite ? 'unusable' : 'unreached'), failed: definite ? why : null };
+}
+
 /** A session as hold lists it: the app's `ListedSession`, with what else hold says of it. */
 export interface HoldSession extends ListedSession {
   holder: 'hold';
   folder: string;
+  /** Its socket's name in the sockets' folder, which `hold list` names a server by when it doesn't answer. */
+  socket: string;
   /** Connections to its server now: the app's link, when there is one. */
   clients: number;
   /** The build of the server that keeps it, which may be older than `bin/hold`. */
   build: string;
 }
 
+export interface HoldListed {
+  sessions: HoldSession[];
+  /** Sockets whose server is there but didn't answer in time (`"answering": false`). */
+  silent: string[];
+}
+
 /**
  * Parses `hold list`: a line of JSON per session. `now` is in seconds, for how long ago each
  * was started, said as zellij's list says it ("2h 45m 13s"). A session whose panes have all
  * ended is kept until the app has seen it: it lists as ended, as a zellij session kept to be
- * resumed does, though hold never starts one again. A line that isn't a session is passed over.
+ * resumed does, though hold never starts one again. A server that didn't answer is a line with
+ * its socket alone. A line that is neither is passed over.
  */
-export function parseHoldList(text: string, now: number): HoldSession[] {
-  const out: HoldSession[] = [];
+export function parseHoldList(text: string, now: number): HoldListed {
+  const sessions: HoldSession[] = [];
+  const silent: string[] = [];
   for (const line of text.split('\n')) {
     const o = asObject(parseJSON(line));
-    const name = asString(o?.name), created = asInt(o?.created), panes = asObjects(o?.panes);
-    if (o === null || name === null || name === '' || created === null || panes === null) continue;
-    if (out.some((s) => s.name === name)) continue;
-    out.push({
+    if (o === null) continue;
+    const socket = asString(o.socket) ?? '';
+    if (o.answering === false) {
+      if (socket !== '' && !silent.includes(socket)) silent.push(socket);
+      continue;
+    }
+    const name = asString(o.name), created = asInt(o.created), panes = asObjects(o.panes);
+    if (name === null || name === '' || created === null || panes === null) continue;
+    if (sessions.some((s) => s.name === name)) continue;
+    sessions.push({
       name, holder: 'hold', created: ago(now - created),
       exited: panes.every((p) => p.ended === true),
-      folder: asString(o.folder) ?? '', clients: asInt(o.clients) ?? 0, build: asString(o.build) ?? '',
+      folder: asString(o.folder) ?? '', socket, clients: asInt(o.clients) ?? 0, build: asString(o.build) ?? '',
     });
   }
-  return out;
+  return { sessions, silent: silent.filter((k) => !sessions.some((s) => s.socket === k)) };
 }
+
+/**
+ * hold's sessions after a list: those that answered, and for each server that didn't, the
+ * session that socket had in the list before, as it was. So a server slow for one poll keeps
+ * its name, and the name isn't taken for free meanwhile. A silent socket nobody knew stays out.
+ */
+export function holdListAfter(before: readonly HoldSession[], listed: HoldListed): HoldSession[] {
+  const kept = before.filter((s) => s.socket !== '' && listed.silent.includes(s.socket) && !listed.sessions.some((l) => l.name === s.name));
+  return [...listed.sessions, ...kept];
+}
+
+/** What starting a session says while the host's hold hasn't been checked on this connection. */
+export const holdNotAnswering = (host: string): string => `hold isn't answering on ${host} yet: try again in a moment.`;
 
 function ago(seconds: number): string {
   const s = Math.max(0, Math.floor(seconds));

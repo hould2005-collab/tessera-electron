@@ -13,6 +13,13 @@ Known problems and work not started, most useful first. Take an item off when it
   stand-in) and places itself blind. Answering would take a headless terminal on the host, or
   a count of rows and columns kept by hold's parser.
 
+- **A shell can undo a pane's new size** (M7 step 5; seen as `TestResize` failing about one
+  run in ten, before the test waited for the prompt). bash 3.2, which is macOS's `/bin/sh`,
+  reads the terminal's size and sets it again each time it gets ready to read a line
+  (readline's `set_winsize`). A size hold sets between the two is written over, so the
+  programs see the old size while hold and the app have the new one, until the next resize.
+  hold could read the size back a moment after setting it, and set it again.
+
 - **Two machines of different systems that share a home folder write `bin/hold` over each
   other** (M7 step 5, commit 3; reasoned, not seen). The binary has one name whatever the
   system, so on an NFS home a Linux arm64 host and a Linux x86_64 one each find the other's,
@@ -20,10 +27,25 @@ Known problems and work not started, most useful first. Take an item off when it
   theirs, so nothing breaks but the write each time. A name with the target in it
   (`bin/hold-linux-arm64`) would end it; rule 5's words would follow.
 
-- **A hold that couldn't be written is tried again only at the next connect** (M7 step 5,
-  commit 3). The host's new sessions are zellij's until then, and only web.log says why. Once
-  hold is the holder people use (step 8), the host's panel should say it, with a way to try
-  again.
+- **A hold the host turned down is tried again only when the app starts again** (M7 step 5,
+  commit 3). The build that failed is remembered per host for the run of the app, so a home
+  that runs nothing doesn't get 3 MB at every reconnect. The host's new sessions are zellij's
+  until then, and only web.log says why. Once hold is the holder people use (step 8), the
+  host's panel should say it, with a way to try again.
+
+- **Two Macs with different builds of the app write `bin/hold` on a shared host at each
+  connect, and the older one puts the older hold back** (M7 step 5, commit 3; reasoned, not
+  seen). The app writes whenever the build id there differs from its own, and has no way to
+  tell older from newer. Servers already running keep the binary they started from, so
+  sessions don't break: new ones start with whichever build connected last, and a host can
+  have servers of both. It costs a write per connect while the two differ. A build number
+  in `hold version` that only goes up, and never writing a lower one over a higher that
+  speaks the same protocol, would end it.
+
+- **While hold isn't answering, nothing in the window says so** (M7 step 5, commit 3). The
+  rows of its sessions stay and a start is refused with the reason, but a host whose hold
+  stays unknown looks like any other; web.log has one line. The host's panel should say it
+  (step 8).
 
 - **The packaged app's macOS hold binaries aren't the manifest's bytes** (M7 step 5, commit 3).
   Signing the app signs them again, so the manifest's size and sha256 hold only for the

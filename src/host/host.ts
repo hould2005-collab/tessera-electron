@@ -6,10 +6,10 @@
 // Docker host with nothing else of the app.
 //
 // The connect flow: the ssh master (not on This Mac), the probe, then zellij's part (the web
-// server, the tunnel, signing in, its sessions listed) and hold's (its binary checked and
-// written, its sessions listed); then the host is ready and the holders poll. Every wait in
-// it is followed by a check that the flow is still the newest (`Connection`), so a flow that
-// was replaced stops there.
+// server, the tunnel, signing in, its sessions listed); then the host is ready and the holders
+// poll. hold's part comes after that, so it holds nothing up: its binary checked and written,
+// then its sessions listed. Every wait in the flow is followed by a check that it is still the
+// newest (`Connection`), so a flow that was replaced stops there.
 
 import type { AgentPane } from '../core/agents';
 import { startLine, via, type Result } from '../core/cli';
@@ -38,10 +38,10 @@ import { shq } from '../core/shell';
 import { catScript, channelLoop, placeScript, sizeInBytes, sizeScript, tarScript, type FocusedPane, type Place } from '../core/transfer';
 import { existScript, isWithin, listScript, parseList, parseStat, readScript, readWithinScript, statScript, type FileInfo, type PaneSpot } from '../core/viewer';
 import { fetchProblem } from '../core/web-sign-in';
-import { holderFor, mergeAgents, mergeLists, sameAgents, sessionStatus, startProblem, type HolderKind, type HostSessions, type NewTab, type Outcome, type PaneWatch, type SessionHolder, type SessionStatus, type TerminalView } from '../core/holder';
+import { holderFor, mergeAgents, MergedSessions, sameAgents, sessionStatus, startProblem, type HolderKind, type HostSessions, type NewTab, type Outcome, type PaneWatch, type SessionHolder, type SessionStatus, type TerminalView } from '../core/holder';
 import { ShellChannel } from './channel';
 import { HiddenClient } from './hidden-client';
-import { HoldHolder } from './hold-holder';
+import { HoldHolder, type HoldState } from './hold-holder';
 import type { HolderEvents, HolderHost, HostRunOptions, HostStream, StreamEnds } from './holder-host';
 import { installZellij, runOnce } from './installs';
 import type { LogFile } from './logs';
@@ -150,6 +150,8 @@ export class Host implements HostSessions {
   private readonly hold: HoldHolder | null;
   /** The holders of this host's sessions, zellij first. */
   private readonly holders: ReadonlyMap<HolderKind, SessionHolder>;
+  /** Their lists as one, and whose each name has been. */
+  private readonly merged = new MergedSessions();
   private readyFlow = 0;
   private readonly timers = new Set<NodeJS.Timeout>();
   private stopped = false;
@@ -167,7 +169,8 @@ export class Host implements HostSessions {
     this.master = isLocal(config) ? null : new SSHMaster(this.setup, deps.env);
     this.master?.onExit(() => { this.dropped(); });
     this.zellij = new ZellijHolder(this.zellijHost());
-    this.hold = deps.hold == null ? null : new HoldHolder(this.holderHost(), { binaries: deps.hold.binaries, pollMs: deps.timing?.pollMs });
+    this.hold = deps.hold == null ? null
+      : new HoldHolder(this.holderHost('hold'), { binaries: deps.hold.binaries, system: () => this.system, pollMs: deps.timing?.pollMs });
     this.holders = new Map<HolderKind, SessionHolder>([[this.zellij.holder, this.zellij], ...(this.hold === null ? [] : [[this.hold.holder, this.hold] as const])]);
   }
 
@@ -188,12 +191,14 @@ export class Host implements HostSessions {
 
   /**
    * The holder a session not listed goes to: a new one starts there. hold where it is switched
-   * on and the host has one the app can use, else zellij.
+   * on, unless this host can't have one (`unusable`): then zellij. While hold's state isn't
+   * known it is still hold, which then refuses a start: a session of that name may be running
+   * in it, unlisted.
    */
-  get fresh(): HolderKind { return this.hold?.usable === true ? 'hold' : 'zellij'; }
-  /** hold on this host, for the tests: what its binary says, why it can't be used, how often a connect wrote it. Null where it is off. */
-  get holdState(): { version: HoldHolder['version']; problem: string | null; writes: number } | null {
-    return this.hold === null ? null : { version: this.hold.version, problem: this.hold.problem, writes: this.hold.writes };
+  get fresh(): HolderKind { return this.hold !== null && this.hold.state !== 'unusable' ? 'hold' : 'zellij'; }
+  /** hold on this host, for the tests: its state, what its binary says, what is wrong, how often this connection wrote it. Null where it is off. */
+  get holdState(): { state: HoldState; version: HoldHolder['version']; problem: string | null; writes: number } | null {
+    return this.hold === null ? null : { state: this.hold.state, version: this.hold.version, problem: this.hold.problem, writes: this.hold.writes };
   }
 
   /** Full access for `tessera` on this host: the person turns it on or off. */
@@ -240,6 +245,7 @@ export class Host implements HostSessions {
     this.stopped = true;
     this.connection.stop();
     this.stopPolls();
+    this.merged.reset();
     for (const t of this.timers) clearTimeout(t);
     this.timers.clear();
     await this.zellij.signOut();
@@ -285,13 +291,13 @@ export class Host implements HostSessions {
     const zellij = await this.zellij.connect({ live, step: (text) => this.step(flow, text) });
     if (zellij.kind === 'over') return;
     if (zellij.kind === 'failed') { this.fail(flow, zellij.message); return; }
-    // After zellij's part, which writes the config folder; listed before the host shows as ready.
-    if (this.hold !== null && !(await this.hold.connect({ live, step: (text) => this.step(flow, text) }, this.system))) return;
     if (!this.connection.ready(flow)) return;
     this.readyFlow = flow;
     this.events.changed(this);
     const ready = (): boolean => this.connection.live(flow) && isReady(this.state) && !this.stopped;
     this.zellij.ready(ready);
+    // After zellij's part, which writes the config folder, and after ready: a binary sent over a
+    // slow link holds nothing up.
     this.hold?.ready(ready);
     await this.openCommandForward(live);
     await this.refreshTools();
@@ -362,9 +368,11 @@ export class Host implements HostSessions {
     this.later(delay * 1000, () => { if (this.connection.live(flow)) void this.flow(flow); });
   }
 
+  /** The connection is being made again, or closed: no holder has listed on the next one yet. */
   private stopPolls(): void {
     this.zellij.stopPolls();
-    this.hold?.stopPolls();
+    this.hold?.away();
+    this.merged.begin();
   }
 
   private setTokenName(name: string | null): void {
@@ -376,18 +384,20 @@ export class Host implements HostSessions {
   // MARK: The holders
 
   /** What a holder tells this host. */
-  private readonly holderEvents: HolderEvents = {
-    listed: () => { this.listed(); },
-    agentsChanged: () => {
-      const before = this.agents;
-      this.agents = this.mergedAgents();
-      this.events.agentsChanged(this, before);
-    },
-    agentsPolled: () => { this.events.agentsPolled(this); },
-  };
+  private holderEvents(holder: HolderKind): HolderEvents {
+    return {
+      listed: () => { this.listed(holder); },
+      agentsChanged: () => {
+        const before = this.agents;
+        this.agents = this.mergedAgents();
+        this.events.agentsChanged(this, before);
+      },
+      agentsPolled: () => { this.events.agentsPolled(this); },
+    };
+  }
 
   /** What a holder is given of this host. */
-  private holderHost(): HolderHost {
+  private holderHost(holder: HolderKind): HolderHost {
     const deps = this.deps;
     // Read each time they are asked for: the probe and the flow change them.
     const now = { home: () => this.home, state: () => this.state };
@@ -404,7 +414,7 @@ export class Host implements HostSessions {
       now: () => deps.now(),
       sleep: (ms) => this.sleep(ms),
       log: (line) => { deps.log(line); },
-      events: this.holderEvents,
+      events: this.holderEvents(holder),
     };
   }
 
@@ -426,7 +436,7 @@ export class Host implements HostSessions {
       now: () => deps.now(),
       sleep: (ms) => this.sleep(ms),
       log: (line) => { deps.log(line); },
-      events: this.holderEvents,
+      events: this.holderEvents('zellij'),
       profile: deps.profile,
       target: this.target,
       prelude: this.prelude,
@@ -447,10 +457,11 @@ export class Host implements HostSessions {
   }
 
   /** A holder listed its sessions: every holder's as one list, then the store is told. */
-  private listed(): void {
+  private listed(holder: HolderKind): void {
     const before = this.agents;
-    // The list as it was says whose a name two holders list has been: it stays that holder's.
-    this.live = mergeLists([...this.holders.values()].map((h) => h.live), this.live);
+    // Whose a name two holders list has been is remembered only from a list made when both had
+    // listed on this connection: it stays that holder's.
+    this.live = this.merged.update(holder, [...this.holders.values()].map((h) => ({ holder: h.holder, live: h.live })));
     this.agents = this.mergedAgents();
     this.events.listed(this);
     // A session that changes holder in the list takes its agents with it, with no poll to say so.
@@ -497,7 +508,8 @@ export class Host implements HostSessions {
    * Starts a session for a folder that has none, in the holder new sessions start in. A name
    * is one session: one that any holder lists is refused, and with two holders they are asked
    * again first, since the other may have got one since the last poll (0.2 opening the folder).
-   * Returns a problem, or null.
+   * While hold hasn't answered on this connection, it refuses (`fresh`), and zellij isn't
+   * tried instead. Returns a problem, or null.
    */
   async startSession(displayPath: string): Promise<Outcome> {
     const name = nameForDisplayPath(displayPath);
