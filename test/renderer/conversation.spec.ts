@@ -339,6 +339,35 @@ test('the plan in view: the last turn’s newest, a line that opens to its steps
   await expect(line).toHaveCount(0);
 });
 
+test('what a turn changed, at its end: the files, each to its diffs; a name opens the file', async () => {
+  await open();
+  const row = page.locator('.c-turn').nth(1).locator('.c-changes');
+  await expect(row).toHaveCount(1);
+  // The turn running has none yet.
+  await expect(page.locator('.c-turn').last().locator('.c-changes')).toHaveCount(0);
+  await expect(row.locator('summary').first()).toContainText('3 files changed');
+  await expect(row.locator('> summary .c-counts')).toHaveText('+4 \u22122');
+  await expect(row.locator('.c-changed')).toHaveCount(0);
+  await row.locator('> summary .c-counts').click();
+  const files = row.locator('.c-changed');
+  await expect(files.locator('.c-changed-name')).toHaveText(['parse.ts', 'parse.test.ts', 'parse-old.ts']);
+  await expect(files.nth(1).locator('.c-changed-how')).toHaveText('added');
+  // A file deleted is nowhere to open.
+  await expect(files.nth(2).locator('.c-changed-how')).toHaveText('deleted');
+  await expect(files.nth(2).locator('a')).toHaveCount(0);
+  await expect(files.nth(0).locator('.c-counts')).toHaveText('+2 \u22121');
+  // A file changed twice: both its diffs.
+  await files.nth(0).locator('.c-counts').click();
+  await expect(files.nth(0).locator('.c-diff')).toHaveCount(2);
+  await expect(files.nth(0).locator('.c-diff .add').first()).toHaveText('+  return lines;');
+  // Its name is a link: asked of main, the file's row left as it was.
+  await page.screenshot({ path: join(repo, 'test-results/pictures/conversation-changes.png') });
+  await files.nth(1).locator('.c-changed-name').click();
+  expect((await asked()).filter((m) => m.kind === 'link').at(-1)).toEqual({ kind: 'link', tab, href: '/Users/me/code/api/test/parse.test.ts' });
+  await expect(files.nth(1)).not.toHaveAttribute('open', '');
+  await expect(files.nth(1).locator('.c-changed-name')).toHaveAttribute('title', '/Users/me/code/api/test/parse.test.ts');
+});
+
 test('a picture of the demo conversation, for a person to look at (test-results/pictures)', async () => {
   await open();
   await page.locator('.c-turn').first().waitFor();

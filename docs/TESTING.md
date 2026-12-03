@@ -1031,6 +1031,13 @@ narrowest case (200 px, waiting on you, a long Antigravity title) in
 `conversation-sidebar.png` shows a short title at its usual width. Neither is with VoiceOver
 or Voice Control, which now hear "Codex · title, conversation".
 
+From M6 step 4, the changes row with the fake's, the demo's and Vitest's diffs only: a real
+Codex's `turn/diff/updated` (its paths, taken here as relative to the repository; what it
+sends for a turn outside one, for a binary file, a rename, and a name git quotes) and its
+file changes' diffs (a whole file's text for an add, taken here as such), and a real agy's
+edits. A file's name opening the viewer is checked in the e2e with the fake; with VoiceOver,
+a link inside the row's fold, not at all.
+
 From M6 step 3, the plan line with the demo's plans only: the plans a real Codex
 (`turn/plan/updated`, and plan mode's text) and a real agy send as a turn goes, and how the
 line reads with their wording.

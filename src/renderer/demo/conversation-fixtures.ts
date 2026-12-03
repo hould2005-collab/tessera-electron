@@ -55,6 +55,11 @@ export function demoConversation(): Conversation {
           makeItem('r2', { kind: 'reasoning', text: 'Looking at parse.ts' }, 'done'),
           makeItem('c2', { kind: 'command', command: 'npm test', cwd: '/Users/me/code/api', output: 'FAIL parse.test.ts\n  expected 3 lines, got 2\n', exitCode: 1 }, 'failed'),
           makeItem('f2', { kind: 'fileChange', changes: [{ path: '/Users/me/code/api/src/parse.ts', change: 'update', movedTo: null, diff: '@@ -40,3 +40,3 @@\n-  return lines.slice(0, -1);\n+  return lines;\n' }] }, 'done'),
+          makeItem('f2b', { kind: 'fileChange', changes: [
+            { path: '/Users/me/code/api/src/parse.ts', change: 'update', movedTo: null, diff: '@@ -1,2 +1,3 @@\n import { split } from "./split";\n+// Keep the last line: a file may not end with one.\n export function parse(text: string) {\n' },
+            { path: '/Users/me/code/api/test/parse.test.ts', change: 'add', movedTo: null, diff: '@@ -0,0 +1,2 @@\n+test("the last line", () => { expect(parse("a\\nb")).toHaveLength(2); });\n+test("an empty file", () => { expect(parse("")).toHaveLength(0); });\n' },
+            { path: '/Users/me/code/api/src/parse-old.ts', change: 'delete', movedTo: null, diff: 'export const parse = (t: string) => t.split("\\n");\n' },
+          ] }, 'done'),
           makeItem('p2', { kind: 'plan', text: '', steps: [{ step: 'Find the cause', status: 'completed' }, { step: 'Fix it', status: 'inProgress' }] }, 'done'),
           makeItem('a2', { kind: 'agent', text: demoMarkdown }, 'done'),
           makeItem('n2', { kind: 'note', text: 'Codex is 0.137.0 on This Mac; the app was made with 0.136.0.', error: false, app: true }, 'done'),

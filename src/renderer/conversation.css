@@ -75,6 +75,19 @@
 .c-diff .meta { color: var(--comment); }
 .c-more { display: block; margin-top: 6px; }
 
+/* What a turn changed, at its end. */
+.c-counts { margin-left: auto; flex: none; font: 11.5px var(--mono); }
+.c-counts .add { color: var(--green); }
+.c-counts .del { color: var(--red); }
+.c-changes > summary { color: var(--text); }
+.c-changed { background: var(--sidebar); }
+.c-changed > summary { padding: 4px 8px; }
+.c-changed-name { color: var(--cyan); text-decoration: none; font: 12px var(--mono); }
+a.c-changed-name:hover { text-decoration: underline; }
+.c-changed-name.gone { color: var(--dim); text-decoration: line-through; }
+.c-changed-how { min-width: 0; overflow: hidden; text-overflow: ellipsis; color: var(--comment); }
+.c-changed .c-fold-body { padding: 0 8px 6px; }
+
 .c-plan ul { margin: 4px 0 0; padding-left: 20px; }
 .c-plan li.completed { color: var(--comment); text-decoration: line-through; }
 .c-plan li.inProgress { color: var(--purple); }

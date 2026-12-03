@@ -144,6 +144,8 @@ describe('the messages, against Codex\'s schema', () => {
     await turn('run: false', 'deny');
     await turn('ask');
     await turn('fail');
+    await turn('edit: notes.md');
+    expect(c.turns.at(-1)?.items.map((i) => i.kind)).toEqual(['user', 'fileChange', 'turnDiff', 'agent']);
     const slow = await client.send(id, 'slow', null);
     const turnId = slow.ok ? slow.value : '';
     await until((x) => x.turns.at(-1)?.items.some((i) => i.kind === 'agent') === true);
@@ -166,7 +168,7 @@ describe('the messages, against Codex\'s schema', () => {
       'InitializeResponse (initialize)', 'ServerNotification item/agentMessage/delta', 'ServerNotification item/commandExecution/outputDelta',
       'ServerNotification item/completed', 'ServerNotification item/started', 'ServerNotification serverRequest/resolved',
       'ServerNotification thread/started', 'ServerNotification thread/status/changed', 'ServerNotification turn/completed',
-      'ServerNotification turn/started', 'ServerRequest item/commandExecution/requestApproval', 'ServerRequest item/tool/requestUserInput',
+      'ServerNotification turn/diff/updated', 'ServerNotification turn/started', 'ServerRequest item/commandExecution/requestApproval', 'ServerRequest item/tool/requestUserInput',
       'ThreadResumeResponse (thread/resume)', 'ThreadStartResponse (thread/start)', 'TurnInterruptResponse (turn/interrupt)',
       'TurnStartResponse (turn/start)', 'TurnSteerResponse (turn/steer)',
     ]));

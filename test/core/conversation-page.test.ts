@@ -4,7 +4,7 @@
 import { describe, expect, test } from 'vitest';
 import { agentHTML, markdownLimit, settledParts } from '../../src/core/conversation-markdown';
 import {
-  askAllowed, askView, conversationLink, linkAfterInput, linkAllowed, linkGap, linkScheme, maxExternal, maxPrompt, pageRequestAllowed, parseFromPage, reloadDelay,
+  askAllowed, askView, conversationLink, fileHref, linkAfterInput, linkAllowed, linkGap, linkScheme, maxExternal, maxPrompt, pageRequestAllowed, parseFromPage, reloadDelay,
   composerHint, visibleBlanks, visibleControls, withUnsent,
 } from '../../src/core/conversation-page';
 
@@ -77,6 +77,18 @@ describe('a link in the agent’s text', () => {
     expect(at('~/notes/a%20b.md#usage')).toEqual({ kind: 'file', path: '/home/me/notes/a b.md', line: null });
     expect(at('file:///tmp/x.log#L3')).toEqual({ kind: 'file', path: '/tmp/x.log', line: 3 });
     expect(at('file://localhost/tmp/x.log')).toEqual({ kind: 'file', path: '/tmp/x.log', line: null });
+  });
+  test("a changed file's name, as a link, is that file whatever it is called", () => {
+    for (const p of ['/home/me/code/api/src/a.ts', '/tmp/a b%20c.md', '/tmp/x.ts:12', '/tmp/x#L3', '/tmp/#notes', '/tmp/http:80', '/tmp/a?b', '/tmp/über.txt']) {
+      expect(at(fileHref(p))).toEqual({ kind: 'file', path: p, line: null });
+    }
+    // Codex's turn diff names some in the repository: taken in the tab's folder.
+    expect(at(fileHref('src/a.ts'))).toEqual({ kind: 'file', path: '/home/me/code/api/src/a.ts', line: null });
+    expect(at(fileHref('http:80'))).toEqual({ kind: 'file', path: '/home/me/code/api/http:80', line: null });
+    expect(at(fileHref('~/x'))).toEqual({ kind: 'file', path: '/home/me/code/api/./~/x', line: null });
+    // A line is read before the name is decoded: an escaped "#" or ":" is the name's.
+    expect(at('a%23b.md#L2')).toEqual({ kind: 'file', path: '/home/me/code/api/a#b.md', line: 2 });
+    expect(at('file:///tmp/x.ts%3A12')).toEqual({ kind: 'file', path: '/tmp/x.ts:12', line: null });
   });
   test('anything else: nowhere', () => {
     for (const h of ['javascript:alert(1)', 'data:text/html,x', 'file://other/tmp/x', 'zmfile://t/x', '#section', '', 'vscode://file/x']) expect(at(h)).toBeNull();

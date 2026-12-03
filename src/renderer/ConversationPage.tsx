@@ -5,9 +5,10 @@
 import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { agentTitles, emptyConversation, runningTurn, type AgentKind, type Conversation, type Item, type Turn, type Waiting } from '../core/conversation';
 import { agentHTML, settledParts } from '../core/conversation-markdown';
-import { askView, composerHint, withUnsent, type ConversationBridge, type ConversationHead, type QueueAct } from '../core/conversation-page';
+import { askView, composerHint, fileHref, withUnsent, type ConversationBridge, type ConversationHead, type QueueAct } from '../core/conversation-page';
 import { applyPatch } from '../core/conversation-patch';
 import { planLine, type PlanLine } from '../core/plan-line';
+import { turnChanges, type ChangedFile, type TurnChanges } from '../core/turn-changes';
 import { noQueue, sendNowTitle, type QueueView } from '../core/prompt-queue';
 
 /** Close enough to the end that new text keeps it in view. */
@@ -281,9 +282,12 @@ function Composer({ tab, kind, working, queues, send, interrupt }: {
 
 const TurnView = memo(function TurnView({ turn, send }: { turn: Turn; send: (text: string) => void }): React.JSX.Element {
   const prompt = turn.items.find((i) => i.kind === 'user');
+  // Worked out again only when the turn changes (TurnView is drawn again only then).
+  const changes = turnChanges(turn);
   return (
     <section className="c-turn">
       {turn.items.map((i) => <ItemView key={i.id} item={i} />)}
+      {changes === null ? null : <ChangesRow changes={changes} />}
       {turn.state === 'running' ? <div className="c-working"><span className="mini-spinner" />Working…</div> : null}
       {turn.state === 'interrupted' ? <div className="c-end">Stopped.</div> : null}
       {turn.state === 'failed' || turn.state === 'cutOff' ? (
@@ -297,6 +301,47 @@ const TurnView = memo(function TurnView({ turn, send }: { turn: Turn; send: (tex
     </section>
   );
 });
+
+/** +12 −4, coloured as a diff's lines are. */
+function Counts({ added, removed }: { added: number; removed: number }): React.JSX.Element {
+  return <span className="c-counts"><span className="add">{`+${String(added)}`}</span> <span className="del">{`\u2212${String(removed)}`}</span></span>;
+}
+
+/**
+ * What the turn changed, at its end: "3 files changed +12 −4", opening to the files, each to
+ * its diff. A file's name is a link, followed as one in the agent's text is.
+ */
+function ChangesRow({ changes }: { changes: TurnChanges }): React.JSX.Element {
+  const n = changes.files.length;
+  return (
+    <Fold className="c-changes" summary={<><span>{`${String(n)} ${n === 1 ? 'file' : 'files'} changed`}</span><Counts added={changes.added} removed={changes.removed} /></>}>
+      {changes.cut > 0 ? <div className="c-cut">{`${changes.cut.toLocaleString('en-US')} characters of the diffs left out, for size; the counts are of the rest.`}</div> : null}
+      {changes.files.map((f) => <ChangedFileView key={f.path} file={f} />)}
+    </Fold>
+  );
+}
+
+function ChangedFileView({ file: f }: { file: ChangedFile }): React.JSX.Element {
+  const name = f.path.split('/').at(-1) ?? f.path;
+  const how = f.change === 'add' ? 'added' : f.change === 'delete' ? 'deleted' : f.movedTo === null ? null : `moved to ${f.movedTo}`;
+  // Where it is now, which its name opens; a file deleted is nowhere.
+  const now = f.movedTo ?? f.path;
+  const diffs = f.diffs.filter((d) => d.trim() !== '');
+  return (
+    <Fold className="c-changed" summary={
+      <>
+        {f.change === 'delete'
+          ? <span className="c-changed-name gone" title={f.path}>{name}</span>
+          : <a className="c-changed-name" href={fileHref(now)} title={now}>{name}</a>}
+        {how === null ? null : <span className="c-changed-how" title={how}>{how}</span>}
+        <Counts added={f.added} removed={f.removed} />
+      </>
+    }>
+      {diffs.length === 0 ? <div className="c-meta">No lines changed.</div> : null}
+      {diffs.map((d, i) => <Diff key={String(i)} text={d.replace(/\n+$/, '')} />)}
+    </Fold>
+  );
+}
 
 /** "123 characters left out above." */
 function Cut({ n }: { n: number }): React.JSX.Element | null {
@@ -360,6 +405,9 @@ const ItemView = memo(function ItemView({ item }: { item: Item }): React.JSX.Ele
       );
     case 'note':
       return <div className={`c-note${item.error ? ' error' : ''}`}>{item.text}</div>;
+    // At the turn's end, with what else it changed (`ChangesRow`).
+    case 'turnDiff':
+      return null;
   }
 });
 

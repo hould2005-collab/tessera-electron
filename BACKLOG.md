@@ -23,6 +23,12 @@ Known problems and work not started, most useful first. Take an item off when it
   1). The tab no longer offers Start Again then, but the queue waits for Send Now: the
   prompt it held was refused, and nothing sends it again by itself.
 
+- **Codex's whole turn diff goes to the page again with each change in the turn** (M6 step
+  4). Codex sends it whole each time; the app splits it each time and sends the page the new
+  item, which the page needs only once the turn ends. A turn changing many big files sends
+  it many times over, and it counts in the conversation's limit beside the file changes.
+  Holding it until the turn ends would make both once.
+
 - **At the sidebar's narrowest, an Antigravity conversation's line has room for a few
   characters of its title** (M6 step 5). The line shows a chat mark and "Antigravity ·
   title", and the state word gives way first, but at 200 px "Antigravity" leaves the title

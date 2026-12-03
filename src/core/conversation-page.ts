@@ -146,6 +146,14 @@ function pathAndLine(s: string): { path: string; line: number | null } {
 const decode = (s: string): string => { try { return decodeURIComponent(s); } catch { return s; } };
 
 /**
+ * A file's path as a link the page asks main to follow (`conversationLink`): each part
+ * escaped, so a name with "%", "#", ":" or a scheme's look reads as the file it is. A folder
+ * named "~" in the tab's folder isn't taken for home.
+ */
+export const fileHref = (path: string): string =>
+  `${path === '~' || path.startsWith('~/') ? './' : ''}${path.split('/').map((p) => encodeURIComponent(p)).join('/')}`;
+
+/**
  * Where a link in the agent's text goes: a web page or mail to the browser; a file to the
  * viewer, on the tab's host, a relative path taken in the tab's folder (`folder`, full).
  * Null for anything else.
@@ -163,22 +171,25 @@ export function conversationLink(href: string, folder: string, home: string): Li
     if (scheme !== 'mailto' && !/^https?:\/\/[^/?#@]+(?:[/?#]|$)/i.test(s)) return null;
     return { kind: 'external', url: s };
   }
-  let p: string;
+  let raw: string;
   if (scheme === 'file') {
     const m = /^file:\/\/([^/?#]*)([^?#]*)(?:\?[^#]*)?(#.*)?$/i.exec(s);
     // Another machine's file names nothing on the tab's host.
     if (m === null || (m[1] !== '' && m[1]?.toLowerCase() !== 'localhost')) return null;
-    p = decode(m[2] ?? '') + (m[3] ?? '');
+    raw = (m[2] ?? '') + (m[3] ?? '');
   } else if (scheme === undefined) {
-    p = decode(s);
+    raw = s;
   } else {
     return null;
   }
+  if (raw.startsWith('#')) return null;
+  // The line is read before the path is decoded: "%23" and "%3A12" are a name's own "#" and ":12".
+  const at = pathAndLine(raw);
+  const path = decode(at.path);
   // eslint-disable-next-line no-control-regex -- no file is named with these.
-  if (p.startsWith('#') || /[\u0000-\u001f\u007f]/.test(p)) return null;
-  const { path, line } = pathAndLine(p);
+  if (path === '' || /[\u0000-\u001f\u007f]/.test(path)) return null;
   const full = path.startsWith('/') ? normalize(path) : path === '~' || path.startsWith('~/') ? expand(path, home) : normalize(`${folder}/${path}`);
-  return { kind: 'file', path: full, line };
+  return { kind: 'file', path: full, line: at.line };
 }
 
 /**

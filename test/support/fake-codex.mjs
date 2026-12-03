@@ -11,6 +11,10 @@
 // - "ask": asks a question (item/tool/requestUserInput), which the app answers with an error;
 //   then "No answer."
 // - "fail": the turn fails with "Out of credits".
+// - "edit: FILE": adds a line, "Edited.", to FILE in the thread's folder (when it is there),
+//   without asking; says the change (a fileChange item, its path whole) and the turn's diff
+//   (turn/diff/updated, its path from the folder, as Codex's are from the repository); then
+//   "Edited it."
 // - anything else: "Hello from the fake." in three deltas.
 //
 // Threads are kept in FAKE_CODEX_STATE (a JSON file) when it is set, so a thread outlives the
@@ -23,6 +27,7 @@
 // As the real one, a turn goes only to a thread started or resumed by this process.
 
 import { appendFileSync, existsSync, readFileSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { createInterface } from 'node:readline';
 import { setTimeout as sleep } from 'node:timers/promises';
 
@@ -149,6 +154,20 @@ async function runTurn(threadId, u, text) {
     const answer = await ask('item/tool/requestUserInput', { threadId, turnId: u.id, itemId: newId('ask'), questions: [{ id: 'q', header: 'Which?', question: 'Which one?', isOther: false, isSecret: false, options: null }] });
     if (u.status !== 'inProgress') return;
     await agentSays(threadId, u, [answer.error !== undefined ? 'No answer.' : 'Answered.']);
+  } else if (text.startsWith('edit: ')) {
+    const file = text.slice('edit: '.length).trim();
+    const path = join(threads[threadId].cwd, file);
+    let old = '';
+    try { old = readFileSync(path, 'utf8'); appendFileSync(path, 'Edited.\n'); } catch { /* not there: said as made anyway */ }
+    const lines = old === '' ? [] : old.replace(/\n$/, '').split('\n');
+    const n = lines.length;
+    const hunk = [`@@ -${n === 0 ? 0 : 1},${n} +1,${n + 1} @@`, ...lines.map((l) => ` ${l}`), '+Edited.'].join('\n');
+    const itemId = newId('patch');
+    const item = (s) => ({ type: 'fileChange', id: itemId, changes: [{ path, kind: { type: 'update', move_path: null }, diff: `${hunk}\n` }], status: s });
+    notify('item/started', { item: item('inProgress'), threadId, turnId: u.id, startedAtMs: Date.now() });
+    notify('item/completed', { item: item('completed'), threadId, turnId: u.id, completedAtMs: Date.now() });
+    notify('turn/diff/updated', { threadId, turnId: u.id, diff: [`diff --git a/${file} b/${file}`, `--- a/${file}`, `+++ b/${file}`, hunk, ''].join('\n') });
+    await agentSays(threadId, u, ['Edited it.']);
   } else if (text.trim() === 'fail') {
     finish(threadId, u, 'failed', 'Out of credits');
     return;

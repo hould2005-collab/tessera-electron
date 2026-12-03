@@ -20,6 +20,8 @@ export type ItemBody =
   | { kind: 'fileChange'; changes: FileChange[] }
   | { kind: 'tool'; name: string; detail: string; output: string }
   | { kind: 'plan'; text: string; steps: PlanStep[] }
+  /** All a turn changed, as Codex says it (`turn/diff/updated`): shown at the turn's end (turn-changes.ts), not in its place. */
+  | { kind: 'turnDiff'; changes: FileChange[] }
   /** `app`: the app's own (a connection lost, a request it couldn't answer), not the agent's. */
   | { kind: 'note'; text: string; error: boolean; app?: boolean };
 
@@ -109,7 +111,8 @@ function capItem(item: Item): Item {
       const c = cap(item.output);
       return c.cut === 0 ? item : { ...item, output: c.text, cut: item.cut + c.cut };
     }
-    case 'fileChange': {
+    case 'fileChange':
+    case 'turnDiff': {
       let cut = 0;
       const changes = item.changes.map((f) => {
         const c = cap(f.diff);
@@ -130,7 +133,7 @@ function size(i: Item): number {
   switch (i.kind) {
     case 'command': return i.command.length + i.cwd.length + i.output.length;
     case 'tool': return i.name.length + i.detail.length + i.output.length;
-    case 'fileChange': return i.changes.reduce((n, f) => n + f.path.length + f.diff.length, 0);
+    case 'fileChange': case 'turnDiff': return i.changes.reduce((n, f) => n + f.path.length + f.diff.length, 0);
     case 'plan': return i.text.length + i.steps.reduce((n, s) => n + s.step.length, 0);
     default: return i.text.length;
   }

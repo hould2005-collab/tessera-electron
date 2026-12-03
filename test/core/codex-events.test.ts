@@ -83,6 +83,15 @@ describe('codexNotification', () => {
     expect(n.events[0]).toMatchObject({ kind: 'item', turnId: 't', item: { id: 'plan-t', kind: 'plan', steps: [{ step: 'Read', status: 'completed' }, { step: 'Write', status: 'inProgress' }] } });
   });
 
+  test("the turn's whole diff, split by file, as one item of the turn's that each new one replaces", () => {
+    const diff = 'diff --git a/a.ts b/a.ts\n--- a/a.ts\n+++ b/a.ts\n@@ -1 +1 @@\n-a\n+b\n';
+    const n = codexNotification('g', 'turn/diff/updated', { threadId: 'th', turnId: 't', diff });
+    expect(n.events).toHaveLength(1);
+    expect(n.events[0]).toMatchObject({ kind: 'item', turnId: 't', item: { id: 'diff-t', kind: 'turnDiff', status: 'done', changes: [{ path: 'a.ts', change: 'update', movedTo: null, diff: '@@ -1 +1 @@\n-a\n+b' }] } });
+    expect(codexNotification('g', 'turn/diff/updated', { threadId: 'th', turnId: 't' }).events).toEqual([]);
+    expect(codexNotification('g', 'turn/diff/updated', { threadId: 'th', diff }).events).toEqual([]);
+  });
+
   test("what isn't a conversation's is nothing; the thread is named", () => {
     expect(codexNotification('g', 'account/rateLimits/updated', { rateLimits: {} })).toEqual({ threadId: null, events: [] });
     expect(codexNotification('g', 'warning', { threadId: 'th', message: 'x' })).toEqual({ threadId: 'th', events: [] });

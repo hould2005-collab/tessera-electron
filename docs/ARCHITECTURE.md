@@ -13,7 +13,7 @@ How Tessera 1.0 is built. 0.2's behaviour, which 1.0 matches, is in
 | M3 | The Electron app at parity, and the features asked for since | on `feat/m3`: step 0's checks are in TESTING.md; the window's decisions are in `src/core` (step 1); main's shell, the app's pages and the demo (step 2); the terminal views, keys, paste and drop (step 3); the sidebar, the detail's panels and the menus (step 4); the palette, the sheets, the questions and the transfer panel (step 5); the viewer, hover previews and the Mac's side of files (step 6); attention on screen (step 7); the Host menu (step 8); favourites and order, Copy as Plain Text, Open in Editor and LazyVim (step 9); the e2e filled out, with pictures of the real window (step 10). Left: the checks by hand, and the merge into `main` ([HANDOFF.md](HANDOFF.md)) |
 | M4 | Switch: the standard profile, install and rollback, checks by hand | on `feat/m4` ([M4-PLAN.md](M4-PLAN.md)): settings in UserDefaults (step 1); the standard profile in a packaged build (step 2); the build, install and rollback, and the packaged e2e (step 3); the owner's notes for the switch, [SWITCH.md](SWITCH.md) (step 4) |
 | M5 | Codex and agy GUI | on `feat/m5` ([M5-PLAN.md](M5-PLAN.md)): the checks it rests on, with the real Codex and a stand-in model (step 0); the conversation and Codex's events, in `src/core` (step 1); the Codex connection: JSON-RPC, the client, starting `codex app-server` on a host (step 2); one link a host, reconnecting (step 3); the tabs in the store, and attention (step 4); the conversation's view, page and preload (step 5); the tabs in the sidebar, menus and palette (step 6); the `tessera` verbs for conversations (step 7); agy over ACP: its events, client and stand-in, one link for both agents (step 8); the docs (step 9). Left: the checks by hand ([TESTING.md](TESTING.md)), and the merges into `main` |
-| M6 | The conversations beside the agents' own apps | on `feat/m6` ([M6-PLAN.md](M6-PLAN.md)), from `feat/m5`: steps 1 (the queue), 2 (Start Again), 3 (the plan in view) and 5 (the sidebar line) built |
+| M6 | The conversations beside the agents' own apps | on `feat/m6` ([M6-PLAN.md](M6-PLAN.md)), from `feat/m5`: steps 1 (the queue), 2 (Start Again), 3 (the plan in view), 5 (the sidebar line) and 4 (a turn's changes) built |
 
 Parts below marked *(planned)* aren't built yet.
 
@@ -821,6 +821,13 @@ session's panes ([M5-PLAN.md](M5-PLAN.md)).
     answered with an error, and the tab says so. `initialize` asks for no experimental methods
     and no attestation.
   - An error Codex will try again is a note; one it won't ends the turn, which carries it.
+  - The turn's whole diff (`turn/diff/updated`, git's form, sent again whole with each change
+    in the turn) is one item of the turn's, `diff-<turn>`, split by file each time
+    (`splitDiff`: a hunk's lines taken by its counts, so a removed line reading "--- a/x"
+    stays in it, but never past a "diff --git" line; git's quoted names unquoted). It isn't
+    drawn in its place, only at the turn's end. It goes to the page with each change, as the
+    item it replaces, and counts in the conversation's limit beside the file changes, so a
+    turn's changes count about twice there.
 - **agy** (`acp-events.ts`): the Agent Client Protocol, version 1, built against
   agentclientprotocol.com and a stand-in, not yet a real agy. ACP gives no turn ids and no
   message ids the app can count on, so the app makes them, and what that takes is kept per
@@ -1068,6 +1075,26 @@ session's panes ([M5-PLAN.md](M5-PLAN.md)).
     whole again. Never in the store's snapshots.
   - Commands, file changes, tools and thinking are folded, drawn only when opened; a diff past
     2,000 lines asks before drawing the rest. A cut-off turn offers its prompt again.
+  - What a turn changed (M6, `turn-changes.ts`): once a turn has ended (stopped and cut off
+    too), a row at its end, "2 files changed +4 −1", which opens to the files, each to its
+    diffs. Codex's turn diff when it has one: its paths are relative to the repository, which
+    is the folder that the most of them, put after it, make one of the turn's own file
+    changes' whole paths (`repoRoot`; with no file changes, a path is taken in the tab's
+    folder). Otherwise the file changes that went (not declined or failed). Either way by
+    path: a file changed twice is one row with both diffs, deleted if deleted last, moved to
+    where it went last.
+    - The counts are a line diff of each hunk's two sides (Myers, `editCounts`): agy's hunk
+      runs from the first change to the last, so its marks count unchanged lines between. A
+      hunk only added to or only taken from is its marks. Past 5,000 lines a side, 2,000
+      edits, or the turn's work (`turnWork`, lines times edits, about 100 ms), marks are
+      counted. Lines split at "\n" only, so a line whose "\r" changed counts. A file added or
+      deleted whole with no hunk (Codex's) is its lines. A file's edits in a turn are summed,
+      so a line changed and changed back counts twice; Codex's turn diff counts it as it ends
+      up. A diff cut for size counts what is kept, and the row says how much was left out.
+    - A file's name is a link to where it is now (`fileHref`, each part escaped, the line read
+      before the name is decoded so "#" and ":12" in a name are the name's), asked of main as
+      one in the text is; a deleted file's isn't. Worked out in the page, again only when the
+      turn changes. `tessera read` ends the turn with the same line.
   - The approval bar is outside the Markdown, one question at a time (with how many more
     wait): what it asks as plain text, the command in full before the buttons (the bar scrolls
     as a whole and starts at its top for each question; the body has no scroll of its own to

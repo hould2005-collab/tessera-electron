@@ -133,3 +133,16 @@ test('the JSON has each question by its key, and leaves out the answers the app 
   expect(JSON.stringify(conversationJSON(c))).not.toContain('secret');
   expect(conversationJSON(c)).toMatchObject({ waiting: [{ key: 'g1-n0', turnId: 't', itemId: 'i', ask: { kind: 'tool', title: 'Write file' } }] });
 });
+
+test("what a turn changed, once, at its end: Codex's turn diff said nowhere else", () => {
+  const md = conversationMarkdown(applyEvents(emptyConversation, [
+    started('u1'),
+    { kind: 'item', turnId: 'u1', item: makeItem('f1', { kind: 'fileChange', changes: [{ path: '/p/a.ts', change: 'update', movedTo: null, diff: '-a\n+b' }] }, 'done') },
+    { kind: 'item', turnId: 'u1', item: makeItem('diff-u1', { kind: 'turnDiff', changes: [{ path: 'a.ts', change: 'update', movedTo: null, diff: '@@ -1,2 +1,2 @@\n-a\n+b\n c' }, { path: 'b.ts', change: 'add', movedTo: null, diff: '@@ -0,0 +1 @@\n+x' }] }, 'done') },
+    { kind: 'turnEnded', turnId: 'u1', state: 'done', error: null },
+    started('u2'),
+  ]), 'codex');
+  expect(md.match(/files? changed/g)).toEqual(['files changed']);
+  expect(md).toContain('*(2 files changed +2 −1.)*');
+  expect(md).not.toContain('@@ -1,2');
+});

@@ -165,10 +165,28 @@ test('the terminal back in front: the conversation view hides; the tab stays und
   await expect(page.locator('.c-turn')).toHaveCount(4);
 });
 
-test('the viewer filling the window covers the conversation, which keeps its tab and comes back after', async () => {
+test("what a turn changed, at its end; a file's name opens it in the viewer, which filling the window covers the conversation", async () => {
+  test.setTimeout(60_000);
   await dispatch({ kind: 'showAgentTab', ref, number: 1 });
-  await dispatch({ kind: 'file', action: 'view', file: { host: MAC, path: join(a().home, 'proj/notes.md'), line: null } });
+  const page = await conversationPage();
+  const box = page.locator('.c-input');
+  await box.pressSequentially('edit: notes.md');
+  await box.press('Enter');
+  await expect(page.locator('.c-md').last()).toHaveText('Edited it.');
+  const changes = page.locator('.c-turn').last().locator('.c-changes');
+  await expect(changes.locator('> summary')).toContainText('1 file changed');
+  await expect(changes.locator('> summary .c-counts')).toHaveText('+1 \u22120');
+  await changes.locator('> summary .c-counts').click();
+  // Codex's turn diff names it from the folder; the turn's file change, whole.
+  const name = changes.locator('.c-changed-name');
+  await expect(name).toHaveText('notes.md');
+  await expect(name).toHaveAttribute('title', join(a().home, 'proj/notes.md'));
+  await shoot('conversation-changes-app');
+  await name.click();
   await until('the viewer open', () => a().app.evaluate(() => (globalThis as unknown as { tesseraTest: TesseraTest }).tesseraTest.store.snapshot().viewer.shown));
+  expect(await a().app.evaluate(() => (globalThis as unknown as { tesseraTest: TesseraTest }).tesseraTest.store.snapshot().viewer.tabs.map((x) => x.path)))
+    .toEqual([join(a().home, 'proj/notes.md')]);
+  expect(readFileSync(join(a().home, 'proj/notes.md'), 'utf8')).toBe('# Notes\nEdited.\n');
   expect(await viewShown()).toBe(true);
   await dispatch({ kind: 'viewer', action: 'fill' });
   await until('the conversation hidden', async () => !(await viewShown()));
@@ -214,8 +232,9 @@ test('the app quit and started again: the tab is back under its session, with it
   await a().page.getByRole('button', { name: 'Codex · hello, conversation' }).click();
   await until('the conversation shown', async () => (await row()).shownTab === 1 && await viewShown());
   const page = await conversationPage();
-  // Codex's record of the thread: its messages, the commands it ran not among them.
-  await expect(page.locator('.c-turn')).toHaveCount(4);
+  // Codex's record of the thread: its messages, the commands it ran and the files it changed not among them.
+  await expect(page.locator('.c-turn')).toHaveCount(5);
+  await expect(page.locator('.c-changes')).toHaveCount(0);
   await expect(page.locator('.c-md').first()).toHaveText('Hello from the fake.');
   await expect(page.locator('.c-title')).toHaveText('hello');
 });

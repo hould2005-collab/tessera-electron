@@ -8,6 +8,7 @@
 // reading, and shortens long output.
 
 import { agentTitles, type AgentKind, type Ask, type Conversation, type Item, type Turn, type Waiting } from './conversation';
+import { changesLine, turnChanges } from './turn-changes';
 
 /** The most lines of a command's or a tool's output `read` prints; the start goes first. */
 export const outputLines = 200;
@@ -80,6 +81,9 @@ function itemText(i: Item): string {
     }
     case 'note':
       return i.error ? `**Error:** ${i.text}` : `*Note:* ${i.text}`;
+    // Said once, at the turn's end (`turnChanges`).
+    case 'turnDiff':
+      return '';
   }
 }
 
@@ -146,6 +150,8 @@ export function conversationMarkdown(c: Conversation, agent: AgentKind, opts: { 
     }
     const end = turnEnd(t);
     if (end !== '') out.push(end);
+    const changed = turnChanges(t);
+    if (changed !== null) out.push(`*(${changesLine(changed)}.)*`);
   }
   for (const w of c.waiting) out.push(waitingText(w, name, opts.id ?? null));
   return out.length === 0 ? '*(Nothing yet.)*\n' : `${out.join('\n\n')}\n`;

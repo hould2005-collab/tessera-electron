@@ -93,19 +93,24 @@ cases, reviewed before it lands.
   opens to its steps; a plan with no steps (Codex's plan text) shows its first line. It stays
   in its turn too.
 
-### 4. What a turn changed, at its end
+### 4. What a turn changed, at its end (done)
 - A turn that changed files ends with a row, "3 files changed +12 −4", which opens to the
   files, each to its diff; a file's name opens it in the viewer, as a link in the text does.
 - The counts are a line diff worked out in core: agy's diffs are one hunk from the first change
   to the last, and a file edited twice in a turn is counted once. For Codex, its whole diff of
   the turn (`turn/diff/updated`, not read now).
 - No revert and no staging: git in the session's terminal does those.
+- As built: a file changed twice is one row with both diffs, its counts summed (a line
+  changed and changed back counts twice; Codex's turn diff, when it has one, doesn't). The
+  row is for a turn that has ended, stopped and cut off ones too. `tessera read` says it.
 
 ### 5. The sidebar line keeps its title (done)
 - The words "Codex conversation" are there so the line isn't read as the agent's own pane.
   A small chat mark (a new icon) before "Codex" says that instead, so the line reads
   "Codex · hello" after it, and the title has the room. The inbox and the tooltip keep the
   full words. Takes the BACKLOG item off.
+- As built: the item is narrowed, not taken off: at 200 px a long Antigravity title with its
+  state still has little room (BACKLOG).
 
 ### 6. A key on the approval bar
 - ⌘Return approves once, only from an empty composer and once the buttons are armed (the

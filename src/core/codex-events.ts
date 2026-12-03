@@ -6,6 +6,7 @@
 // Read defensively: a field that isn't what the protocol says is left out, never thrown on.
 
 import { asInt, asObject, asObjects, asString, type JSONObject } from './json';
+import { splitDiff } from './turn-changes';
 import {
   makeItem,
   type Ask,
@@ -202,6 +203,12 @@ export function codexNotification(scope: string, method: string, params: unknown
       const itemId = asString(p.itemId);
       if (turnId === null || itemId === null) return at([]);
       return at([{ kind: 'item', turnId, item: makeItem(itemId, { kind: 'fileChange', changes: fileChanges(p.changes) }, 'running') }]);
+    }
+    case 'turn/diff/updated': {
+      // All the turn has changed so far, in place of what it said before: shown at its end.
+      const diff = asString(p.diff);
+      if (turnId === null || diff === null) return at([]);
+      return at([{ kind: 'item', turnId, item: makeItem(`diff-${turnId}`, { kind: 'turnDiff', changes: splitDiff(diff) }, 'done') }]);
     }
     case 'turn/plan/updated': {
       if (turnId === null) return at([]);

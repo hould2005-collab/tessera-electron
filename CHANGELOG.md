@@ -44,6 +44,10 @@ Versions before 1.0 were built in Swift. Their changes are in that repository's 
   tooltips keep the full words.
 - The plan an agent is following is a line above the composer, "Plan · 2 of 5 · Fix it",
   which opens to its steps. It is the last turn's newest plan; it stays in its turn too.
+- A turn that changed files ends with a row, "2 files changed +4 −1", which opens to the
+  files, each to its diffs; a file's name opens it in the viewer. The counts are of the lines
+  that changed, a file changed twice in the turn being one file. For Codex it is Codex's own
+  diff of the turn. `tessera read` says it too.
 - `tessera` reaches the conversations too. `agents` lists them (ids like `gpu:~/x@codex-1`),
   `read` prints one as Markdown or `--json`, `send`, `wait`, `go` and `seen` take them,
   `approve` and `deny` answer a question by its key (from a host only with Full Access for
