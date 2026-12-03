@@ -13,7 +13,7 @@ How Tessera 1.0 is built. 0.2's behaviour, which 1.0 matches, is in
 | M3 | The Electron app at parity, and the features asked for since | on `feat/m3`: step 0's checks are in TESTING.md; the window's decisions are in `src/core` (step 1); main's shell, the app's pages and the demo (step 2); the terminal views, keys, paste and drop (step 3); the sidebar, the detail's panels and the menus (step 4); the palette, the sheets, the questions and the transfer panel (step 5); the viewer, hover previews and the Mac's side of files (step 6); attention on screen (step 7); the Host menu (step 8); favourites and order, Copy as Plain Text, Open in Editor and LazyVim (step 9); the e2e filled out, with pictures of the real window (step 10). Left: the checks by hand, and the merge into `main` ([HANDOFF.md](HANDOFF.md)) |
 | M4 | Switch: the standard profile, install and rollback, checks by hand | on `feat/m4` ([M4-PLAN.md](M4-PLAN.md)): settings in UserDefaults (step 1); the standard profile in a packaged build (step 2); the build, install and rollback, and the packaged e2e (step 3); the owner's notes for the switch, [SWITCH.md](SWITCH.md) (step 4) |
 | M5 | Codex and agy GUI | on `feat/m5` ([M5-PLAN.md](M5-PLAN.md)): the checks it rests on, with the real Codex and a stand-in model (step 0); the conversation and Codex's events, in `src/core` (step 1); the Codex connection: JSON-RPC, the client, starting `codex app-server` on a host (step 2); one link a host, reconnecting (step 3); the tabs in the store, and attention (step 4); the conversation's view, page and preload (step 5); the tabs in the sidebar, menus and palette (step 6); the `tessera` verbs for conversations (step 7); agy over ACP: its events, client and stand-in, one link for both agents (step 8); the docs (step 9). Left: the checks by hand ([TESTING.md](TESTING.md)), and the merges into `main` |
-| M6 | The conversations beside the agents' own apps | on `feat/m6` ([M6-PLAN.md](M6-PLAN.md)), from `feat/m5`: steps 1 (the queue), 2 (Start Again) and 3 (the plan in view) built |
+| M6 | The conversations beside the agents' own apps | on `feat/m6` ([M6-PLAN.md](M6-PLAN.md)), from `feat/m5`: steps 1 (the queue), 2 (Start Again), 3 (the plan in view) and 5 (the sidebar line) built |
 
 Parts below marked *(planned)* aren't built yet.
 
@@ -1136,6 +1136,12 @@ session's panes ([M5-PLAN.md](M5-PLAN.md)).
     own pane, and its first prompt as its label),
     so the sidebar's lines and summary, Waiting on you, the session's tooltip and ⌘K list them
     as they do panes. `agentTabs` keeps what only a tab has (its link's note).
+  - Under its session a tab's line, and the summary line, show a chat mark and its agent alone,
+    "Codex · Fix it" (`lineName`, M6), so the title has the room beside its state; the mark
+    says it isn't the agent's own pane. The line's tooltip starts with the full words and
+    title (`lineHelp`), and its accessible name is what it shows, then "conversation"
+    (`lineLabel`); Waiting on you, the session's tooltip and ⌘K keep "Codex conversation".
+    When the line is short, its state word gives way first (the glyph says the same).
   - A session that isn't running lists its tabs still (`sessionAgents`): a tab needs the host,
     not zellij. New Codex Conversation is offered in its menu too, while its host is ready.
   - A tab's line, its inbox row and ⌘K go to it as to a pane (`focusAgent`); one whose history

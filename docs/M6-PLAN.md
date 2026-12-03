@@ -101,7 +101,7 @@ cases, reviewed before it lands.
   the turn (`turn/diff/updated`, not read now).
 - No revert and no staging: git in the session's terminal does those.
 
-### 5. The sidebar line keeps its title
+### 5. The sidebar line keeps its title (done)
 - The words "Codex conversation" are there so the line isn't read as the agent's own pane.
   A small chat mark (a new icon) before "Codex" says that instead, so the line reads
   "Codex · hello" after it, and the title has the room. The inbox and the tooltip keep the

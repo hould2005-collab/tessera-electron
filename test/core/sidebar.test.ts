@@ -40,6 +40,21 @@ describe("the sidebar's words", () => {
     expect(S.inboxPlace('Fix rows', 'x', '~/code/life-ops', 'gpu')).toBe('Fix rows · life-ops · gpu');
     expect(S.inboxPlace(null, 'scratch', null, 'gpu')).toBe('scratch · gpu');
   });
+  test('a conversation’s line goes by its agent alone, so its title has the room; its tooltip keeps the full words', () => {
+    const tab = agent({ paneID: -2, agent: 'agy', title: 'Antigravity conversation', label: 'Fix the rows', tabName: '', message: 'Turn complete' });
+    const pane = agent({ paneID: 7, agent: 'codex', topic: 'Split the routes', tabName: 'refactor' });
+    expect([S.lineName(tab), S.lineName(agent({ paneID: -1, agent: 'codex', title: 'Codex conversation' })), S.lineName(pane)])
+      .toEqual(['Antigravity', 'Codex', 'Codex']);
+    expect(S.lineHelp(tab)).toBe('Antigravity conversation · Fix the rows\nTurn complete');
+    // Its name for assistive tools starts with what is shown.
+    expect([S.lineLabel(tab), S.lineLabel({ ...tab, label: '' }), S.lineLabel({ ...pane, label: 'tests' })])
+      .toEqual(['Antigravity · Fix the rows, conversation', 'Antigravity, conversation', 'Codex · tests']);
+    expect(S.lineHelp({ ...tab, label: '', message: '' })).toBe('Antigravity conversation');
+    // A pane's as before: what it works on, what it said, its zellij tab.
+    expect(S.lineHelp(pane)).toBe('Split the routes\ntab “refactor”');
+    // Waiting on you names it in full.
+    expect(S.inboxHeadline(tab.title, 'needsYou')).toBe('Antigravity conversation needs you');
+  });
 });
 
 describe("a session's agents", () => {

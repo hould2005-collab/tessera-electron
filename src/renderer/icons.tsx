@@ -56,6 +56,10 @@ export const Terminal = ({ size = 12, className }: IconProps): React.JSX.Element
 export const Copy = ({ size = 12, className }: IconProps): React.JSX.Element =>
   svg(size, className, <><rect x="5" y="5" width="9" height="9" rx="1.5" /><path d="M11 5V3.5A1.5 1.5 0 0 0 9.5 2h-6A1.5 1.5 0 0 0 2 3.5v6A1.5 1.5 0 0 0 3.5 11H5" /></>);
 
+/** A conversation the app draws, not an agent's own pane. */
+export const Chat = ({ size = 11, className }: IconProps): React.JSX.Element =>
+  svg(size, className, <path d="M3 2.5h10A1.5 1.5 0 0 1 14.5 4v6a1.5 1.5 0 0 1-1.5 1.5H8l-3.5 2.5v-2.5H3A1.5 1.5 0 0 1 1.5 10V4A1.5 1.5 0 0 1 3 2.5z" />);
+
 export const Check = ({ size = 12, className }: IconProps): React.JSX.Element =>
   svg(size, className, <path d="m3 8.5 3 3 7-7" />);
 

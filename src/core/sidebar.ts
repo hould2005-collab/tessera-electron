@@ -3,7 +3,7 @@
 // ones never placed, in 0.2's order. ⌘1–9, ⌥⌘↑↓, the palette and `tessera` follow this order.
 
 import { isTabPane } from './agent-tabs';
-import type { AgentState } from './agents';
+import { agentTitle, type AgentState } from './agents';
 import type { AgentRow, Intent, SessionRow, Snapshot } from './api';
 import { expand } from './session-name';
 import { parseRecent, refKey, sameRef, type SessionItem, type SessionRef, type SessionStatus } from './store-rules';
@@ -60,6 +60,30 @@ export function sharedLeaves(items: readonly Pick<SessionItem, 'name' | 'display
     if (seen.has(l)) twice.add(l); else seen.add(l);
   }
   return twice;
+}
+
+/**
+ * What an agent's line under its session calls it. A conversation goes by its agent alone
+ * ("Codex · Fix it"), after a chat mark that says it isn't the agent's own pane, so its
+ * title has the room; its tooltip and Waiting on you keep the full words ("Codex conversation").
+ */
+export const lineName = (a: Pick<AgentRow, 'paneID' | 'agent' | 'title'>): string => (isTabPane(a.paneID) ? agentTitle(a.agent) : a.title);
+
+const withLabel = (name: string, label: string): string => `${name}${label === '' ? '' : ` · ${label}`}`;
+
+/**
+ * A line's name for assistive tools: its words as shown, then "conversation" for a tab, so it
+ * starts with what is on screen and says what the mark says.
+ */
+export const lineLabel = (a: Pick<AgentRow, 'paneID' | 'agent' | 'title' | 'label'>): string =>
+  `${withLabel(lineName(a), a.label)}${isTabPane(a.paneID) ? ', conversation' : ''}`;
+
+/** A line's tooltip: a conversation's full name and title first, as its line shortens them. */
+export function lineHelp(a: Pick<AgentRow, 'paneID' | 'title' | 'label' | 'topic' | 'message' | 'tabName'>): string {
+  const name = isTabPane(a.paneID) ? withLabel(a.title, a.label) : null;
+  // A tab has no zellij tab (its `tabName` is empty).
+  return [name, a.topic, a.message === '' ? null : a.message, a.tabName === '' ? null : `tab “${a.tabName}”`]
+    .filter((x): x is string => x !== null).join('\n');
 }
 
 /** "Codex needs you", "Claude finished", for Waiting on you. */

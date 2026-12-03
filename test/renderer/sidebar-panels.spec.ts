@@ -3,7 +3,8 @@
 // shown, the install, the attach) is in test/e2e/sidebar-menus.spec.ts and test/app.
 
 import { expect, test } from '@playwright/test';
-import type { HostRow, SessionRow, Snapshot } from '../../src/core/api';
+import { join } from 'node:path';
+import type { AgentRow, HostRow, SessionRow, Snapshot } from '../../src/core/api';
 import { hostPanelTexts, refusedTexts, zellijInstallNote } from '../../src/core/detail';
 import { nameForDisplayPath } from '../../src/core/session-name';
 import { GPU, SERVER } from '../../src/renderer/demo/fixtures';
@@ -123,3 +124,28 @@ test('a session with web sharing off: Turn On Sharing, and doing it by hand', as
   await expect(d.page.getByText('In the terminal attached to it, press')).toBeVisible();
   await expect(d.page.getByRole('button', { name: 'Open in Terminal' })).toHaveCount(0);
 });
+
+test('a conversation’s line: a chat mark and its agent alone, so a long title keeps room at the narrowest, waiting on you; the summary line too', async () => {
+  await d.open();
+  const tab: AgentRow = {
+    paneID: -1, tabID: -1, agent: 'agy', title: 'Antigravity conversation', label: 'Fix the sidebar rows so long titles fit', topic: null,
+    tabName: '', shown: false, state: 'needsYou', message: 'Allow Bash: npm test?', since: Date.now() - 2 * 60_000, waiting: true,
+  };
+  const narrow = (x: Snapshot): Snapshot => ({ ...x, settings: { ...x.settings, sidebarWidth: 200 } });
+  // Not selected: its session's summary line.
+  await d.set(narrow(withRow(await d.snapshot(), dev, (r) => ({ ...r, agents: [tab] }))));
+  const summary = d.page.locator('.session').filter({ has: d.page.getByText('dev', { exact: true }) }).locator('.summary');
+  await expect(summary.locator('.chat-mark')).toHaveCount(1);
+  await expect(summary).toHaveText('Antigravity · Fix the sidebar rows so long titles fit');
+  // Selected: its own line, the state word giving way before the title.
+  await d.set(narrow({ ...await d.snapshot(), selection: dev }));
+  const line = d.page.getByRole('button', { name: 'Antigravity · Fix the sidebar rows so long titles fit, conversation' });
+  await expect(line.locator('.agent-title')).toHaveText('Antigravity');
+  await expect(line.locator('.chat-mark')).toHaveCount(1);
+  await expect(line).toHaveAttribute('title', 'Antigravity conversation · Fix the sidebar rows so long titles fit\nAllow Bash: npm test?');
+  const width = async (sel: string) => (await line.locator(sel).boundingBox())?.width ?? 0;
+  expect(await width('.agent-label')).toBeGreaterThan(40);
+  expect(await width('.agent-state')).toBeLessThan(await width('.agent-label'));
+  await d.page.locator('.sidebar').screenshot({ path: join(import.meta.dirname, '../../test-results/pictures/sidebar-conversation-narrow.png') });
+});
+

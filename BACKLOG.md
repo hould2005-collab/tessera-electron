@@ -23,9 +23,11 @@ Known problems and work not started, most useful first. Take an item off when it
   1). The tab no longer offers Start Again then, but the queue waits for Send Now: the
   prompt it held was refused, and nothing sends it again by itself.
 
-- **A conversation's line in the sidebar can lose its title** (M5 step 6). At the sidebar's
-  usual width, "Codex conversation" and "needs you" leave the title only "…", so two tabs
-  waiting on you read the same there (Waiting on you shows what each asks).
+- **At the sidebar's narrowest, an Antigravity conversation's line has room for a few
+  characters of its title** (M6 step 5). The line shows a chat mark and "Antigravity ·
+  title", and the state word gives way first, but at 200 px "Antigravity" leaves the title
+  about five characters ("Fix t…"). Codex's has a dozen more. A shorter name on the line
+  ("agy"), or the title on a line of its own, would give it the room.
 
 - **An agy session stays open in agy after its tab closes** (M5 step 8). The app forgets it
   and stops its turn; it doesn't ask agy to close it (`session/close` is only for agents that

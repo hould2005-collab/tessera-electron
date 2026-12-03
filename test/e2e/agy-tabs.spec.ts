@@ -90,7 +90,7 @@ test('an agy tab: made in the session over ACP, shown in place of its terminal, 
   await expect(page.locator('.c-md').last()).toHaveText('Hello from the fake.');
   await expect(page.locator('.c-title')).toHaveText('hello');
   expect((await row()).tabs[0]?.title).toBe('hello');
-  await expect(a().page.getByRole('button', { name: 'Antigravity conversation · hello' })).toBeVisible();
+  await expect(a().page.getByRole('button', { name: 'Antigravity · hello, conversation' })).toBeVisible();
 });
 
 test('a permission asked, approved once in the bar: the agent’s allow_once option, not its “always”', async () => {
@@ -169,7 +169,7 @@ test('the app quit and started again: the tab is back, its session loaded, and i
   expect((await row()).tabs).toMatchObject([{ number: 1, kind: 'agy', title: 'hello' }]);
   // A session lists its agents' lines when it is selected.
   await dispatch({ kind: 'select', ref });
-  await a().page.getByRole('button', { name: 'Antigravity conversation · hello' }).click();
+  await a().page.getByRole('button', { name: 'Antigravity · hello, conversation' }).click();
   await until('the conversation shown', async () => (await row()).shownTab === 1 && await viewShown());
   const page = await conversationPage();
   // agy's replay of the session: every turn, with the command it ran.
@@ -194,7 +194,7 @@ test('agy gone when the app starts: the tab says so and offers Start Again, whic
   t = await launchApp({ again: was });
   await ready();
   await dispatch({ kind: 'select', ref });
-  await a().page.getByRole('button', { name: 'Antigravity conversation · hello' }).click();
+  await a().page.getByRole('button', { name: 'Antigravity · hello, conversation' }).click();
   await until('the conversation shown', async () => (await row()).shownTab === 1 && await viewShown());
   const page = await conversationPage();
   const note = page.locator('.c-link');

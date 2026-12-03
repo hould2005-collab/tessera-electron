@@ -180,10 +180,15 @@ test('the viewer filling the window covers the conversation, which keeps its tab
 
 test("the sidebar: the tab a line under its session; the session's row brings the terminal back, the line the conversation", async () => {
   const sidebar = a().page;
-  const line = sidebar.getByRole('button', { name: 'Codex conversation · hello' });
+  const line = sidebar.getByRole('button', { name: 'Codex · hello, conversation' });
   await expect(line).toBeVisible();
+  // It shows its agent alone after a chat mark, so its title has the room; the full words are its tooltip's.
+  await expect(line).toHaveText(/^Codex · hello/);
+  await expect(line.locator('.chat-mark')).toHaveCount(1);
+  await expect(line).toHaveAttribute('title', /^Codex conversation · hello/);
   await dispatch({ kind: 'showAgentTab', ref, number: 1 });
   await expect(line).toHaveClass(/shown/);
+  await shoot('conversation-sidebar');
   await sidebar.locator('.session.selected .session-name').click();
   await until('the terminal back', async () => (await row()).shownTab === null && !(await viewShown()));
   await expect(line).not.toHaveClass(/shown/);
@@ -206,7 +211,7 @@ test('the app quit and started again: the tab is back under its session, with it
   expect((await row()).tabs).toMatchObject([{ number: 1, kind: 'codex', title: 'hello' }]);
   // A session lists its agents' lines when it is selected.
   await dispatch({ kind: 'select', ref });
-  await a().page.getByRole('button', { name: 'Codex conversation · hello' }).click();
+  await a().page.getByRole('button', { name: 'Codex · hello, conversation' }).click();
   await until('the conversation shown', async () => (await row()).shownTab === 1 && await viewShown());
   const page = await conversationPage();
   // Codex's record of the thread: its messages, the commands it ran not among them.

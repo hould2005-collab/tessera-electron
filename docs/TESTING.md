@@ -401,8 +401,10 @@ the one check that needs macOS's tar (sending files into a folder) is skipped; a
   for it below the button; Waiting on you goes to the agent, and only a finished one has
   Dismiss; a host without zellij: Install, its progress, and a system with no build (Retry
   Now); the refused panel: Turn On Sharing, then by hand, Open in Terminal, Copy and its
-  "Copied", Try Again, the busy button, "still off", and the steps when a terminal is attached.
-  `sidebar-drag.spec.ts`: a session dragged within its host shows a line where it lands and
+  "Copied", Try Again, the busy button, "still off", and the steps when a terminal is attached;
+  a conversation's line and summary line at 200 px, waiting on you with a long title: the chat
+  mark, "Antigravity · title", its name and tooltip, and the state word giving way before the
+  title (M6 step 5). `sidebar-drag.spec.ts`: a session dragged within its host shows a line where it lands and
   sends `moveSession`; onto another host, or back where it was, nothing; Favourites comes up
   during a session's drag and takes it; favourites reorder, and one dropped in its host's list
   leaves them; a host by its header, among the hosts; let go outside the lists, nothing is
@@ -527,11 +529,14 @@ the one check that needs macOS's tar (sending files into a folder) is skipped; a
     session and shown in place of its terminal; a prompt answered and naming the tab; an
     approval approved in the bar; a slow turn stopped with Esc; the terminal back in front
     hiding the view, and the tab shown again sent whole; the viewer filling the window hiding
-    the view, which keeps its tab and shows again after; the tab's line in the sidebar, the
+    the view, which keeps its tab and shows again after; the tab's line in the sidebar ("Codex
+    · hello" after its chat mark, named "Codex · hello, conversation", the full words in its
+    tooltip; M6 step 5), the
     session's row bringing the terminal back and the line the conversation; the app quit and
     started again on the same root (`launchApp({ again })`), the tab back under its session
     with Codex's record of its conversation. Pictures of the window, as `pictures.spec.ts`
-    takes them: `conversation-approval.png` with the bar up, `conversation.png` after the stop.
+    takes them: `conversation-approval.png` with the bar up, `conversation.png` after the stop,
+    `conversation-sidebar.png` with the line shown.
   - `agy-tabs.spec.ts` (M5 step 8), the same with the fake ACP agent as `agy`: an agy tab made
     (the fake's log has the app's `initialize` and `session/new` in the folder); a prompt
     answered; a permission approved in the bar with `allow_once`; during a turn, Return not
@@ -1019,6 +1024,12 @@ is slow to load, started again; a real program's last words on stderr as it cras
 codex and agy write there, and whether 8 lines say why); Start Again on an ssh host; and the
 host's menus after agy is installed by hand there. The stuck note's picture is of the demo
 page, not the app's window.
+
+From M6 step 5, the conversation's line only in the demo page and the e2e's window: the
+narrowest case (200 px, waiting on you, a long Antigravity title) in
+`sidebar-panels.spec.ts` with its picture, `sidebar-conversation-narrow.png`; the e2e's
+`conversation-sidebar.png` shows a short title at its usual width. Neither is with VoiceOver
+or Voice Control, which now hear "Codex · title, conversation".
 
 From M6 step 3, the plan line with the demo's plans only: the plans a real Codex
 (`turn/plan/updated`, and plan mode's text) and a real agy send as a turn goes, and how the

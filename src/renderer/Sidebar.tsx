@@ -12,10 +12,11 @@ import { useEffect, useState } from 'react';
 import { stateRank, type AgentState } from '../core/agents';
 import type { AgentRow, HostRow, SessionRow, Snapshot } from '../core/api';
 import type { ContextMenu } from '../core/app-page';
-import { dropIntents, elapsed, inboxHeadline, inboxPlace, insertionIndex, leaf, parent, sessionAgents, sessionClick, sharedLeaves, snapshotOrder, stateLabel, statusLabel, title, type DropPlace, type Dragged } from '../core/sidebar';
+import { isTabPane } from '../core/agent-tabs';
+import { dropIntents, elapsed, inboxHeadline, inboxPlace, insertionIndex, leaf, lineHelp, lineLabel, lineName, parent, sessionAgents, sessionClick, sharedLeaves, snapshotOrder, stateLabel, statusLabel, title, type DropPlace, type Dragged } from '../core/sidebar';
 import { refKey, sameRef } from '../core/store-rules';
 import type { Page } from './bridge';
-import { Close, Ellipsis, Lock, Plus, Server, Warning } from './icons';
+import { Chat, Close, Ellipsis, Lock, Plus, Server, Warning } from './icons';
 
 /** The time, every 30 s: "4m" ago stays right. */
 function useNow(): number {
@@ -365,7 +366,7 @@ function SessionBlock({ s, page, host, row, now, hint, showParent, hostName, dra
           <div className="summary-line">
             <span className="state-column" />
             <span className={`summary ${stateClass(top.state)}`}>
-              <b>{top.title}</b>{top.label === '' ? '' : ` · ${top.label}`}
+              {isTabPane(top.paneID) ? <Chat className="chat-mark" /> : null}<b>{lineName(top)}</b>{top.label === '' ? '' : ` · ${top.label}`}
             </span>
             {agents.length > 1 && <span className="others">{` +${String(agents.length - 1)}`}</span>}
             <span className="spacer" />
@@ -378,14 +379,14 @@ function SessionBlock({ s, page, host, row, now, hint, showParent, hostName, dra
 
 /** One agent of the selected session. The one whose tab is on screen reads brighter. */
 function AgentLine({ page, host, row, agent: a, now }: { page: Page; host: HostRow; row: SessionRow; agent: AgentRow; now: number }): React.JSX.Element {
-  // An agent tab has no zellij tab to name.
-  const help = [a.topic, a.message === '' ? null : a.message, a.tabName === '' ? null : `tab “${a.tabName}”`].filter((x): x is string => x !== null).join('\n');
+  const help = lineHelp(a);
   return (
-    <div className={`agent-line${a.shown ? ' shown' : ''}`} role="button" tabIndex={-1} aria-label={`${a.title}${a.label === '' ? '' : ` · ${a.label}`}`} title={help}
+    <div className={`agent-line${a.shown ? ' shown' : ''}`} role="button" tabIndex={-1} aria-label={lineLabel(a)} title={help}
       onClick={(e) => { e.stopPropagation(); act(page, () => { page.send({ kind: 'focusAgent', host: host.id, session: row.ref.name, paneID: a.paneID }); }); }}
       onContextMenu={onMenu(page, { kind: 'agent', host: host.id, session: row.ref.name, paneID: a.paneID, where: 'line' })}>
       <span className="state-column"><AgentGlyph state={a.state} /></span>
-      <span className="agent-title">{a.title}</span>
+      {isTabPane(a.paneID) ? <Chat className="chat-mark" /> : null}
+      <span className="agent-title">{lineName(a)}</span>
       {a.label !== '' && <span className="agent-label">{` · ${a.label}`}</span>}
       <span className="spacer" />
       {a.state !== 'idle' && (
