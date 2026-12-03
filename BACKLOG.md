@@ -7,6 +7,12 @@ Known problems and work not started, most useful first. Take an item off when it
 
 ## Found in 1.0
 
+- **Emoji may take one column in the terminal page, where programs give them two** (M7 step 4,
+  seen in the spike, not yet looked at in the app). zellij's web client loads xterm.js 5.5
+  without the unicode11 addon, so xterm.js counts 🙂 as one column by Unicode 6. tmux and the
+  programs count it as two. Text after an emoji on a line may then sit a column off. The pane
+  Tessera draws (M7) loads unicode11; today's page would need the shims to.
+
 - **0.2 and 1.0 write different config.kdl to the same file** (Day and Night, found in review).
   Under the standard profile both apps keep a host's config in `~/.config/zellij-manager`, and
   each rewrites it on connect; zellij reloads it live in every session. After 0.2 connects,

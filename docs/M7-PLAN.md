@@ -110,6 +110,57 @@ Each tried with nvim, Codex's and Claude Code's screens, a long build log, wide 
 resize, an ssh drop and a reconnect, and the app quit and started again. Results in
 TESTING.md; the holder chosen, with its reasons, here.
 
+As tried (`test/spikes/m7`; TESTING.md, "The holder prototype"):
+- What ran:
+  - tmux's control mode, on This Mac;
+  - `hold`, a holder of Tessera's own, on This Mac and over ssh to the Alpine host.
+- With stand-ins for the agents, both brought back what a client attached all along had shown:
+  after a quit, a dropped connection and a resize, for the agents' kinds of screen, a long log
+  and nvim.
+- Not tried: the real agents, and tmux over ssh (the test hosts have no tmux).
+
+**The choice: `hold`.** Proposed with these results, and chosen by the owner on 2026-12-03
+("hold"), with AGENTS.md rule 5 to change in step 5 so that the app may write its binary on
+hosts.
+
+Why:
+- **One emulator.**
+  - tmux keeps a screen of its own, and it and xterm.js disagree after resizes and on CSI 3 J.
+    A reattach shows tmux's version, and it lost the background nvim paints.
+  - tmux also answers the programs' queries itself, so the page must swallow its own answers
+    and tell tmux the colours.
+  - tmux reports neither bracketed paste nor focus reporting.
+  - With `hold`, the page's xterm.js is the only terminal: what comes back is what was shown.
+- **It goes where the app goes.**
+  - The test hosts have no tmux; there is no official static tmux; installing one takes a
+    package manager and root; and versions vary by host.
+  - `hold` is one static binary per platform (about 4 MB, 3 MB stripped), built from the
+    repository with Go's standard library and no downloads. It is pinned like zellij, and
+    written by the app on connect like `bin/tessera`.
+- **It is small enough to own:** about 1,070 lines, with the PTYs through `syscall` on macOS and
+  Linux.
+
+What it costs, and how step 5 meets it:
+- **No screen on the host.** While the app is connected, it keeps a terminal for every pane:
+  the page's, or a headless one for a pane not shown. That terminal answers the programs'
+  queries and gives previews, `tessera read` and attention their screens. While no app is
+  connected, `hold` answers DA1, DSR 5 and the colours the app last gave it. A program that
+  asks where the cursor is then waits out its own timeout (2 s for the stand-in).
+- **A budget, not a screen.** Past the budget, a full-screen program comes back through a forced
+  redraw, and the main screen under it is lost. Start at 4 MB per pane (about 60,000 lines of a
+  build log) and tune.
+- **What the review left.** A program that exits while no app is attached takes its output and
+  status with it; a connection that died without closing stops hold answering for itself; the
+  forced redraw's 30 ms; input written from the connection's reader; and modes a cut replay
+  doesn't put back (TESTING.md lists them). Step 5 keeps an exited pane until the app has seen
+  it, and adds a keepalive.
+- **Packages instead of zellij's copy:** `@xterm/xterm`, its fit, webgl and unicode11 addons,
+  and `@xterm/headless`, from npm. They are downloads: step 5 names them, with their sizes,
+  for the owner's OK before adding them.
+
+tmux could later sit behind the same interface as a second holder, for hosts where it is
+wanted.
+
 ### 5. The chosen holder, built (drawn up after step 4)
 ### 6. Tessera's tabs and panes for the new kind of session (drawn up after step 4)
 The same keys as step 1 and the prefix of step 2; selection, copy, search, links, file drops

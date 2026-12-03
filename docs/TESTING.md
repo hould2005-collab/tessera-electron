@@ -920,6 +920,109 @@ ids replaced). Nothing was written to `~/.codex`.
   commands. Commands seen live stay in the app while it runs; after a restart a tab shows the
   messages.
 
+## The holder prototype (M7 step 4)
+
+Run on 2026-12-03 with tmux 3.6b, Electron 45 and xterm.js 5.5.0 (zellij 0.46.1's web server's
+copy, fetched at run time: no download). Driven by `test/spikes/m7/holders.spec.ts`; the numbers
+are in `test/spikes/m7/.results/report.json`, which the run writes and git ignores.
+- **What ran.** An Electron window with one xterm.js, fed by a holder:
+  - **tmux:** tmux's control mode (`test/spikes/m7/tmuxcc.mjs`), on This Mac with its own socket
+    and config.
+  - **hold:** a holder of Tessera's own (`test/spikes/m7/hold`, Go, standard library only, one
+    static binary of about 4 MB per platform, 3 MB stripped). It keeps a program's last 4 MB of
+    output and replays them into a fresh xterm.js. It ran on This Mac, and over ssh on the
+    Alpine test host, where sessions started through ssh outlived that ssh connection.
+- **How it was checked.**
+  - "A", the app, quits and starts again, loses its connection, and is resized.
+  - "R", an observer attached all along, is what A should show: text, cursor, size, which
+    screen, and each row's colours and styles. For tmux, `capture-pane` was compared as well.
+  - After each reattach A was compared twice: as the replay or restore alone left it, before
+    anything else was written, and again once the program had drawn.
+  - Stand-ins (`test/spikes/m7/standin`, Go) use the terminal the way the agents do:
+    - Claude Code's way: a frame redrawn in place, with synchronized output, bracketed paste,
+      focus and an OSC 11 query;
+    - Codex's way: a cursor-position query, then a viewport drawn by position, with history put
+      above it through a scroll region;
+    - a 20,000-line build log, a progress line written in small pieces, and a full-screen
+      program.
+  - nvim ran with `--clean` in the spike's own HOME, on This Mac only (the test hosts have no
+    nvim).
+  - A and R are both xterm.js, so with hold "the same" means the replay draws what the live
+    output drew. That the replay holds the program's bytes is a Go test's
+    (`TestDetachAndReplay`).
+- **Passed, both: a reattach shows what stayed attached.** A matched R after a quit, a dropped
+  connection and a resize, and already as the replay or restore alone left it:
+  - the log, with its last 300 lines of history;
+  - both agents' screens, and the Codex-style history above its viewport (tmux keeps lines a
+    region from the top row pushes off);
+  - the progress line;
+  - nvim's text, alternate screen, cursor keys, keypad and mouse; a click moved its cursor
+    before and after.
+
+  With hold, also nvim's colours, bracketed paste and focus reporting, the history's length,
+  and everything after a resize; over ssh too, for what ran there.
+- **Found, tmux: two emulators.** tmux keeps its own screen, and on some things it doesn't
+  agree with xterm.js:
+  - Growing the pane, the two pull different rows back out of history. After a reattach, A
+    shows tmux's version.
+  - `clear`'s CSI 3 J empties xterm.js's scrollback but not tmux's history, so after a
+    reattach it comes back (here 13 rows more history than R had).
+  - Shrinking the pane, tmux rewrapped a line with five wide characters 5 columns sooner. The
+    restore reads lines joined (`capture-pane -J`) and lets xterm.js wrap them, so A still
+    matched R. Where the two wrap a line into a different number of rows, the cursor could
+    come back on the wrong row.
+  - The background nvim paints (an RGB colour) didn't come back from `capture-pane -e`: A had
+    the default background where R had nvim's. Not looked into further.
+  - A cursor waiting at the right edge to wrap (`cursor_x` equal to the width) isn't put back.
+
+  With hold there is one emulator, and nothing differed.
+- **Found, tmux: queries are answered twice.** tmux answers a program's queries (DA1, DSR,
+  OSC 11, XTVERSION) and also sends them on in `%output`. Unless the page's xterm.js swallows
+  them (parser handlers in `page.js`), the program gets both answers.
+- **Found, tmux: colours.** tmux answers OSC 11 as black (`rgb:0000/0000/0000`) until the client
+  tells it the pane's colours with `refresh-client -r '%0:…'`; then the program got the page's.
+  Day and Night would tell it at each change.
+- **Found, tmux: modes it doesn't report.** No format says whether bracketed paste or focus
+  reporting is on, so after a reattach A had both off while nvim had them on:
+  - pastes go through `set-buffer` and `paste-buffer -p`, which bracket them as the program
+    asked;
+  - no way was found to send focus in and out from a control client.
+- **Found, tmux: reading a pane at one instant.** A line of commands (`list-panes ;
+  capture-pane …`) runs with no output between them. Each command answers in a block of its
+  own, and the line stops at the first error.
+- **Found, both: emoji width.** xterm.js 5.5's default is Unicode 6, so 🙂 takes one column;
+  tmux, like the programs, gives it two. The unicode11 addon (not in zellij's copy) is needed
+  either way. 世, ✻, ⏺ and é agreed.
+- **Found, hold: no screen while nobody is attached.** A program that asks where the cursor is
+  while no app is attached gets no answer: the Codex-style stand-in waited its full 2 s and
+  placed its viewport blind. hold answers only DA1 and DSR 5 itself. With tmux the same start
+  was answered at once.
+- **Found, hold: past the budget.** In a session keeping 256 KB, a full-screen program whose
+  start had been cut came back through its forced redraw (two resizes 30 ms apart) and then
+  matched. Once it quit, the main screen under it was gone (only the prompt), where R still had
+  the log. tmux keeps the screen, so it has no such cut.
+- **Found, hold, by the review (left for step 5):**
+  - A program that exits while no app is attached takes its last output and exit status with
+    it: hold ends when the program does.
+  - A connection that died without closing still counts as the app attached, so hold stops
+    answering DA1 and DSR 5 itself. Step 5 needs a keepalive.
+  - The forced redraw gives the program 30 ms to answer the first resize; a slower one may
+    draw at the wrong size first.
+  - Input is written to the program from the connection's reader, so a program that stops
+    reading stalls that connection.
+  - The modes put back at the start of a cut replay leave out soft reset, insert mode, C1
+    controls and character sets (line drawing).
+- **Numbers on This Mac** (each relaunch includes starting Electron):
+
+  | | tmux | hold |
+  |---|---|---|
+  | The 20,000-line log on screen | 1.9 s | 0.4 s |
+  | Reattach, the screen drawn | 105–140 ms, of which capturing 1.5 MB 71–76 ms | 48–118 ms, replaying 1.4–1.8 MB |
+  | Relaunch to connected | 0.72–0.77 s | 0.39–0.70 s |
+
+  Over ssh to the Alpine host, hold's replays of 1.4–1.8 MB were drawn in 100–161 ms, and the
+  log was on screen in 0.4 s.
+
 ## Not yet checked by hand
 
 From M4, the switch, which only the owner's Mac can show (this one has no 0.2 and no
@@ -1220,3 +1323,16 @@ in the app (the store's part is Vitest's with a stand-in host; Docker isn't on t
 Finder and a picture pasted in another app; the Dock's Downloads bouncing; the download
 question on screen; HEIC, TIFF and big pictures through QuickLook; a card for a path the
 pointer rests on with ⌥ held.
+
+From M7 step 4, the holder prototype (above). Not tried:
+- the real Codex and Claude Code (stand-ins only);
+- tmux over ssh: the test hosts have no tmux, and installing it is a package download; nor
+  tmux older than 3.6b;
+- nvim over ssh (the test hosts have no nvim);
+- the Debian host and Linux on amd64 (hold was built for it, not run);
+- the Mac asleep, a connection dropped by the network rather than a killed ssh (the drop was
+  the local client killed), and sessions left for days;
+- two windows on one session at different sizes;
+- keys from the keyboard and a paste from the pasteboard (the spike typed one line with
+  Playwright's keys, the rest through xterm.js's `input` and `paste`);
+- the unicode11 addon.
