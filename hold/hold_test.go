@@ -1,6 +1,7 @@
 package main
 
 import (
+	"bufio"
 	"encoding/binary"
 	"encoding/json"
 	"fmt"
@@ -140,16 +141,36 @@ func (c *tclient) hello(driver bool) *tclient {
 
 func attach(t *testing.T, name string, driver bool) *tclient {
 	t.Helper()
+	return attachSlowly(t, name, driver, 0)
+}
+
+// slowReader takes 4 KB at a time with a pause before each: a slow link.
+type slowReader struct {
+	r     io.Reader
+	pause time.Duration
+}
+
+func (s slowReader) Read(p []byte) (int, error) {
+	time.Sleep(s.pause)
+	return s.r.Read(p[:min(len(p), 4096)])
+}
+
+func attachSlowly(t *testing.T, name string, driver bool, pause time.Duration) *tclient {
+	t.Helper()
 	conn, err := net.Dial("unix", sockName(name))
 	if err != nil {
 		t.Fatal(err)
+	}
+	var from io.Reader = conn
+	if pause > 0 {
+		from = bufio.NewReaderSize(slowReader{conn, pause}, 4096)
 	}
 	c := &tclient{t: t, frames: make(chan fr, 100000), close: func() { conn.Close() }}
 	c.write = func(f []byte) { conn.Write(f) }
 	go func() {
 		defer close(c.frames)
 		for {
-			k, p, err := readFrame(conn, 64<<20)
+			k, p, err := readFrame(from, 64<<20)
 			if err != nil {
 				return
 			}
@@ -328,8 +349,16 @@ func TestParser(t *testing.T) {
 	step("\x9c", true)
 	step("\xc2\x90 a DCS \xc2\x9b?25l", true) // a C1 CSI starts inside a string, too
 	prefix("\x1b[?2004h\x1b[?25l")
-	step("\x1b[12\xc3", true) // a character that isn't ASCII ends a CSI
+	// A character that isn't ASCII ends a sequence, and a terminal can't start inside it.
+	step("\x1b[12\xc3", false)
 	step("\xa9", true)
+	step("\x1b[\xe4", false)
+	step("\xb8", false)
+	step("\xad", true)
+	step("\x1b\xf0\x9f\x99", false)
+	step("\x82", true)
+	step("\x1b(\xe4\xb8", false)
+	step("\xad", true)
 
 	// The queries the holder may answer.
 	var asked []string
@@ -460,10 +489,14 @@ func TestResize(t *testing.T) {
 	c.replay(1, at80x24)
 	watcher := attach(t, name, false)
 	watcher.replay(1, `{"cols":10,"rows":5}`)
-	c.sendPane('r', 1, sizeBytes(100, 30))
+	// A drag: many sizes with no output between them are one step of the history.
+	for _, cols := range []int{97, 98, 99, 100} {
+		c.sendPane('r', 1, sizeBytes(cols, 30))
+	}
 	for _, cl := range []*tclient{c, watcher} {
-		if f := cl.next("z", 1); string(f.p) != string(sizeBytes(100, 30)) {
-			t.Fatalf("z %v", f.p)
+		f := cl.next("z", 1)
+		for string(f.p) != string(sizeBytes(100, 30)) {
+			f = cl.next("z", 1)
 		}
 	}
 	c.sendPane('i', 1, []byte("stty size\n"))
@@ -478,20 +511,54 @@ func TestResize(t *testing.T) {
 			sizes = append(sizes, fmt.Sprint(f.p))
 		}
 	}
-	want := fmt.Sprint([]string{fmt.Sprint(sizeBytes(80, 24)), fmt.Sprint(sizeBytes(100, 30)), fmt.Sprint(sizeBytes(90, 20))})
-	if fmt.Sprint(sizes) != want || end["cols"] != 90.0 || end["rows"] != 20.0 {
+	// (The shell may draw its prompt again between the drag's sizes, which keeps them apart.)
+	want := []string{fmt.Sprint(sizeBytes(80, 24)), fmt.Sprint(sizeBytes(100, 30)), fmt.Sprint(sizeBytes(90, 20))}
+	if n := len(sizes); n < 3 || sizes[0] != want[0] || sizes[n-2] != want[1] || sizes[n-1] != want[2] || end["cols"] != 90.0 || end["rows"] != 20.0 {
 		t.Errorf("sizes %v, l %v", sizes, end)
 	}
 	if f := c.next("z", 1); string(f.p) != string(sizeBytes(90, 20)) {
 		t.Errorf("the first client was told %v", f.p)
 	}
+	// A size that doesn't fit a terminal's 16 bits is not taken, in part or whole.
+	for _, how := range []string{`{"cols":70000,"rows":24}`, `{"cols":80,"rows":-3}`, `{"cols":65536,"rows":65536}`} {
+		if _, end := attach(t, name, true).replay(1, how); end["cols"] != 90.0 || end["rows"] != 20.0 {
+			t.Errorf("after %s: l said %v", how, end)
+		}
+	}
+	if p := paneOf(t, name, 1); p["cols"] != 90.0 || p["rows"] != 20.0 {
+		t.Errorf("pane %v", p)
+	}
+	c.sendPane('d', 1, nil)
+	c.sendPane('i', 1, []byte("stty size\n"))
+	c.until(1, "20 90\r\n")
+}
+
+func TestResizesAreOneStep(t *testing.T) {
+	// A drag: many sizes with no output between them. The history keeps the last.
+	name := start(t, nil, "/bin/sh", "-c", "trap '' WINCH; echo up; exec sleep 60")
+	c := attach(t, name, true)
+	c.watch(1, at80x24, "up\r\n")
+	for cols := 81; cols <= 120; cols++ {
+		c.sendPane('r', 1, sizeBytes(cols, 30))
+	}
+	for f := c.next("z", 1); string(f.p) != string(sizeBytes(120, 30)); {
+		f = c.next("z", 1)
+	}
+	frames, _ := attach(t, name, false).replay(1, `{}`)
+	var kinds string
+	for _, f := range frames {
+		kinds += string(f.t)
+	}
+	if kinds != "zoz" || string(frames[2].p) != string(sizeBytes(120, 30)) {
+		t.Errorf("the history is %q, ending %v", kinds, frames[len(frames)-1].p)
+	}
 }
 
 func TestForcedRedraw(t *testing.T) {
 	// `wait` returns on a trapped signal, so each SIGWINCH is reported at
-	// once; or, for a slow program, 0.2 s later, where the size was back
+	// once; or, for a slow program, 0.15 s later, where the size was back
 	// already when it was put back after 30 ms.
-	for _, slow := range []string{"", "sleep 0.2; "} {
+	for _, slow := range []string{"", "sleep 0.15; "} {
 		script := `printf '\033[?1049h'; trap '` + slow + `echo "W:$(stty size)"' WINCH
 printf '` + strings.Repeat("f", 5000) + `READY'; sleep 300 & while :; do wait; done`
 		name := start(t, []string{"-b", "2000"}, "/bin/sh", "-c", script)
@@ -519,6 +586,31 @@ printf '` + strings.Repeat("f", 5000) + `READY'; sleep 300 & while :; do wait; d
 			}
 		}
 	}
+}
+
+func TestForcedRedrawWhilePrinting(t *testing.T) {
+	// A program that prints all along: output on its way before the resize
+	// must not put the size back before the program has seen the new one.
+	script := `printf '\033[?1049h'; trap 'echo "W:$(stty size)"' WINCH
+(while :; do echo tick; sleep 0.02; done) & while :; do wait; done`
+	name := start(t, nil, "/bin/sh", "-c", script)
+	attach(t, name, false).watch(1, `{}`, "tick")
+	// The machine may be busy enough for the trap to take longer than the
+	// moment hold gives it, so: in one of three tries.
+	var got string
+	for try := 0; try < 3; try++ {
+		c := attach(t, name, true)
+		if _, end := c.replay(1, `{"cols":80,"rows":24,"redraw":"always"}`); end["redraw"] != true {
+			t.Fatalf("l said %v", end)
+		}
+		got = c.until(1, "W:24 80")
+		c.close()
+		if strings.Contains(got, "W:23 80") {
+			return
+		}
+		time.Sleep(300 * time.Millisecond)
+	}
+	t.Errorf("the program never saw the first size: %q", got)
 }
 
 func TestExit(t *testing.T) {
@@ -765,10 +857,6 @@ func TestPanes(t *testing.T) {
 	if r := o.refused('E', 0); r["what"] != "open" || r["why"] != "observer" {
 		t.Errorf("an observer's 'N': %v", r)
 	}
-	c.send('N', []byte(`{"tag":"t9","cmd":["/no/such/program"],"cols":80,"rows":24}`))
-	if r := c.refused('E', 0); r["what"] != "open" || r["tag"] != "t9" || !strings.Contains(r["why"].(string), "no such") {
-		t.Errorf("a pane with no such program: %v", r)
-	}
 	c.send('N', []byte(`{"tag":"t1","cmd":["/bin/sh"],"dir":"/","cols":60,"rows":10,"env":["PS1=two$ ","HOLD_T=second"]}`))
 	for _, cl := range []*tclient{c, o} {
 		var n map[string]any
@@ -806,11 +894,37 @@ func TestPanes(t *testing.T) {
 	if r := c.refused('e', 1); r["what"] != "seen" || r["why"] != "running" {
 		t.Errorf("'k' for a running pane: %v", r)
 	}
+	// What can't be opened is refused, with the tag: no such program, sizes and
+	// budgets out of range (one of them would overflow a client's queue).
+	for tag, spec := range map[string]string{
+		"no such":   `"cmd":["/no/such/program"],"cols":80,"rows":24`,
+		"a size":    `"cmd":["/bin/sh"],"cols":70000,"rows":24`,
+		"a size ":   `"cmd":["/bin/sh"],"cols":80,"rows":0`,
+		"budget":    `"cmd":["/bin/sh"],"cols":80,"rows":24,"budget":9223372036854775807`,
+		"budget ":   `"cmd":["/bin/sh"],"cols":80,"rows":24,"budget":100`,
+		"budget  ":  `"cmd":["/bin/sh"],"cols":80,"rows":24,"budget":-1`,
+		"a command": `"cols":80,"rows":24`,
+	} {
+		c.send('N', []byte(`{"tag":"`+tag+`",`+spec+`}`))
+		if r := c.refused('E', 0); r["what"] != "open" || r["tag"] != tag || !strings.Contains(r["why"].(string), strings.TrimSpace(tag)) {
+			t.Errorf("%s: %v", tag, r)
+		}
+	}
 	// A new pane's id isn't one used before; the session ends with its last pane.
-	c.send('N', []byte(`{"cmd":["/bin/sh","-c","exit 0"],"cols":80,"rows":24}`))
-	c.next("x", 3)
-	c.sendPane('k', 3, nil)
-	c.next("g", 3)
+	c.send('N', []byte(`{"cmd":["/bin/sh","-c","exit 0"],"cols":80,"rows":24,"budget":1024}`))
+	var id uint32
+	for f := range c.frames {
+		if f.t == 'n' {
+			id = f.id
+			break
+		}
+	}
+	if id <= 2 {
+		t.Fatalf("the new pane is %d", id)
+	}
+	c.next("x", id)
+	c.sendPane('k', id, nil)
+	c.next("g", id)
 	if i := info(t, name); len(i["panes"].([]any)) != 1 {
 		t.Errorf("info %v", i)
 	}
@@ -820,7 +934,7 @@ func TestPanes(t *testing.T) {
 }
 
 func TestKeepalive(t *testing.T) {
-	name := start(t, []string{"-k", "150"}, "/bin/sh", "-c", "exec sleep 60")
+	name := start(t, []string{"-k", "500"}, "/bin/sh", "-c", "exec sleep 60")
 	quiet, live := attach(t, name, true), attach(t, name, false)
 	quiet.silent.Store(true)
 	quiet.replay(1, at80x24)
@@ -832,15 +946,116 @@ func TestKeepalive(t *testing.T) {
 	// it stops counting as the driver once two pings went unanswered.
 	began := time.Now()
 	quiet.rest()
-	if d := time.Since(began); d < 150*time.Millisecond || d > 2*time.Second {
+	if d := time.Since(began); d < 500*time.Millisecond || d > 8*time.Second {
 		t.Errorf("dropped after %v", d)
 	}
-	time.Sleep(600 * time.Millisecond)
-	if p := paneOf(t, name, 1); p["driven"] != false || p["clients"] != 1.0 {
+	for i := 0; paneOf(t, name, 1)["driven"] != false; i++ {
+		if i == 100 {
+			t.Fatal("still driven")
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+	// The one that answers is still there three pings later.
+	time.Sleep(1500 * time.Millisecond)
+	if p := paneOf(t, name, 1); p["clients"] != 1.0 {
 		t.Errorf("pane %v", p)
 	}
 	live.send('G', nil)
 	live.next("L", 0)
+}
+
+func TestKeepaliveSlowReplay(t *testing.T) {
+	// About 1.5 MB of history, taken at some 400 KB a second: the pings wait
+	// behind it for longer than a silent client is given.
+	name := start(t, []string{"-k", "300"}, "/bin/sh", "-c",
+		`i=0; while [ $i -lt 30000 ]; do echo "line $i of a log that is being held for later"; i=$((i+1)); done; echo END; exec sleep 60`)
+	attach(t, name, false).watch(1, `{}`, "END\r\n")
+	began := time.Now()
+	c := attachSlowly(t, name, true, 10*time.Millisecond)
+	frames, end := c.replay(1, at80x24)
+	if got := output(frames); !strings.HasSuffix(got, "END\r\n") || len(got) != int(end["keptBytes"].(float64)) {
+		t.Fatalf("replayed %d bytes, l %v", len(got), end)
+	}
+	if d := time.Since(began); d < 1200*time.Millisecond {
+		t.Errorf("the replay took %v: not slow enough to try the keepalive", d)
+	}
+	c.send('G', nil)
+	c.next("L", 0)
+	if p := paneOf(t, name, 1); p["driven"] != true {
+		t.Errorf("pane %v", p)
+	}
+}
+
+func TestLongFrame(t *testing.T) {
+	// After a frame too long to take, the connection is closed, not left to a peer that may never read.
+	name := start(t, nil, "/bin/sh", "-c", "exec sleep 60")
+	c := attach(t, name, true)
+	c.write([]byte{'i', 0x7f, 0xff, 0xff, 0xff})
+	if all := c.rest(); len(all) != 0 {
+		t.Errorf("then: %v", all)
+	}
+	if i := info(t, name); i["clients"] != 0.0 {
+		t.Errorf("info %v", i)
+	}
+}
+
+func TestConcurrentNew(t *testing.T) {
+	// A dead server's socket, and many `hold new` for its name at once: one gets it.
+	sessions++
+	name := fmt.Sprintf("session %d / %s", sessions, t.Name())
+	ln, err := net.Listen("unix", sockName(name))
+	if err != nil {
+		t.Fatal(err)
+	}
+	ln.(*net.UnixListener).SetUnlinkOnClose(false)
+	ln.Close()
+	t.Cleanup(func() { exec.Command(bin, "kill", "-d", dir, "-n", name).Run() })
+	const n = 16
+	errs := make(chan error, n)
+	for i := 0; i < n; i++ {
+		go func() {
+			errs <- exec.Command(bin, "new", "-d", dir, "-n", name, "-x", "80", "-y", "24", "--", "/bin/sh", "-c", "exec sleep 60").Run()
+		}()
+	}
+	ok := 0
+	for i := 0; i < n; i++ {
+		if <-errs == nil {
+			ok++
+		}
+	}
+	if ok != 1 {
+		t.Errorf("%d of %d started", ok, n)
+	}
+	// And the one that did still has its socket.
+	if p := paneOf(t, name, 1); p["ended"] != false {
+		t.Errorf("pane %v", p)
+	}
+	out, _ := exec.Command(bin, "list", "-d", dir).Output()
+	if strings.Count(string(out), jsonString(name)) != 1 {
+		t.Errorf("listed %s", out)
+	}
+	for _, b := range []string{"0", "100", "67108865"} {
+		bad := exec.Command(bin, "new", "-d", dir, "-n", name+" b", "-b", b, "-x", "80", "-y", "24", "--", "/bin/sh")
+		if out, err := bad.CombinedOutput(); err == nil || !strings.Contains(string(out), "-b takes") {
+			t.Errorf("-b %s: %v: %s", b, err, out)
+		}
+	}
+}
+
+func jsonString(s string) string { return string(jsonOf(s)) }
+
+func TestSequenceLongerThanBudget(t *testing.T) {
+	// A string of 6000 bytes into a pane that keeps 1024: the history
+	// empties inside it, and nothing is kept until it has ended.
+	x := strings.Repeat("T", 2000)
+	script := `printf 'before'; printf '\033]52;c;` + x + `'; sleep 0.2; printf '` + x + `'; sleep 0.2
+printf '` + x + `'; sleep 0.2; printf '` + strings.Repeat("T", 300) + `\007\344\270\255AFTER'; exec sleep 60`
+	name := start(t, []string{"-b", "1024"}, "/bin/sh", "-c", script)
+	attach(t, name, false).watch(1, `{}`, "AFTER")
+	frames, end := attach(t, name, false).replay(1, `{}`)
+	if got := output(frames); got != "\xe4\xb8\xadAFTER" || end["trimmed"] != true || end["keptBytes"] != 8.0 {
+		t.Errorf("replayed %q, l %v", got[:min(len(got), 60)], end)
+	}
 }
 
 func TestStalledProgram(t *testing.T) {
@@ -1111,6 +1326,10 @@ func TestLink(t *testing.T) {
 	l.write(0, frame('-', u32(7)))
 	if f := l.said(); f.t != '-' || f.id != 7 || string(f.p) != "detached" {
 		t.Errorf("detaching: %c %d %s", f.t, f.id, f.p)
+	}
+	l.write(0, frame('-', u32(7)))
+	if f := l.said(); f.t != '-' || f.id != 7 || string(f.p) != "not attached" {
+		t.Errorf("detaching again: %c %d %s", f.t, f.id, f.p)
 	}
 	for i := 0; paneOf(t, one, 1)["driven"] != false; i++ {
 		if i == 100 {

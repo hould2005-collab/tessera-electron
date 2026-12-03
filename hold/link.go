@@ -30,9 +30,9 @@ import (
 //	link → client
 //	  'V'  once, first: JSON {build, protocol}, with no channel before it in the payload
 //	  '+'  attached: the session's server is connected
-//	  '-'  the channel is free again; then why: "detached", as asked; "no session",
-//	       nothing answers to that name; "ended", the server closed the connection
-//	       (the session ended, or it dropped this client)
+//	  '-'  the channel is free; then why: "detached", as asked; "not attached", it
+//	       wasn't; "no session", nothing answers to that name; "ended", the server
+//	       closed the connection (the session ended, or it dropped this client)
 //	  'E'  refused; then why
 //
 // The link ends when its stdin does, or its stdout.
@@ -101,11 +101,18 @@ func cmdLink(o *options) int {
 				delete(conns, about)
 				conn.Close()
 				say('-', about, "detached")
+			case t == '-':
+				say('-', about, "not attached")
 			case t != '+':
 			case about == 0 || conn != nil:
 				say('E', about, "the channel is in use")
 			default:
-				if conn, err := net.DialTimeout("unix", sockName(string(p[4:])), 2*time.Second); err != nil {
+				// Dialled without the lock, which the relays need. Only
+				// this loop adds channels, so the channel is still free after.
+				mu.Unlock()
+				conn, err := net.DialTimeout("unix", sockName(string(p[4:])), 2*time.Second)
+				mu.Lock()
+				if err != nil {
 					say('-', about, "no session")
 				} else {
 					conns[about] = conn

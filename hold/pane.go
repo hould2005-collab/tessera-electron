@@ -12,8 +12,24 @@ import (
 	"time"
 )
 
-// maxInput is how much input may wait for a program that isn't reading.
-const maxInput = 1 << 20
+const (
+	// maxInput is how much input may wait for a program that isn't reading.
+	maxInput = 1 << 20
+	// A pane's budget is kept within these, so that no client's queue has to
+	// take more than it can count.
+	minBudget, maxBudget = 1 << 10, 64 << 20
+	// recordCost is what a record takes in a replay beside its data: a
+	// frame's header and the pane's id. It counts against the budget, so a
+	// history of one-byte reads is no larger on the wire than any other.
+	recordCost = 9
+	// redrawGrace is the least a forced redraw's first size stays: output
+	// seen sooner may have been on its way before the resize.
+	redrawGrace = 50 * time.Millisecond
+)
+
+func sizeOK(cols, rows int) bool {
+	return cols >= 1 && rows >= 1 && cols <= 0xffff && rows <= 0xffff
+}
 
 // A record is one step of the kept history: 'o' with output as it was read
 // from the PTY, or 'z' with a size, in the order they happened. Replaying
@@ -37,6 +53,7 @@ type pane struct {
 	startCols, startRows int // the size where the kept history starts
 	hist                 []record
 	kept                 int     // bytes of output in hist
+	cost                 int     // what hist takes in a replay: held to the budget
 	dropped              int64   // bytes of output no longer in hist
 	trim                 *parser // has read the dropped output
 	cur                  *parser // has read all output
@@ -84,25 +101,31 @@ type paneInfo struct {
 	Tag       string   `json:"tag,omitempty"`
 }
 
-// open starts a pane's program. Call with s.mu held, or before the server runs.
-func (s *server) open(spec paneSpec) (*pane, error) {
-	if len(spec.Cmd) == 0 || spec.Cols < 1 || spec.Rows < 1 || spec.Cols > 0xffff || spec.Rows > 0xffff {
-		return nil, errors.New("a pane needs a command and a size")
-	}
-	if spec.Budget < 1 {
+// start runs a pane's program. It takes no lock, so a folder that hangs
+// stalls only this; the pane isn't the session's until add.
+func (s *server) start(spec paneSpec, id uint32) (*pane, error) {
+	if spec.Budget == 0 {
 		spec.Budget = defaultBudget
+	}
+	switch {
+	case len(spec.Cmd) == 0 || !sizeOK(spec.Cols, spec.Rows):
+		return nil, errors.New("a pane needs a command and a size of 1 to 65535")
+	case spec.Budget < minBudget || spec.Budget > maxBudget:
+		return nil, errors.New("a pane's budget is 1 KB to 64 MB")
 	}
 	if spec.Dir == "" {
 		spec.Dir = s.folder
 	}
 	master, slave, err := openPTY()
 	if err == nil {
-		err = setSize(master, spec.Cols, spec.Rows)
+		if err = setSize(master, spec.Cols, spec.Rows); err != nil {
+			master.Close()
+			slave.Close()
+		}
 	}
 	if err != nil {
 		return nil, err
 	}
-	id := s.last + 1
 	cmd := exec.Command(spec.Cmd[0], spec.Cmd[1:]...)
 	cmd.Stdin, cmd.Stdout, cmd.Stderr = slave, slave, slave
 	cmd.Dir = spec.Dir
@@ -121,11 +144,15 @@ func (s *server) open(spec paneSpec) (*pane, error) {
 		input: make(chan []byte, 1024), dead: make(chan struct{}), over: make(chan struct{}), readDone: make(chan struct{}),
 	}
 	p.cur.query = p.answer
-	s.last, s.panes[id] = id, p
+	return p, nil
+}
+
+// add makes a started pane the session's. Call with s.mu held, or before the server runs.
+func (s *server) add(p *pane) {
+	s.panes[p.id] = p
 	go p.read()
 	go p.write()
 	go p.wait()
-	return p, nil
 }
 
 func (p *pane) info() paneInfo {
@@ -156,6 +183,7 @@ func (p *pane) read() {
 				p.cur.feed(data)
 				p.hist = append(p.hist, record{'o', data})
 				p.kept += n
+				p.cost += n + recordCost
 				p.trimHistory()
 				p.broadcast(paneFrame('o', p.id, data))
 			}
@@ -268,27 +296,31 @@ func (p *pane) answer(q string) {
 	}
 }
 
-// trimHistory keeps the last budget bytes of output, less what it takes to
-// start where a fresh terminal can: not inside an escape sequence or a
-// character.
+// trimHistory keeps the history within the budget, less what it takes to
+// start where a fresh terminal can: not inside an escape sequence, a string
+// or a character. A sequence longer than the whole budget empties the
+// history; what comes next is then passed over until the sequence ends.
 func (p *pane) trimHistory() {
-	for len(p.hist) > 0 && (p.kept > p.budget || !p.trim.ground()) {
+	for len(p.hist) > 0 && (p.cost > p.budget || !p.trim.ground()) {
 		r := &p.hist[0]
 		n := 0
 		switch {
 		case r.kind == 'z':
 			p.startCols = int(binary.BigEndian.Uint16(r.data))
 			p.startRows = int(binary.BigEndian.Uint16(r.data[2:]))
+			p.cost -= len(r.data)
 			r.data = nil
-		case p.kept > p.budget:
-			n = min(len(r.data), p.kept-p.budget)
+		case p.cost > p.budget:
+			n = min(len(r.data), p.cost-p.budget)
 			p.trim.feed(r.data[:n])
 		default:
 			n = p.trim.feedUntilGround(r.data)
 		}
 		p.kept -= n
+		p.cost -= n
 		p.dropped += int64(n)
 		if r.data = r.data[n:]; len(r.data) == 0 {
+			p.cost -= recordCost
 			p.hist[0] = record{}
 			p.hist = p.hist[1:]
 		}
@@ -296,12 +328,18 @@ func (p *pane) trimHistory() {
 }
 
 func (p *pane) resize(cols, rows int) bool {
-	if cols < 1 || rows < 1 || (cols == p.cols && rows == p.rows) {
+	if !sizeOK(cols, rows) || (cols == p.cols && rows == p.rows) {
 		return false
 	}
 	p.cols, p.rows = cols, rows
 	setSize(p.pty, cols, rows)
-	p.hist = append(p.hist, record{'z', sizeBytes(cols, rows)})
+	// Sizes with no output between them are one step: only the last shows.
+	if n := len(p.hist); n > 0 && p.hist[n-1].kind == 'z' {
+		p.hist[n-1].data = sizeBytes(cols, rows)
+	} else {
+		p.hist = append(p.hist, record{'z', sizeBytes(cols, rows)})
+		p.cost += 4 + recordCost
+	}
 	return true
 }
 
@@ -364,7 +402,14 @@ func (p *pane) attach(c *client, body []byte) {
 // terminal can ask: two changes of size, so SIGWINCH arrives with a size that
 // really differs. The size goes back when the program has drawn at the first
 // one, or after half a second: sooner, a slow program would see only the
-// size it already had. They aren't recorded: the size ends where it began.
+// size it already had. And never sooner than a moment (redrawGrace), since
+// the first output after the resize may have been on its way before it.
+// They aren't recorded: the size ends where it began.
+//
+// Known limit: a program that prints all the time gets its size back after
+// that moment whether or not it has handled the first SIGWINCH by then. It
+// still gets both signals; one that redraws only when the size it reads has
+// changed may then not redraw.
 func (p *pane) forceRedraw() {
 	s := p.s
 	s.mu.Lock()
@@ -380,9 +425,11 @@ func (p *pane) forceRedraw() {
 	drew := make(chan struct{})
 	p.drew = drew
 	s.mu.Unlock()
+	late := time.After(500 * time.Millisecond)
+	time.Sleep(redrawGrace)
 	select {
 	case <-drew:
-	case <-time.After(500 * time.Millisecond):
+	case <-late:
 	}
 	s.mu.Lock()
 	if p.drew == drew {

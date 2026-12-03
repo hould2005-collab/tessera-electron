@@ -177,8 +177,10 @@ func parse(cmd string, args []string) (*options, error) {
 		return nil, errors.New("-x COLS and -y ROWS are needed")
 	case len(o.cmd) == 0:
 		return nil, errors.New("a command is needed after --")
-	case o.ping < 1 || o.budget < 1:
-		return nil, errors.New("-k and -b take numbers above 0")
+	case o.ping < 1:
+		return nil, errors.New("-k takes milliseconds above 0")
+	case o.budget < minBudget || o.budget > maxBudget:
+		return nil, errors.New("-b takes 1024 (1 KB) to 67108864 (64 MB)")
 	}
 	return o, nil
 }
@@ -277,12 +279,12 @@ func cmdServe(o *options) int {
 
 // ask sends one frame to a session's server from inside DIR, and returns the
 // connection for the answer.
-func ask(sock string, t byte) (net.Conn, error) {
+func ask(sock string, t byte, patience time.Duration) (net.Conn, error) {
 	conn, err := net.DialTimeout("unix", sock, 2*time.Second)
 	if err != nil {
 		return nil, err
 	}
-	conn.SetDeadline(time.Now().Add(5 * time.Second))
+	conn.SetDeadline(time.Now().Add(patience))
 	conn.Write(frame(t, nil))
 	return conn, nil
 }
@@ -302,9 +304,14 @@ func cmdList(o *options) int {
 		if !isSockName(e.Name()) || e.Type()&os.ModeSocket == 0 {
 			continue
 		}
-		conn, err := ask(e.Name(), 'I')
+		conn, err := ask(e.Name(), 'I', 5*time.Second)
 		if errors.Is(err, syscall.ECONNREFUSED) {
-			os.Remove(e.Name()) // left by a server that died: nobody listens
+			// Left by a server that died. Checked again with the folder
+			// held, so a `hold new` binding the name right now keeps its socket.
+			if unlock, err := lockDir(); err == nil {
+				clearStale(e.Name())
+				unlock()
+			}
 		}
 		if err != nil {
 			continue
@@ -322,7 +329,9 @@ func cmdKill(o *options) int {
 		fail(err)
 		return 2
 	}
-	conn, err := ask(sockName(o.name), 'K')
+	// A kill can take 2 s to the SIGKILL, a second or so for a pane's last
+	// output, and 2 s for the clients to be told.
+	conn, err := ask(sockName(o.name), 'K', 15*time.Second)
 	if err != nil {
 		fail(err)
 		return 2

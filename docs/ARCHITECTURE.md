@@ -408,10 +408,17 @@ emulator. The protocol's own text is at the top of `hold/main.go` and `hold/link
   - **Sockets:** in DIR, named by the start of the SHA-256 of the session's name. Every
     command changes to DIR before it binds or dials, since a socket's path has 104 bytes on
     macOS. A second `new` with a live session's name is refused; a socket nobody listens on
-    is replaced.
-  - **A pane** is a program on its own PTY, with an id (from 1, never used again), its size,
-    and its history: the output and the sizes in the order they happened, up to a budget
-    (4 MB unless given). Its environment gets `TERM`, `TESSERA_SESSION` and `TESSERA_PANE`.
+    is replaced. The check, the remove and the bind are one step under `flock` on the folder
+    itself (no lock file), and `hold list`'s cleanup takes the same lock, so of several `new`
+    for one name at once exactly one starts. A server never removes its socket by path after
+    it has stopped listening.
+  - **A pane** is a program on its own PTY, with an id (from 1, never used again; an open
+    that fails uses one), its size (1 to 65535 each way; anything else is not taken), and its
+    history: the output and the sizes in the order they happened, up to a budget (4 MB unless
+    given; 1 KB to 64 MB). The budget counts what a replay takes on the wire, each read's
+    frame header included, and sizes with no output between them are one step. Its
+    environment gets `TERM`, `TESSERA_SESSION` and `TESSERA_PANE`. The program is started
+    outside the server's lock, so a folder that hangs holds up only that pane.
   - **The layout** is one blob per session, at most 64 KB, that hold doesn't read: the app's
     tabs and splits. It has a revision, and a write is taken only at the revision the writer
     read; otherwise it is refused and the writer is sent what is there. Two Macs may write.
@@ -435,8 +442,10 @@ emulator. The protocol's own text is at the top of `hold/main.go` and `hold/link
   and OSC 10, 11 and 12 (with the colours a driver last gave) itself; not DSR 6 (BACKLOG.md).
 - **An ended pane is kept,** with its output and exit status (`x`), until a driver says it
   has seen it (`k`) or the session is killed: the app may be away when a program ends.
-- **Keepalive.** The server pings each client every 10 s and drops one that has sent nothing
-  for 20 s, so a connection that died without closing stops being a pane's driver.
+- **Keepalive.** The server pings each client every 10 s and drops one that hasn't sent a
+  frame within 20 s of its ping being written, so a connection that died without closing
+  stops being a pane's driver. A ping waiting behind a long replay on a slow link doesn't
+  count against a client that is still taking bytes; one that takes nothing for 20 s goes.
 - **Nothing a client or a program does can stall the server.** Output goes to each client
   through a queue with its own writer; one a whole queue behind (16 MB and the budgets of its
   panes) is cut off and can attach again. Input goes to each pane through a queue (1 MB) with
@@ -445,9 +454,11 @@ emulator. The protocol's own text is at the top of `hold/main.go` and `hold/link
   a fresh terminal can begin (not inside an escape sequence, a string or a character, with C1
   controls read as xterm.js reads them), and the modes in effect there are sent first:
   alternate screen, cursor keys and keypad, mouse, bracketed paste, focus, wrap, cursor
-  shown, insert mode, and the character sets, as soft and full resets leave them. A
-  full-screen program whose first drawing was cut is made to draw again by a change of size
-  and back, the second when the program has drawn or after 500 ms.
+  shown, insert mode, and the character sets, as soft and full resets leave them. A sequence
+  longer than the whole budget (sixel, a big OSC 52) empties the history, and nothing is kept
+  until it has ended. A full-screen program whose first drawing was cut is made to draw again
+  by a change of size and back, the second when the program has drawn (but not within 50 ms,
+  when output may be from before the first) or after 500 ms.
 - **`hold list -d DIR`** prints one JSON line per session: `name`, `folder`, `created`,
   `protocol`, `build`, `pid`, `socket`, `layoutRev`, `clients`, and `panes` (each `id`,
   `command`, `folder`, `pid`, `cols`, `rows`, `ended`, `status`, and counters). It removes
@@ -460,8 +471,11 @@ emulator. The protocol's own text is at the top of `hold/main.go` and `hold/link
   detached, no session, ended). It reads nothing of a session's frames but their length: the
   app answers the pings, so a link whose app has gone silent doesn't keep it looking attached.
 - **`hold version`** and the link's first frame give the build id and the protocol version.
-  The build id is a hash of hold's sources and the Go version (`out/hold/manifest.json` has
-  it with each binary's size and sha256); the build is reproducible.
+  The build id is a hash of hold's sources, the Go version and the build's flags and
+  settings (`-trimpath -buildvcs=false`, `-s -w -buildid=`, `GOAMD64=v1`, `GOARM64=v8.0`, no
+  cgo); `out/hold/manifest.json` has it with each binary's size and sha256. The same id means
+  the same bytes, from any checkout. `out/hold` is replaced whole, and only by a build in
+  which every target succeeded.
 
 ## The app's state *(M2: the rules are in `src/core`, the store in `src/app`)*
 

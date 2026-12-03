@@ -216,7 +216,7 @@ Commits:
      sources, and a manifest. `npm run check` runs `go vet` and `go test`; CI gets Go.
    - The spike's hold half goes; its results stay in TESTING.md.
    - **As built:**
-     - `hold new|list|link|kill|version`, about 1,760 lines without its tests (1,070 as the
+     - `hold new|list|link|kill|version`, about 1,920 lines without its tests (1,070 as the
        prototype), 3.1 to 3.2 MB a binary. ARCHITECTURE.md, "hold", has the model and the
        protocol (version 1).
      - Sockets are named by a hash of the session's name, so a name finds its socket without
@@ -231,6 +231,11 @@ Commits:
      - The budget is now kept to the byte (the prototype dropped whole reads, so one read
        larger than the budget emptied the history).
      - `attach` and `info` went: `link` and `list` do their work.
+     - After its review: the keepalive counts from when a ping is written, so a slow replay
+       isn't dropped; `new` and `list` lock the sockets' folder; budgets (1 KB to 64 MB) and
+       sizes are bounded; the budget counts each read's frame; an open's fork runs outside
+       the lock, so a failed open uses an id; the forced redraw waits at least 50 ms; the
+       build no longer stamps the checkout, and swaps `out/hold` in whole.
      - Checked by `hold`'s Go tests on This Mac and, as a Linux arm64 test binary, in the
        Alpine and Debian test images. Not run: Linux on amd64, and anything over ssh (the
        app's side comes in commits 3 and 4).

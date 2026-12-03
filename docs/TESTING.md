@@ -1040,10 +1040,10 @@ What the prototype found, and where it stands:
 | Found in step 4 | Now | Checked by |
 |---|---|---|
 | A program that exits while no app is attached takes its output and status with it | Fixed: an ended pane stays until a driver has seen it | `TestExitWhileAway` (listed as ended with its status; replayed to an observer, then a driver; gone only after the driver's `k`), `TestExit` |
-| A connection that died without closing still counts as attached | Fixed: pings every 10 s, dropped after 20 s of silence | `TestKeepalive` (at 150 ms: the silent client is dropped and its pane has no driver; the one that answers stays) |
+| A connection that died without closing still counts as attached | Fixed: pings every 10 s; dropped 20 s after a ping was written with no frame back, or after 20 s of taking nothing | `TestKeepalive` (at 500 ms: the client that reads but never answers is dropped and its pane has no driver; the one that answers stays), `TestKeepaliveSlowReplay` (1.5 MB replayed at 400 KB/s with 300 ms pings: not dropped) |
 | Input written from the connection's reader | Fixed: a queue and a writer per pane; refused when full | `TestStalledProgram` (a program in raw mode that never reads: 4 MB of input is refused as full, and the same connection still sets the layout, opens a pane and types in it) |
-| The forced redraw's 30 ms | Fixed: the size goes back when the program has drawn, or after 500 ms | `TestForcedRedraw` (also with a program that takes 0.2 s to answer a resize: it sees both sizes) |
-| A cut replay leaves out soft reset, insert mode, C1 controls and character sets | Fixed | `TestParser`, `TestCutReplayModes` (a cut inside a C1 OSC; the prefix after a soft reset) |
+| The forced redraw's 30 ms | Fixed: the size goes back when the program has drawn, no sooner than 50 ms and no later than 500 ms. **Left:** a program that prints all the time gets its size back at 50 ms whether or not it has handled the first SIGWINCH; it gets both signals, but one that redraws only when the size it reads has changed may not redraw | `TestForcedRedraw` (also with a program that takes 0.15 s to answer a resize: it sees both sizes), `TestForcedRedrawWhilePrinting` (a program printing every 20 ms sees the first size: in one of three tries, since a busy machine can make the trap slower than 50 ms) |
+| A cut replay leaves out soft reset, insert mode, C1 controls and character sets | Fixed. A cut also never lands inside a character that ended an escape sequence, nor inside a sequence longer than the budget | `TestParser`, `TestCutReplayModes` (a cut inside a C1 OSC; the prefix after a soft reset), `TestSequenceLongerThanBudget` |
 | No answer while nobody is attached, but for DA1 and DSR 5 | The colours too (OSC 10, 11, 12), once a driver has given them. DSR 6 still not: BACKLOG.md | `TestQueries` (a colour that isn't one is not taken; with a driver attached hold stays silent) |
 | Past the budget, the main screen under a full-screen program is lost | As it was: a budget, not a screen | |
 | Emoji width | The app's, with the unicode11 addon (commit 4) | |
@@ -1057,8 +1057,20 @@ that ends (`TestLink`); kill (`TestKill`); a second `new` under a live name, and
 server's socket (`TestNewOnALiveSocket`). The prototype's own cases are kept
 (`TestDetachAndReplay`, `TestTrim`, `TestResize`).
 
-`scripts/hold.sh` was run twice and gave the same four binaries (the manifest's sha256s);
-shellcheck passes on it (`check:hosts` has it in its list).
+Found by the review of step 5's commit 2, and fixed with a test each: sixteen `hold new` at
+once for a name whose socket is stale, of which one starts (`TestConcurrentNew`, which also
+has `-b` out of range refused); budgets and sizes out of range refused or not taken
+(`TestPanes`, `TestResize`); a drag's sizes kept as one step (`TestResize`); a frame too long
+closing the connection (`TestLongFrame`); the link answering a detach of a channel that isn't
+attached (`TestLink`). Fixed without a test of their own: a pane's program started outside
+the server's lock; the link dialling outside its lock; `hold kill` waiting 15 s rather than
+5; the listener closed first when a session ends. A run that is killed leaves its folder
+(`/tmp/hd.*`) and perhaps a server; one that ends, however it ends, removes both.
+
+`scripts/hold.sh` was run twice here, and once from a copy outside git at another path: the
+same four binaries each time (the manifest's sha256s). With a source file that doesn't
+compile it failed and left the last build in `out/hold`. shellcheck passes on it
+(`check:hosts` has it in its list).
 
 ## Not yet checked by hand
 

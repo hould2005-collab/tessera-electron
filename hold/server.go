@@ -41,7 +41,8 @@ type server struct {
 type client struct {
 	conn   net.Conn
 	driver bool
-	last   atomic.Int64 // when it last sent a frame
+	last   atomic.Int64 // when it last sent a frame or took bytes
+	pinged atomic.Int64 // 0: no ping is out. -1: one waits in the queue. Else when it was written.
 
 	mu      sync.Mutex
 	cond    *sync.Cond
@@ -130,8 +131,18 @@ func (c *client) write() {
 		c.queue = c.queue[1:]
 		c.queued -= len(b)
 		c.mu.Unlock()
-		if _, err := c.conn.Write(b); err != nil {
-			return
+		// In pieces, so that a slow link taking a long replay is seen to take it.
+		ping := len(b) == 5 && b[0] == 'P'
+		for len(b) > 0 {
+			n, err := c.conn.Write(b[:min(len(b), 4096)])
+			if err != nil {
+				return
+			}
+			c.last.Store(time.Now().UnixNano())
+			b = b[n:]
+		}
+		if ping {
+			c.pinged.CompareAndSwap(-1, time.Now().UnixNano())
 		}
 	}
 }
@@ -158,24 +169,61 @@ func startServer(o *options) (*server, error) {
 	if err := os.Chdir(o.dir); err != nil {
 		return nil, err
 	}
-	conn, err := net.Dial("unix", s.sock)
-	if err == nil {
-		conn.Close()
-		return nil, errors.New("a session named " + o.name + " is already there")
-	}
-	// A socket nobody listens on is left from a server that died. Anything
-	// else at the path isn't ours to remove, and the bind then fails.
-	if fi, lerr := os.Lstat(s.sock); lerr == nil && fi.Mode()&os.ModeSocket != 0 && errors.Is(err, syscall.ECONNREFUSED) {
-		os.Remove(s.sock)
-	}
-	if s.ln, err = net.Listen("unix", s.sock); err != nil {
+	// The check, the remove and the bind as one step: two `hold new` for one
+	// name must not both find the socket dead and each take it.
+	unlock, err := lockDir()
+	if err != nil {
 		return nil, err
 	}
-	if _, err := s.open(first); err != nil {
+	live, err := clearStale(s.sock)
+	if err == nil && live {
+		err = errors.New("a session named " + o.name + " is already there")
+	}
+	if err == nil {
+		s.ln, err = net.Listen("unix", s.sock)
+	}
+	unlock()
+	if err != nil {
+		return nil, err
+	}
+	s.last = 1
+	p, err := s.start(first, 1)
+	if err != nil {
 		s.ln.Close()
 		return nil, err
 	}
+	s.add(p)
 	return s, nil
+}
+
+// lockDir holds the sockets' folder, which is the current one, until the
+// function it returns is called. The lock is on the folder itself: hold
+// leaves no file of its own there.
+func lockDir() (func(), error) {
+	d, err := os.Open(".")
+	if err != nil {
+		return nil, err
+	}
+	if err := syscall.Flock(int(d.Fd()), syscall.LOCK_EX); err != nil {
+		d.Close()
+		return nil, err
+	}
+	return func() { d.Close() }, nil
+}
+
+// clearStale says whether a server answers on a socket, and removes one
+// nobody listens on: it is left from a server that died. Anything else at
+// the path isn't hold's to remove. Call with the folder locked.
+func clearStale(sock string) (live bool, err error) {
+	conn, err := net.DialTimeout("unix", sock, 2*time.Second)
+	if err == nil {
+		conn.Close()
+		return true, nil
+	}
+	if fi, lerr := os.Lstat(sock); lerr == nil && fi.Mode()&os.ModeSocket != 0 && errors.Is(err, syscall.ECONNREFUSED) {
+		return false, os.Remove(sock)
+	}
+	return false, nil
 }
 
 func (s *server) run() int {
@@ -186,8 +234,8 @@ func (s *server) run() int {
 	go func() {
 		for got := range sig {
 			if got == syscall.SIGTERM || got == syscall.SIGINT {
-				os.Remove(s.sock)
-				os.Exit(1) // the masters close, which hangs the programs up
+				s.ln.Close() // which removes the socket, still this server's
+				os.Exit(1)   // the masters close, which hangs the programs up
 			}
 		}
 	}()
@@ -203,6 +251,10 @@ func (s *server) run() int {
 	}()
 
 	<-s.over
+	// First, so nobody connects to a session that has ended. Closing removes
+	// the socket while it is still this server's; a remove later could take
+	// a successor's.
+	s.ln.Close()
 	s.mu.Lock()
 	var all []*client
 	for c := range s.clients {
@@ -217,23 +269,34 @@ func (s *server) run() int {
 		case <-late:
 		}
 	}
-	s.ln.Close()
-	os.Remove(s.sock)
 	return 0
 }
 
-// keepalive pings every client and drops one that has sent nothing for two
-// pings' time. A connection that died without closing (the Mac asleep, ssh
-// hung) would otherwise stay a pane's driver, and the server would leave the
-// programs' queries to it.
+// keepalive pings every client and drops one that doesn't answer. A
+// connection that died without closing (the Mac asleep, ssh hung) would
+// otherwise stay a pane's driver, and the server would leave the programs'
+// queries to it.
+//
+// The two pings' time a client has to answer runs from when its ping was
+// written, not queued: on a slow link the ping waits behind a long replay,
+// and a client still taking that is there. Until the ping is written the
+// client is dropped only if it has taken nothing for that long. Taking bytes
+// is no answer in itself: a relay whose app has gone takes them too.
 func (s *server) keepalive() {
 	for range time.Tick(s.ping) {
 		s.mu.Lock()
 		for c := range s.clients {
-			if time.Since(time.Unix(0, c.last.Load())) >= 2*s.ping {
-				c.drop()
-			} else {
+			since := c.pinged.Load()
+			switch {
+			case since == 0:
+				c.pinged.Store(-1)
 				c.send(frame('P', nil))
+				continue
+			case since == -1:
+				since = c.last.Load()
+			}
+			if time.Since(time.Unix(0, since)) >= 2*s.ping {
+				c.drop()
 			}
 		}
 		s.mu.Unlock()
@@ -347,6 +410,7 @@ func (s *server) serve(conn net.Conn) {
 			break
 		}
 		c.last.Store(time.Now().UnixNano())
+		c.pinged.Store(0) // any frame is an answer
 		s.mu.Lock()
 		if !s.done {
 			s.handle(c, t, p)
@@ -362,7 +426,9 @@ func (s *server) serve(conn net.Conn) {
 		}
 	}
 	s.mu.Unlock()
-	c.finish()
+	// Not finish: after a frame too long to read the peer may be alive and
+	// not reading, and the writer would wait on it for ever.
+	c.drop()
 }
 
 // handle is called with s.mu held.
@@ -406,13 +472,27 @@ func (s *server) handle(c *client, t byte, p []byte) {
 		case t == 'N':
 			if json.Unmarshal(p, &spec) != nil {
 				refuse("not JSON")
-			} else if pn, err := s.open(spec); err != nil {
-				refuse(err.Error())
-			} else {
-				i := pn.info()
-				i.Tag = spec.Tag
-				s.all(paneFrame('n', pn.id, jsonOf(i)))
+				break
 			}
+			// Started without the lock and off this reader: a folder that
+			// hangs must not stall the session or this connection. The id
+			// is taken now, and isn't used again if the start fails.
+			s.last++
+			go func(id uint32) {
+				pn, err := s.start(spec, id)
+				s.mu.Lock()
+				defer s.mu.Unlock()
+				switch {
+				case err != nil:
+					refuse(err.Error())
+				case s.done: // the program is hung up as the server exits
+				default:
+					s.add(pn)
+					i := pn.info()
+					i.Tag = spec.Tag
+					s.all(paneFrame('n', pn.id, jsonOf(i)))
+				}
+			}(s.last)
 		}
 	}
 }

@@ -91,15 +91,10 @@ func (p *parser) step(b byte) {
 			}
 			p.utf = 0
 		}
-		switch {
-		case b == 0x1b:
+		if b == 0x1b {
 			p.st = stEsc
-		case b >= 0xC2 && b <= 0xDF:
-			p.utf = 1
-		case b >= 0xE0 && b <= 0xEF:
-			p.utf = 2
-		case b >= 0xF0 && b <= 0xF4:
-			p.utf = 3
+		} else {
+			p.lead(b)
 		}
 	case stEsc:
 		switch {
@@ -113,6 +108,9 @@ func (p *parser) step(b byte) {
 			p.st, p.inter = stEscInter, append(p.inter[:0], b)
 		case cancel:
 			p.st = stGround
+		case b >= 0x80: // a character ends the sequence, and its other bytes follow
+			p.st = stGround
+			p.lead(b)
 		case b < 0x20: // ESC again, or a control that runs without ending the sequence
 		default:
 			switch b {
@@ -138,6 +136,7 @@ func (p *parser) step(b byte) {
 			p.inter = append(p.inter, b)
 		case cancel || b >= 0x80:
 			p.st = stGround
+			p.lead(b)
 		case b >= 0x30 && b <= 0x7e:
 			// ESC ( F and its like designate a character set: ( ) * + for
 			// G0 to G3, and - . / for G1 to G3 again.
@@ -154,6 +153,7 @@ func (p *parser) step(b byte) {
 			p.st = stEsc
 		case cancel || b >= 0x80:
 			p.st = stGround
+			p.lead(b)
 		case b < 0x20:
 		case b <= 0x3f:
 			if len(p.params) < 64 {
@@ -178,6 +178,18 @@ func (p *parser) step(b byte) {
 		case p.osc && len(p.str) <= maxQuery:
 			p.str = append(p.str, b)
 		}
+	}
+}
+
+// lead notes how many more bytes the character that b starts has.
+func (p *parser) lead(b byte) {
+	switch {
+	case b >= 0xC2 && b <= 0xDF:
+		p.utf = 1
+	case b >= 0xE0 && b <= 0xEF:
+		p.utf = 2
+	case b >= 0xF0 && b <= 0xF4:
+		p.utf = 3
 	}
 }
 
