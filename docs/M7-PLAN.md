@@ -221,6 +221,10 @@ Commits:
      writes the binary beside it and moves it into place, so running servers keep theirs. A
      failure never fails the connect.
    - `HoldHolder`: list, start, kill and delete.
+   - A name is one session: starting one refuses a name any holder lists. A name two holders
+     list anyway (0.2 opening the same folder) is the running one's today (`mergeLists`), which
+     can change between lists; commit 3 settles it. `clientCount`, `shareSession` and
+     `setTheme` go to the session's holder, not straight to zellij.
    - Checked: `test:host` (start, quit, list again, kill); `check:hosts` on both hosts (a
      session outliving its ssh, no rewrite on the same id); the packaged app's signature.
    - AGENTS.md rule 5 changes here.
@@ -247,7 +251,8 @@ Mapping `SessionHolder` for hold:
 
 Asked of the owner:
 - Before commit 3, rule 5's words, which add `bin/hold` and its sockets in `hold/`. Those
-  sockets stay while sessions run, not only while connected.
+  sockets stay while sessions run, not only while connected. The owner agreed on 2026-12-03
+  ("Yes, change rule 5").
 - Before commit 4, the npm packages, with their versions and sizes.
 
 ### 6. Tessera's tabs and panes for the new kind of session (drawn up before it starts)

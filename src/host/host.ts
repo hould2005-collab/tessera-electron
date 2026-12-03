@@ -36,7 +36,7 @@ import { shq } from '../core/shell';
 import { catScript, channelLoop, placeScript, sizeInBytes, sizeScript, tarScript, type FocusedPane, type Place } from '../core/transfer';
 import { existScript, isWithin, listScript, parseList, parseStat, readScript, readWithinScript, statScript, type FileInfo, type PaneSpot } from '../core/viewer';
 import { fetchProblem } from '../core/web-sign-in';
-import { holderFor, mergeAgents, mergeLists, sessionStatus, type HolderKind, type HostSessions, type NewTab, type Outcome, type PaneWatch, type SessionHolder, type SessionStatus, type TerminalView } from '../core/holder';
+import { holderFor, mergeAgents, mergeLists, sameAgents, sessionStatus, type HolderKind, type HostSessions, type NewTab, type Outcome, type PaneWatch, type SessionHolder, type SessionStatus, type TerminalView } from '../core/holder';
 import { ShellChannel } from './channel';
 import { HiddenClient } from './hidden-client';
 import type { HostRunOptions, HostStream, StreamEnds } from './holder-host';
@@ -394,9 +394,12 @@ export class Host implements HostSessions {
 
   /** A holder listed its sessions: every holder's as one list, then the store is told. */
   private listed(): void {
+    const before = this.agents;
     this.live = mergeLists([...this.holders.values()].map((h) => h.live));
     this.agents = this.mergedAgents();
     this.events.listed(this);
+    // A session that changes holder in the list takes its agents with it, with no poll to say so.
+    if (!sameAgents(before, this.agents)) this.events.agentsChanged(this, before);
   }
 
   private mergedAgents(): ReadonlyMap<string, readonly AgentPane[]> {
