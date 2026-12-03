@@ -29,6 +29,7 @@ export function watchKeys(win: AppWindow, store: Store, log: (line: string) => v
           timer = setTimeout(() => { timer = null; shown = true; dispatch({ kind: 'hints', shown: true }); }, hintsAfterMs);
           break;
         case 'metaDone': done(); break;
+        case 'dropped': e.preventDefault(); done(); break;
       }
     });
   });

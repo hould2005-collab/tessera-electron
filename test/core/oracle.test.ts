@@ -243,6 +243,9 @@ const fixedIn10: Record<string, { why: string; skip: (args: unknown[]) => boolea
     why: "1.0's tessera has keys, type, write and watch, more options for read and wait, and conversations for new and send (cli.test.ts)",
     skip: ([c]) => c === null || ['nope', 'x', '-h', 'read', 'wait', 'new', 'send'].includes(c as string),
   },
+  // The scripts that carry config.kdl are checked below: they differ from 0.2's by its keys alone.
+  writeConfig: { why: "1.0's config.kdl has the ⌃Space prefix (M7 step 2, host-setup.test.ts)", skip: () => true },
+  createSession: { why: 'it writes config.kdl', skip: () => true },
   // The scripts that carry it are checked below: they differ from 0.2's by the script alone.
   cliScript: { why: "1.0's tessera script prints `watch` as it comes (command-server.test.ts)", skip: () => true },
   writeCLI: { why: 'it writes the tessera script', skip: () => true },
@@ -273,6 +276,38 @@ function equalish(a: unknown, b: unknown): boolean {
   try { expect(a).toEqual(b); return true; } catch { return false; }
 }
 
+// 0.2's keys in config.kdl, which 1.0's replace (M7 step 2); the rest of the file is 0.2's.
+const keys02 = `// Every client starts locked, so programs in the pane (Codex, Claude Code, vim) get every
+// key; the app's ⌘ keys and palette do what zellij's would. Ctrl+Shift+G unlocks zellij's
+// keys for a while, leaving Ctrl+G to the program (Codex's external editor). A session
+// keeps the bindings it started with: one started before these unlocks as its bar says.
+default_mode "locked"
+keybinds {
+    unbind "Ctrl g"
+    shared_except "locked" {
+        bind "Ctrl Shift g" { SwitchToMode "locked"; }
+    }
+    locked {
+        bind "Ctrl Shift g" { SwitchToMode "normal"; }
+    }
+}
+`;
+const keysNow = /\/\/ Every client starts locked[\s\S]*?\nkeybinds \{\n[\s\S]*?\n\}\n/;
+const config02 = setup.standardConfig.replace(keysNow, () => keys02);
+
+describe("the scripts that carry 1.0's config.kdl", () => {
+  test('only its keys are new', () => {
+    expect(keysNow.test(setup.standardConfig)).toBe(true);
+    expect(config02).not.toBe(setup.standardConfig);
+  });
+  test.each(cases.filter((c) => c.fn === 'writeConfig' || c.fn === 'createSession').map((c) => [c.fn, c] as const))(
+    '%s differs from 0.2 by them alone', (fn, c) => {
+      expect(String(c.want)).toContain(config02);
+      const f = ported[fn] as (...a: unknown[]) => unknown;
+      expect(f(...c.args)).toBe(String(c.want).replace(config02, () => setup.standardConfig));
+    });
+});
+
 describe("the scripts that carry 1.0's tessera script", () => {
   const old = cases.find((c) => c.fn === 'cliScript')?.want;
   const now = ported.cliScript?.();
@@ -287,7 +322,7 @@ describe("the scripts that carry 1.0's tessera script", () => {
   test.each(cases.filter((c) => c.fn === 'ensureWebServer').map((c) => [c.fn, c] as const))(
     '%s writes the config and the script as 0.2 does, but for it', (fn, c) => {
       const want = String(c.want);
-      const written = want.slice(0, want.lastIndexOf('\nZ=') + 1).replace(String(old), () => String(now));
+      const written = want.slice(0, want.lastIndexOf('\nZ=') + 1).replace(String(old), () => String(now)).replace(config02, () => setup.standardConfig);
       const f = ported[fn] as (...a: unknown[]) => unknown;
       expect(String(f(...c.args)).startsWith(`${written}${webInspection}Z=`)).toBe(true);
     });

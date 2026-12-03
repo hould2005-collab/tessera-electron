@@ -4,12 +4,14 @@
 // session is quit. The pasteboard is the test profile's own (`zm-test-<port>`), never the
 // person's clipboard.
 
-import { execFileSync } from 'node:child_process';
+import { execFileSync, spawnSync } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
 import { existsSync, mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { expect, test, type Page } from '@playwright/test';
 import type { Store } from '../../src/app/store';
+import { localEnvironment } from '../../src/core/environment';
+import { testProfile } from '../../src/core/profile';
 import type { TerminalPool } from '../../src/main/terminals';
 import type { ViewerView } from '../../src/main/viewer';
 import type { AppWindow } from '../../src/main/window';
@@ -169,6 +171,100 @@ test('keys main takes: ⌘= is a size step, ⌘ held alone shows the hints', asy
   expect((await snap()).hints).toBe(true);
   await send({ type: 'keyUp', keyCode: 'Meta' });
   await until('no hints', async () => !(await snap()).hints);
+});
+
+/** zellij's own view of the session: its panes, and the tab (from 1) and pane its terminal is at. */
+const z = (args: string[]): string => {
+  const env = { ...localEnvironment(process.env, a().home, testProfile(a().root, a().port).zellijSocketDir ?? undefined), HOME: a().home };
+  return spawnSync('zellij', ['--session', name, 'action', ...args], { env, encoding: 'utf8', timeout: 20_000 }).stdout;
+};
+const panes = () => (JSON.parse(z(['list-panes', '--json', '--all'])) as { id: number; tab_position: number; is_plugin: boolean }[]).filter((p) => !p.is_plugin);
+const where = () => {
+  const at = z(['list-clients']).split('\n').slice(1).map((l) => l.trim().split(/\s+/)[1] ?? '').filter((c) => c !== '');
+  const p = panes().find((x) => at.length > 0 && at.every((c) => c === `terminal_${String(x.id)}`));
+  return p === undefined ? null : { tab: p.tab_position + 1, pane: p.id };
+};
+const reaches = (what: string, ok: (w: { tab: number; pane: number }) => boolean) =>
+  until(what, () => { const w = where(); return w !== null && ok(w); }, 15_000);
+let first: number | undefined;
+
+test("the terminal's moves on ⌘ keys: a shell tab, tabs by key and by place, a split, a pane by an arrow", async () => {
+  const send = (input: Electron.KeyboardInputEvent) => a().app.evaluate((_e, input) => {
+    const tt = (globalThis as unknown as { tesseraTest: TesseraTest }).tesseraTest;
+    const wc = tt.window.win.contentView.children.flatMap((c) => ('webContents' in c ? [(c as Electron.WebContentsView).webContents] : []))[0];
+    wc?.sendInputEvent(input);
+  }, input);
+
+  await reaches('the first tab', (w) => w.tab === 1);
+  first = where()?.pane;
+  await send({ type: 'keyDown', keyCode: 'T', modifiers: ['meta', 'alt'] });
+  await reaches('a new tab, shown', (w) => w.tab === 2);
+  await send({ type: 'keyDown', keyCode: '[', modifiers: ['meta', 'shift'] });
+  await reaches('the previous tab', (w) => w.tab === 1);
+  await send({ type: 'keyDown', keyCode: ']', modifiers: ['meta', 'shift'] });
+  await reaches('the next tab', (w) => w.tab === 2);
+  await send({ type: 'keyDown', keyCode: '1', modifiers: ['meta', 'alt'] });
+  await reaches('the first tab by its place', (w) => w.tab === 1 && w.pane === first);
+  await send({ type: 'keyDown', keyCode: 'D', modifiers: ['meta'] });
+  await reaches('a pane to the right, focused', (w) => w.tab === 1 && w.pane !== first);
+  expect(panes().filter((p) => p.tab_position === 0)).toHaveLength(2);
+  await send({ type: 'keyDown', keyCode: 'Left', modifiers: ['meta', 'control'] });
+  await reaches('the pane to the left', (w) => w.pane === first);
+  // A key held down doesn't make a pane per repeat.
+  await send({ type: 'keyDown', keyCode: 'D', modifiers: ['meta', 'isautorepeat'] });
+  await new Promise((r) => setTimeout(r, 1500));
+  expect(panes().filter((p) => p.tab_position === 0)).toHaveLength(2);
+  expect((await a().app.evaluate(() => (globalThis as unknown as { tesseraTest: TesseraTest }).tesseraTest.store.snapshot().alert))).toBeNull();
+});
+
+test('⌃Space and one key, as in tmux, then back to locked; ⌃Space twice reaches the program', async () => {
+  // From the ⌘ test: tab 1 has two panes, the first focused, and there is a second tab.
+  await reaches('the first pane', (w) => w.tab === 1 && w.pane === first);
+  await page.keyboard.type('stty echoctl; cat');
+  await page.keyboard.press('Enter');
+  await page.keyboard.press('Control+Space');
+  await page.keyboard.press('Control+Space');
+  await until('⌃Space twice reaches cat as itself', async () => (await screen()).includes('^@'), 10_000);
+  await page.keyboard.press('Control+Space');
+  await page.keyboard.press('c');
+  await reaches('a third tab, shown', (w) => w.tab === 3);
+  await page.keyboard.press('Control+Space');
+  await page.keyboard.press('p');
+  await reaches('the tab before it', (w) => w.tab === 2);
+  await page.keyboard.press('Control+Space');
+  await page.keyboard.press('1');
+  await reaches('the first tab by its place', (w) => w.tab === 1 && w.pane === first);
+  // Locked again: ⌃P (zellij's pane mode when unlocked) reaches cat.
+  await page.keyboard.press('Control+P');
+  await until('⌃P reaches cat', async () => (await screen()).includes('^@^P'), 10_000);
+  // A key the prefix doesn't know leaves it and goes nowhere: q, A, and x (which closes the
+  // pane in zellij's own tmux mode) reach neither zellij nor cat.
+  for (const k of ['q', 'Shift+A', 'x']) {
+    await page.keyboard.press('Control+Space');
+    await page.keyboard.press(k);
+  }
+  await page.keyboard.press('Control+P');
+  await until('locked after them', async () => (await screen()).includes('^@^P^P'), 10_000);
+  expect(await screen()).not.toMatch(/\^P[qAx]/);
+  expect(panes().filter((p) => p.tab_position === 0)).toHaveLength(2);
+  // A Ctrl key it doesn't know waits for esc: zellij has no catch-all for chords.
+  await page.keyboard.press('Control+Space');
+  await page.keyboard.press('Control+P');
+  await page.keyboard.press('Escape');
+  await page.keyboard.press('Control+P');
+  await until('locked after esc', async () => (await screen()).includes('^@^P^P^P'), 10_000);
+  expect(await screen()).not.toContain('^P^P^P^P');
+  await page.keyboard.press('Control+Space');
+  await page.keyboard.press('Shift+Digit5');
+  await until('a third pane in the first tab', () => panes().filter((p) => p.tab_position === 0).length === 3, 15_000);
+  await reaches('the new pane, focused', (w) => w.tab === 1 && w.pane !== first);
+  await page.keyboard.type('exit');
+  await page.keyboard.press('Enter');
+  await until('the pane closed', () => panes().filter((p) => p.tab_position === 0).length === 2, 15_000);
+  await page.keyboard.press('Control+Space');
+  await page.keyboard.press('h');
+  await reaches('back at cat, the pane on the left', (w) => w.pane === first);
+  await page.keyboard.press('Control+C');
 });
 
 test('quitting the session lets its view go', async () => {

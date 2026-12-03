@@ -14,6 +14,7 @@ How Tessera 1.0 is built. 0.2's behaviour, which 1.0 matches, is in
 | M4 | Switch: the standard profile, install and rollback, checks by hand | on `feat/m4` ([M4-PLAN.md](M4-PLAN.md)): settings in UserDefaults (step 1); the standard profile in a packaged build (step 2); the build, install and rollback, and the packaged e2e (step 3); the owner's notes for the switch, [SWITCH.md](SWITCH.md) (step 4) |
 | M5 | Codex and agy GUI | on `feat/m5` ([M5-PLAN.md](M5-PLAN.md)): the checks it rests on, with the real Codex and a stand-in model (step 0); the conversation and Codex's events, in `src/core` (step 1); the Codex connection: JSON-RPC, the client, starting `codex app-server` on a host (step 2); one link a host, reconnecting (step 3); the tabs in the store, and attention (step 4); the conversation's view, page and preload (step 5); the tabs in the sidebar, menus and palette (step 6); the `tessera` verbs for conversations (step 7); agy over ACP: its events, client and stand-in, one link for both agents (step 8); the docs (step 9). Left: the checks by hand ([TESTING.md](TESTING.md)), and the merges into `main` |
 | M6 | The conversations beside the agents' own apps | on `feat/m6` ([M6-PLAN.md](M6-PLAN.md)), from `feat/m5`: all seven steps built, 1 (the queue), 2 (Start Again), 3 (the plan in view), 4 (a turn's changes), 5 (the sidebar line), 6 (⌘Return on the approval bar) and 7 (reads and searches together); `check`, `e2e`, `test:host`, `e2e:packaged` and `check:hosts` (Docker through OrbStack) pass here |
+| M7 | The terminal's tabs, panes and keys become Tessera's | on `feat/m7` ([M7-PLAN.md](M7-PLAN.md)), from `feat/m6`: ⌘ keys for zellij's tabs and panes (step 1); ⌃Space and one key, as in tmux (step 2) |
 
 Parts below marked *(planned)* aren't built yet.
 
@@ -57,9 +58,11 @@ Some checks ask Swift while they run, where swiftc and the Swift repository are
 writes the sizes `byteCount` writes.
 
 **Host texts.** `config.kdl` and the fixed sh scripts are files in `assets/host`, copied from
-0.2 unchanged. `src/core` imports them with `?raw`. The scripts with values in them are
-template literals in `src/core/host-scripts.ts` and `host-setup.ts`, with every value quoted
-by `shq`. Under the standard profile, all of them come out byte for byte as 0.2's do.
+0.2 unchanged but for `config.kdl`'s keys (M7 step 2: ⌃Space and one key, as in tmux). `src/core`
+imports them with `?raw`. The scripts with values in them are template literals in
+`src/core/host-scripts.ts` and `host-setup.ts`, with every value quoted by `shq`. Under the
+standard profile, all of them come out byte for byte as 0.2's do, but for those keys
+(`oracle.test.ts` puts 0.2's back and compares).
 
 ## Profiles
 
@@ -602,6 +605,29 @@ tests:
 - **`keys.ts`:** `before-input-event` on every page and view of the window runs `appKey`: ⌃⇥,
   ⌘=, Esc while the viewer fills the window, and ⌘ held alone for 450 ms, which shows the rows'
   ⌘1–9 hints until ⌘ comes up or the window loses focus.
+- **`terminal-moves.ts`** (M7 step 1): the terminal's tabs and panes on ⌘ keys, so zellij stays
+  locked. `terminalMoveKey` in `appKey` takes ⇧⌘] ⇧⌘[, ⌥⌘1–9 and ⌃⌘ arrows by `code` (⇧ and ⌥
+  change what `key` types), and ⌥⌘T ⌘D ⇧⌘D by their letter, as the menu does (by `code` only
+  where ⌥ changed it). Held down, a tab or pane isn't made per repeat: the repeat is dropped,
+  since on macOS the menu's item would take it otherwise. The Terminal menu shows them
+  (`shownOnly`). The store runs a move on the selected session only while it runs, didn't
+  refuse the web client (the terminal there is someone else's) and is in sight (no overlay,
+  the viewer not filling the window); a held key's repeat waits for the last move rather than
+  piling up; with a conversation in front, the terminal comes back first (`moveSteps`). The
+  host runs a session's moves in turn (`zellij action` once its terminal is attached,
+  `moveScript`), and a new tab or pane starts in the session's folder. A move that changes the
+  tab can't say which tab it shows, so none counts as shown until a poll asked after it says
+  (`ShownTabs.willShowUnknown`).
+- **⌃Space** (M7 step 2) is zellij's, in `config.kdl`: locked mode's ⌃Space goes to zellij's
+  tmux mode, cleared of its defaults (so none of zellij's Ctrl and Alt chords is live there),
+  where each key does one thing and goes back to locked; ⌃Space again writes NUL, which is
+  ⌃Space to a program (one that asked for the kitty keyboard protocol gets NUL too, not
+  `CSI 32;5u`). Every other key typed is bound to go back to locked, since zellij has no
+  catch-all: a stray ⌃Space costs one key, and none of the keys closes anything (zellij's own
+  tmux mode has x close the pane). A Ctrl or Alt chord it doesn't know waits for esc. Every way
+  out of rename, scroll and resize, which it leads to, ends in locked too, also when ⌃⇧G led
+  there (the test checks each against `zellij setup --dump-keybinds default`). The app takes no
+  part: the page sends ⌃Space as `CSI 32;5u`, and zellij matches it.
 - **`menu.ts`:** the menu bar and the context menus from `menus.ts`. The menu bar is built again
   only when its data changes, so a checkbox's click puts back the tick Electron flipped: Full
   Access asks first, and stays unticked until it is given. A click dispatches the item's intent or runs main's own action
@@ -1245,3 +1271,4 @@ Their plans are written when they're reached. The outline:
 - **M4:** the standard profile, reading 0.2's `state.json` and settings, with install and rollback.
 - **M5:** Codex through `codex app-server` and agy through `agy acp`, over stdio, through the host's ssh ([M5-PLAN.md](M5-PLAN.md)).
 - **M6:** the conversations beside the agents' own apps: a queue for prompts sent while an agent works, a way back when one is stuck, the plan in view, a turn's changes at its end ([M6-PLAN.md](M6-PLAN.md)).
+- **M7:** the terminal's tabs, panes and keys become Tessera's: ⌘ keys and a prefix on today's zellij sessions, then a holder interface, and a pane Tessera draws itself over a holder that can be swapped ([M7-PLAN.md](M7-PLAN.md)).

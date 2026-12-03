@@ -24,6 +24,15 @@ export class ShownTabs {
     this.shown.set(session, new Set([tab]));
   }
 
+  /**
+   * The app is about to show a tab it can't name (a move by key, M7): none counts as shown
+   * until a poll asked after the switch says which.
+   */
+  willShowUnknown(session: string, now: number): void {
+    this.switchedAt.set(session, now);
+    this.shown.set(session, new Set());
+  }
+
   switchBegan(session: string): void {
     this.switching.set(session, (this.switching.get(session) ?? 0) + 1);
   }

@@ -15,6 +15,7 @@ import { agents as installable, zellijVersion } from './host-setup';
 import { lastPathComponent, standardizingPath } from './ns-path';
 import { previewModeTitles, previewModes } from './path-preview';
 import { fontDeltas, menuHost, type SessionRef } from './store-rules';
+import type { PaneDirection, TerminalMove } from './terminal-moves';
 
 /** What main does itself, not through the store. */
 export type MainAction = 'about' | 'paste' | 'pasteIntoFolder' | 'pasteAsPaths' | 'closeWindow';
@@ -220,6 +221,7 @@ export function menuBar(s: Snapshot): TopMenu[] {
       item('session.quit', 'Quit Session', { enabled: status === 'running', ...(s.selection === null ? {} : { intent: { kind: 'quit', ref: s.selection } }) }),
       item('session.delete', 'Delete Session', { enabled: status !== null && status !== 'closed', ...(s.selection === null ? {} : { intent: { kind: 'delete', ref: s.selection } }) }),
     ] },
+    { id: 'terminal', title: 'Terminal', items: terminalItems(status === 'running' && sel?.refused !== true) },
     // Acts on the selected session's host (or the only host).
     { id: 'host', title: 'Host', items: tidy([
       ...(mh === null ? [
@@ -244,6 +246,28 @@ export function menuBar(s: Snapshot): TopMenu[] {
     { id: 'help', title: 'Help', items: [
       item('help.shortcuts', 'Keyboard Shortcuts', { accelerator: 'Cmd+/', intent: { kind: 'palette', seed: '?' } }),
     ] },
+  ];
+}
+
+/**
+ * The terminal's own moves (M7): zellij's tabs and panes on ⌘ keys. Main catches the keys by
+ * their place on the keyboard (`terminalMoveKey`), so the menu only shows them.
+ */
+function terminalItems(running: boolean): MenuEntry[] {
+  const move = (id: string, title: string, accelerator: string, m: TerminalMove): MenuItem =>
+    item(`terminal.${id}`, title, { accelerator, shownOnly: true, enabled: running, intent: { kind: 'terminalMove', move: m } });
+  const arrows: [PaneDirection, string, string][] = [['left', 'Left', 'Left'], ['right', 'Right', 'Right'], ['up', 'Up', 'Up'], ['down', 'Down', 'Down']];
+  return [
+    move('nextTab', 'Next Tab', 'Shift+Cmd+]', { kind: 'nextTab' }),
+    move('previousTab', 'Previous Tab', 'Shift+Cmd+[', { kind: 'previousTab' }),
+    item('terminal.tabByPlace', 'Tab by Place', { enabled: running, submenu: [1, 2, 3, 4, 5, 6, 7, 8, 9].map((i) =>
+      move(`tab.${String(i)}`, `Tab ${String(i)}`, `Alt+Cmd+${String(i)}`, { kind: 'tabAt', place: i })) }),
+    move('newTab', 'New Shell Tab', 'Alt+Cmd+T', { kind: 'newTab' }),
+    'separator',
+    move('splitRight', 'Split Right', 'Cmd+D', { kind: 'split', direction: 'right' }),
+    move('splitDown', 'Split Down', 'Shift+Cmd+D', { kind: 'split', direction: 'down' }),
+    item('terminal.focus', 'Focus Pane', { enabled: running, submenu: arrows.map(([d, title, key]) =>
+      move(`focus.${d}`, title, `Ctrl+Cmd+${key}`, { kind: 'focus', direction: d })) }),
   ];
 }
 

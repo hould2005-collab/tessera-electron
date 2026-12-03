@@ -25,6 +25,7 @@ import { linesScript } from '../core/path-preview';
 import { pathHits, pathTries, type PathHit, type ScreenRow } from '../core/paths-on-screen';
 import { abbreviate, displayPathForName, expand, nameForDisplayPath, problemWithDisplayPath } from '../core/session-name';
 import { ShownTabs } from '../core/tabs';
+import { changesTab, moveFailed, moveScript, type TerminalMove } from '../core/terminal-moves';
 import { createdToken, keyValues, portInStatus, sessions, type ListedSession } from '../core/parsing';
 import type { HostSide, Profile } from '../core/profile';
 import { controlPath } from '../core/socket-paths';
@@ -142,6 +143,8 @@ export class Host {
   agents: ReadonlyMap<string, readonly AgentPane[]> = new Map();
   /** Which tabs each session's clients show. */
   readonly shown = new ShownTabs();
+  /** Each session's last terminal move (M7), so they run in turn. */
+  private readonly moves = new Map<string, Promise<void>>();
   /** Which agents the host's shell finds. Empty until checked. */
   tools: Readonly<Record<string, ToolState>> = {};
   /** Whether each conversation agent's program would start here, as last reported (`parseAgentTools`). */
@@ -609,6 +612,41 @@ export class Host {
     this.shown.switchBegan(a.session);
     await this.runZellij(focusScript(this.zellijPath, a.session, a.tabID, a.paneID), { timeoutMs: 20_000 });
     this.shown.switchEnded(a.session, this.deps.now());
+  }
+
+  /**
+   * One of the terminal's own moves in `session` (M7): a zellij tab or pane. A new tab or pane
+   * starts in the session's folder. A tab switch is told to the agent poll as `focus` tells it.
+   * Answers a problem.
+   */
+  async terminalMove(session: string, move: TerminalMove): Promise<string | null> {
+    const last = this.moves.get(session) ?? Promise.resolve();
+    // One at a time, in the order pressed: two quick ⇧⌘] are two tabs on, in turn.
+    const run = last.then(() => this.runMove(session, move));
+    const kept = run.then(() => undefined, () => undefined);
+    this.moves.set(session, kept);
+    void kept.then(() => { if (this.moves.get(session) === kept) this.moves.delete(session); });
+    return run;
+  }
+
+  /** A move of the session's is pressed or running. */
+  moveBusy(session: string): boolean { return this.moves.has(session); }
+
+  private async runMove(session: string, move: TerminalMove): Promise<string | null> {
+    const display = displayPathForName(session);
+    const folder = display === null ? null : expand(display, this.home);
+    const tab = changesTab(move);
+    if (tab) {
+      this.shown.switchBegan(session);
+      this.shown.willShowUnknown(session, this.deps.now());
+    }
+    try {
+      // The wait for the terminal is up to 40 tries of a zellij command: as `focus` gives it.
+      const r = await this.runZellij(moveScript(this.zellijPath, session, move, folder), { timeoutMs: 20_000 });
+      return succeeded(r) ? null : moveFailed(session, summary(r));
+    } finally {
+      if (tab) this.shown.switchEnded(session, this.deps.now());
+    }
   }
 
   async markSeen(a: Pick<AgentPane, 'session' | 'paneID'>): Promise<void> {

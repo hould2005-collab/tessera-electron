@@ -26,7 +26,23 @@ describe('the menu bar', () => {
     }
   });
   test('the order of the menus', () => {
-    expect(M.menuBar(s).map((m) => m.title)).toEqual(['Tessera', 'File', 'Edit', 'View', 'Session', 'Host', 'Window', 'Help']);
+    expect(M.menuBar(s).map((m) => m.title)).toEqual(['Tessera', 'File', 'Edit', 'View', 'Session', 'Terminal', 'Host', 'Window', 'Help']);
+  });
+  test('the terminal\'s moves: shown, caught by main, only for a running session', () => {
+    const terminal = some(M.menuBar(s).find((m) => m.id === 'terminal'));
+    expect(titles(terminal.items)).toEqual(['Next Tab', 'Previous Tab', 'Tab by Place', 'New Shell Tab', '—', 'Split Right', 'Split Down', 'Focus Pane']);
+    expect(byID(s, 'terminal.nextTab')).toMatchObject({ accelerator: 'Shift+Cmd+]', shownOnly: true, enabled: true, intent: { kind: 'terminalMove', move: { kind: 'nextTab' } } });
+    expect(byID(s, 'terminal.tab.4')).toMatchObject({ accelerator: 'Alt+Cmd+4', intent: { kind: 'terminalMove', move: { kind: 'tabAt', place: 4 } } });
+    expect(byID(s, 'terminal.focus.up')).toMatchObject({ accelerator: 'Ctrl+Cmd+Up', intent: { kind: 'terminalMove', move: { kind: 'focus', direction: 'up' } } });
+    expect(M.allItems(terminal.items).every((it) => it.submenu !== undefined || it.shownOnly === true)).toBe(true);
+    for (const r of [ref(MAC, '~/zm-viewer-test'), ref(GPU, '~/code/api'), null]) {
+      expect(M.allItems(some(M.menuBar(world({ selection: r })).find((m) => m.id === 'terminal')).items).every((it) => !it.enabled)).toBe(true);
+    }
+    // Nor one that refused the web client: the terminal attached is someone else's.
+    const refused = world({ selection: s.selection });
+    const row = some(refused.hosts.flatMap((h) => h.sessions).find((x) => s.selection !== null && x.ref.name === s.selection.name && x.ref.host === s.selection.host));
+    row.refused = true;
+    expect(M.allItems(some(M.menuBar(refused).find((m) => m.id === 'terminal')).items).every((it) => !it.enabled)).toBe(true);
   });
   test('with no hosts, nothing to start or open', () => {
     const empty = snapshot();

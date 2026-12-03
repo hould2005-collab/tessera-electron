@@ -1012,6 +1012,22 @@ and no ssh host was connected (step 0 ran the real `codex app-server` with a sta
 - The conversation's page in the dev app, with a real agent's long output (steps 5 and 6).
   Its pictures, with the fake and the demo, were looked at.
 
+From M7 step 1: the ⌘ keys with Electron's `sendInputEvent` in the e2e, on This Mac, and the
+menu's items and the key mapping in Vitest. Not tried: real keys from the keyboard (whether
+macOS or another app takes ⌃⌘ and an arrow first, and whether a held ⌘D's repeats reach the
+menu, which the dropped repeat is for), a layout other than US (brackets and digits are taken
+by their place, letters by their character), a session on an ssh host, and a move pressed
+while the terminal's page is still loading.
+
+From M7 step 2: ⌃Space with Playwright's keys in the e2e (twice reaching `cat` as NUL; c, p, 1,
+%, h; q, A and x going nowhere; a Ctrl key waiting for esc), and `config.kdl` in Vitest (every
+typed key bound, every way out of rename, scroll, search and resize checked against zellij's
+own defaults) and `zellij setup --check`. The review drove rename, search and the way out of
+each mode in a throwaway zellij in a terminal, with legacy bytes. Not tried: real keys (whether
+an input method or macOS takes ⌃Space first; on this Mac Select the previous input source is on
+⇧⌃⌘Space), LazyVim's selection on a real nvim, `"` `{` `}` `!` `z` `o` through the page, and a
+session started before the change (it keeps its old keys).
+
 From M6, by hand, with computer use (the Claude app now has Accessibility and Screen
 Recording) in the built app in the test profile with the fake Codex, on This Mac:
 - a turn's changes row ("1 file changed +1 −0") opening to its file, and a real click on the

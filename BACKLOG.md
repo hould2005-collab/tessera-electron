@@ -7,6 +7,12 @@ Known problems and work not started, most useful first. Take an item off when it
 
 ## Found in 1.0
 
+- **A ⌘ move with no terminal attached acts unseen, late** (M7 step 1, found in review). The
+  script waits up to 10 s for the session's terminal (its page still loading, or gone), then
+  goes ahead: a new tab or pane is made where nobody looks, a tab switch does nothing, and a
+  focus move fails with "No connected clients", shown 10 s after the key. Not acting when no
+  client came would be plainer.
+
 - **VoiceOver and Voice Control can't follow a link in a conversation** (M5 step 5, seen in
   M6). Main follows a link only within 1 s of a mouse or key event in the page, so a page
   can't open links on its own. An accessibility press, the kind VoiceOver and Voice Control

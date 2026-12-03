@@ -95,6 +95,20 @@ Versions before 1.0 were built in Swift. Their changes are in that repository's 
   there is asked about, then moved aside), its plugins, and on ssh hosts copies that reach
   the Mac's clipboard. A `Setup Prompt.md` you made yourself keeps its own text, so it
   doesn't have this until you add it.
+- ⌘ keys for the terminal's tabs and panes, with zellij still locked, so nvim and the agents
+  keep every Ctrl and Alt key: ⇧⌘] and ⇧⌘[ the next and previous tab, ⌥⌘1–9 a tab by its
+  place, ⌥⌘T a new tab with a shell in the session's folder, ⌘D and ⇧⌘D a new pane to the
+  right and below, ⌃⌘ and an arrow the pane that way. They are in a new Terminal menu and the
+  shortcuts list. With a conversation in front, the terminal comes back first.
+- ⌃Space, then one key, as in tmux, in a session started from now on: c a new tab, n and p the
+  next and previous tab, 1–9 a tab by its place, % and " a pane to the right and below, an
+  arrow (or h j k l) and o the pane to focus, z zoom, { and } move the pane, ! into a tab of its
+  own, , rename the tab, [ scroll, r resize. zellij is locked again after each, and after
+  leaving rename, scroll or resize; any other key leaves without doing anything, and none
+  closes a pane. ⌃Space twice sends ⌃Space to the program (LazyVim's selection), which used to
+  get it at once. macOS's own ⌃Space (Select the previous input source) has to be off or moved
+  in Keyboard Shortcuts › Input Sources. ⌃⇧G still turns all of zellij's keys on and off; its
+  rename, scroll and resize now end in locked too.
 
 ### Changed
 - A new agent tab opened from a menu or ⌘T is the one the session's terminal shows, also when

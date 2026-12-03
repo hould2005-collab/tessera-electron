@@ -1,7 +1,7 @@
 // The terminal's key input in zellij's real page: keys pressed in the page reach a program in
 // a pane as the bytes it asked for, text and an input method's text arrive once, in any order
 // of events, and focus stays with the input. Against a throwaway zellij with the app's config
-// (locked: zellij keeps no key but Ctrl+Shift+G); `npm run e2e` builds first. Input methods are stood in for by Chromium's own (CDP Input.imeSetComposition and
+// (locked: zellij keeps no key but Ctrl+Shift+G and Ctrl+Space); `npm run e2e` builds first. Input methods are stood in for by Chromium's own (CDP Input.imeSetComposition and
 // insertText), which go the same way into the page as a real one's text.
 
 import { existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';

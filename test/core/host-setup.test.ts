@@ -187,3 +187,51 @@ describe.each([['standard', std], ['dev', dev]] as const)('the %s config, writte
     expect(`${r.stdout}${r.stderr}`).toContain('Well defined');
   });
 });
+
+// config.kdl's keys (M7 step 2): Ctrl+Space and one key, as in tmux.
+describe('the prefix', () => {
+  /** A mode's block: each bind's keys and actions, with KDL's line continuations joined. */
+  const binds = (text: string, head: string): { keys: string[]; actions: string }[] => {
+    const block = new RegExp(`\\n {4}${head} \\{\\n([\\s\\S]*?)\\n {4}\\}\\n`).exec(text)?.[1];
+    if (block === undefined) throw new Error(`no ${head}`);
+    const joined = block.replace(/ \\\n\s*/g, ' ').replace(/\{\s+/g, '{ ').replace(/\s+\}/g, ' }');
+    return [...joined.matchAll(/bind ((?:"(?:[^"\\]|\\.)*" ?)+)\{ ([^}]*) \}/g)].map((m) => ({
+      keys: [...(m[1] ?? '').matchAll(/"((?:[^"\\]|\\.)*)"/g)].map((k) => (k[1] ?? '').replace(/\\(.)/g, '$1')),
+      actions: (m[2] ?? '').trim(),
+    }));
+  };
+  const config = setup.standardConfig;
+  const tmux = binds(config, 'tmux clear-defaults=true');
+  const action = (key: string, list = tmux) => list.find((b) => b.keys.includes(key))?.actions;
+
+  test('locked mode has it; twice sends it on', () => {
+    expect(action('Ctrl Space', binds(config, 'locked'))).toBe('SwitchToMode "tmux";');
+    expect(action('Ctrl Space')).toBe('Write 0; SwitchToMode "locked";');
+  });
+  test('every key typed after it is one thing, then locked: none waits, none closes', () => {
+    const typed = [...Array(0x7f - 0x21).keys()].map((i) => String.fromCharCode(0x21 + i));
+    for (const k of [...typed, 'Space', 'Tab', 'Backspace', 'Esc', 'Enter', 'Left', 'Right', 'Up', 'Down']) expect(action(k), k).toBeDefined();
+    for (const b of tmux) {
+      expect(b.actions, b.keys.join(' ')).toMatch(/SwitchToMode "(locked|renametab|scroll|resize)";( TabNameInput 0;)?$/);
+      expect(b.actions).not.toMatch(/Close|Quit|Detach|SwapLayout/);
+    }
+    expect(action('c')).toBe('NewTab; SwitchToMode "locked";');
+    expect(action('x')).toBe('SwitchToMode "locked";');
+    expect(action('A')).toBe('SwitchToMode "locked";');
+  });
+  // Every way out that zellij's defaults give these modes goes to normal; each is ours instead.
+  const zellij = ['/opt/homebrew/bin/zellij', '/usr/local/bin/zellij', `${homedir()}/.local/bin/zellij`].find((z) => existsSync(z));
+  test.skipIf(zellij === undefined).each(['renametab', 'scroll', 'search', 'resize'])('%s ends in locked, whichever way out', (mode) => {
+    const r = spawnSync(zellij ?? 'zellij', ['setup', '--dump-keybinds', 'default'], { env: localEnvironment(process.env, homedir()), encoding: 'utf8' });
+    const defaults = r.stdout.replace(/\{primary\}/g, 'Ctrl').replace(/\{secondary\}/g, 'Alt');
+    const own = binds(defaults, mode);
+    // A shared block applies unless it names the mode; zellij's own shared ones name "locked" too.
+    const shared = [...defaults.matchAll(/\n {4}shared_except ((?:"[^"]+" ?)+) \{\n/g)]
+      .filter((m) => !(m[1] ?? '').toLowerCase().includes(`"${mode}"`))
+      .flatMap((m) => binds(defaults, `shared_except ${m[1] ?? ''}`));
+    const toNormal = [...own, ...shared].filter((b) => b.actions.includes('SwitchToMode "Normal"')).flatMap((b) => b.keys);
+    expect(toNormal.length).toBeGreaterThan(0);
+    const ours = binds(config, mode);
+    for (const k of toNormal) expect(action(k, ours), `${mode} ${k}`).toMatch(/SwitchToMode "locked";$/);
+  });
+});

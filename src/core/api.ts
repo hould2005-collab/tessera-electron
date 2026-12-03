@@ -3,6 +3,7 @@
 
 import type { AgentState } from './agents';
 import type { TabRef } from './agent-tabs';
+import type { TerminalMove } from './terminal-moves';
 import type { AgentKind } from './conversation';
 import type { HostState } from './connection';
 import type { ToolState } from './host-setup';
@@ -197,6 +198,9 @@ export type Intent =
   | { kind: 'markAllSeen' }
   | { kind: 'newAgentTab'; ref: SessionRef; command: string }
   | { kind: 'newTabWithLastAgent' }
+  /** One of the terminal's own moves in the selected session (M7): a zellij tab or pane. */
+  /** `repeat`: the key is held down. */
+  | { kind: 'terminalMove'; move: TerminalMove; repeat?: boolean }
   /** An agent tab (M5): a conversation the app draws, in the session's folder. */
   | { kind: 'newConversation'; ref: SessionRef; agent: AgentKind }
   /** Shows one of the session's agent tabs, or its terminal (null). */

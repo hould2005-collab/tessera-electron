@@ -7,7 +7,7 @@ import { zellijInstallNote } from './detail';
 import { agents, zellijVersion } from './host-setup';
 
 /** The overlay view is shown: a palette, a sheet or a question is up. */
-export const overlayShown = (s: Snapshot): boolean =>
+export const overlayShown = (s: Pick<Snapshot, 'overlay' | 'alert' | 'confirm' | 'confirmInstall'>): boolean =>
   s.overlay !== null || s.alert !== null || s.confirm !== null || s.confirmInstall !== null;
 
 /** The corner view is shown: a transfer has something to say. */

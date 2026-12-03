@@ -35,7 +35,7 @@ describe('the commands', () => {
     expect(P.resolve('fil', all)?.name).toBe('fill');
   });
   test('every shortcut in the menus is in "?"', () => {
-    for (const k of ['⌘K', '⇧⌘\\', '⌘/', '⌥⇧⌘V']) expect(P.shortcuts.some((s) => s.keys === k)).toBe(true);
+    for (const k of ['⌘K', '⇧⌘\\', '⌘/', '⌥⇧⌘V', '⇧⌘]  ⇧⌘[', '⌥⌘T', '⌘D  ⇧⌘D', '⌃Space', '⌃Space ,  [  r']) expect(P.shortcuts.some((s) => s.keys === k)).toBe(true);
   });
 });
 

@@ -20,6 +20,8 @@ import { isReady } from '../core/connection';
 import { isLocal, type HostConfig } from '../core/host-config';
 import { agents as installable, binFolder, cliScript, socketFolder } from '../core/host-setup';
 import { previewModes, type PreviewMode } from '../core/path-preview';
+import { overlayShown } from '../core/overlays';
+import { moveSteps, type TerminalMove } from '../core/terminal-moves';
 import { hostSide, type Profile } from '../core/profile';
 import { defaultTemplate } from '../core/setup-prompt';
 import type { SSHSetup } from '../core/ssh';
@@ -374,6 +376,7 @@ export class Store {
       case 'markAllSeen': this.markAllSeen(); break;
       case 'newAgentTab': await this.newAgentTab(i.ref, i.command, true); break;
       case 'newTabWithLastAgent': await this.newTabWithLastAgent(); break;
+      case 'terminalMove': await this.terminalMove(i.move, i.repeat === true); break;
       case 'newConversation': this.say(await this.newConversation(i.ref, i.agent)); break;
       case 'showAgentTab': this.showTab(i.ref, i.number); break;
       case 'agentSend': await this.sendPrompt(i.tab, i.text); break;
@@ -1331,6 +1334,25 @@ export class Store {
   async newAgentTab(ref: Ref, command: string, remember: boolean): Promise<void> {
     const r = await this.addAgentTab(ref, command, { remember, show: true });
     if (!r.ok) this.say(r.message);
+  }
+
+  /** ⇧⌘], ⌘D and the rest (M7): a zellij tab or pane in the selected session. */
+  private async terminalMove(move: TerminalMove, repeat: boolean): Promise<void> {
+    const ref = this.selection;
+    const h = ref === null ? undefined : this.host(ref.host);
+    const steps = ref === null || h === undefined ? 'beep' : moveSteps({
+      status: h.status(ref.name), refused: this.refused.has(key(ref)), covered: this.covered(),
+      conversationShown: this.shownTab(ref) !== null, repeat, busy: h.moveBusy(ref.name),
+    });
+    if (steps === 'skip') return;
+    if (ref === null || h === undefined || steps === 'beep') { this.p.beep(); return; }
+    if (steps.showTerminal) this.showTerminal(ref);
+    this.say(await h.terminalMove(ref.name, move));
+  }
+
+  /** The terminal is out of sight: under the overlay (`overlayShown`), or the viewer fills the window. */
+  private covered(): boolean {
+    return overlayShown({ overlay: this.overlay, alert: this.alert, confirm: this.confirm, confirmInstall: this.confirmInstall }) || this.viewer.rows().filling;
   }
 
   private async newTabWithLastAgent(): Promise<void> {

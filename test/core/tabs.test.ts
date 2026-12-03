@@ -40,6 +40,21 @@ describe('the tabs a session shows', () => {
     expect([...t.tabs('x') ?? []]).toEqual([1]);
   });
 
+  // ⇧⌘] and the rest (M7): the app doesn't know which tab it shows next.
+  test('a switch to a tab it can\'t name: none counts as shown until a poll after it says', () => {
+    const t = new ShownTabs();
+    t.polled(0, ['x'], [answer('x', [0])]);
+    t.switchBegan('x');
+    t.willShowUnknown('x', 100);
+    expect([...t.tabs('x') ?? ['none']]).toEqual([]);
+    expect(t.polled(150, ['x'], [answer('x', [0])])).toBe(false);
+    t.switchEnded('x', 200);
+    expect(t.polled(180, ['x'], [answer('x', [0])])).toBe(false);
+    expect([...t.tabs('x') ?? ['none']]).toEqual([]);
+    expect(t.polled(250, ['x'], [answer('x', [1])])).toBe(true);
+    expect([...t.tabs('x') ?? []]).toEqual([1]);
+  });
+
   test('other sessions are taken while one switches', () => {
     const t = new ShownTabs();
     t.switchBegan('x');

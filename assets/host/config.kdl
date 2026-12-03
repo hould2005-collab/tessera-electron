@@ -8,9 +8,13 @@
 theme "dracula-velvet"
 
 // Every client starts locked, so programs in the pane (Codex, Claude Code, vim) get every
-// key; the app's ⌘ keys and palette do what zellij's would. Ctrl+Shift+G unlocks zellij's
-// keys for a while, leaving Ctrl+G to the program (Codex's external editor). A session
-// keeps the bindings it started with: one started before these unlocks as its bar says.
+// key; the app's ⌘ keys and palette do what zellij's would. Ctrl+Space, then one key, is
+// tmux's way: back to locked after it, and any other key typed (Esc too) leaves without
+// doing anything; a Ctrl or Alt chord it doesn't know waits for Esc. Ctrl+Space twice sends
+// Ctrl+Space on to the program (LazyVim's selection). Ctrl+Shift+G unlocks
+// zellij's keys for a while, leaving Ctrl+G to the program (Codex's external editor). A
+// session keeps the bindings it started with: one started before these unlocks as its bar
+// says.
 default_mode "locked"
 keybinds {
     unbind "Ctrl g"
@@ -19,6 +23,65 @@ keybinds {
     }
     locked {
         bind "Ctrl Shift g" { SwitchToMode "normal"; }
+        bind "Ctrl Space" { SwitchToMode "tmux"; }
+    }
+    // Only these, so no key after the prefix is one of zellij's Ctrl or Alt chords. Nothing
+    // here closes anything: a stray Ctrl+Space before typing costs one key at most.
+    tmux clear-defaults=true {
+        bind "Ctrl Space" { Write 0; SwitchToMode "locked"; }
+        bind "Esc" "Enter" "Ctrl Shift g" { SwitchToMode "locked"; }
+        bind "c" { NewTab; SwitchToMode "locked"; }
+        bind "n" { GoToNextTab; SwitchToMode "locked"; }
+        bind "p" { GoToPreviousTab; SwitchToMode "locked"; }
+        bind "1" { GoToTab 1; SwitchToMode "locked"; }
+        bind "2" { GoToTab 2; SwitchToMode "locked"; }
+        bind "3" { GoToTab 3; SwitchToMode "locked"; }
+        bind "4" { GoToTab 4; SwitchToMode "locked"; }
+        bind "5" { GoToTab 5; SwitchToMode "locked"; }
+        bind "6" { GoToTab 6; SwitchToMode "locked"; }
+        bind "7" { GoToTab 7; SwitchToMode "locked"; }
+        bind "8" { GoToTab 8; SwitchToMode "locked"; }
+        bind "9" { GoToTab 9; SwitchToMode "locked"; }
+        bind "%" { NewPane "Right"; SwitchToMode "locked"; }
+        bind "\"" { NewPane "Down"; SwitchToMode "locked"; }
+        bind "Left" "h" { MoveFocus "Left"; SwitchToMode "locked"; }
+        bind "Right" "l" { MoveFocus "Right"; SwitchToMode "locked"; }
+        bind "Up" "k" { MoveFocus "Up"; SwitchToMode "locked"; }
+        bind "Down" "j" { MoveFocus "Down"; SwitchToMode "locked"; }
+        bind "o" { FocusNextPane; SwitchToMode "locked"; }
+        bind "z" { ToggleFocusFullscreen; SwitchToMode "locked"; }
+        bind "{" { MovePaneBackwards; SwitchToMode "locked"; }
+        bind "}" { MovePane; SwitchToMode "locked"; }
+        bind "!" { BreakPane; SwitchToMode "locked"; }
+        bind "," { SwitchToMode "renametab"; TabNameInput 0; }
+        bind "[" { SwitchToMode "scroll"; }
+        bind "r" { SwitchToMode "resize"; }
+        // zellij has no catch-all: every other key typed as itself.
+        bind "Space" "Tab" "Backspace" "#" "$" "&" "'" "(" ")" "*" "+" "-" "." "/" "0" ":" ";" \
+            "<" "=" ">" "?" "@" "A" "B" "C" "D" "E" "F" "G" "H" "I" "J" "K" "L" "M" "N" "O" "P" \
+            "Q" "R" "S" "T" "U" "V" "W" "X" "Y" "Z" "\\" "]" "^" "_" "`" "a" "b" "d" "e" "f" "g" \
+            "i" "m" "q" "s" "t" "u" "v" "w" "x" "y" "|" "~" {
+            SwitchToMode "locked";
+        }
+    }
+    // Every way out of the modes the prefix leads to ends in locked too (also when
+    // Ctrl+Shift+G led there): zellij's own end in normal.
+    renametab {
+        bind "Enter" "Ctrl c" { SwitchToMode "locked"; }
+        bind "Esc" { UndoRenameTab; SwitchToMode "locked"; }
+    }
+    scroll {
+        bind "Esc" "Enter" "q" "Ctrl s" { SwitchToMode "locked"; }
+        bind "Ctrl c" { ScrollToBottom; SwitchToMode "locked"; }
+        bind "e" { EditScrollback; SwitchToMode "locked"; }
+        bind "c" { CopyLastCommandOutput; SwitchToMode "locked"; }
+    }
+    search {
+        bind "Esc" "Enter" "q" "Ctrl s" { SwitchToMode "locked"; }
+        bind "Ctrl c" { ScrollToBottom; SwitchToMode "locked"; }
+    }
+    resize {
+        bind "Esc" "Enter" "Ctrl n" { SwitchToMode "locked"; }
     }
 }
 
