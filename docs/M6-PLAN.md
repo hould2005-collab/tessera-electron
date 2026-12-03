@@ -1,6 +1,7 @@
-# Tessera 1.0, M6 (proposed): conversations, beside the agents' own apps
+# Tessera 1.0, M6: conversations, beside the agents' own apps
 
-*Proposed on 2026-12-03 and not yet approved. Nothing here is built.*
+*Proposed and approved by the owner on 2026-12-03, as written. Built on `feat/m6`, from
+`feat/m5`, in the order decided below.*
 
 ## Context
 
@@ -47,7 +48,7 @@ Looked at:
 | Reads and searches | folded into one row | runs of tool calls grouped | steps folded under "Worked for…" | each a card | "Explored N tools" | each its own row |
 | The composer | images, @ files, /, model | the same | the same | the same | the same | text |
 
-## Proposed steps
+## Steps
 
 Each is a commit with its docs and its CHANGELOG line, its decisions in `src/core` with Vitest
 cases, reviewed before it lands.
@@ -122,18 +123,15 @@ the turns the app saw live, as commands do now. agy's replay is as M5 found it.
 - Comments on a diff or a plan, sent with the next prompt (Antigravity, Claude, Codex, Cursor).
 - Reverting changes, worktrees, forking, dictation, and a choice of how much of each turn to
   show (Claude's three views, Cursor's densities).
-- Grants wider than once, unless the owner decides otherwise (below).
+- Grants wider than once (decided below).
 
-## For the owner to decide
+## Decided (the owner, 2026-12-03)
 
-1. **Return while a turn runs:** queue it (all five apps' default; proposed), or steer, as
-   Tessera's Codex tabs do now?
-2. **`tessera send` while a turn runs:** queue it as the composer does, with `--now` to steer
-   (proposed), or steer as now?
-3. **Approvals wider than once:** keep Approve Once only (proposed: an agent may run on any
-   host, and the bar is the only gate the app gives), or offer Codex's "for the session" and
-   ACP's `allow_always`?
-4. **Which steps, in what order.** Proposed: 1, 2, 3, 5, 4, 6, 7.
+1. **Return while a turn runs** queues the prompt, for both agents; Send Now steers or stops.
+2. **`tessera send` while a turn runs** queues it as the composer does; `--now` steers.
+3. **Approvals stay Approve Once only:** an agent may run on any host, and the bar is the only
+   gate the app gives.
+4. **The order:** 1, 2, 3, 5, 4, 6, 7.
 
 ## Checks by hand this adds
 
