@@ -64,6 +64,9 @@ export function demoConversation(): Conversation {
         id: 't3', state: 'running', error: null,
         items: [
           makeItem('u3', { kind: 'user', text: 'Now run them again' }, 'done'),
+          makeItem('p3', { kind: 'plan', text: '', steps: [
+            { step: 'Run the parser tests', status: 'completed' }, { step: 'Run the rest', status: 'inProgress' }, { step: 'Say which failed', status: 'pending' },
+          ] }, 'done'),
           makeItem('c3', { kind: 'command', command: 'npm test', cwd: '/Users/me/code/api', output: '', exitCode: null }),
         ],
       },

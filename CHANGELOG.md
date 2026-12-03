@@ -39,6 +39,8 @@ Versions before 1.0 were built in Swift. Their changes are in that repository's 
   asking first when others are open there (their running turns are cut off). When an agent
   stops, its tab shows the last lines it wrote. A failed turn offers Send Again, as a cut-off
   one does. An agent installed by hand shows in the menus once a start finds it.
+- The plan an agent is following is a line above the composer, "Plan · 2 of 5 · Fix it",
+  which opens to its steps. It is the last turn's newest plan; it stays in its turn too.
 - `tessera` reaches the conversations too. `agents` lists them (ids like `gpu:~/x@codex-1`),
   `read` prints one as Markdown or `--json`, `send`, `wait`, `go` and `seen` take them,
   `approve` and `deny` answer a question by its key (from a host only with Full Access for

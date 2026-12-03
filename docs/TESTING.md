@@ -454,7 +454,13 @@ the one check that needs macOS's tar (sending files into a folder) is skipped; a
   cut-off turn's Send Again; patches added, one out of order asking for the whole, the head
   changed, and none, and no head drawn after it; Start Again, at once or after its ask (Cancel
   asking nothing), the program's last words as text, and a failed turn's Send Again (M6 step
-  2), with a picture of the ask in `conversation-stuck.png`. Last, a picture of the demo
+  2), with a picture of the ask in `conversation-stuck.png`; the plan line, its step and
+  count, opened from the end of the turns with the end still in view, open (and shown open)
+  through the steps changing, the turn stopping and a plan with no steps, and none for a
+  turn without one (M6 step 3, with `conversation-plan.png`). Which plan (one updated in
+  place before another, steps gone empty), the words while the turn runs and after it ends,
+  Markdown's marks, a first line still being written, and a long plan, in
+  `test/core/plan-line.test.ts`. Last, a picture of the demo
   conversation in `test-results/pictures/conversation-demo.png`, for a person to look at.
 - **The packaged app** (`test/packaged/packaged.spec.ts`, `npm run e2e:packaged`): built by
   `scripts/build.sh` with the test bundle id `local.zellij-manager.test` in `dist/test`, never
@@ -1013,6 +1019,10 @@ is slow to load, started again; a real program's last words on stderr as it cras
 codex and agy write there, and whether 8 lines say why); Start Again on an ssh host; and the
 host's menus after agy is installed by hand there. The stuck note's picture is of the demo
 page, not the app's window.
+
+From M6 step 3, the plan line with the demo's plans only: the plans a real Codex
+(`turn/plan/updated`, and plan mode's text) and a real agy send as a turn goes, and how the
+line reads with their wording.
 
 From M5 step 3: the link against the fake only. Whether a real Codex asks its approvals for a
 sub-agent's work (`collabAgentToolCall`) under the sub-agent's own thread: if so, the link

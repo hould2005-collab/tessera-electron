@@ -2,11 +2,12 @@
 // runs in a view of its own with no privileges (src/main/conversation-view.ts): what it shows
 // comes from main, and all it can do is ask (src/core/conversation-page.ts).
 
-import { memo, useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { agentTitles, emptyConversation, runningTurn, type AgentKind, type Conversation, type Item, type Turn, type Waiting } from '../core/conversation';
 import { agentHTML, settledParts } from '../core/conversation-markdown';
 import { askView, composerHint, withUnsent, type ConversationBridge, type ConversationHead, type QueueAct } from '../core/conversation-page';
 import { applyPatch } from '../core/conversation-patch';
+import { planLine, type PlanLine } from '../core/plan-line';
 import { noQueue, sendNowTitle, type QueueView } from '../core/prompt-queue';
 
 /** Close enough to the end that new text keeps it in view. */
@@ -74,6 +75,11 @@ function Shown({ head, conv, queue, bridge, stick }: {
   const tab = head.tab;
   const agent = agentTitles[head.kind];
   const working = runningTurn(conv) !== undefined;
+  const plan = useMemo(() => planLine(conv), [conv]);
+  // Kept here, not in the line: open stays open while a plan goes for a moment and comes back.
+  const [planOpen, setPlanOpen] = useState(false);
+  /** Whether the turns were at their end as the plan opened or shut: they stay there. */
+  const planFollow = useRef(false);
   const first = conv.waiting[0];
   const send = useCallback((text: string) => { bridge.ask({ kind: 'send', tab, text }); }, [bridge, tab]);
   const interrupt = useCallback(() => { bridge.ask({ kind: 'interrupt', tab }); }, [bridge, tab]);
@@ -97,6 +103,12 @@ function Shown({ head, conv, queue, bridge, stick }: {
     const el = scroller.current;
     if (el !== null && stick.current) el.scrollTop = el.scrollHeight;
   }, [conv, stick]);
+  // The plan opening takes room from the turns: what was at their end stays in view.
+  useLayoutEffect(() => {
+    const el = scroller.current;
+    if (el !== null && planFollow.current) el.scrollTop = el.scrollHeight;
+    planFollow.current = false;
+  }, [planOpen]);
 
   const clicked = (e: React.MouseEvent): void => {
     const a = e.target instanceof Element ? e.target.closest('a') : null;
@@ -121,6 +133,9 @@ function Shown({ head, conv, queue, bridge, stick }: {
           {conv.turns.map((t) => <TurnView key={t.id} turn={t} send={send} />)}
         </div>
       </div>
+      {plan === null ? null : (
+        <PlanBar plan={plan} open={planOpen} toggle={(open) => { setPlanOpen(open); }} willToggle={() => { planFollow.current = atEnd(); }} />
+      )}
       {first === undefined ? null : (
         // One question at a time, each in a bar of its own: a new one starts at its top, its
         // buttons waiting a moment, never with the last one's scroll.
@@ -168,6 +183,29 @@ function LinkNote({ head, startAgain }: { head: ConversationHead; startAgain: ()
     </div>
   );
 }
+
+/**
+ * The last turn's newest plan, as a line that opens to its steps: in view while the turn runs
+ * on below it. Open or not, it stays so as the plan changes.
+ */
+const PlanBar = memo(function PlanBar({ plan, open, toggle, willToggle }: {
+  plan: PlanLine; open: boolean; toggle: (open: boolean) => void; willToggle: () => void;
+}): React.JSX.Element {
+  return (
+    <details className={`c-planline${plan.live ? ' live' : ''}`} open={open} onToggle={(e) => { toggle(e.currentTarget.open); }}>
+      <summary onClick={willToggle}><span>{plan.summary}</span></summary>
+      {open ? (
+        <div className="c-planline-body">
+          {plan.text === '' ? null : <div className="c-planline-text">{plan.text}</div>}
+          {plan.steps.length === 0 ? null : (
+            <ol>{plan.steps.map((s, n) => <li key={String(n)} className={s.status}>{s.step}</li>)}</ol>
+          )}
+        </div>
+      ) : null}
+    </details>
+  );
+// Drawn again only when what it shows changes, not with every word of the turn.
+}, (a, b) => a.open === b.open && a.plan.summary === b.plan.summary && a.plan.live === b.plan.live && a.plan.steps === b.plan.steps && a.plan.text === b.plan.text);
 
 /** Prompts waiting for the turn to end, first to go at the top. */
 function QueueRows({ queue, title, act }: { queue: QueueView; title: string; act: (id: number, act: QueueAct) => void }): React.JSX.Element {

@@ -88,7 +88,7 @@ cases, reviewed before it lands.
   for an agent that wasn't found, as none runs; and agy installed by hand shows in the menus
   once a start finds it, while a host with no agy tab still waits for its next check.
 
-### 3. The plan in view
+### 3. The plan in view (done)
 - The last turn's newest plan is a line above the composer, "Plan · 2 of 5 · Fix it", which
   opens to its steps; a plan with no steps (Codex's plan text) shows its first line. It stays
   in its turn too.

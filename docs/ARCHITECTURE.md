@@ -13,7 +13,7 @@ How Tessera 1.0 is built. 0.2's behaviour, which 1.0 matches, is in
 | M3 | The Electron app at parity, and the features asked for since | on `feat/m3`: step 0's checks are in TESTING.md; the window's decisions are in `src/core` (step 1); main's shell, the app's pages and the demo (step 2); the terminal views, keys, paste and drop (step 3); the sidebar, the detail's panels and the menus (step 4); the palette, the sheets, the questions and the transfer panel (step 5); the viewer, hover previews and the Mac's side of files (step 6); attention on screen (step 7); the Host menu (step 8); favourites and order, Copy as Plain Text, Open in Editor and LazyVim (step 9); the e2e filled out, with pictures of the real window (step 10). Left: the checks by hand, and the merge into `main` ([HANDOFF.md](HANDOFF.md)) |
 | M4 | Switch: the standard profile, install and rollback, checks by hand | on `feat/m4` ([M4-PLAN.md](M4-PLAN.md)): settings in UserDefaults (step 1); the standard profile in a packaged build (step 2); the build, install and rollback, and the packaged e2e (step 3); the owner's notes for the switch, [SWITCH.md](SWITCH.md) (step 4) |
 | M5 | Codex and agy GUI | on `feat/m5` ([M5-PLAN.md](M5-PLAN.md)): the checks it rests on, with the real Codex and a stand-in model (step 0); the conversation and Codex's events, in `src/core` (step 1); the Codex connection: JSON-RPC, the client, starting `codex app-server` on a host (step 2); one link a host, reconnecting (step 3); the tabs in the store, and attention (step 4); the conversation's view, page and preload (step 5); the tabs in the sidebar, menus and palette (step 6); the `tessera` verbs for conversations (step 7); agy over ACP: its events, client and stand-in, one link for both agents (step 8); the docs (step 9). Left: the checks by hand ([TESTING.md](TESTING.md)), and the merges into `main` |
-| M6 | The conversations beside the agents' own apps | on `feat/m6` ([M6-PLAN.md](M6-PLAN.md)), from `feat/m5`: steps 1 (the queue) and 2 (Start Again) built |
+| M6 | The conversations beside the agents' own apps | on `feat/m6` ([M6-PLAN.md](M6-PLAN.md)), from `feat/m5`: steps 1 (the queue), 2 (Start Again) and 3 (the plan in view) built |
 
 Parts below marked *(planned)* aren't built yet.
 
@@ -1079,6 +1079,19 @@ session's panes ([M5-PLAN.md](M5-PLAN.md)).
     click meant for the last one doesn't answer it; nothing for the session.
   - The composer: Return sends, ⇧Return is a new line, an input method's Return stays its own;
     Esc or ⌘. stops the turn. Each tab keeps its draft while another is shown.
+  - The plan in view (M6, `plan-line.ts`): the last turn's plan is a line over the questions,
+    queue and composer. It is the newest plan with steps, else the newest with words: each
+    agent updates its plan in place (`plan-<turn>`), so where a plan sits says nothing of
+    when it changed. While the turn runs it reads "Plan · 2 of 5 · Fix it" (the step in
+    progress, else the first still to do); once the turn has ended, stopped or not, "Plan · 2
+    of 5 done", with no step shown as in progress. A plan with no steps shows its first line,
+    without Markdown's marks, once that line is whole. None when the last turn has no plan.
+    - It opens to the steps, and stays open or shut while that tab is shown, through the plan
+      changing or going for a moment. Opened or shut with the turns at their end, they stay
+      at their end. Its steps take at most 180 px, and 72 px while a question waits.
+    - The page works it out from the conversation it has; main sends nothing more. It is drawn
+      again only when its words or steps change, and reads no more than a plan's first 2,000
+      characters for its first line.
   - The queue (M6, `prompt-queue.ts`; the store keeps each tab's, in memory only): a prompt
     sent while a turn runs, or while one of the queue is on its way, waits there
     (`promptWaits`), shown above the composer: each row its text (the first 1,000

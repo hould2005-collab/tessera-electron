@@ -289,6 +289,56 @@ test('a stuck tab offers Start Again, asking first when other tabs share the pro
   expect((await asked()).filter((m) => m.kind === 'send').at(-1)).toEqual({ kind: 'send', tab, text: 'Now run them again' });
 });
 
+test('the plan in view: the last turn’s newest, a line that opens to its steps and stays open as they change', async () => {
+  await open();
+  const line = page.locator('.c-planline');
+  await expect(line.locator('summary')).toHaveText('Plan · 2 of 3 · Run the rest');
+  await expect(line.locator('ol')).toHaveCount(0);
+  // Opened from the end of the turns: the end stays in view, though the line takes room.
+  const atEnd = () => page.evaluate(() => { const el = document.querySelector('.c-scroll'); return el !== null && el.scrollHeight - el.scrollTop - el.clientHeight < 40; });
+  await page.evaluate(() => { const el = document.querySelector('.c-scroll'); if (el !== null) el.scrollTop = el.scrollHeight; });
+  expect(await atEnd()).toBe(true);
+  await line.locator('summary').click();
+  await expect(line.locator('li')).toHaveText(['Run the parser tests', 'Run the rest', 'Say which failed']);
+  expect(await atEnd()).toBe(true);
+  await expect(line.locator('li.inProgress')).toHaveText('Run the rest');
+  await page.screenshot({ path: join(repo, 'test-results/pictures/conversation-plan.png') });
+  // It stays in its turn too.
+  await expect(page.locator('.c-turn').last().locator('.c-plan li')).toHaveCount(3);
+  const seq = await page.evaluate(() => window.__convDemo?.seq ?? 0);
+  const patched = (n: number, state: string, plan: { text: string; steps: { step: string; status: string }[] }) => page.evaluate(([s, p]) => {
+    window.__convDemo?.show({ kind: 'patch', seq: s, patch: p });
+  }, [seq + n, {
+    turns: ['t1', 't2', { id: 't3', state, error: null, ids: ['u3', 'p3', 'c3'], items: [{ kind: 'whole', item: { id: 'p3', kind: 'plan', status: 'done', cut: 0, ...plan } }] }],
+    waiting: [], dropped: 0, droppedTurn: null, made: 1,
+  } as unknown as ConversationPatch] as const);
+  const shownOpen = async () => {
+    await expect(line).toHaveAttribute('open', '');
+    await expect(line.locator('li, .c-planline-text').first()).toBeVisible();
+  };
+  await patched(1, 'running', { text: '', steps: [{ step: 'Run the parser tests', status: 'completed' }, { step: 'Run the rest', status: 'completed' }, { step: 'Say which failed', status: 'inProgress' }] });
+  await expect(line.locator('summary')).toHaveText('Plan · 3 of 3 · Say which failed');
+  await expect(line.locator('li.completed')).toHaveCount(2);
+  await shownOpen();
+  // The turn stopped: how many were done, nothing shown as in progress.
+  await patched(2, 'interrupted', { text: '', steps: [{ step: 'Run the parser tests', status: 'completed' }, { step: 'Run the rest', status: 'completed' }, { step: 'Say which failed', status: 'inProgress' }] });
+  await expect(line.locator('summary')).toHaveText('Plan · 2 of 3 done');
+  await expect(page.locator('.c-planline.live')).toHaveCount(0);
+  await shownOpen();
+  // A plan with no steps: its first line, and its words.
+  await patched(3, 'running', { text: '## Proposed plan\nRead parse.ts first', steps: [] });
+  await expect(line.locator('summary')).toHaveText('Plan · Proposed plan');
+  await expect(line.locator('.c-planline-text')).toHaveText('## Proposed plan\nRead parse.ts first');
+  await shownOpen();
+  // A new turn with none: no line.
+  await page.evaluate(([s, p]) => { window.__convDemo?.show({ kind: 'patch', seq: s, patch: p }); }, [seq + 4, {
+    turns: ['t1', 't2', 't3', { id: 't4', state: 'running', error: null, ids: ['u4'], items: [{ kind: 'whole', item: { id: 'u4', kind: 'user', text: 'And again', status: 'done', cut: 0 } }] }],
+    waiting: [], dropped: 0, droppedTurn: null, made: 1,
+  } as unknown as ConversationPatch] as const);
+  await expect(page.locator('.c-turn')).toHaveCount(4);
+  await expect(line).toHaveCount(0);
+});
+
 test('a picture of the demo conversation, for a person to look at (test-results/pictures)', async () => {
   await open();
   await page.locator('.c-turn').first().waitFor();

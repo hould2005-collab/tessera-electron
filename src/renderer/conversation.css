@@ -87,6 +87,25 @@
   padding: 3px 10px; border: 1px solid var(--raised); border-radius: 6px; background: transparent; color: var(--text); cursor: pointer;
 }
 
+/* The plan in view: a line over the questions, queue and composer, opening to its steps. */
+.c-planline { border-top: 1px solid color-mix(in srgb, var(--raised) 60%, transparent); font-size: 12px; }
+.c-planline > summary {
+  display: flex; gap: 6px; padding: 6px 20px; cursor: pointer; color: var(--dim); white-space: nowrap; overflow: hidden;
+  list-style-position: inside;
+}
+.c-planline > summary > span { overflow: hidden; text-overflow: ellipsis; }
+/* It opens: said, as a lone line doesn't look like it would. */
+.c-planline > summary::before { content: '▸'; flex: none; color: var(--comment); }
+.c-planline[open] > summary::before { content: '▾'; }
+/* A few steps in view, the rest a scroll away; fewer while a question waits, so its bar keeps its room. */
+.c-planline-body { max-height: min(20vh, 180px); overflow-y: auto; padding: 0 20px 8px; user-select: text; -webkit-user-select: text; }
+.c-page:has(.c-asks) .c-planline-body { max-height: 72px; }
+.c-planline-text { white-space: pre-wrap; overflow-wrap: anywhere; color: var(--dim); }
+.c-planline ol { margin: 4px 0 0; padding-left: 24px; }
+.c-planline li { overflow-wrap: anywhere; }
+.c-planline li.completed { color: var(--comment); text-decoration: line-through; }
+.c-planline.live li.inProgress { color: var(--purple); }
+
 /* The questions: the agent's words as plain text, outside its Markdown. */
 .c-asks { max-height: 45%; overflow-y: auto; border-top: 1px solid color-mix(in srgb, var(--orange) 50%, transparent); }
 .c-ask { padding: 10px 20px; display: flex; flex-direction: column; gap: 6px; background: color-mix(in srgb, var(--orange) 7%, transparent); }
