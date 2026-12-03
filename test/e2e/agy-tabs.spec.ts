@@ -93,7 +93,7 @@ test('an agy tab: made in the session over ACP, shown in place of its terminal, 
   await expect(a().page.getByRole('button', { name: 'Antigravity · hello, conversation' })).toBeVisible();
 });
 
-test('a permission asked, approved once in the bar: the agent’s allow_once option, not its “always”', async () => {
+test('a permission asked, approved once with ⌘Return: the agent’s allow_once option, not its “always”', async () => {
   test.setTimeout(90_000);
   const page = await conversationPage();
   const box = page.locator('.c-input');
@@ -103,7 +103,9 @@ test('a permission asked, approved once in the bar: the agent’s allow_once opt
   await expect(bar.locator('.c-ask-title')).toHaveText('Run touch made-by-test?');
   await expect(bar.locator('dl')).toContainText('HostThis Mac');
   expect((await row()).tabs[0]).toMatchObject({ waiting: true, state: 'needsYou' });
-  await bar.getByRole('button', { name: 'Approve Once' }).click();
+  // ⌘Return from the empty composer, once the buttons are armed (the Codex test clicks).
+  await expect(bar.getByRole('button', { name: 'Approve Once' })).toBeEnabled();
+  await box.press('Meta+Enter');
   await expect(page.locator('.c-md').last()).toHaveText('Ran it.');
   await expect(bar).toHaveCount(0);
   expect(log()).toContain('"result":{"outcome":{"outcome":"selected","optionId":"allow_once-id"}}');

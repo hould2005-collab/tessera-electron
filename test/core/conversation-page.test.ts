@@ -4,7 +4,7 @@
 import { describe, expect, test } from 'vitest';
 import { agentHTML, markdownLimit, settledParts } from '../../src/core/conversation-markdown';
 import {
-  askAllowed, askView, conversationLink, fileHref, linkAfterInput, linkAllowed, linkGap, linkScheme, maxExternal, maxPrompt, pageRequestAllowed, parseFromPage, reloadDelay,
+  approvesOnce, askAllowed, askView, conversationLink, fileHref, linkAfterInput, linkAllowed, linkGap, linkScheme, maxExternal, maxPrompt, pageRequestAllowed, parseFromPage, reloadDelay,
   composerHint, visibleBlanks, visibleControls, withUnsent,
 } from '../../src/core/conversation-page';
 
@@ -261,4 +261,16 @@ describe("the agent's Markdown", () => {
   test('past the limit: as it is', () => {
     expect(agentHTML(`# t\n${'x'.repeat(markdownLimit)}`)).toMatch(/^<pre class="c-plain"># t\n/);
   });
+});
+
+test('⌘Return is Approve Once only from an empty composer, once armed, only as ⌘Return, and not held', () => {
+  const k = (over: Partial<Parameters<typeof approvesOnce>[0]> = {}) => ({ key: 'Enter', metaKey: true, ctrlKey: false, altKey: false, shiftKey: false, isComposing: false, repeat: false, ...over });
+  expect(approvesOnce(k(), '', true)).toBe(true);
+  expect(approvesOnce(k(), '', false)).toBe(false);
+  // Anything typed, even a space, is a prompt being written.
+  for (const typed of ['x', ' ', '\n']) expect(approvesOnce(k(), typed, true)).toBe(false);
+  // Held down, it would answer each question as it comes.
+  for (const over of [{ metaKey: false }, { ctrlKey: true }, { altKey: true }, { shiftKey: true }, { isComposing: true }, { key: 'a' }, { repeat: true }]) {
+    expect(approvesOnce(k(over), '', true)).toBe(false);
+  }
 });

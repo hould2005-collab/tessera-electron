@@ -101,6 +101,19 @@ export function composerHint(kind: AgentKind, queues: boolean): string {
   return queues ? `Queue a prompt for ${agentTitles[kind]}` : `Ask ${agentTitles[kind]}`;
 }
 
+/** A key as the composer gets it. */
+export interface ComposerKey { key: string; metaKey: boolean; ctrlKey: boolean; altKey: boolean; shiftKey: boolean; isComposing: boolean; repeat: boolean }
+
+/**
+ * ⌘Return answers the question shown with Approve Once: only from an empty composer, so a
+ * prompt being written is never taken for a yes (nor sent); only once the bar's buttons are
+ * armed, so a key meant for the last question doesn't answer this one unread; and never as a
+ * key held down, which would answer each question as it comes. Deny stays a click.
+ */
+export function approvesOnce(k: ComposerKey, composer: string, armed: boolean): boolean {
+  return armed && composer === '' && k.key === 'Enter' && k.metaKey && !k.ctrlKey && !k.altKey && !k.shiftKey && !k.isComposing && !k.repeat;
+}
+
 /** A web address longer than this isn't followed: no address a person reads is. */
 export const maxExternal = 2048;
 /** The least time between two links followed. */

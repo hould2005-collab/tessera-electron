@@ -1031,6 +1031,11 @@ narrowest case (200 px, waiting on you, a long Antigravity title) in
 `conversation-sidebar.png` shows a short title at its usual width. Neither is with VoiceOver
 or Voice Control, which now hear "Codex · title, conversation".
 
+From M6 step 6, ⌘Return with Playwright's keys only, in the demo page and the agy e2e: not
+on a keyboard by hand (a real key held down), with an input method's candidate window open,
+or with VoiceOver. The wait after the page gets the keys again is checked with a focus event
+sent in the demo page, not with the viewer's fill ending or another app in the app's window.
+
 From M6 step 4, the changes row with the fake's, the demo's and Vitest's diffs only: a real
 Codex's `turn/diff/updated` (its paths, taken here as relative to the repository; what it
 sends for a turn outside one, for a binary file, a rename, and a name git quotes) and its

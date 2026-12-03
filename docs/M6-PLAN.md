@@ -112,9 +112,12 @@ cases, reviewed before it lands.
 - As built: the item is narrowed, not taken off: at 200 px a long Antigravity title with its
   state still has little room (BACKLOG).
 
-### 6. A key on the approval bar
+### 6. A key on the approval bar (done)
 - ⌘Return approves once, only from an empty composer and once the buttons are armed (the
   bar's armed state moves up to the page). Deny stays a click, and Esc stays Stop.
+- As built: "empty" is nothing at all, a space included. A key held down doesn't approve,
+  and the buttons and the key wait again when the page comes back into view or gets the keys.
+  The conversation's keys (Return, Esc and ⌘., ⌘Return) are in the shortcuts list too.
 
 ### 7. Reads and searches together
 - A run of reads, listings and searches in a turn shows as one row, "Read 4 files, 2 searches",

@@ -48,6 +48,9 @@ Versions before 1.0 were built in Swift. Their changes are in that repository's 
   files, each to its diffs; a file's name opens it in the viewer. The counts are of the lines
   that changed, a file changed twice in the turn being one file. For Codex it is Codex's own
   diff of the turn. `tessera read` says it too.
+- ⌘Return approves a conversation's question once, from the box with nothing typed in it,
+  once its buttons are ready. Deny is still a click. The conversation's keys are in the
+  shortcuts list (⌘/).
 - `tessera` reaches the conversations too. `agents` lists them (ids like `gpu:~/x@codex-1`),
   `read` prints one as Markdown or `--json`, `send`, `wait`, `go` and `seen` take them,
   `approve` and `deny` answer a question by its key (from a host only with Full Access for

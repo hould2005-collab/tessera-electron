@@ -5,7 +5,7 @@
 import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { agentTitles, emptyConversation, runningTurn, type AgentKind, type Conversation, type Item, type Turn, type Waiting } from '../core/conversation';
 import { agentHTML, settledParts } from '../core/conversation-markdown';
-import { askView, composerHint, fileHref, withUnsent, type ConversationBridge, type ConversationHead, type QueueAct } from '../core/conversation-page';
+import { approvesOnce, askView, composerHint, fileHref, withUnsent, type ConversationBridge, type ConversationHead, type QueueAct } from '../core/conversation-page';
 import { applyPatch } from '../core/conversation-patch';
 import { planLine, type PlanLine } from '../core/plan-line';
 import { turnChanges, type ChangedFile, type TurnChanges } from '../core/turn-changes';
@@ -82,6 +82,29 @@ function Shown({ head, conv, queue, bridge, stick }: {
   /** Whether the turns were at their end as the plan opened or shut: they stay there. */
   const planFollow = useRef(false);
   const first = conv.waiting[0];
+  // The question's buttons, and ⌘Return, wait a moment (`armMs`) after it comes to the front,
+  // and again after the page comes back into view or gets the keys (the viewer filling the
+  // window, another app): a click or a key meant for something else doesn't answer it unread.
+  const [armedKey, setArmedKey] = useState<string | null>(null);
+  const [shown, setShown] = useState(0);
+  // Set at once, not when React next draws: a key straight after the focus is still too soon.
+  const calmUntil = useRef(0);
+  useEffect(() => {
+    const again = (): void => { calmUntil.current = performance.now() + armMs; setShown((n) => n + 1); };
+    window.addEventListener('focus', again);
+    document.addEventListener('visibilitychange', again);
+    return () => { window.removeEventListener('focus', again); document.removeEventListener('visibilitychange', again); };
+  }, []);
+  const firstKey = first?.key;
+  useEffect(() => {
+    if (firstKey === undefined) return;
+    const t = setTimeout(() => { if (document.visibilityState === 'visible') setArmedKey(firstKey); }, armMs);
+    return () => { clearTimeout(t); setArmedKey(null); };
+  }, [firstKey, shown]);
+  const armed = firstKey !== undefined && armedKey === firstKey;
+  const answer = useCallback((approve: boolean) => {
+    if (firstKey !== undefined && performance.now() >= calmUntil.current) bridge.ask({ kind: 'answer', tab, key: firstKey, approve });
+  }, [bridge, tab, firstKey]);
   const send = useCallback((text: string) => { bridge.ask({ kind: 'send', tab, text }); }, [bridge, tab]);
   const interrupt = useCallback(() => { bridge.ask({ kind: 'interrupt', tab }); }, [bridge, tab]);
 
@@ -141,7 +164,7 @@ function Shown({ head, conv, queue, bridge, stick }: {
         // One question at a time, each in a bar of its own: a new one starts at its top, its
         // buttons waiting a moment, never with the last one's scroll.
         <div className="c-asks" key={first.key}>
-          <AskBar waiting={first} host={head.host} answer={(approve) => { bridge.ask({ kind: 'answer', tab, key: first.key, approve }); }} />
+          <AskBar waiting={first} host={head.host} armed={armed} answer={answer} />
           {conv.waiting.length > 1 ? <div className="c-ask-more">{`${String(conv.waiting.length - 1)} more waiting`}</div> : null}
         </div>
       )}
@@ -150,7 +173,8 @@ function Shown({ head, conv, queue, bridge, stick }: {
           act={(id, act) => { bridge.ask({ kind: 'queued', tab, id, act }); }} />
       )}
       {/* Between turns, with one of the queue on its way, a prompt is queued too. */}
-      <Composer key={tab} tab={tab} kind={head.kind} working={working} queues={working || queue.sending} send={send} interrupt={interrupt} />
+      <Composer key={tab} tab={tab} kind={head.kind} working={working} queues={working || queue.sending} send={send} interrupt={interrupt}
+        approve={armed ? () => { answer(true); } : null} />
     </div>
   );
 }
@@ -239,8 +263,10 @@ function unsent(tab: string, text: string): void {
   else drafts.set(tab, withUnsent(drafts.get(tab) ?? '', text));
 }
 
-function Composer({ tab, kind, working, queues, send, interrupt }: {
+function Composer({ tab, kind, working, queues, send, interrupt, approve }: {
   tab: string; kind: AgentKind; working: boolean; queues: boolean; send: (text: string) => void; interrupt: () => void;
+  /** Approve Once for the question shown; null until its buttons are armed. */
+  approve: (() => void) | null;
 }): React.JSX.Element {
   const [text, setText] = useState(() => drafts.get(tab) ?? '');
   const box = useRef<HTMLTextAreaElement>(null);
@@ -269,6 +295,12 @@ function Composer({ tab, kind, working, queues, send, interrupt }: {
         placeholder={composerHint(kind, queues)}
         onChange={(e) => { setText(e.target.value); }}
         onKeyDown={(e) => {
+          const k = { key: e.key, metaKey: e.metaKey, ctrlKey: e.ctrlKey, altKey: e.altKey, shiftKey: e.shiftKey, isComposing: e.nativeEvent.isComposing, repeat: e.repeat };
+          if (approve !== null && approvesOnce(k, text, true)) {
+            e.preventDefault();
+            approve();
+            return;
+          }
           // Return sends; ⇧Return is a new line; an input method composing keeps its Return.
           if (e.key !== 'Enter' || e.shiftKey || e.altKey || e.metaKey || e.ctrlKey || e.nativeEvent.isComposing) return;
           e.preventDefault();
@@ -473,15 +505,10 @@ function diffClass(line: string): string | undefined {
 /** How long a new question's buttons wait: a second click meant for the last one doesn't answer it unread. */
 const armMs = 600;
 
-function AskBar({ waiting, host, answer }: { waiting: Waiting; host: string; answer: (approve: boolean) => void }): React.JSX.Element {
+function AskBar({ waiting, host, armed, answer }: { waiting: Waiting; host: string; armed: boolean; answer: (approve: boolean) => void }): React.JSX.Element {
   // The agent's words, shown as text: never Markdown, controls and bidi marks made visible. The
   // body in full, before the buttons: what is approved is never out of sight below them.
   const v = askView(waiting.ask, host);
-  const [armed, setArmed] = useState(false);
-  useEffect(() => {
-    const t = setTimeout(() => { setArmed(true); }, armMs);
-    return () => { clearTimeout(t); };
-  }, []);
   return (
     <div className="c-ask" role="group" aria-label={v.title}>
       <div className="c-ask-head">
@@ -496,7 +523,7 @@ function AskBar({ waiting, host, answer }: { waiting: Waiting; host: string; ans
       )}
       <div className="c-ask-buttons">
         <button type="button" className="c-deny" disabled={!armed} onClick={() => { answer(false); }}>Deny</button>
-        <button type="button" className="primary c-approve" disabled={!armed} onClick={() => { answer(true); }}>Approve Once</button>
+        <button type="button" className="primary c-approve" title="Approve Once (⌘Return, with nothing typed)" disabled={!armed} onClick={() => { answer(true); }}>Approve Once</button>
       </div>
     </div>
   );

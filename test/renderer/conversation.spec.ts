@@ -198,6 +198,62 @@ test('a message being written: what has settled is drawn once and stays, so it c
   expect(await page.evaluate(() => (window as { __settled?: Element }).__settled?.isConnected)).toBe(true);
 });
 
+test('⌘Return approves once from an empty composer, once the buttons are armed; with words there, nothing', async () => {
+  await open();
+  const box = page.locator('.c-input');
+  const answers = async () => (await asked()).filter((m) => m.kind === 'answer' || m.kind === 'send');
+  const approve = page.getByRole('button', { name: 'Approve Once' });
+  /**
+   * ⌘Return in the same moment the buttons are seen waiting, so no timer runs between: what
+   * was asked since, or nothing when the page was too slow to see them wait.
+   */
+  const tooSoon = async () => {
+    const before = (await answers()).length;
+    const waited = await page.evaluate(() => {
+      if (document.querySelector<HTMLButtonElement>('.c-approve')?.disabled !== true) return false;
+      document.querySelector('.c-input')?.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', code: 'Enter', metaKey: true, bubbles: true, cancelable: true }));
+      return true;
+    });
+    return waited ? (await answers()).slice(before) : [];
+  };
+  const question = (key: string, command: string) => ({ key, turnId: 'r1', itemId: null, approve: 'accept', deny: 'decline', ask: { kind: 'command' as const, command, cwd: '/p', reason: null, network: null } });
+  await showWhole(running([], [question('k7', 'make')]));
+  await page.locator('.c-ask').waitFor();
+  // Too soon: a key meant for the last question doesn't answer this one.
+  expect(await tooSoon()).toEqual([]);
+  await expect(approve).toBeEnabled();
+  await expect(approve).toHaveAttribute('title', /⌘Return/);
+  // A prompt being written is neither a yes nor sent.
+  await box.pressSequentially('wait');
+  await box.press('Meta+Enter');
+  await expect(box).toHaveValue('wait');
+  await box.fill('');
+  await box.press('Control+Enter');
+  expect(await answers()).toEqual([]);
+  // The page getting the keys again (the viewer's fill ended, another app): it waits again,
+  // from that moment, though its buttons are drawn as waiting only a moment later.
+  const right = await page.evaluate(() => {
+    window.dispatchEvent(new Event('focus'));
+    document.querySelector('.c-input')?.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', code: 'Enter', metaKey: true, bubbles: true, cancelable: true }));
+    return document.querySelector<HTMLButtonElement>('.c-approve') !== null;
+  });
+  expect(right).toBe(true);
+  expect(await answers()).toEqual([]);
+  await expect(approve).toBeDisabled();
+  await expect(approve).toBeEnabled();
+  await box.press('Meta+Enter');
+  expect(await answers()).toEqual([{ kind: 'answer', tab, key: 'k7', approve: true }]);
+  // The next question waits too; and the key held down doesn't answer it.
+  await showWhole(running([], [question('k8', 'make install')]));
+  await expect(page.locator('.c-ask-body')).toHaveText('make install');
+  expect(await tooSoon()).toEqual([]);
+  await expect(approve).toBeEnabled();
+  await box.dispatchEvent('keydown', { key: 'Enter', code: 'Enter', metaKey: true, repeat: true });
+  expect((await answers()).length).toBe(1);
+  await box.press('Meta+Enter');
+  expect((await answers()).at(-1)).toEqual({ kind: 'answer', tab, key: 'k8', approve: true });
+});
+
 test('questions one at a time: the next starts at its top, its buttons waiting again', async () => {
   await open();
   const ask = (key: string, lines: number, last: string) => ({ key, turnId: 'r1', itemId: null, approve: 'accept', deny: 'decline',
