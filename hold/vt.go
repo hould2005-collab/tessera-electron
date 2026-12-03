@@ -374,11 +374,15 @@ func (p *parser) prefix() []byte {
 	var b strings.Builder
 	set := func(n int) { b.WriteString("\x1b[?" + strconv.Itoa(n) + "h") }
 	// The keyboard flags are each screen's own: the main screen's first,
-	// while the terminal is still on it.
+	// while the terminal is still on it. The alternate screen keeps its own
+	// while the program is off it, and finds them on its way back, so they
+	// are put there too: in, and out again if the program is out.
 	b.WriteString(p.kittyPrefix(0))
-	if p.alt {
+	if alt := p.kittyPrefix(1); p.alt {
 		set(1049)
-		b.WriteString(p.kittyPrefix(1))
+		b.WriteString(alt)
+	} else if alt != "" {
+		b.WriteString("\x1b[?1049h" + alt + "\x1b[?1049l")
 	}
 	for _, n := range []int{1, 1004, 2004} {
 		if p.modes[n] {

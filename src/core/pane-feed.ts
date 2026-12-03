@@ -112,6 +112,19 @@ export type WriteEnd = string | null;
 /** How a write through a feed ends when its terminal turns out to show another pane, or none. */
 export const otherPane = 'other';
 
+/** Typed during a replay (`done` null), or the app's own write for `pane`, waiting for it to end. */
+interface Typed { bytes: Uint8Array; done: ((end: WriteEnd) => void) | null; pane: number }
+
+/** One of the app's own writes on its way: `why` once hold has refused part of it. */
+interface Mark { done: (end: WriteEnd) => void; why: string | null }
+
+/** A write through a feed: its end, and a way to take it back while it hasn't gone. */
+export interface FeedWrite {
+  end: Promise<WriteEnd>;
+  /** True when it hadn't gone and now won't: the caller gave up waiting. */
+  cancel(): boolean;
+}
+
 export class PaneFeed {
   /** The pane fed, once the session has said which it has. */
   pane: number | null;
@@ -128,11 +141,17 @@ export class PaneFeed {
   private gone = false;
   private failed = 0;
   /** Typed during a replay, and the app's own writes (`done`), in order. */
-  private typed: { bytes: Uint8Array; done: ((end: WriteEnd) => void) | null; pane: number }[] = [];
+  private typed: Typed[] = [];
   /** More was typed during this replay than is kept: the rest goes too. */
   private typedOver = false;
-  /** The app's own writes hold hasn't said it has read, oldest first; `why`: it refused part. */
-  private marks: { done: (end: WriteEnd) => void; why: string | null }[] = [];
+  /**
+   * The answers to come to the marks around the app's own writes, in order: one before each
+   * write and one after it. Refusals are of no frame in particular, so a write's own are those
+   * that come between its two answers (`open`), and the rest are what was typed here.
+   */
+  private syncs: { mark: Mark; after: boolean }[] = [];
+  /** The write whose first mark has been answered and whose second hasn't. */
+  private open: Mark | null = null;
   /** The replays so far. */
   private gen = 0;
   /** `sent` when the program ended: the end is shown once that much is drawn. */
@@ -171,9 +190,15 @@ export class PaneFeed {
    * a replay (the terminal keeps what is typed until it ends), or after the end.
    */
   input(bytes: Uint8Array): boolean {
-    if (!this.writable || this.pane === null || bytes.length === 0) return false;
-    this.out.send([...(this.driver ? [] : [toHold.take(this.pane)]), ...toHold.input(this.pane, bytes)]);
+    const frames = this.inputFrames(bytes);
+    if (frames === null) return false;
+    this.out.send(frames);
     return true;
+  }
+
+  private inputFrames(bytes: Uint8Array): Uint8Array[] | null {
+    if (!this.writable || this.pane === null || bytes.length === 0) return null;
+    return [...(this.driver ? [] : [toHold.take(this.pane)]), ...toHold.input(this.pane, bytes)];
   }
 
   /**
@@ -198,27 +223,37 @@ export class PaneFeed {
    * panes too, and ends 'other' if this terminal's then isn't `pane`. Null when this feed can't
    * carry it: no channel, another pane, or the pane has ended.
    */
-  write(bytes: Uint8Array, pane: number): Promise<WriteEnd> | null {
+  write(bytes: Uint8Array, pane: number): FeedWrite | null {
     if (!this.channel || this.gone || this.ended !== null || (this.pane !== null && this.pane !== pane)) return null;
-    return new Promise((done) => {
+    let waiting: Typed | null = null;
+    const end = new Promise<WriteEnd>((done) => {
       if (this.writable) this.marked(bytes, done);
       else if (this.typed.reduce((n, t) => n + (t.done === null ? 0 : t.bytes.length), bytes.length) > maxWrite) done('busy');
-      else this.typed.push({ bytes, done, pane });
+      else { waiting = { bytes, done, pane }; this.typed.push(waiting); }
     });
+    return {
+      end,
+      cancel: () => {
+        const i = waiting === null ? -1 : this.typed.indexOf(waiting);
+        if (i >= 0) this.typed.splice(i, 1);
+        return i >= 0;
+      },
+    };
   }
 
-  /** Writes, then asks hold to say when it has read that far. */
+  /** Writes between two marks, in one go: hold's answers to them say what of the input is this write's. */
   private marked(bytes: Uint8Array, done: (end: WriteEnd) => void): void {
-    this.input(bytes);
-    this.out.send([toHold.sync()]);
-    this.marks.push({ done, why: null });
+    const mark: Mark = { done, why: null };
+    this.out.send([toHold.sync(), ...(this.inputFrames(bytes) ?? []), toHold.sync()]);
+    this.syncs.push({ mark, after: false }, { mark, after: true });
   }
 
   /** What waited or wasn't yet read is lost with its channel. */
   private lose(why: string): void {
-    const waiting = [...this.typed.map((t) => t.done), ...this.marks.map((m) => m.done)];
+    const waiting = [...this.typed.map((t) => t.done), ...this.syncs.filter((s) => s.after).map((s) => s.mark.done)];
     this.typed = [];
-    this.marks = [];
+    this.syncs = [];
+    this.open = null;
     this.typedOver = false;
     for (const done of waiting) done?.(why);
   }
@@ -291,8 +326,12 @@ export class PaneFeed {
     if (p === null) return;
     if (p.pane === noPane) {
       // hold has read up to a mark (`toHold.sync`).
-      const m = f.type === 'e' ? this.marks.shift() : undefined;
-      m?.done(m.why);
+      const s = f.type === 'e' ? this.syncs.shift() : undefined;
+      if (s === undefined) return;
+      if (!s.after) { this.open = s.mark; return; }
+      this.open = null;
+      s.mark.done(s.mark.why);
+      this.pauseIfBehind();
       return;
     }
     if (p.pane !== this.pane) return;
@@ -305,7 +344,7 @@ export class PaneFeed {
       case 'o':
         this.sent += p.body.length;
         this.out.event({ kind: 'output', bytes: p.body });
-        if (this.live && this.sent - Math.max(this.shown, this.liveFrom) > behindLimit) this.pause();
+        this.pauseIfBehind();
         break;
       case 'l': {
         const r = replayEnd(p.body);
@@ -348,7 +387,7 @@ export class PaneFeed {
         // The pane went between the session's word and the attach.
         if (r.what === 'attach') this.end();
         // The app's own write: its verb says so, not the terminal.
-        else if (r.what === 'input' && this.marks[0] !== undefined) this.marks[0].why ??= r.why;
+        else if (r.what === 'input' && this.open !== null) this.open.why ??= r.why;
         else this.refused(r.what, r.why);
         break;
       }
@@ -380,6 +419,15 @@ export class PaneFeed {
     this.paused = false;
     this.lose('lost');
     this.out.send([toHold.colours(this.o.colours())]);
+  }
+
+  /**
+   * Pauses a terminal too far behind; not while one of the app's writes waits for its marks,
+   * whose answers come on this channel only. They come as soon as hold reads them, so the
+   * terminal is paused then, a little further behind.
+   */
+  private pauseIfBehind(): void {
+    if (this.live && !this.paused && this.syncs.length === 0 && this.sent - Math.max(this.shown, this.liveFrom) > behindLimit) this.pause();
   }
 
   /**

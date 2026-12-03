@@ -45,6 +45,9 @@ function fed(o: { pane?: number } = {}) {
   return { feed, state, sent, events, session, pane, live, take, closed: (why: ChannelEnd) => { feed.closed(why); } };
 }
 
+/** hold's answer to a mark (`toHold.sync`). */
+const answer = (f: ReturnType<typeof fed>) => { f.pane('e', noPane, { what: 'drive', why: 'no pane' }); };
+
 /** Attached to pane 1 and live, as its driver. */
 function attached() {
   const f = fed();
@@ -376,20 +379,23 @@ describe('typed during a replay', () => {
 });
 
 describe("the app's own writes, through the terminal's feed", () => {
-  const ends = (p: Promise<string | null> | null) => {
+  const ends = (p: Promise<string | null> | undefined) => {
     const got: (string | null)[] = [];
     void p?.then((e) => { got.push(e); });
     return got;
   };
   const tick = () => new Promise<void>((r) => { setTimeout(r, 0); });
 
-  test("written on the feed's channel, then a mark: done when hold says it has read that far", async () => {
+  const mark = `d ${String(noPane)}`;
+
+  test("written on the feed's channel between two marks: done when hold says it has read the second", async () => {
     const f = attached();
-    const got = ends(f.feed.write(utf8Encode('ls\r'), 1));
-    expect(f.take().sent).toEqual(['i 1 <6c 73 0d>', `d ${String(noPane)}`]);
+    const got = ends(f.feed.write(utf8Encode('ls\r'), 1)?.end);
+    expect(f.take().sent).toEqual([mark, 'i 1 <6c 73 0d>', mark]);
+    answer(f);
     await tick();
     expect(got).toEqual([]);
-    f.pane('e', noPane, { what: 'drive', why: 'no pane' });
+    answer(f);
     await tick();
     expect([got, f.take().events]).toEqual([[null], []]);
   });
@@ -398,54 +404,88 @@ describe("the app's own writes, through the terminal's feed", () => {
     const f = fed();
     f.feed.ready(80, 24);
     // Before the session has said its panes: kept, and given back if the terminal's isn't that one.
-    const early = ends(f.feed.write(utf8Encode('e'), 1)), other = ends(f.feed.write(utf8Encode('o'), 2));
+    const early = ends(f.feed.write(utf8Encode('e'), 1)?.end), other = ends(f.feed.write(utf8Encode('o'), 2)?.end);
     f.session([{ id: 1 }]);
     await tick();
     expect([early, other]).toEqual([[], ['other']]);
     expect(f.feed.write(utf8Encode('x'), 2)).toBeNull();
     f.feed.type(utf8Encode('a'));
-    const got = ends(f.feed.write(utf8Encode('b'), 1));
+    const got = ends(f.feed.write(utf8Encode('b'), 1)?.end);
     f.feed.type(utf8Encode('c'));
     f.take();
     f.live(1);
-    expect(f.take().sent).toEqual(['i 1 e', `d ${String(noPane)}`, 'i 1 a', 'i 1 b', `d ${String(noPane)}`, 'i 1 c']);
-    f.pane('e', noPane, { what: 'drive', why: 'no pane' });
-    f.pane('e', noPane, { what: 'drive', why: 'no pane' });
+    expect(f.take().sent).toEqual([mark, 'i 1 e', mark, 'i 1 a', mark, 'i 1 b', mark, 'i 1 c']);
+    for (let i = 0; i < 4; i++) answer(f);
     await tick();
     expect([early, got]).toEqual([[null], [null]]);
   });
 
+  test('a write that waits for a replay can be taken back until it goes, and then never goes', () => {
+    const f = fed();
+    f.feed.ready(80, 24);
+    f.session([{ id: 1 }]);
+    const w = f.feed.write(utf8Encode('rm x'), 1);
+    expect(w?.cancel()).toBe(true);
+    f.take();
+    f.live(1);
+    expect(f.take().sent).toEqual([]);
+    // Once gone, it can't be.
+    const sent = attached().feed.write(utf8Encode('y'), 1);
+    expect(sent?.cancel()).toBe(false);
+  });
+
   test("a program that isn't reading: the verb is told, not the terminal; what is typed there is the terminal's to say", async () => {
     const f = attached();
-    const got = ends(f.feed.write(utf8Encode('x'), 1));
+    const got = ends(f.feed.write(utf8Encode('x'), 1)?.end);
+    answer(f);
     f.pane('e', 1, { what: 'input', why: 'full' });
-    f.pane('e', noPane, { what: 'drive', why: 'no pane' });
+    answer(f);
     await tick();
     expect([got, f.take().events]).toEqual([['full'], []]);
     f.pane('e', 1, { what: 'input', why: 'full' });
     expect(f.take().events).toEqual(['refused input: full']);
   });
 
+  test("a paste typed here refused while a verb's write waits: the terminal's, and the verb's write went whole", async () => {
+    const f = attached();
+    f.feed.type(utf8Encode('a long paste'));
+    const got = ends(f.feed.write(utf8Encode('x'), 1)?.end);
+    // hold read the paste before the verb's first mark.
+    f.pane('e', 1, { what: 'input', why: 'full' });
+    answer(f);
+    answer(f);
+    await tick();
+    expect([got, f.take().events]).toEqual([[null], ['refused input: full']]);
+  });
+
   test('the channel closed, or the program ended, before hold said it had read it: lost, and said', async () => {
     const f = attached();
-    const a = ends(f.feed.write(utf8Encode('x'), 1));
+    const a = ends(f.feed.write(utf8Encode('x'), 1)?.end);
     f.closed('link');
     await tick();
     expect(a).toEqual(['lost']);
     const g = attached();
-    const b = ends(g.feed.write(utf8Encode('x'), 1));
+    const b = ends(g.feed.write(utf8Encode('x'), 1)?.end);
     g.pane('x', 1, '0');
     await tick();
     expect(b).toEqual(['ended']);
     expect(g.feed.write(utf8Encode('x'), 1)).toBeNull();
+    // hold refused it, the pane having ended first: ended, and the answers after are nobody's.
+    const h = attached();
+    const c = ends(h.feed.write(utf8Encode('x'), 1)?.end);
+    answer(h);
+    h.pane('e', 1, { what: 'input', why: 'ended' });
+    answer(h);
+    await tick();
+    expect(c).toEqual(['ended']);
   });
 
   test('more waiting through a replay than one write may be: busy', async () => {
     const f = fed();
     f.feed.ready(80, 24);
     f.session([{ id: 1 }]);
-    const a = ends(f.feed.write(new Uint8Array(maxWrite), 1));
-    const b = ends(f.feed.write(utf8Encode('x'), 1));
+    const a = ends(f.feed.write(new Uint8Array(maxWrite), 1)?.end);
+    const b = ends(f.feed.write(utf8Encode('x'), 1)?.end);
     await tick();
     expect([a, b]).toEqual([[], ['busy']]);
   });
@@ -489,6 +529,18 @@ describe('a terminal that falls behind', () => {
     f.take();
     f.feed.type(Uint8Array.of(3));
     expect(f.take().sent).toEqual(['i 1 <03>']);
+  });
+
+  test("past the limit while a verb's write waits for its marks: paused once it is answered, and the write went", async () => {
+    const f = printed(4);
+    const got: (string | null)[] = [];
+    void f.feed.write(utf8Encode('x'), 1)?.end.then((e) => { got.push(e); });
+    f.pane('o', 1, utf8Encode('y'));
+    expect(f.state.closes).toBe(0);
+    answer(f);
+    answer(f);
+    await new Promise<void>((r) => { setTimeout(r, 0); });
+    expect([got, f.state.closes, f.state.opens]).toEqual([[null], 1, 2]);
   });
 
   test('caught up: the pane is attached again and replayed, at the size the terminal has now', () => {

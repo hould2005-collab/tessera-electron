@@ -35,7 +35,7 @@ import { holdColours, isSync, maxWrite, openedPane, paneOf, refusal, sessionInfo
 import { holdKill, holdLink, holdList, holdNew } from '../core/hold-scripts';
 import { sessionStatus, type NewTab, type Outcome, type PaneWatch, type SessionHolder, type SessionStatus, type TerminalView } from '../core/holder';
 import { namedKeyBytes, pasteBytes } from '../core/pane-bytes';
-import { otherPane, PaneFeed, type PaneEvent, type PaneHandle, type WriteEnd } from '../core/pane-feed';
+import { otherPane, PaneFeed, type FeedWrite, type PaneEvent, type PaneHandle } from '../core/pane-feed';
 import { expand, nameForDisplayPath } from '../core/session-name';
 import { shq } from '../core/shell';
 import { terminalLook } from '../core/terminal-look';
@@ -79,6 +79,8 @@ interface Job<T> {
    * still come, and is its to undo. True when there is nothing more to wait for.
    */
   late: ((f: Frame) => boolean) | null;
+  /** Undoes what the job made, when it gives up waiting; what it then tells the caller. */
+  abandon: (() => string) | null;
 }
 
 export class HoldHolder implements SessionHolder {
@@ -343,7 +345,7 @@ export class HoldHolder implements SessionHolder {
   }
 
   /** A write through the terminal that shows the pane, or will once its session has said which it shows. */
-  private through(session: string, pane: number, bytes: Uint8Array): Promise<WriteEnd> | null {
+  private through(session: string, pane: number, bytes: Uint8Array): FeedWrite | null {
     for (const f of this.feeds) {
       const w = f.session === session ? f.feed.write(bytes, pane) : null;
       if (w !== null) return w;
@@ -378,7 +380,7 @@ export class HoldHolder implements SessionHolder {
       };
       const fail = (message: string) => { done({ ok: false, message }); };
       const timer = setTimeout(() => {
-        done({ ok: false, message: holdChannelClosed('timeout', session, this.host.name, wrote) }, job.late !== null);
+        done({ ok: false, message: job.abandon?.() ?? holdChannelClosed('timeout', session, this.host.name, wrote) }, job.late !== null);
       }, this.o.jobMs ?? jobMs);
       const job: Job<T> = {
         send: (frames) => { if (channel !== null) this.link.send(channel, frames); },
@@ -388,6 +390,7 @@ export class HoldHolder implements SessionHolder {
         fail,
         onFrame: null,
         late: null,
+        abandon: null,
       };
       channel = this.link.attach(session, {
         frame: (f) => {
@@ -434,10 +437,12 @@ export class HoldHolder implements SessionHolder {
     if (through !== null) {
       // A job on a channel of its own would take the pane from the terminal, for good.
       let timer: NodeJS.Timeout | undefined;
-      const end = await Promise.race([through, new Promise<'timeout'>((r) => { timer = setTimeout(() => { r('timeout'); }, this.o.jobMs ?? jobMs); })]);
+      const end = await Promise.race([through.end, new Promise<'timeout'>((r) => { timer = setTimeout(() => { r('timeout'); }, this.o.jobMs ?? jobMs); })]);
       clearTimeout(timer);
       if (end === null) return null;
-      if (end === 'timeout' || end === 'lost') return holdChannelClosed(end === 'lost' ? 'link' : 'timeout', session, this.host.name, true);
+      // One that still waited for a replay is taken back: the caller is told it wasn't written, and it isn't, later.
+      if (end === 'timeout') return holdChannelClosed('timeout', session, this.host.name, !through.cancel());
+      if (end === 'lost') return holdChannelClosed('link', session, this.host.name, true);
       if (end !== otherPane) return holdRefused('input', end, session, pane);
     }
     const r = await this.job<null>(session, pane, (j, panes) => {
@@ -505,6 +510,11 @@ export class HoldHolder implements SessionHolder {
         const opened = mine(f);
         if (opened === null) return;
         j.late = null;
+        // The caller is told it failed, so the pane goes too, before the channel: nobody would know of it.
+        j.abandon = () => {
+          j.send([toHold.close(opened.id)]);
+          return `${holdChannelClosed('timeout', session, this.host.name)} Its pane was closed.`;
+        };
         j.write(opened.id, utf8Encode(`${tab.line}\r`));
         j.mark(opened.id);
       };

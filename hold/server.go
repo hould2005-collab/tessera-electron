@@ -543,6 +543,10 @@ func (s *server) handlePane(c *client, t byte, id uint32, body []byte) {
 	case pn.driver != c:
 		refuse("not the driver")
 	case pn.ended:
+		// Said, so a client that waits for its input to be read isn't told it was.
+		if t == 'i' {
+			refuse("ended")
+		}
 	case t == 'i':
 		if !pn.enqueue(body) {
 			refuse("full")

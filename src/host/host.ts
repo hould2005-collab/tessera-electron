@@ -703,8 +703,14 @@ export class Host implements HostSessions {
       ok: true,
       value: {
         write: (bytes) => (!over && child.stdin.writable ? child.stdin.write(bytes) : true),
-        // Its session is free for the link started next, which mustn't wait for this one's 'close'.
-        stop: () => { free(); stopGroup(child); },
+        // On the same connection its session is free once the host has let it go ('close'):
+        // the next link, started a second or a round trip later, waits that long at most
+        // (`stopGroup` kills it), and isn't refused for it. A connection that has gone took
+        // its sessions with it, so the next connection's link doesn't wait for this one.
+        stop: () => {
+          if (master !== null && (master !== this.master || !master.running)) free();
+          stopGroup(child);
+        },
       },
     };
   }

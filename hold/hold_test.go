@@ -486,7 +486,10 @@ func TestParserKittyKeys(t *testing.T) {
 	prefix("\x1b[>1u\x1b[<9u", "")
 	// Each screen has its own: neovim pushes on the alternate screen, under a shell that asked for none.
 	prefix("\x1b[?1049h\x1b[>1u", "\x1b[?1049h\x1b[>1u")
-	prefix("\x1b[>1u\x1b[?1049h\x1b[>3u\x1b[?1049l", "\x1b[>1u")
+	// Off the alternate screen its flags stay, for the program's way back: put there too.
+	prefix("\x1b[>1u\x1b[?1049h\x1b[>3u\x1b[?1049l", "\x1b[>1u\x1b[?1049h\x1b[>3u\x1b[?1049l")
+	prefix("\x1b[?1049h\x1b[>1u\x1b[?1049l", "\x1b[?1049h\x1b[>1u\x1b[?1049l")
+	prefix("\x1b[?1049h\x1b[>1u\x1b[<u\x1b[?1049l", "")
 	prefix("\x1b[>1u\x1b[?1049h\x1b[>3u", "\x1b[>1u\x1b[?1049h\x1b[>3u")
 	// RIS forgets them; a soft reset doesn't. CSI u alone restores the cursor, and CSI ? u only asks.
 	prefix("\x1b[>1u\x1bc", "")
@@ -684,7 +687,12 @@ func TestExit(t *testing.T) {
 	if r := o.refused('e', 1); r["what"] != "seen" || r["why"] != "observer" {
 		t.Errorf("an observer's 'k': %v", r)
 	}
+	// Input to it goes nowhere, and its writer is told: one that waits for its
+	// input to be read mustn't take that as written.
 	d.sendPane('i', 1, []byte("ignored\n"))
+	if r := d.refused('e', 1); r["what"] != "input" || r["why"] != "ended" {
+		t.Errorf("input for an ended pane: %v", r)
+	}
 	d.sendPane('k', 1, nil)
 	for _, c := range []*tclient{d, o, unattached} {
 		if all := c.rest(); len(all) != 1 || all[0].t != 'g' || all[0].id != 1 {

@@ -62,6 +62,8 @@ export interface SimHold {
   layoutOnInput: boolean;
   /** Marks (`toHold.sync`) go unanswered: a server that stopped reading. */
   mute: boolean;
+  /** Called once a channel has been told the session's panes, before it says more. */
+  afterHello: (() => void) | null;
   /** A pane opened by 'N' is announced only at `open`. */
   slowOpen: boolean;
   open(): void;
@@ -109,6 +111,7 @@ export function simHold(): SimHold {
         c.greeted = true;
         send(frame('S', json({ name: c.session, folder: '/p', panes: panes.map((p) => info(p)) })));
         send(frame('L', u32(0)));
+        sim.afterHello?.();
         return;
       case 'P': return;
       case 'C': sim.colours.set(c.session, JSON.parse(utf8Decode(f.payload))); return;
@@ -164,7 +167,8 @@ export function simHold(): SimHold {
         return;
     }
     if (p.driver !== f.channel) { refuse(names[f.type] ?? '', 'not the driver'); return; }
-    if (p.ended) return;
+    // hold says so of input, so a write that waits for its mark isn't taken as read.
+    if (p.ended) { if (f.type === 'i') refuse('input', 'ended'); return; }
     if (f.type === 'i') {
       if (p.full) refuse('input', 'full');
       else p.input += utf8Decode(about.body);
@@ -190,6 +194,7 @@ export function simHold(): SimHold {
       mine?.drain?.();
     },
     say: (bytes) => { emit(bytes); },
+    afterHello: null,
     slowOpen: false,
     open: () => { for (const o of opening.splice(0)) o(); },
     closed: [],

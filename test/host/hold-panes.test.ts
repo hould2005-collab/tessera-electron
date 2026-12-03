@@ -140,6 +140,8 @@ describe('the link', () => {
     w.sim.refuse = null;
     await until(() => t.events.includes('live 80x24'));
     expect(w.log.filter((l) => l.includes('spare')).length).toBe(1);
+    // The wait for a link's version is for one that started.
+    expect(w.log.filter((l) => l.includes('said nothing'))).toEqual([]);
   });
 
   test('a link that says nothing (its host took the session, then hung) is ended after 15 s and started again', async () => {
@@ -325,6 +327,25 @@ describe('writing to a pane', () => {
     w.sim.drain();
   });
 
+  test("a pane that ends between the session's word and the write: the verb says so, not that it went", async () => {
+    const w = await up();
+    w.sim.afterHello = () => { w.sim.afterHello = null; w.sim.end('proj', 1, 0); };
+    expect(await w.holder.writeBytes('proj', 1, utf8Encode('x'))).toBe('Pane 1 of proj has ended.');
+    expect(w.sim.pane('proj', 1).input).toBe('');
+  });
+
+  test("a write that waits for its terminal's replay and times out: taken back, so it isn't written later", async () => {
+    const w = await up({ jobMs: 60 });
+    w.sim.stalled = true;
+    const t = w.terminal('proj');
+    t.handle.ready(80, 24);
+    expect(await w.holder.writeBytes('proj', 1, utf8Encode('rm x\r'))).toBe("hold on box didn't answer for proj.");
+    w.sim.drain();
+    await until(() => t.events.includes('live 80x24'));
+    t.handle.input(utf8Encode('y'));
+    await until(() => w.sim.pane('proj', 1).input === 'y');
+  });
+
   test("send: a paste, then Return unless asked not; bracketed when the pane's terminal says the program asked", async () => {
     const w = await up();
     expect(await w.holder.send('proj', 1, 'echo hi\nls', true)).toBeNull();
@@ -397,6 +418,15 @@ describe('writing to a pane', () => {
     expect(w.sim.channels()).toEqual(['proj']);
     w.sim.open();
     await until(() => w.sim.closed.length === 1);
+    expect([w.sim.closed, w.sim.sessions.get('proj')?.map((p) => p.id)]).toEqual([[2], [1]]);
+    await until(() => w.sim.channels().length === 0);
+  });
+
+  test("a new tab whose line hold doesn't say it has read: its pane is closed too, and the caller told", async () => {
+    const w = await up({ jobMs: 60 });
+    w.sim.mute = true;
+    expect(await w.holder.newTab('proj', { name: 'x', folder: null, line: 'codex', what: 'codex', shown: false }))
+      .toEqual({ ok: false, message: "Could not start codex: hold on box didn't answer for proj. Its pane was closed." });
     expect([w.sim.closed, w.sim.sessions.get('proj')?.map((p) => p.id)]).toEqual([[2], [1]]);
     await until(() => w.sim.channels().length === 0);
   });

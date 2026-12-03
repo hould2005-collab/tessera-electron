@@ -383,6 +383,15 @@ Commits:
        kind of page is made again once its session is listed; typed input past 256 KB
        during a replay goes whole from there on; the terminal's answers are dropped while
        it replays or is behind.
+     - **After the review of those fixes:** a verb's write goes between two marks, so a
+       refusal of what was typed in the terminal isn't taken for the verb's; hold refuses
+       input to an ended pane (`e`, "ended") instead of dropping it, so a verb isn't told it
+       went; a terminal isn't paused while a write waits for its marks; a write that times
+       out while it waits for a replay is taken back; a new tab's pane is closed when hold
+       doesn't say it has read the tab's line; a link whose start failed isn't ended again
+       15 s later; a cut replay puts back the alternate screen's keyboard flags also when
+       the program has left it; the link's ssh session goes back to the budget when its
+       process closes, unless its connection has gone.
      - Found while building it: a page measured before it is laid out says 2×1, and a pane
        attached at that has its shell redraw for it, into the history (zellij's page had the
        same at zero size). The page now measures after `load` and says no size under 10×3.

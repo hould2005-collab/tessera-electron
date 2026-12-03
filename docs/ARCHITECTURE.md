@@ -252,9 +252,13 @@ first), 98 for `web_server_bus`. Test roots are under `/tmp/zmT.*` for this reas
         silent for 20 s), a channel's other frames go ahead of other channels' waiting input
         but never ahead of their own channel's, and input goes in pieces of at most 64 KB a
         write as the pipe drains.
-      - The link's ssh session goes back to the budget when the link is stopped, not when
-        its process has closed: the link started next, at a reconnect, mustn't find the
-        slot still taken.
+      - The link's ssh session goes back to the budget when its process has closed, which
+        `stopGroup` makes soon: until then the host still counts it, and a link started on
+        the same connection would be refused for it. The next link starts a second or a
+        round trip later. On a connection that has gone the session went with it, so it goes
+        back to the budget as the link is stopped.
+      - A link that hasn't said its version 15 s after it started is ended and started
+        again; one whose start failed isn't waited for.
     - **A terminal's pane** (`Host.panes(session, event)` → `PaneHandle`; the decisions are
       `PaneFeed` in `src/core/pane-feed.ts`). The terminal says it is ready with its size;
       the feed opens a channel, gives hold the colours, attaches the session's first running
@@ -303,12 +307,22 @@ first), 98 for `web_server_bus`. Test roots are under `/tmp/zmT.*` for this reas
       the terminal shows, they wait their turn with what is typed there. With none they go
       on a channel made for the write, which takes the pane, writes, and is let go; the
       pane then has no driver, so hold answers the program's queries itself again.
-      - **Done when hold has read it.** After the write goes a mark (`toHold.sync`: a frame
-        for a pane no session has), which hold refuses in turn and to this channel only. By
-        then it has taken or refused the write (`e`: no pane, full). A layout query wouldn't
-        do: every client gets an `L` whenever any of them changes the layout.
+      - **Done when hold has read it.** The write goes between two marks (`toHold.sync`: a
+        frame for a pane no session has), which hold refuses in turn and to this channel
+        only. By the second it has taken or refused the write (`e`: no pane, full, ended:
+        hold says so of input to a pane that has ended, rather than drop it). A refusal names
+        no frame, so through a terminal the write's own are those between its two answers;
+        the ones before are what was typed there, and the terminal says them. A layout query
+        wouldn't do: every client gets an `L` whenever any of them changes the layout.
+      - A terminal that falls behind isn't paused while a write waits for its marks, whose
+        answers come on its channel only; it is paused as they come, a little further
+        behind.
       - Ten seconds without the mark fail it. If the input had gone by then, the message
-        says it may have been written, so the caller doesn't send it twice.
+        says it may have been written, so the caller doesn't send it twice. One still
+        waiting for a terminal's replay is taken back, and never written.
+      - A new tab's pane is closed when its job gives up: when the pane opens after that
+        (heard for a minute on the job's channel), or when hold doesn't say it has read the
+        tab's line. The caller was told it failed, and nobody else knows of the pane.
       - More than 768 KB is refused whole, as from a terminal.
       - `keys` takes zellij's key names and writes what a terminal writes
         (`namedKeyBytes`, `legacyBytes` in `src/core/pane-bytes.ts`): the arrows in
@@ -747,8 +761,9 @@ page's decisions are `src/core/pane-page.ts`, so they are checked with no xterm.
     taken and reported; with it a key goes as `keyBytes` has it (`CSI 13;2u` for
     Shift+Return), which is what Claude Code and neovim ask for. hold's parser keeps the
     same flags and stacks (`hold/vt.go`), and a replay whose start was cut puts them back
-    with the other modes, each screen's on its screen. A full reset (`ESC c`) clears them
-    in both.
+    with the other modes, each screen's on its screen: the alternate screen's also when the
+    program has left it, by going in and out again, as they wait there for its way back. A
+    full reset (`ESC c`) clears them in both.
   - ⌥ is Meta and ⌘←, ⌘→, ⌘⌫ are the line edits, as before. The ⌘ keys are the window's.
 - **Looks:** `terminalLook`'s font, size and colours, Night's or Day's as
   `prefers-color-scheme` says, followed live; Unicode 11 widths; 50,000 lines kept above the

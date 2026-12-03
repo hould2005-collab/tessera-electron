@@ -55,7 +55,8 @@ export class HoldLink {
       return;
     }
     this.starting = false;
-    if (!made.ok) { this.mux = null; this.on.down(made.message); return; }
+    // Over: the wait for its version is for a process that runs.
+    if (!made.ok) { this.run += 1; this.mux = null; this.on.down(made.message); return; }
     process = made.value;
     this.process = process;
     if (mux.ready) this.on.up();
