@@ -161,10 +161,86 @@ What it costs, and how step 5 meets it:
 tmux could later sit behind the same interface as a second holder, for hosts where it is
 wanted.
 
-### 5. The chosen holder, built (drawn up after step 4)
-### 6. Tessera's tabs and panes for the new kind of session (drawn up after step 4)
+### 5. The chosen holder, built
+Drawn up on 2026-12-03 from step 4. Nothing a user sees changes until the new kind is switched on:
+`TESSERA_HOLDER=hold`, read only in the dev and test profiles, until step 8.
+
+What the code sets:
+- An ssh connection has 10 sessions, shared by channels, watches and agents (`sessionLimits`),
+  so one `hold attach` per pane won't fit. Instead there is one relay per host, `hold link`, as
+  a new use.
+- The shell channel takes no input (`channel-loop.sh`), so the binary goes by `runDirect` with
+  input, as `installZellij` sends zellij's archive.
+- The probe is 0.2's byte for byte and already says `uname -sm`; hold's check is a script of
+  its own.
+- Socket paths have 104 bytes, so a server binds a short name in its folder.
+- `state.json` is 0.2's: a new key is written only when set, as `fullAccess` is.
+
+The session model: **one hold server per session, holding its panes.** It keeps the session's
+name, folder and panes, and one opaque layout (at most 64 KB, with a revision) that the app
+writes. Tabs and splits live there, so a quit, a reconnect or another Mac gets them back. An
+ended session stays, with its panes' last output and status, until the app has seen it, and is
+never resurrected.
+
+Commits:
+1. **`Host` split** into the connection and a `ZellijHolder`, with no change in behaviour.
+   - `src/host/zellij-holder.ts` takes zellij's state and verbs, as step 3 listed them.
+   - `HolderHost` gives a holder `run`, `runDirect`, a stream, the side, the state, reconnect,
+     the log and the host's events (and to zellij alone, the tunnel, the token's name and the
+     hidden client).
+   - `Host` stays the facade and routes by session; `ListedSession` gains its holder.
+2. **hold at `hold/`** (moved from the spike, its own Go module).
+   - Sessions of several panes, with pane ids in the frames, opening and closing panes,
+     `list`, the layout (`get`; `set` only at the revision read), `link`, and
+     `TESSERA_SESSION` and `TESSERA_PANE` in each pane.
+   - The review's fixes:
+     - an ended pane kept until seen;
+     - a keepalive, which main answers;
+     - input through its own queue, never blocking the reader;
+     - the forced redraw's size put back when the program draws, within 500 ms;
+     - soft reset, insert mode, character sets and C1 among the modes a cut replay puts back;
+     - the colours the app last gave, answered while it is away.
+   - `scripts/hold.sh` builds darwin and linux, arm64 and amd64, with a build id from the
+     sources, and a manifest. `npm run check` runs `go vet` and `go test`; CI gets Go.
+   - The spike's hold half goes; its results stay in TESTING.md.
+3. **Shipped and installed; sessions listed, started and ended.**
+   - electron-builder puts the binaries in Resources (signed with the app).
+   - On connect, with the switch on, the app checks `bin/hold`'s build id and, if it differs,
+     writes the binary beside it and moves it into place, so running servers keep theirs. A
+     failure never fails the connect.
+   - `HoldHolder`: list, start, kill and delete.
+   - Checked: `test:host` (start, quit, list again, kill); `check:hosts` on both hosts (a
+     session outliving its ssh, no rewrite on the same id); the packaged app's signature.
+   - AGENTS.md rule 5 changes here.
+4. **The link and the view.** `@xterm/xterm` and its fit, webgl and unicode11 addons come in.
+   - `TerminalView` gains `{ kind: 'panes' }`. The terminal pool loads the app's own page
+     with its own preload, and keeps what isn't zellij's: views, bounds, file drops, looks,
+     keys.
+   - Bytes go from `hold link` (local or over ssh) through main to the page, and input and
+     resizes back. The page acknowledges what it has drawn, so hold stops sending to a page too
+     far behind.
+   - One pane fills the view; step 6 adds tabs and splits.
+   - Checked: frames across split reads, acknowledgements, paste brackets and key bytes in
+     Vitest; a dropped link replayed in `test:host`; an e2e with the switch on.
+5. **Headless terminals.** `@xterm/headless` and the serialize addon come in.
+   - A pane not shown keeps a headless terminal, for `screen`, `watch` and answering queries.
+   - Exactly one terminal answers for a pane: the page's while it shows it.
+
+Mapping `SessionHolder` for hold:
+- In step 5: sessions, writing to a pane, reading it, the view, and `newTab`'s verb.
+- In step 6, from the app's layout: shown tabs, focus, pane spots, the focused pane and the
+  moves.
+- In step 7: agents. Per pane, hold reports the command, its foreground process, its title and
+  its exit status.
+
+Asked of the owner:
+- Before commit 3, rule 5's words, which add `bin/hold` and its sockets in `hold/`. Those
+  sockets stay while sessions run, not only while connected.
+- Before commit 4, the npm packages, with their versions and sizes.
+
+### 6. Tessera's tabs and panes for the new kind of session (drawn up before it starts)
 The same keys as step 1 and the prefix of step 2; selection, copy, search, links, file drops
 and previews as the terminal page has them now.
-### 7. `tessera` and the agents on the new kind (drawn up after step 4)
-### 8. New sessions of either kind, side by side; e2e and Docker host checks (drawn up after step 4)
+### 7. `tessera` and the agents on the new kind (drawn up before it starts)
+### 8. New sessions of either kind, side by side; e2e and Docker host checks (drawn up before it starts)
 ### 9. zellij goes when nothing needs it (after the switch from 0.2)
