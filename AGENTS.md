@@ -19,8 +19,9 @@ This repository is Tessera 1.0, built with Electron and TypeScript. It replaces 
 | `src/preload` | The app UI's bridge, and the terminal preload that runs the shims in zellij's page. |
 | `src/shims` | The JavaScript run in zellij's page. |
 | `src/renderer` | React: sidebar, palette, sheets, viewer, transfer panel. |
+| `hold/` | Go, standard library only: `hold`, which keeps terminal sessions running on a host and replays them to the app. Its own module and tests. |
 | `assets/` | Texts kept as files: in `host/`, zellij's `config.kdl` and the fixed sh scripts; the setup prompt. `src/core` imports them with `?raw`. |
-| `scripts/` | `build.sh` (build, install, roll back) and `release.sh`, with electron-builder's hooks. |
+| `scripts/` | `build.sh` (build, install, roll back), `release.sh` and `hold.sh` (hold's binaries), with electron-builder's hooks. |
 | `test/` | Vitest (`core`, `host`, `app`, `shims`, `scripts`; `thismac` in `test:host`), Playwright (`renderer`, `e2e`, `packaged`), Docker hosts (`hosts`), 0.2's outputs to match (`oracle`). |
 | `docs/`, `BACKLOG.md`, `CHANGELOG.md`, `VERSION` | The documents. |
 
@@ -28,7 +29,10 @@ Each `src` folder has its own tsconfig, and `eslint.config.js` sets which folder
 
 ## Commands
 
-- Check: `npm run check` (typecheck each folder, lint, Vitest).
+- Check: `npm run check` (typecheck each folder, lint, Vitest, and hold's `go vet` and `go test`:
+  `npm run check:hold`). It needs Go 1.22 or later, and downloads nothing.
+- hold's binaries: `scripts/hold.sh` builds `out/hold/hold-{darwin,linux}-{arm64,amd64}` and
+  `manifest.json` (the build id, the protocol version, each binary's size and sha256).
 - The app in Playwright: `npm run e2e`. The packaged app, built with a test bundle id:
   `npm run e2e:packaged`.
 - Build and install: `scripts/build.sh` (`--install`, `--rollback`); releases:
@@ -38,7 +42,7 @@ Each `src` folder has its own tsconfig, and `eslint.config.js` sets which folder
   M2 on, as well as `npm run check`.
 - Run the dev app: `npm run dev`. It uses the dev profile: its own zellij, folders and port.
 - Which zellij a profile sees: `ZELLIJ_SOCKET_DIR=<its socket folder> zellij list-sessions`.
-- CI (`.github/workflows/ci.yml`) runs `check`, `test:host`, `e2e` and `e2e:packaged` on a macOS runner, and
+- CI (`.github/workflows/ci.yml`) runs `check` (with Go set up from `hold/go.mod`), `test:host`, `e2e` and `e2e:packaged` on a macOS runner, and
   `check:hosts` on Linux, where Docker is, on every push and pull request.
 
 ## Rules

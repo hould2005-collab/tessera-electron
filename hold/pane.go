@@ -1,0 +1,409 @@
+package main
+
+import (
+	"encoding/binary"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"os"
+	"os/exec"
+	"sync/atomic"
+	"syscall"
+	"time"
+)
+
+// maxInput is how much input may wait for a program that isn't reading.
+const maxInput = 1 << 20
+
+// A record is one step of the kept history: 'o' with output as it was read
+// from the PTY, or 'z' with a size, in the order they happened. Replaying
+// both lets the client's terminal reflow as one attached all along did.
+type record struct {
+	kind byte
+	data []byte
+}
+
+// A pane is one program on its PTY. Its fields are guarded by the server's
+// mutex, but for the input queue.
+type pane struct {
+	s        *server
+	id       uint32
+	cmd      *exec.Cmd
+	dir      string
+	pty, tty *os.File // the master, and the slave kept open (see wait)
+	budget   int
+
+	cols, rows           int
+	startCols, startRows int // the size where the kept history starts
+	hist                 []record
+	kept                 int     // bytes of output in hist
+	dropped              int64   // bytes of output no longer in hist
+	trim                 *parser // has read the dropped output
+	cur                  *parser // has read all output
+	clients              map[*client]bool
+	driver               *client // the one client whose terminal answers the program's queries
+	answered             int
+	drew                 chan struct{} // closed at the next output, for a forced redraw
+
+	input  chan []byte
+	queued atomic.Int64
+
+	closing  bool // asked to close: it goes when it has ended, unseen
+	ended    bool
+	status   int
+	dead     chan struct{} // closed when the program has exited
+	over     chan struct{} // closed when the pane has ended: its last output is in
+	readDone chan struct{}
+}
+
+type paneSpec struct {
+	Tag    string   `json:"tag"`
+	Cmd    []string `json:"cmd"`
+	Dir    string   `json:"dir"`
+	Cols   int      `json:"cols"`
+	Rows   int      `json:"rows"`
+	Env    []string `json:"env"`
+	Budget int      `json:"budget"`
+}
+
+type paneInfo struct {
+	ID        uint32   `json:"id"`
+	Command   []string `json:"command"`
+	Folder    string   `json:"folder"`
+	Pid       int      `json:"pid"`
+	Cols      int      `json:"cols"`
+	Rows      int      `json:"rows"`
+	Ended     bool     `json:"ended"`
+	Status    *int     `json:"status"` // null while it runs
+	Clients   int      `json:"clients"`
+	Driven    bool     `json:"driven"`
+	Alt       bool     `json:"alt"`
+	KeptBytes int      `json:"keptBytes"`
+	Trimmed   bool     `json:"trimmed"`
+	Answered  int      `json:"answered"`
+	Tag       string   `json:"tag,omitempty"`
+}
+
+// open starts a pane's program. Call with s.mu held, or before the server runs.
+func (s *server) open(spec paneSpec) (*pane, error) {
+	if len(spec.Cmd) == 0 || spec.Cols < 1 || spec.Rows < 1 || spec.Cols > 0xffff || spec.Rows > 0xffff {
+		return nil, errors.New("a pane needs a command and a size")
+	}
+	if spec.Budget < 1 {
+		spec.Budget = defaultBudget
+	}
+	if spec.Dir == "" {
+		spec.Dir = s.folder
+	}
+	master, slave, err := openPTY()
+	if err == nil {
+		err = setSize(master, spec.Cols, spec.Rows)
+	}
+	if err != nil {
+		return nil, err
+	}
+	id := s.last + 1
+	cmd := exec.Command(spec.Cmd[0], spec.Cmd[1:]...)
+	cmd.Stdin, cmd.Stdout, cmd.Stderr = slave, slave, slave
+	cmd.Dir = spec.Dir
+	cmd.Env = append(append([]string{}, s.env...), "TERM=xterm-256color")
+	cmd.Env = append(append(cmd.Env, spec.Env...), "TESSERA_SESSION="+s.name, fmt.Sprint("TESSERA_PANE=", id))
+	cmd.SysProcAttr = &syscall.SysProcAttr{Setsid: true, Setctty: true, Ctty: 0}
+	if err := cmd.Start(); err != nil {
+		master.Close()
+		slave.Close()
+		return nil, err
+	}
+	p := &pane{
+		s: s, id: id, cmd: cmd, dir: spec.Dir, pty: master, tty: slave, budget: spec.Budget,
+		cols: spec.Cols, rows: spec.Rows, startCols: spec.Cols, startRows: spec.Rows,
+		trim: newParser(), cur: newParser(), clients: map[*client]bool{},
+		input: make(chan []byte, 1024), dead: make(chan struct{}), over: make(chan struct{}), readDone: make(chan struct{}),
+	}
+	p.cur.query = p.answer
+	s.last, s.panes[id] = id, p
+	go p.read()
+	go p.write()
+	go p.wait()
+	return p, nil
+}
+
+func (p *pane) info() paneInfo {
+	i := paneInfo{
+		ID: p.id, Command: p.cmd.Args, Folder: p.dir, Pid: p.cmd.Process.Pid, Cols: p.cols, Rows: p.rows,
+		Ended: p.ended, Clients: len(p.clients), Driven: p.driver != nil,
+		Alt: p.cur.alt, KeptBytes: p.kept, Trimmed: p.dropped > 0, Answered: p.answered,
+	}
+	if p.ended {
+		i.Status = &p.status
+	}
+	return i
+}
+
+func (p *pane) read() {
+	defer close(p.readDone)
+	buf := make([]byte, 32<<10)
+	for {
+		n, err := p.pty.Read(buf)
+		if n > 0 {
+			data := append([]byte(nil), buf[:n]...)
+			p.s.mu.Lock()
+			if !p.ended { // what a program left behind writes after the end isn't the pane's
+				if p.drew != nil {
+					close(p.drew)
+					p.drew = nil
+				}
+				p.cur.feed(data)
+				p.hist = append(p.hist, record{'o', data})
+				p.kept += n
+				p.trimHistory()
+				p.broadcast(paneFrame('o', p.id, data))
+			}
+			p.s.mu.Unlock()
+		}
+		if err != nil {
+			return
+		}
+	}
+}
+
+// write is the only writer to the program, so that a program that has
+// stopped reading stalls this goroutine and nothing else.
+func (p *pane) write() {
+	for {
+		select {
+		case b := <-p.input:
+			_, err := p.pty.Write(b)
+			p.queued.Add(-int64(len(b)))
+			if err != nil {
+				return
+			}
+		case <-p.over:
+			return
+		}
+	}
+}
+
+// enqueue never waits. It says no when the program is too far behind.
+func (p *pane) enqueue(b []byte) bool {
+	if n := p.queued.Load(); n > 0 && n+int64(len(b)) > maxInput {
+		return false
+	}
+	select {
+	case p.input <- b:
+		p.queued.Add(int64(len(b)))
+		return true
+	default:
+		return false
+	}
+}
+
+func (p *pane) wait() {
+	p.cmd.Wait()
+	close(p.dead)
+	status := 0
+	if ws, ok := p.cmd.ProcessState.Sys().(syscall.WaitStatus); ok {
+		status = ws.ExitStatus()
+		if ws.Signaled() {
+			status = 128 + int(ws.Signal())
+		}
+	}
+	// The slave was kept open because on macOS output the program wrote just
+	// before exiting is thrown away when the last slave closes. So first let
+	// the reader take what is pending; then close the slave, which ends the
+	// reader unless something the program started still has the terminal.
+	for i := 0; i < 200 && pending(p.pty) > 0; i++ {
+		time.Sleep(5 * time.Millisecond)
+	}
+	p.tty.Close()
+	select {
+	case <-p.readDone:
+	case <-time.After(200 * time.Millisecond):
+	}
+
+	s := p.s
+	s.mu.Lock()
+	p.ended, p.status = true, status
+	close(p.over)
+	s.all(paneFrame('x', p.id, []byte(fmt.Sprint(status))))
+	// Kept, with its output and status, until a driver has seen it: the app
+	// may be away. Unless the app asked for the end.
+	if p.closing || s.killed {
+		s.forget(p)
+	}
+	s.mu.Unlock()
+	p.pty.Close()
+}
+
+func (p *pane) broadcast(f []byte) {
+	for c := range p.clients {
+		c.send(f)
+	}
+}
+
+// answer replies to a query in the output while no driver's terminal is
+// there to do it, because programs wait for the reply.
+//
+// Known limit: the cursor's position (DSR 6) is not answered. That would
+// need a model of the screen. A program that asks for it while the app is
+// away waits out its own timeout.
+func (p *pane) answer(q string) {
+	if p.driver != nil {
+		return
+	}
+	var reply string
+	switch q {
+	case "da1":
+		reply = "\x1b[?62;22c"
+	case "dsr5":
+		reply = "\x1b[0n" // the terminal is fine
+	default: // an OSC's number: the colours the app last gave
+		if p.s.colours[q] == "" {
+			return
+		}
+		reply = "\x1b]" + q + ";" + p.s.colours[q] + "\x1b\\"
+	}
+	if p.enqueue([]byte(reply)) {
+		p.answered++
+	}
+}
+
+// trimHistory keeps the last budget bytes of output, less what it takes to
+// start where a fresh terminal can: not inside an escape sequence or a
+// character.
+func (p *pane) trimHistory() {
+	for len(p.hist) > 0 && (p.kept > p.budget || !p.trim.ground()) {
+		r := &p.hist[0]
+		n := 0
+		switch {
+		case r.kind == 'z':
+			p.startCols = int(binary.BigEndian.Uint16(r.data))
+			p.startRows = int(binary.BigEndian.Uint16(r.data[2:]))
+			r.data = nil
+		case p.kept > p.budget:
+			n = min(len(r.data), p.kept-p.budget)
+			p.trim.feed(r.data[:n])
+		default:
+			n = p.trim.feedUntilGround(r.data)
+		}
+		p.kept -= n
+		p.dropped += int64(n)
+		if r.data = r.data[n:]; len(r.data) == 0 {
+			p.hist[0] = record{}
+			p.hist = p.hist[1:]
+		}
+	}
+}
+
+func (p *pane) resize(cols, rows int) bool {
+	if cols < 1 || rows < 1 || (cols == p.cols && rows == p.rows) {
+		return false
+	}
+	p.cols, p.rows = cols, rows
+	setSize(p.pty, cols, rows)
+	p.hist = append(p.hist, record{'z', sizeBytes(cols, rows)})
+	return true
+}
+
+// setDriver gives the pane to c. There is one driver, so that one terminal
+// answers the program; the one before is told, and can take the pane back.
+func (p *pane) setDriver(c *client) {
+	if p.driver == c {
+		return
+	}
+	if p.driver != nil {
+		p.driver.send(paneFrame('d', p.id, []byte{0}))
+	}
+	p.driver = c
+	c.send(paneFrame('d', p.id, []byte{1}))
+}
+
+// attach replays the pane to c and puts it among the pane's live clients,
+// under one hold of the lock, so no output falls between or comes twice.
+func (p *pane) attach(c *client, body []byte) {
+	var a struct {
+		Cols, Rows int
+		Redraw     string
+	}
+	json.Unmarshal(body, &a)
+	if !p.clients[c] {
+		c.grow(p.budget)
+	}
+	if c.driver {
+		p.setDriver(c)
+		if !p.ended && p.resize(a.Cols, a.Rows) {
+			p.broadcast(paneFrame('z', p.id, sizeBytes(p.cols, p.rows)))
+		}
+	}
+	// A full-screen program whose switch to the alternate screen has been
+	// trimmed away drew its screen before the kept history starts. Only the
+	// program can draw it again.
+	redraw := c.driver && !p.ended && (a.Redraw == "always" ||
+		(a.Redraw != "never" && p.cur.alt && p.cur.altAt <= p.dropped))
+	c.send(paneFrame('z', p.id, sizeBytes(p.startCols, p.startRows)))
+	if pre := p.trim.prefix(); p.dropped > 0 && len(pre) > 0 {
+		c.send(paneFrame('o', p.id, pre))
+	}
+	for _, r := range p.hist {
+		c.send(paneFrame(r.kind, p.id, r.data))
+	}
+	c.send(paneFrame('l', p.id, jsonOf(map[string]any{
+		"cols": p.cols, "rows": p.rows, "trimmed": p.dropped > 0, "keptBytes": p.kept,
+		"redraw": redraw, "driver": p.driver == c, "ended": p.ended,
+	})))
+	p.clients[c] = true
+	if p.ended {
+		c.send(paneFrame('x', p.id, []byte(fmt.Sprint(p.status))))
+	}
+	if redraw {
+		go p.forceRedraw()
+	}
+}
+
+// forceRedraw makes the program draw its screen again the only way a
+// terminal can ask: two changes of size, so SIGWINCH arrives with a size that
+// really differs. The size goes back when the program has drawn at the first
+// one, or after half a second: sooner, a slow program would see only the
+// size it already had. They aren't recorded: the size ends where it began.
+func (p *pane) forceRedraw() {
+	s := p.s
+	s.mu.Lock()
+	if p.ended || p.drew != nil {
+		s.mu.Unlock()
+		return
+	}
+	rows := p.rows - 1
+	if rows < 1 {
+		rows = p.rows + 1
+	}
+	setSize(p.pty, p.cols, rows)
+	drew := make(chan struct{})
+	p.drew = drew
+	s.mu.Unlock()
+	select {
+	case <-drew:
+	case <-time.After(500 * time.Millisecond):
+	}
+	s.mu.Lock()
+	if p.drew == drew {
+		p.drew = nil
+	}
+	if !p.ended {
+		setSize(p.pty, p.cols, p.rows)
+	}
+	s.mu.Unlock()
+}
+
+// hangup tells the program to end, and makes it after two seconds.
+func (p *pane) hangup() {
+	// The program leads its own session, so its pid names its process group.
+	pid := p.cmd.Process.Pid
+	syscall.Kill(-pid, syscall.SIGHUP)
+	go func() {
+		select {
+		case <-p.dead: // its pid may be another's by now
+		case <-time.After(2 * time.Second):
+			syscall.Kill(-pid, syscall.SIGKILL)
+		}
+	}()
+}

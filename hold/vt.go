@@ -13,19 +13,25 @@ import (
 type parser struct {
 	st     int
 	utf    int    // continuation bytes a UTF-8 character still needs
+	c2     bool   // the last byte was 0xC2, which starts a C1 control's two bytes
 	osc    bool   // the string being read is an OSC, which BEL also ends
+	str    []byte // an OSC's first bytes: enough for a colour query
 	params []byte // a CSI's parameter and intermediate bytes
+	inter  []byte // an escape sequence's intermediate bytes
 
 	alt    bool
 	modes  map[int]bool
 	mouse  int // 9, 1000, 1002 or 1003: xterm.js keeps one protocol, the last set
 	enc    int // 1005, 1006, 1015 or 1016: likewise one encoding
 	keypad bool
+	insert bool
+	g      [4]string // G0 to G3 as designated ("(0": line drawing in G0); "" is ASCII
+	gl     int       // which of them is in use: SO, SI, LS2, LS3
 
 	n     int64 // bytes read
 	altAt int64 // n when the alternate screen was last switched on
 
-	query func(reply string) // a query the holder may answer itself
+	query func(q string) // a query the holder may answer itself: da1, dsr5, or an OSC's number
 }
 
 const (
@@ -36,11 +42,13 @@ const (
 	stStr
 )
 
+const maxQuery = 32
+
 func newParser() *parser {
 	return &parser{modes: map[int]bool{7: true, 25: true}}
 }
 
-func (p *parser) ground() bool { return p.st == stGround && p.utf == 0 }
+func (p *parser) ground() bool { return p.st == stGround && p.utf == 0 && !p.c2 }
 
 func (p *parser) feed(data []byte) {
 	for _, b := range data {
@@ -62,6 +70,17 @@ func (p *parser) feedUntilGround(data []byte) int {
 
 func (p *parser) step(b byte) {
 	p.n++
+	// xterm.js decodes UTF-8 first, so U+0080 to U+009F (0xC2, then the
+	// code) are the C1 controls, in every state.
+	if p.c2 && b >= 0x80 && b <= 0x9f {
+		p.c2, p.utf = false, 0
+		p.c1(b)
+		return
+	}
+	p.c2 = b == 0xC2
+	if (b == 0x0e || b == 0x0f) && p.st != stStr {
+		p.gl = int(0x0f - b) // SO: G1. SI: G0.
+	}
 	cancel := b == 0x18 || b == 0x1a
 	switch p.st {
 	case stGround:
@@ -87,11 +106,11 @@ func (p *parser) step(b byte) {
 		case b == '[':
 			p.st, p.params = stCSI, p.params[:0]
 		case b == ']':
-			p.st, p.osc = stStr, true
+			p.st, p.osc, p.str = stStr, true, p.str[:0]
 		case b == 'P' || b == '_' || b == '^' || b == 'X':
 			p.st, p.osc = stStr, false
 		case b >= 0x20 && b <= 0x2f:
-			p.st = stEscInter
+			p.st, p.inter = stEscInter, append(p.inter[:0], b)
 		case cancel:
 			p.st = stGround
 		case b < 0x20: // ESC again, or a control that runs without ending the sequence
@@ -101,9 +120,13 @@ func (p *parser) step(b byte) {
 				p.keypad = true
 			case '>':
 				p.keypad = false
+			case 'n':
+				p.gl = 2
+			case 'o':
+				p.gl = 3
 			case 'c': // RIS
-				p.alt, p.mouse, p.enc, p.keypad = false, 0, 0, false
-				p.modes = map[int]bool{7: true, 25: true}
+				p.alt, p.mouse, p.enc = false, 0, 0
+				p.softReset()
 			}
 			p.st = stGround
 		}
@@ -111,14 +134,25 @@ func (p *parser) step(b byte) {
 		switch {
 		case b == 0x1b:
 			p.st = stEsc
-		case cancel || (b >= 0x30 && b <= 0x7e):
+		case b >= 0x20 && b <= 0x2f:
+			p.inter = append(p.inter, b)
+		case cancel || b >= 0x80:
+			p.st = stGround
+		case b >= 0x30 && b <= 0x7e:
+			// ESC ( F and its like designate a character set: ( ) * + for
+			// G0 to G3, and - . / for G1 to G3 again.
+			if i := strings.IndexByte("()*+ -./", p.inter[0]); len(p.inter) == 1 && i >= 0 && i != 4 {
+				if p.g[i%4] = string([]byte{p.inter[0], b}); i < 4 && b == 'B' {
+					p.g[i%4] = "" // ASCII, as a fresh terminal has it
+				}
+			}
 			p.st = stGround
 		}
 	case stCSI:
 		switch {
 		case b == 0x1b:
 			p.st = stEsc
-		case cancel:
+		case cancel || b >= 0x80:
 			p.st = stGround
 		case b < 0x20:
 		case b <= 0x3f:
@@ -130,31 +164,87 @@ func (p *parser) step(b byte) {
 			p.st = stGround
 		}
 	case stStr:
-		// ESC \ ends a string: the ESC leaves it, and the \ is then a
+		// ESC \ ends a string: the ESC ends it, and the \ is then a
 		// one-byte escape sequence.
 		switch {
 		case b == 0x1b:
+			p.oscEnd()
 			p.st = stEsc
-		case cancel || (b == 0x07 && p.osc):
+		case b == 0x07 && p.osc:
+			p.oscEnd()
 			p.st = stGround
+		case cancel:
+			p.st = stGround
+		case p.osc && len(p.str) <= maxQuery:
+			p.str = append(p.str, b)
+		}
+	}
+}
+
+// c1 is a C1 control, b being its code: 0x80 to 0x9f.
+func (p *parser) c1(b byte) {
+	if p.st == stStr && p.osc && b == 0x9c && len(p.str) > 0 {
+		p.str = p.str[:len(p.str)-1] // the 0xC2
+		p.oscEnd()
+	}
+	switch b {
+	case 0x9b:
+		p.st, p.params = stCSI, p.params[:0]
+	case 0x9d:
+		p.st, p.osc, p.str = stStr, true, p.str[:0]
+	case 0x90, 0x98, 0x9e, 0x9f:
+		p.st, p.osc = stStr, false
+	default: // ST among them
+		p.st = stGround
+	}
+}
+
+// oscEnd looks for a colour query: OSC 10, 11 or 12 with "?". "10;?;?" asks
+// for 10 and 11.
+func (p *parser) oscEnd() {
+	if !p.osc || p.query == nil || len(p.str) > maxQuery {
+		return
+	}
+	f := strings.Split(string(p.str), ";")
+	n, err := strconv.Atoi(f[0])
+	for i, v := range f[1:] {
+		if err == nil && v == "?" && n+i >= 10 && n+i <= 12 {
+			p.query(strconv.Itoa(n + i))
 		}
 	}
 }
 
 func (p *parser) csi(final byte) {
 	s := string(p.params)
+	set := final == 'h' || final == 'l'
 	switch {
-	case (final == 'h' || final == 'l') && strings.HasPrefix(s, "?"):
+	case set && strings.HasPrefix(s, "?"):
 		for _, f := range strings.Split(s[1:], ";") {
 			if n, err := strconv.Atoi(f); err == nil {
 				p.setMode(n, final == 'h')
 			}
 		}
+	case set:
+		for _, f := range strings.Split(s, ";") {
+			if f == "4" {
+				p.insert = final == 'h'
+			}
+		}
+	case final == 'p' && s == "!": // DECSTR
+		p.softReset()
 	case final == 'c' && (s == "" || s == "0") && p.query != nil:
-		p.query("\x1b[?62;22c") // DA1
+		p.query("da1")
 	case final == 'n' && s == "5" && p.query != nil:
-		p.query("\x1b[0n") // DSR 5: the terminal is fine
+		p.query("dsr5")
 	}
+}
+
+// softReset is what xterm.js puts back on DECSTR. The alternate screen and
+// the mouse stay as they are; RIS resets those too.
+func (p *parser) softReset() {
+	p.modes = map[int]bool{7: true, 25: true}
+	p.keypad, p.insert = false, false
+	p.g, p.gl = [4]string{}, 0
 }
 
 func (p *parser) setMode(n int, on bool) {
@@ -191,8 +281,8 @@ func (p *parser) setMode(n int, on bool) {
 //     time, which the replay doesn't have; a wrong region breaks ordinary
 //     scrolling, and a full-screen program sets its own again when it draws.
 //
-// Not tracked at all: colours and attributes (SGR), character sets, the
-// cursor's place and shape, tab stops, origin mode. Text after the trim point
+// Not tracked at all: colours and attributes (SGR), the cursor's place and
+// shape, what DECSC saved, tab stops, origin mode. Text after the trim point
 // may be drawn with the wrong attributes until the program sets them again.
 func (p *parser) prefix() []byte {
 	var b strings.Builder
@@ -219,5 +309,14 @@ func (p *parser) prefix() []byte {
 	if p.keypad {
 		b.WriteString("\x1b=")
 	}
+	if p.insert {
+		b.WriteString("\x1b[4h")
+	}
+	for _, g := range p.g {
+		if g != "" {
+			b.WriteString("\x1b" + g)
+		}
+	}
+	b.WriteString([]string{"", "\x0e", "\x1bn", "\x1bo"}[p.gl])
 	return []byte(b.String())
 }

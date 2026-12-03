@@ -1,19 +1,17 @@
-// M7 step 4's spike (not the app): xterm.js in a window of its own, fed by a holder of
-// sessions: tmux's control mode, or `hold` (hold/). Run by test/spikes/m7/holders.spec.ts,
-// configured through SPIKE_CONFIG (JSON):
+// M7 step 4's spike (not the app): xterm.js in a window of its own, fed by tmux's control mode.
+// (Its other half, `hold`, was chosen and is built in hold/.) Run by
+// test/spikes/m7/holders.spec.ts, configured through SPIKE_CONFIG (JSON):
 //   dir       a folder of its own for Electron's data
 //   xterm     a folder with xterm.js and xterm.css
-//   holder    'tmux' | 'hold'
-//   argv      what to run to reach the holder: `tmux … -C attach -t s`, `hold attach -s SOCK`,
-//             either one behind `ssh`
+//   holder    'tmux'
+//   argv      what to run to reach tmux: `tmux … -C attach -t s`
 //   env       its environment
 //   cols, rows  the terminal's size to start with
 //   observer  watch only: no keys, its size doesn't count, and it never answers queries (the
 //             spec's reference: a client attached all along, to compare a reattached one with)
-//   swallow   tmux only: false lets xterm.js answer queries tmux has answered already
+//   swallow   false lets xterm.js answer queries tmux has answered already
 import { app, BrowserWindow, ipcMain } from 'electron';
 import { join } from 'node:path';
-import { HoldClient } from './holdc.mjs';
 import { ControlClient, sendKeysCommands } from './tmuxcc.mjs';
 
 const here = import.meta.dirname;
@@ -167,51 +165,7 @@ class TmuxSide {
   close() { this.c?.close(); }
 }
 
-class HoldSide {
-  constructor() { this.h = null; }
-
-  connect(cols, rows) {
-    const h = new HoldClient(cfg.argv, cfg.env);
-    this.h = h;
-    const t0 = Date.now();
-    spike.connects++;
-    spike.transportPid = h.pid;
-    log('connect', { pid: h.pid });
-    send('replay', { on: true });
-    let bytes = 0;
-    // The replay's output goes to the page in runs, not a message per frame: an agent's small
-    // writes are kept as a record each.
-    let run = [];
-    let replaying = true;
-    const flush = () => { if (run.length) { send('out', Buffer.concat(run)); run = []; } };
-    h.on('frame', (t, p) => {
-      if (h !== this.h) return;
-      if (t === 'o') { bytes += p.length; if (replaying) run.push(Buffer.from(p)); else send('out', p); return; }
-      flush();
-      if (t === 'z') { spike.size = { cols: p.readUInt16BE(0), rows: p.readUInt16BE(2) }; send('size', spike.size); }
-      else if (t === 'l') {
-        replaying = false;
-        const info = { ...JSON.parse(p.toString()), ms: Date.now() - t0, replayBytes: bytes };
-        log('replayed', info);
-        send('replay', { on: false, info });
-        send('state', { connected: true });
-      } else if (t === 'x') { log('program-exited', { status: p.toString() }); send('state', { connected: false, exited: p.toString() }); }
-    });
-    h.on('exit', (code) => {
-      log('exit', { code, stderr: h.stderr.slice(0, 500) });
-      if (h === this.h) send('state', { connected: false });
-    });
-    h.hello({ observer: cfg.observer === true, cols, rows, redraw: cfg.redraw ?? 'auto' });
-  }
-
-  input(bytes) { this.h?.input(bytes); }
-  paste(text) { this.h?.input(Buffer.from(text)); }
-  resize(cols, rows) { this.h?.resize(cols, rows); }
-  drop() { this.h?.kill(); }
-  close() { this.h?.close(); }
-}
-
-const side = cfg.holder === 'tmux' ? new TmuxSide() : new HoldSide();
+const side = new TmuxSide();
 let size = { cols: cfg.cols, rows: cfg.rows };
 // For the spec: the connection dropped (as ssh does), and connecting again.
 globalThis.spikeDrop = () => { side.drop(); };

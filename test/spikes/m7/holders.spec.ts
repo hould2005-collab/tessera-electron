@@ -1,17 +1,18 @@
-// M7 step 4: xterm.js fed by each holder, tried with what Tessera's terminals show. Not part of
-// any check; run by hand:
+// M7 step 4: xterm.js fed by tmux's control mode, tried with what Tessera's terminals show. Not
+// part of any check; run by hand:
 //   npx playwright test -c test/spikes/playwright.config.ts m7/holders.spec.ts
-// SPIKE_ONLY=tmux|hold|ssh runs one part. Results: test/spikes/m7/.results/report.json and
-// screenshots beside it (not in test-results/, which every Playwright run empties).
+// Results: test/spikes/m7/.results/report.json and screenshots beside it (not in test-results/,
+// which every Playwright run empties).
 //
-// Each holder runs in a folder of its own under /tmp/zmT.* (tmux with its own socket and config,
-// `hold` with its own sockets), with HOME and the XDG folders there too, so neither touches the
-// user's sessions or settings. A (the app) attaches, quits, drops and comes back; R (an
-// observer, attached all along) is what A should show. For tmux, tmux's own `capture-pane` is
-// compared as well.
+// The spike's other half was `hold`, the holder that was chosen. It is built now (hold/, with
+// its own tests), and its half of the spike went; what it found is in docs/TESTING.md.
+//
+// tmux runs in a folder of its own under /tmp/zmT.*, with its own socket and config, and HOME
+// and the XDG folders there too, so it doesn't touch the user's sessions or settings. A (the
+// app) attaches, quits, drops and comes back; R (an observer, attached all along) is what A
+// should show. tmux's own `capture-pane` is compared as well.
 import { execFileSync, spawnSync } from 'node:child_process';
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
-import { homedir } from 'node:os';
 import { join } from 'node:path';
 import { _electron as electron, expect, test, type ElectronApplication, type Page } from '@playwright/test';
 import { localEnvironment } from '../../../src/core/environment';
@@ -27,8 +28,8 @@ const note = (part: string, key: string, v: unknown) => { (report[part] ??= {})[
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
 interface Screen { cols: number; rows: number; alt: boolean; cursor: { x: number; y: number }; lines: string[]; attrs: string[]; length: number }
-interface St { connected: boolean; replaying: boolean; replay: Record<string, unknown> | null; lastRestore: Record<string, unknown> | null; restores: number; written: number;
-  /** The screen as the replay or restore alone left it. */
+interface St { connected: boolean; replaying: boolean; lastRestore: Record<string, unknown> | null; restores: number; written: number;
+  /** The screen as the restore alone left it. */
   atReplay: Screen | null }
 interface Spike { screen(): Screen; history(n: number): string[]; modes(): Record<string, unknown>; resize(c: number, r: number): void;
   type(t: string): void; paste(t: string): void; cellAt(x: number, y: number): { x: number; y: number }; settled(ms: number): Promise<void>; st: St }
@@ -69,10 +70,10 @@ function fetchXterm(): string {
   return dir;
 }
 
-function goBuild(mod: string, out: string, goos = 'darwin', goarch = 'arm64'): void {
+function goBuild(mod: string, out: string): void {
   execFileSync('go', ['build', '-o', out, '.'], {
     cwd: join(here, mod), stdio: ['ignore', 'ignore', 'pipe'],
-    env: { ...process.env, GOPROXY: 'off', CGO_ENABLED: '0', GOOS: goos, GOARCH: goarch, GOFLAGS: '-trimpath' },
+    env: { ...process.env, GOPROXY: 'off', CGO_ENABLED: '0', GOFLAGS: '-trimpath' },
   });
 }
 
@@ -100,11 +101,9 @@ test.afterAll(() => {
 });
 
 interface Target {
-  holder: 'tmux' | 'hold';
+  holder: 'tmux';
   name: string;
-  argv(observer: boolean, session?: string): string[];
-  /** `hold` only: a session that keeps only `bytes` of output. */
-  budget?(session: string, bytes: number): void;
+  argv(observer: boolean): string[];
   env: Record<string, string>;
   /** Types a line into the session from outside the app (no client needed). */
   start(session: string, line: string): void;
@@ -117,12 +116,12 @@ interface Target {
   stop(): void;
 }
 
-async function launch(t: Target, o: { observer?: boolean; cols?: number; rows?: number; swallow?: boolean; session?: string } = {}): Promise<{ app: ElectronApplication; page: Page }> {
+async function launch(t: Target, o: { observer?: boolean; cols?: number; rows?: number; swallow?: boolean } = {}): Promise<{ app: ElectronApplication; page: Page }> {
   const dir = mkdtempSync(join(T, 'app.'));
   const app = await electron.launch({
     args: [join(here, 'main.mjs')],
     env: { ...(process.env as Record<string, string>), SPIKE_CONFIG: JSON.stringify({
-      dir, xterm, holder: t.holder, argv: t.argv(o.observer === true, o.session), env: t.env,
+      dir, xterm, holder: t.holder, argv: t.argv(o.observer === true), env: t.env,
       cols: o.cols ?? 100, rows: o.rows ?? 30, observer: o.observer === true, swallow: o.swallow,
     }) },
   });
@@ -180,7 +179,7 @@ async function waitFor(p: Page, text: string | RegExp, ms = 15_000): Promise<num
 
 const logLines = (t: Target, f: string) => t.read(f).split('\n').filter(Boolean).map((l) => JSON.parse(l) as Record<string, unknown>);
 
-/** The scenarios, the same for each holder and place. */
+/** The scenarios. */
 async function scenarios(part: string, t: Target, o: { nvim: boolean }): Promise<void> {
   const shot = (p: Page, name: string) => p.screenshot({ path: join(OUT, `${part}-${name}.png`) });
   let A = await launch(t);
@@ -209,7 +208,7 @@ async function scenarios(part: string, t: Target, o: { nvim: boolean }): Promise
     const t0 = Date.now();
     A = await launch(t, o.size ?? { cols: was.cols, rows: was.rows });
     const st = await sp(A.page).st();
-    note(part, `${name}:reattach`, { ms: Date.now() - t0, replay: st.replay, restore: st.lastRestore, rGotMeanwhile: (await sp(R.page).st()).written - before,
+    note(part, `${name}:reattach`, { ms: Date.now() - t0, restore: st.lastRestore, rGotMeanwhile: (await sp(R.page).st()).written - before,
       ...(o.alone === false || st.atReplay === null ? {} : { alone: compare(st.atReplay, rBefore) }) });
   };
   try {
@@ -377,40 +376,7 @@ async function scenarios(part: string, t: Target, o: { nvim: boolean }): Promise
       await check('progress-again', 1500);
     });
 
-    if (t.budget) await test.step('the kept output trimmed: a full-screen program whose start was cut', async () => {
-      t.budget?.('b', 262_144);
-      let A2 = await launch(t, { session: 'b' });
-      const R2 = await launch(t, { observer: true, session: 'b' });
-      try {
-        await waitFor(A2.page, /\$/);
-        await sp(A2.page).type(`${t.bin}/standin log 5000\r`);
-        await waitFor(A2.page, /BUILD DONE 5000/, 60_000);
-        await sp(A2.page).type(`${t.bin}/standin alt 200\r`);
-        await waitFor(A2.page, /frame 200 row 1 /);
-        note(part, 'trim:live', await same(A2.page, R2.page, t));
-        await A2.app.close();
-        await sleep(1000);
-        await sp(R2.page).settled(500);
-        const rBefore = await sp(R2.page).screen();
-        A2 = await launch(t, { session: 'b' });
-        const st = await sp(A2.page).st();
-        // Before the forced redraw: what the cut replay alone shows.
-        note(part, 'trim:reattach', { replay: st.replay, alone: st.atReplay && compare(st.atReplay, rBefore) });
-        note(part, 'trim:again', await same(A2.page, R2.page, t));
-        await shot(A2.page, 'trim-again');
-        await sp(A2.page).type('q');
-        await sleep(800);
-        const back = await same(A2.page, R2.page, t, 3000);
-        note(part, 'trim:after-alt', { same: back.same, a: (back.a as string[] | undefined)?.slice(-6), r: (back.r as string[] | undefined)?.slice(-6) });
-        await shot(A2.page, 'trim-after-alt');
-      } finally {
-        await A2.app.close().catch(() => undefined);
-        await R2.app.close().catch(() => undefined);
-      }
-    });
-
     await test.step('without swallowing, xterm.js answers queries too', async () => {
-      if (t.holder !== 'tmux') return;
       await A.app.close();
       A = await launch(t, { swallow: false });
       await sp(A.page).type(`${t.bin}/standin query ${t.dir}/q.txt da1 dsr6 osc11\r`);
@@ -462,94 +428,6 @@ function tmuxTarget(): Target {
   };
 }
 
-function holdTarget(): Target {
-  const dir = join(T, 'h');
-  mkdirSync(dir);
-  goBuild('hold', join(bin, 'hold'));
-  const env = Object.entries(progEnv).filter(([k]) => k !== 'PATH').flatMap(([k, v]) => ['-e', `${k}=${v}`]);
-  const hold = (...a: string[]) => execFileSync(join(bin, 'hold'), a, { env: progEnv, encoding: 'utf8' });
-  hold('new', '-s', join(dir, 's'), '-x', '100', '-y', '30', '-c', home, ...env, '--', '/bin/sh');
-  return {
-    holder: 'hold', name: 'hold on this Mac', bin, dir, env: progEnv,
-    argv: (_o, session = 's') => [join(bin, 'hold'), 'attach', '-s', join(dir, session)],
-    start: (session, line) => { hold('new', '-s', join(dir, session), '-x', '100', '-y', '30', '-c', home, ...env, '--', '/bin/sh', '-c', line); },
-    budget: (session, bytes) => { hold('new', '-s', join(dir, session), '-b', String(bytes), '-x', '100', '-y', '30', '-c', home, ...env, '--', '/bin/sh'); },
-    read: (f) => { try { return readFileSync(f, 'utf8'); } catch { return ''; } },
-    stop: () => {
-      for (const s of ['s', 'd', 'b']) spawnSync(join(bin, 'hold'), ['kill', '-s', join(dir, s)], { stdio: 'ignore' });
-    },
-  };
-}
-
-// A Debian or Alpine test host as test/hosts/docker.ts starts them (that file's imports need
-// Vitest), from the image check:hosts built: a throwaway key and ssh config of its own, never ~/.ssh.
-interface TestHost { kind: string; alias: string; container: string; env: Record<string, string>;
-  isolated: { config: string; knownHosts: string; identity: string }; exec(s: string): { status: number | null; stdout: string; stderr: string }; stop(): void }
-async function startHost(kind: 'alpine' | 'debian'): Promise<TestHost> {
-  const root = mkdtempSync('/tmp/zmH.');
-  const key = join(root, 'key');
-  execFileSync('ssh-keygen', ['-q', '-t', 'ed25519', '-N', '', '-C', 'tessera-test', '-f', key]);
-  const name = `tessera-test-${kind}-${String(process.pid)}-m7`;
-  execFileSync('docker', ['run', '-d', '--rm', '--name', name, '--label', 'tessera-test', '-p', '127.0.0.1::22',
-    '-e', `ZM_KEY=${readFileSync(`${key}.pub`, 'utf8').trim()}`, `tessera-test-${kind}:0.46.1`], { stdio: 'ignore' });
-  let port: string | undefined;
-  try {
-    port = /:(\d+)\s*$/.exec(execFileSync('docker', ['port', name, '22/tcp'], { encoding: 'utf8' }).split('\n')[0] ?? '')?.[1];
-  } finally {
-    if (port === undefined) spawnSync('docker', ['rm', '-f', name], { stdio: 'ignore' });
-  }
-  const alias = `zm-test-${kind}`;
-  const config = join(root, 'config');
-  writeFileSync(config, `Host ${alias}\n  HostName 127.0.0.1\n  Port ${String(port)}\n  User zm\n  StrictHostKeyChecking accept-new\n`);
-  const isolated = { config, knownHosts: join(root, 'known_hosts'), identity: key };
-  const env = localEnvironment(process.env, homedir());
-  const host: TestHost = {
-    kind, alias, container: name, isolated, env,
-    exec: (script) => {
-      const r = spawnSync('docker', ['exec', '-u', 'zm', '-w', '/home/zm', name, 'sh', '-c', script], { encoding: 'utf8' });
-      return { status: r.status, stdout: r.stdout, stderr: r.stderr };
-    },
-    stop: () => { spawnSync('docker', ['rm', '-f', name], { stdio: 'ignore' }); rmSync(root, { recursive: true, force: true }); },
-  };
-  for (let i = 0; i < 40; i++) {
-    const r = spawnSync('ssh', ['-F', config, '-o', `UserKnownHostsFile=${isolated.knownHosts}`, '-o', 'BatchMode=yes', '-o', 'IdentitiesOnly=yes',
-      '-i', key, '-o', 'IdentityAgent=none', '-o', 'ConnectTimeout=2', alias, 'true'], { env, stdio: 'ignore' });
-    if (r.status === 0) return host;
-    await sleep(250);
-  }
-  host.stop();
-  throw new Error(`${name}: sshd didn't answer`);
-}
-
-function sshHoldTarget(host: TestHost): Target {
-  const lin = join(T, 'linux');
-  mkdirSync(lin);
-  const arch = process.arch === 'arm64' ? 'arm64' : 'amd64';
-  goBuild('hold', join(lin, 'hold'), 'linux', arch);
-  goBuild('standin', join(lin, 'standin'), 'linux', arch);
-  // The container is a test's own, thrown away after: the binaries go in its /tmp.
-  host.exec('mkdir -p /tmp/m7');
-  for (const b of ['hold', 'standin']) execFileSync('docker', ['cp', join(lin, b), `${host.container}:/tmp/m7/${b}`]);
-  execFileSync('docker', ['exec', host.container, 'chmod', '755', '/tmp/m7/hold', '/tmp/m7/standin']);
-  const ssh = ['ssh', '-F', host.isolated.config, '-o', `UserKnownHostsFile=${host.isolated.knownHosts}`, '-o', 'BatchMode=yes',
-    '-o', 'IdentitiesOnly=yes', '-i', host.isolated.identity, '-o', 'IdentityAgent=none', '-o', 'ServerAliveInterval=5', host.alias];
-  // Through ssh, as the app would: the session has to outlive the ssh session that started it.
-  const remote = (cmd: string) => {
-    const r = spawnSync(ssh[0] ?? 'ssh', [...ssh.slice(1), cmd], { env: host.env, encoding: 'utf8', timeout: 20_000, stdio: ['ignore', 'pipe', 'pipe'] });
-    if (r.status !== 0) throw new Error(`${cmd}: ${r.stderr}`);
-    return r.stdout;
-  };
-  remote("/tmp/m7/hold new -s /tmp/m7/s -x 100 -y 30 -e PS1='$ ' -e HOME=/home/zm -- /bin/sh");
-  return {
-    holder: 'hold', name: `hold over ssh (${host.kind})`, bin: '/tmp/m7', dir: '/tmp/m7', env: host.env,
-    argv: (_o, session = 's') => [...ssh, `/tmp/m7/hold attach -s /tmp/m7/${session}`],
-    budget: (session, bytes) => { remote(`/tmp/m7/hold new -s /tmp/m7/${session} -b ${String(bytes)} -x 100 -y 30 -e PS1='$ ' -e HOME=/home/zm -- /bin/sh`); },
-    start: (session, line) => { remote(`/tmp/m7/hold new -s /tmp/m7/${session} -x 100 -y 30 -e PS1='$ ' -- /bin/sh -c '${line}'`); },
-    read: (f) => host.exec(`cat ${f}`).stdout,
-    stop: () => { host.exec('for s in s d b; do /tmp/m7/hold kill -s /tmp/m7/$s; done'); },
-  };
-}
-
 test.describe.configure({ mode: 'serial' });
 
 test('tmux control mode on this Mac', async () => {
@@ -560,29 +438,6 @@ test('tmux control mode on this Mac', async () => {
     await scenarios('tmux', t, { nvim: true });
     await detachedStart('tmux', t);
   } finally { t.stop(); }
-});
-
-test('hold on this Mac', async () => {
-  test.skip(only !== undefined && only !== 'hold');
-  test.setTimeout(600_000);
-  const t = holdTarget();
-  try {
-    await scenarios('hold', t, { nvim: true });
-    await detachedStart('hold', t);
-  } finally { t.stop(); }
-});
-
-test('hold over ssh to a Docker host', async () => {
-  test.skip(only !== undefined && only !== 'ssh');
-  test.setTimeout(600_000);
-  const host = await startHost('alpine');
-  try {
-    const t = sshHoldTarget(host);
-    try {
-      await scenarios('ssh-hold', t, { nvim: false });
-      await detachedStart('ssh-hold', t);
-    } finally { t.stop(); }
-  } finally { host.stop(); }
 });
 
 // For a quick look at the numbers after a run.

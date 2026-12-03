@@ -1,4 +1,4 @@
-// The spike's page (M7 step 4; not the app): one xterm.js, fed by its main from a holder.
+// The spike's page (M7 step 4; not the app): one xterm.js, fed by its main from tmux.
 // window.spike is what the spec reads and drives.
 /* global Terminal, holder */
 const cfg = JSON.parse(new URLSearchParams(location.search).get('cfg'));
@@ -10,13 +10,12 @@ const term = new Terminal({
 term.open(document.getElementById('t'));
 const stateEl = document.getElementById('state');
 
-const st = { atReplay: null, connected: false, replaying: false, written: 0, lastWriteAt: 0, replay: null, restores: 0, lastRestore: null, exited: null, inputs: 0 };
+const st = { atReplay: null, connected: false, replaying: false, written: 0, lastWriteAt: 0, restores: 0, lastRestore: null, exited: null, inputs: 0 };
 
-// Terminal queries in the output. With tmux, tmux has answered them already (they still come
-// through in %output), so xterm.js answering too would type a second reply into the program.
-// With `hold`, the replay holds old queries: xterm.js answers only live ones. An observer never
-// answers. Each handler that returns true stops xterm.js's own.
-const swallow = () => cfg.observer || (cfg.holder === 'tmux' && cfg.swallow !== false) || st.replaying;
+// Terminal queries in the output. tmux has answered them already (they still come through in
+// %output), so xterm.js answering too would type a second reply into the program. An observer
+// never answers. Each handler that returns true stops xterm.js's own.
+const swallow = () => cfg.observer || cfg.swallow !== false || st.replaying;
 const P = term.parser;
 for (const id of [{ final: 'c' }, { prefix: '>', final: 'c' }, { prefix: '=', final: 'c' }, { final: 'n' }, { prefix: '?', final: 'n' },
   { intermediates: '$', final: 'p' }, { prefix: '?', intermediates: '$', final: 'p' }, { prefix: '>', final: 'q' }]) {
@@ -27,8 +26,7 @@ for (const n of [4, 10, 11, 12]) P.registerOscHandler(n, (d) => swallow() && d.s
 P.registerDcsHandler({ intermediates: '$', final: 'q' }, () => swallow());
 
 let fromHolder = false;   // a resize the holder asked for, not to be sent back
-// Typed during a replay: sent once it ends. (Replies to the replay's old queries never get here:
-// the handlers above swallow them while it runs.)
+// Typed during a restore: sent once it ends.
 const typed = [];
 const send = (d, binary) => {
   if (cfg.observer) return;
@@ -52,12 +50,6 @@ const resizeTo = (cols, rows) => {
 
 holder.on('out', (b) => { st.written += b.length; st.lastWriteAt = Date.now(); term.write(b); });
 holder.on('size', ({ cols, rows, always }) => { if (always || cfg.observer || st.replaying) after(() => { resizeTo(cols, rows); }); });
-// How long until the page has drawn what came back, from when the main began receiving it.
-holder.on('replay', ({ on, info }) => {
-  if (on) { st.replaying = true; st.replayStart = Date.now(); after(() => { term.reset(); }); return; }
-  // The screen as the replay alone left it, before anything typed or written after.
-  after(() => { st.replaying = false; st.replay = { ...info, drawnMs: Date.now() - st.replayStart }; st.atReplay = screenNow(); flushTyped(); show(); });
-});
 // tmux: the screen as tmux has it, written into a cleared terminal of the pane's size.
 holder.on('restore', ({ bytes, cols, rows, ms }) => {
   st.replaying = true;
@@ -108,9 +100,9 @@ window.spike = {
   modes() { return { ...term.modes, alt: term.buffer.active.type === 'alternate' }; },
   resize(cols, rows) { term.resize(cols, rows); },
   type(text) { term.input(text, true); },
-  // tmux: through tmux's paste buffer, which brackets the paste if the program asked; xterm.js
+  // Through tmux's paste buffer, which brackets the paste if the program asked; xterm.js
   // doesn't know whether it did once the screen came from capture-pane.
-  paste(text) { if (cfg.holder === 'tmux') holder.paste(text); else term.paste(text); },
+  paste(text) { holder.paste(text); },
   /** Where a cell is, in the page's pixels, for a mouse click. */
   cellAt(x, y) {
     const r = term.element.querySelector('.xterm-screen').getBoundingClientRect();

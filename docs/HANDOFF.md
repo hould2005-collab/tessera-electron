@@ -23,6 +23,7 @@ git clone https://github.com/hould2005-collab/tessera-electron.git
 
 - macOS 14 or later.
 - Node 22.12 or later, with npm.
+- Go 1.22 or later, for `hold/` (`npm run check` vets and tests it).
 - zellij **0.46.1** exactly, on PATH, or in `/opt/homebrew/bin`, `/usr/local/bin` or
   `~/.local/bin`. Homebrew installs whatever is newest, which the shims aren't checked against.
   Take `zellij-aarch64-apple-darwin.tar.gz` (or `x86_64` on an Intel Mac) from
@@ -35,7 +36,7 @@ git clone https://github.com/hould2005-collab/tessera-electron.git
 
 ```bash
 npm ci
-npm run check        # typecheck each folder, lint, Vitest
+npm run check        # typecheck each folder, lint, Vitest, hold's go vet and go test
 npm run test:host    # zellij on this Mac, in a test HOME and socket folder of its own
 npm run e2e          # the built app in Playwright, test profile, against a throwaway zellij
 npm run e2e:packaged # the packaged app, with a test bundle id, in the test profile

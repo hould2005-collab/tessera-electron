@@ -1,5 +1,5 @@
 // shellcheck, from its own image, on every complete script the app runs on a host, as sh
-// (hosts may have dash or busybox), and on the repository's own (scripts/build.sh, release.sh). The fragments in assets/host are checked as part of the
+// (hosts may have dash or busybox), and on the repository's own (scripts/build.sh, release.sh, hold.sh). The fragments in assets/host are checked as part of the
 // scripts they go into, not alone: on their own they use names the script around them sets.
 import { execFileSync, spawnSync } from 'node:child_process';
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
@@ -48,7 +48,7 @@ Object.assign(scripts, {
   watch: pw.watchScript(z, s, 2, true),
   hostZellijEnvironment: hs.hostZellijEnvironment(devProfile('/h', '/tmp')) + hs.listSessions(z),
 });
-for (const f of ['scripts/build.sh', 'scripts/release.sh']) scripts[f] = readFileSync(join(import.meta.dirname, '../..', f), 'utf8');
+for (const f of ['scripts/build.sh', 'scripts/release.sh', 'scripts/hold.sh']) scripts[f] = readFileSync(join(import.meta.dirname, '../..', f), 'utf8');
 
 // SC2163: `export "$kv"` (login-proxy.sh) exports the NAME=value a login shell printed, on purpose.
 const excluded = ['SC2163'];

@@ -367,6 +367,75 @@ first), 98 for `web_server_bus`. Test roots are under `/tmp/zmT.*` for this reas
   that began before the switch, or while it waits for the terminal, isn't taken for that
   session. 0.2 kept this in HostRuntime.
 
+## hold *(M7 step 5: the binary and its protocol; the app doesn't use it yet)*
+
+`hold/` is a Go module of its own, standard library only (the PTYs through `syscall`), built
+by `scripts/hold.sh` into one static binary per platform (about 3 MB). It keeps a host's
+terminal sessions running while the app is away, and replays their recent output into a
+fresh xterm.js when the app comes back. It keeps no screen: the app's terminal is the only
+emulator. The protocol's own text is at the top of `hold/main.go` and `hold/link.go`.
+
+- **One server per session, holding its panes.** `hold new -d DIR -n NAME … -- CMD` starts a
+  server in a session of its own (it outlives the ssh that ran it) with the session's name,
+  its folder, and a first pane.
+  - **Sockets:** in DIR, named by the start of the SHA-256 of the session's name. Every
+    command changes to DIR before it binds or dials, since a socket's path has 104 bytes on
+    macOS. A second `new` with a live session's name is refused; a socket nobody listens on
+    is replaced.
+  - **A pane** is a program on its own PTY, with an id (from 1, never used again), its size,
+    and its history: the output and the sizes in the order they happened, up to a budget
+    (4 MB unless given). Its environment gets `TERM`, `TESSERA_SESSION` and `TESSERA_PANE`.
+  - **The layout** is one blob per session, at most 64 KB, that hold doesn't read: the app's
+    tabs and splits. It has a revision, and a write is taken only at the revision the writer
+    read; otherwise it is refused and the writer is sent what is there. Two Macs may write.
+  - **No resurrect.** A session ends when its panes have all ended and been seen, or it is
+    killed (`hold kill`: SIGHUP to each program's group, SIGKILL two seconds later).
+- **Frames:** a type byte, a big-endian uint32 length, the payload. A lowercase type is about
+  one pane, and its payload starts with the pane's id.
+  - A client says hello with the protocol version and whether it is a **driver** or an
+    **observer**, and is sent the session's state (`S`) and the layout (`L`). An observer only
+    watches: its input, resizes and changes are refused.
+  - It attaches to each pane it wants (`a`, with its size) and gets the pane's size where the
+    history starts, the modes there, the history, and `l`; then the live output (`o`) and
+    sizes (`z`). The replay and the place among the live clients are taken under one lock, so
+    nothing is lost or comes twice.
+  - A driver opens panes (`N` → `n` to every client), closes them (`c`), writes input (`i`),
+    resizes (`r`), sets the layout and gives the colours (`C`).
+  - What is refused is said: `E` for the session, `e` for a pane, with what and why.
+- **One driver per pane.** The newest driver to attach is the pane's driver: only its input
+  and resizes are taken, and its terminal answers the program's queries. The one before is
+  told (`d`), and can take the pane back. While a pane has no driver, hold answers DA1, DSR 5
+  and OSC 10, 11 and 12 (with the colours a driver last gave) itself; not DSR 6 (BACKLOG.md).
+- **An ended pane is kept,** with its output and exit status (`x`), until a driver says it
+  has seen it (`k`) or the session is killed: the app may be away when a program ends.
+- **Keepalive.** The server pings each client every 10 s and drops one that has sent nothing
+  for 20 s, so a connection that died without closing stops being a pane's driver.
+- **Nothing a client or a program does can stall the server.** Output goes to each client
+  through a queue with its own writer; one a whole queue behind (16 MB and the budgets of its
+  panes) is cut off and can attach again. Input goes to each pane through a queue (1 MB) with
+  its own writer; when it is full the input is refused (`e`: input, full).
+- **A cut replay.** Past the budget the history starts mid-stream. The start moves on to where
+  a fresh terminal can begin (not inside an escape sequence, a string or a character, with C1
+  controls read as xterm.js reads them), and the modes in effect there are sent first:
+  alternate screen, cursor keys and keypad, mouse, bracketed paste, focus, wrap, cursor
+  shown, insert mode, and the character sets, as soft and full resets leave them. A
+  full-screen program whose first drawing was cut is made to draw again by a change of size
+  and back, the second when the program has drawn or after 500 ms.
+- **`hold list -d DIR`** prints one JSON line per session: `name`, `folder`, `created`,
+  `protocol`, `build`, `pid`, `socket`, `layoutRev`, `clients`, and `panes` (each `id`,
+  `command`, `folder`, `pid`, `cols`, `rows`, `ended`, `status`, and counters). It removes
+  only sockets nobody listens on.
+- **`hold link -d DIR`** is one relay for a host, so the app needs one ssh session there, not
+  one per pane. On its stdin and stdout every frame has a channel number before it. The
+  client attaches a session to a channel of its choosing (`+` on channel 0, with the name)
+  and detaches it (`-`); from then on that channel's frames are the session's, both ways. The
+  link says when a channel is attached (`+`) and when it is free again and why (`-`:
+  detached, no session, ended). It reads nothing of a session's frames but their length: the
+  app answers the pings, so a link whose app has gone silent doesn't keep it looking attached.
+- **`hold version`** and the link's first frame give the build id and the protocol version.
+  The build id is a hash of hold's sources and the Go version (`out/hold/manifest.json` has
+  it with each binary's size and sha256); the build is reproducible.
+
 ## The app's state *(M2: the rules are in `src/core`, the store in `src/app`)*
 
 - **`state.json`** (`src/core/state-file.ts`): the hosts and each one's remembered folders,

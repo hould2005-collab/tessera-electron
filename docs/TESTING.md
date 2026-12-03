@@ -924,11 +924,12 @@ ids replaced). Nothing was written to `~/.codex`.
 
 Run on 2026-12-03 with tmux 3.6b, Electron 45 and xterm.js 5.5.0 (zellij 0.46.1's web server's
 copy, fetched at run time: no download). Driven by `test/spikes/m7/holders.spec.ts`; the numbers
-are in `test/spikes/m7/.results/report.json`, which the run writes and git ignores.
+are in `test/spikes/m7/.results/report.json`, which the run writes and git ignores. Since step
+5 the spike runs its tmux half only: hold moved to `hold/` and is checked there (below, "hold").
 - **What ran.** An Electron window with one xterm.js, fed by a holder:
   - **tmux:** tmux's control mode (`test/spikes/m7/tmuxcc.mjs`), on This Mac with its own socket
     and config.
-  - **hold:** a holder of Tessera's own (`test/spikes/m7/hold`, Go, standard library only, one
+  - **hold:** a holder of Tessera's own (then `test/spikes/m7/hold`, Go, standard library only, one
     static binary of about 4 MB per platform, 3 MB stripped). It keeps a program's last 4 MB of
     output and replays them into a fresh xterm.js. It ran on This Mac, and over ssh on the
     Alpine test host, where sessions started through ssh outlived that ssh connection.
@@ -1001,7 +1002,7 @@ are in `test/spikes/m7/.results/report.json`, which the run writes and git ignor
   start had been cut came back through its forced redraw (two resizes 30 ms apart) and then
   matched. Once it quit, the main screen under it was gone (only the prompt), where R still had
   the log. tmux keeps the screen, so it has no such cut.
-- **Found, hold, by the review (left for step 5):**
+- **Found, hold, by the review (fixed in step 5: "hold", below):**
   - A program that exits while no app is attached takes its last output and exit status with
     it: hold ends when the program does.
   - A connection that died without closing still counts as the app attached, so hold stops
@@ -1022,6 +1023,42 @@ are in `test/spikes/m7/.results/report.json`, which the run writes and git ignor
 
   Over ssh to the Alpine host, hold's replays of 1.4–1.8 MB were drawn in 100–161 ms, and the
   log was on screen in 0.4 s.
+
+## hold (M7 step 5)
+
+`hold/hold_test.go` builds hold and drives real servers, with `/bin/sh` on real PTYs, in a
+folder of its own under `/tmp` (`npm run check:hold`, part of `npm run check`: gofmt, `go vet`
+for macOS and Linux, `go test`). The sockets' folder there has a path longer than a socket's
+may be. Run on 2026-12-03 with Go 1.26.3: on This Mac; as a Linux arm64 test binary
+(`GOOS=linux GOARCH=arm64 go test -c`, with a `hold` built beside it) in the
+`tessera-test-alpine:0.46.1` and `tessera-test-debian:0.46.1` images with `docker run --rm`
+(busybox's sh and dash); and once on This Mac against a hold built with the race detector,
+which reported nothing.
+
+What the prototype found, and where it stands:
+
+| Found in step 4 | Now | Checked by |
+|---|---|---|
+| A program that exits while no app is attached takes its output and status with it | Fixed: an ended pane stays until a driver has seen it | `TestExitWhileAway` (listed as ended with its status; replayed to an observer, then a driver; gone only after the driver's `k`), `TestExit` |
+| A connection that died without closing still counts as attached | Fixed: pings every 10 s, dropped after 20 s of silence | `TestKeepalive` (at 150 ms: the silent client is dropped and its pane has no driver; the one that answers stays) |
+| Input written from the connection's reader | Fixed: a queue and a writer per pane; refused when full | `TestStalledProgram` (a program in raw mode that never reads: 4 MB of input is refused as full, and the same connection still sets the layout, opens a pane and types in it) |
+| The forced redraw's 30 ms | Fixed: the size goes back when the program has drawn, or after 500 ms | `TestForcedRedraw` (also with a program that takes 0.2 s to answer a resize: it sees both sizes) |
+| A cut replay leaves out soft reset, insert mode, C1 controls and character sets | Fixed | `TestParser`, `TestCutReplayModes` (a cut inside a C1 OSC; the prefix after a soft reset) |
+| No answer while nobody is attached, but for DA1 and DSR 5 | The colours too (OSC 10, 11, 12), once a driver has given them. DSR 6 still not: BACKLOG.md | `TestQueries` (a colour that isn't one is not taken; with a driver attached hold stays silent) |
+| Past the budget, the main screen under a full-screen program is lost | As it was: a budget, not a screen | |
+| Emoji width | The app's, with the unicode11 addon (commit 4) | |
+
+New in step 5, each with its test: panes opened and closed, with their ids in the frames and
+`TESSERA_SESSION` and `TESSERA_PANE` (`TestPanes`, `TestInputAndOutput`); one driver per pane
+(`TestDrivers`), and what an observer is refused (`TestObserver`); the layout's revisions
+(`TestLayout`); `hold list`, which removes a stale socket and nothing else (`TestList`);
+`hold link` with two sessions on two channels, detaching, a session that isn't there and one
+that ends (`TestLink`); kill (`TestKill`); a second `new` under a live name, and on a dead
+server's socket (`TestNewOnALiveSocket`). The prototype's own cases are kept
+(`TestDetachAndReplay`, `TestTrim`, `TestResize`).
+
+`scripts/hold.sh` was run twice and gave the same four binaries (the manifest's sha256s);
+shellcheck passes on it (`check:hosts` has it in its list).
 
 ## Not yet checked by hand
 
@@ -1323,6 +1360,14 @@ in the app (the store's part is Vitest's with a stand-in host; Docker isn't on t
 Finder and a picture pasted in another app; the Dock's Downloads bouncing; the download
 question on screen; HEIC, TIFF and big pictures through QuickLook; a card for a path the
 pointer rests on with ⌥ held.
+
+From M7 step 5, hold: nothing here is by hand yet, since the app doesn't use hold until
+commits 3 and 4. Not run: the Linux amd64 and macOS amd64 binaries (built only); hold over
+ssh, and a connection that hangs rather than closes (the keepalive is checked with a client
+that stops answering, not a network that drops); the real agents; a second Mac on one session
+(two clients in the tests). The step 4 spike's hold half, which compared a replay with a
+terminal attached all along in xterm.js, went with the prototype; the app's own e2e takes that
+over in commit 4.
 
 From M7 step 4, the holder prototype (above). Not tried:
 - the real Codex and Claude Code (stand-ins only);

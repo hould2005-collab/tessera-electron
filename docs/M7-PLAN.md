@@ -203,6 +203,25 @@ Commits:
    - `scripts/hold.sh` builds darwin and linux, arm64 and amd64, with a build id from the
      sources, and a manifest. `npm run check` runs `go vet` and `go test`; CI gets Go.
    - The spike's hold half goes; its results stay in TESTING.md.
+   - **As built:**
+     - `hold new|list|link|kill|version`, about 1,760 lines without its tests (1,070 as the
+       prototype), 3.1 to 3.2 MB a binary. ARCHITECTURE.md, "hold", has the model and the
+       protocol (version 1).
+     - Sockets are named by a hash of the session's name, so a name finds its socket without
+       a list, and two servers can't take one name.
+     - A client attaches pane by pane, each with its size, so a replay is sent only for a
+       pane the client wants.
+     - One driver per pane is the newest driver to attach; the one before is told and can
+       take the pane back. Whether a second Mac takes a pane on a key or on focus is the
+       app's to decide (commit 4).
+     - Closing a pane (`c`) and having seen its end (`k`) are two frames: a closed pane goes
+       without waiting to be seen.
+     - The budget is now kept to the byte (the prototype dropped whole reads, so one read
+       larger than the budget emptied the history).
+     - `attach` and `info` went: `link` and `list` do their work.
+     - Checked by `hold`'s Go tests on This Mac and, as a Linux arm64 test binary, in the
+       Alpine and Debian test images. Not run: Linux on amd64, and anything over ssh (the
+       app's side comes in commits 3 and 4).
 3. **Shipped and installed; sessions listed, started and ended.**
    - electron-builder puts the binaries in Resources (signed with the app).
    - On connect, with the switch on, the app checks `bin/hold`'s build id and, if it differs,
