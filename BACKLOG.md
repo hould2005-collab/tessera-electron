@@ -13,12 +13,25 @@ Known problems and work not started, most useful first. Take an item off when it
   or pasted, goes where `focusedPane` says, which is nowhere until step 6. Step 6 or 7 should
   bring them, written for the app's own page rather than as shims.
 
-- **A cut replay forgets what the program asked of the keyboard** (M7 step 5, commit 4).
-  The page keeps kitty's keyboard flags from the sequences it sees; hold's replay puts back
-  the modes it tracks, and these aren't among them. After a replay whose start was cut, a
-  program that had asked for kitty's form gets Shift+Return as Return until it asks again.
-  hold's parser could keep the flags and send them with the other modes. Only the first
-  level is kept at all: a program that asks for more is told it has one.
+- **Only the first level of kitty's keyboard protocol is kept** (M7 step 5, commit 4). A
+  program that asks for more is told it has one. hold's replay puts the flags back as the
+  program set them; the page takes the first level of each.
+
+- **A paste over 768 KB is refused** (M7 step 5, commit 4). hold takes 1 MB of input waiting
+  for a program and drops what comes past it, so one write is capped under that and refused
+  whole ("Too long to paste at once."). Longer ones need hold to acknowledge input: the app
+  would then send the next piece when the last was taken, and a paste of any length would
+  arrive whole or stop at a known place.
+
+- **A program's questions go unanswered while its terminal is behind** (M7 step 5, commit
+  4). A terminal more than 4 MB behind has the pane but isn't drawing what is live, so its
+  answers (the cursor's place, the colours) are dropped as stale, and hold answers nothing
+  while a driver has the pane. The program waits out its own timeout. A driver could tell
+  hold to answer by itself while it isn't drawing.
+
+- **A verb's write behind a long replay can be told "may have been written"** (M7 step 5,
+  commit 4). `tessera send` to a pane whose terminal is replaying waits its turn there, and
+  gives up after 10 s with that message though the write still goes when the replay ends.
 
 - **An ended pane is seen when its view is shown, whether or not anyone is looking** (M7
   step 5, commit 4). The app tells hold as soon as the end is on screen in the session being

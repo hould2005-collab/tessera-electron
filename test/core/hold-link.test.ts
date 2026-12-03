@@ -3,8 +3,8 @@
 // again, and a link that can't be used.
 import { describe, expect, test } from 'vitest';
 import { maxServerFrame, toHold } from '../../src/core/hold-frames';
-import { LinkMux, type ChannelEnd } from '../../src/core/hold-link';
-import { utf8Encode } from '../../src/core/utf8';
+import { linkWrite, LinkMux, LinkOut, type ChannelEnd } from '../../src/core/hold-link';
+import { utf8Decode, utf8Encode } from '../../src/core/utf8';
 import { fakeLink } from '../support/fake-hold';
 
 function linked() {
@@ -27,6 +27,19 @@ describe("hold's link, from the app's end", () => {
     expect(mux.ready).toBe(false);
     mux.read(v.subarray(6));
     expect([mux.ready, mux.version, mux.problem]).toEqual([true, { build: 'fake', protocol: 1 }, null]);
+  });
+
+  test("a stray frame before the version, in the same read, doesn't lose the version", () => {
+    const { link, mux, got, ends } = linked();
+    const stray = link.on(7, 'S'), v = link.version();
+    const both = new Uint8Array(stray.length + v.length);
+    both.set(stray);
+    both.set(v, stray.length);
+    mux.read(both);
+    expect([mux.ready, got]).toEqual([true, []]);
+    mux.attach('proj', ends('a'));
+    mux.read(link.on(1, 'S'));
+    expect(got).toEqual(['a S 0']);
   });
 
   test('another protocol: not ready, with why, and nothing more is read', () => {
@@ -116,5 +129,79 @@ describe("hold's link, from the app's end", () => {
     mux.read(Uint8Array.of(0, 0, 0, a, 0x6f, 0xff, 0, 0, 0));
     expect(mux.problem).toBe(`hold's link sent a frame of 4278190080 bytes, over the ${String(maxServerFrame)} allowed`);
     expect([mux.ready, got]).toEqual([false, []]);
+  });
+});
+
+describe("what waits for the link's pipe", () => {
+  /** A pipe that takes one write and is then full, until the test drains it. */
+  function piped() {
+    const wrote: string[] = [];
+    const state = { full: false };
+    const out = new LinkOut((bytes) => { wrote.push(utf8Decode(bytes)); return !state.full; });
+    return { out, wrote, state, take: () => wrote.splice(0) };
+  }
+  const t = (s: string) => utf8Encode(s);
+
+  test('a pipe that takes it: each frame is written as it comes, in order', () => {
+    const p = piped();
+    p.out.push(1, t('a'), 'control');
+    p.out.push(1, t('b'), 'input');
+    p.out.push(1, t('c'), 'control');
+    expect([p.take(), p.out.waiting]).toEqual([['a', 'b', 'c'], 0]);
+  });
+
+  test("a full pipe: pongs go first when it drains, then other channels' frames, then the input in turn", () => {
+    const p = piped();
+    p.state.full = true;
+    p.out.push(1, t('i1'), 'input');
+    expect(p.take()).toEqual(['i1']);
+    // The pipe said it was full: all of this waits.
+    p.out.push(1, t('I1'), 'input');
+    p.out.push(1, t('mark1'), 'control');
+    p.out.push(2, t('I2'), 'input');
+    p.out.push(3, t('key3'), 'control');
+    p.out.push(2, t('pong2'), 'pong');
+    expect([p.take(), p.out.waiting]).toEqual([[], 5]);
+    p.state.full = false;
+    p.out.drained();
+    // Channel 1's mark stays behind its input: hold reads a channel's frames in the order sent.
+    expect(p.take()).toEqual(['pong2key3I1mark1I2']);
+    // Nothing of channel 1 waits now: its next frame goes at once.
+    p.out.push(1, t('x'), 'control');
+    expect(p.take()).toEqual(['x']);
+  });
+
+  test('a long paste goes a piece at a time, and a pong goes ahead of what is left of it', () => {
+    const p = piped();
+    p.state.full = true;
+    const piece = 'p'.repeat(16 << 10);
+    for (let i = 0; i < 10; i++) p.out.push(1, t(piece), 'input');
+    expect(p.take().map((w) => w.length)).toEqual([16 << 10]);
+    p.out.drained();
+    // As many pieces as one write may be, and no more until the pipe takes more.
+    expect(p.take().map((w) => w.length)).toEqual([linkWrite]);
+    p.out.push(2, t('pong'), 'pong');
+    p.out.drained();
+    const next = p.take();
+    expect([next.length, next[0]?.startsWith('pong'), next[0]?.length]).toEqual([1, true, 4 + (linkWrite - (16 << 10))]);
+    p.state.full = false;
+    p.out.drained();
+    expect(p.out.waiting).toBe(0);
+  });
+
+  test('through the mux: a ping is answered ahead of the input that waits', () => {
+    const link = fakeLink();
+    const state = { full: false };
+    const mux = new LinkMux((bytes) => { link.write(bytes); return !state.full; });
+    mux.read(link.version());
+    const ch = mux.attach('proj', { frame: () => undefined, closed: () => undefined });
+    link.take();
+    state.full = true;
+    mux.send(ch, toHold.input(1, new Uint8Array(48 << 10).fill(0x61)));
+    mux.read(link.on(ch, 'P'));
+    expect(link.take().length).toBe(1);
+    state.full = false;
+    mux.drained();
+    expect(link.take().map((w) => w.slice(0, 5))).toEqual([`${String(ch)} P`, `${String(ch)} i 1`, `${String(ch)} i 1`]);
   });
 });

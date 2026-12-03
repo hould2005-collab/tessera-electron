@@ -14,25 +14,28 @@
 // ready and again whenever it ends while the host stays connected. A terminal's pane is a
 // `PaneFeed` on a channel of its own; what was attached is attached again when the link is. A
 // verb that writes to a pane (`send`, `keys`, `type`, `write`, a new tab's line) goes through
-// the terminal showing that pane, and with none through a channel opened for it, which takes
-// the pane for the write and lets it go.
+// the terminal showing that pane, in turn with what is typed there, and with none through a
+// channel opened for it, which takes the pane for the write and lets it go. Either way the
+// verb is done when hold says it has read that far (`toHold.sync`).
 //
 // What later commits and steps bring answers plainly that it isn't there yet, and never
 // throws: the view (commit 4b), a pane's screen (commit 5), tabs, focus and the moves (step
 // 6), the agents (step 7).
 
+import { randomBytes } from 'node:crypto';
 import type { AgentPane } from '../core/agents';
 import type { Result } from '../core/cli';
 import { succeeded, summary, transportFailed } from '../core/command-result';
 import { isReady, PollHealth } from '../core/connection';
 import {
-  holdChannelClosed, holdGaveUp, holdHangs, holdListAfter, holdNotAnswering, holdRefused, holdWaiting, notYet, parseHoldList, type HoldSession, type HoldVersion,
+  holdChannelClosed, holdGaveUp, holdHangs, holdListAfter, holdNotAnswering, holdRefused, holdWaiting, lateTabMs, notYet, parseHoldList, sendParts, sendReturnAfterMs,
+  type HoldSession, type HoldVersion,
 } from '../core/hold';
-import { holdColours, openedPane, paneOf, refusal, sessionInfo, toHold, type Frame, type HoldColours, type HoldPane } from '../core/hold-frames';
+import { holdColours, isSync, maxWrite, openedPane, paneOf, refusal, sessionInfo, toHold, type Frame, type HoldColours, type HoldPane } from '../core/hold-frames';
 import { holdKill, holdLink, holdList, holdNew } from '../core/hold-scripts';
 import { sessionStatus, type NewTab, type Outcome, type PaneWatch, type SessionHolder, type SessionStatus, type TerminalView } from '../core/holder';
 import { namedKeyBytes, pasteBytes } from '../core/pane-bytes';
-import { PaneFeed, type PaneEvent, type PaneHandle } from '../core/pane-feed';
+import { otherPane, PaneFeed, type PaneEvent, type PaneHandle, type WriteEnd } from '../core/pane-feed';
 import { expand, nameForDisplayPath } from '../core/session-name';
 import { shq } from '../core/shell';
 import { terminalLook } from '../core/terminal-look';
@@ -50,6 +53,8 @@ export interface HoldOptions {
   system(): string;
   /** The session poll's interval, when a test sets one. */
   pollMs?: number;
+  /** How long a verb waits for hold, when a test sets it. */
+  jobMs?: number;
 }
 
 export type HoldState = 'unknown' | 'ready' | 'unusable';
@@ -62,11 +67,18 @@ const linkAgainMs = 1000, linkAgainMaxMs = 30_000;
 /** One job on a channel of its own: frames sent, then a mark that says hold has read them. */
 interface Job<T> {
   send(frames: readonly Uint8Array[]): void;
+  /** Input for a pane's program: from here on, a job that ends early may have written. */
+  write(pane: number, bytes: Uint8Array): void;
   /** Done with `value` once hold has read what was sent, unless it refuses something first. */
   mark(value: T): void;
   fail(message: string): void;
   /** The session's other frames, for a job that waits on one. */
   onFrame: ((f: Frame) => void) | null;
+  /**
+   * The session's frames after the job gave up waiting, for `lateTabMs`: what it asked for may
+   * still come, and is its to undo. True when there is nothing more to wait for.
+   */
+  late: ((f: Frame) => boolean) | null;
 }
 
 export class HoldHolder implements SessionHolder {
@@ -97,6 +109,8 @@ export class HoldHolder implements SessionHolder {
   private dark = true;
   /** This connection is still the host's, and ready (`ready`). */
   private connected: () => boolean = () => false;
+  /** A new pane's tag says whose it is: every client of the session hears of it, other Macs' apps too. */
+  private readonly tagBase = randomBytes(6).toString('hex');
   private tags = 0;
 
   constructor(private readonly host: HolderHost, private readonly o: HoldOptions) {
@@ -314,18 +328,27 @@ export class HoldHolder implements SessionHolder {
     this.feeds.add(entry);
     return {
       ready: (cols, rows) => { feed.ready(cols, rows); },
-      input: (bytes) => { feed.type(bytes); },
+      input: (bytes, answer) => { feed.type(bytes, answer); },
       drawn: (bytes) => { feed.drawn(bytes); },
       resize: (cols, rows) => { feed.resize(cols, rows); },
-      seen: () => { feed.seen(); },
-      modes: (m) => { feed.bracketed = m.bracketed; },
+      seen: (gen) => { feed.seen(gen); },
+      modes: (m) => { feed.bracketed = m.bracketed; feed.appCursor = m.appCursor; },
       stop: () => { feed.stop(); this.feeds.delete(entry); },
     };
   }
 
-  /** The feed of a terminal that shows this pane and can take input now. */
+  /** The feed of a terminal that shows this pane. */
   private shown(session: string, pane: number): PaneFeed | undefined {
-    return [...this.feeds].find((f) => f.session === session && f.feed.pane === pane && f.feed.writable)?.feed;
+    return [...this.feeds].find((f) => f.session === session && f.feed.pane === pane)?.feed;
+  }
+
+  /** A write through the terminal that shows the pane, or will once its session has said which it shows. */
+  private through(session: string, pane: number, bytes: Uint8Array): Promise<WriteEnd> | null {
+    for (const f of this.feeds) {
+      const w = f.session === session ? f.feed.write(bytes, pane) : null;
+      if (w !== null) return w;
+    }
+    return null;
   }
 
   /**
@@ -336,27 +359,46 @@ export class HoldHolder implements SessionHolder {
   private job<T>(session: string, pane: number, begin: (j: Job<T>, panes: readonly HoldPane[]) => void): Promise<Result<T>> {
     return new Promise((resolve) => {
       let channel: number | null = null;
-      let over = false, greeted = false;
+      let over = false, wrote = false;
       let marked: { value: T } | null = null;
-      const done = (r: Result<T>) => {
+      let late: NodeJS.Timeout | null = null;
+      const free = () => {
+        if (late !== null) clearTimeout(late);
+        late = null;
+        if (channel !== null) this.link.detach(channel);
+        channel = null;
+      };
+      const done = (r: Result<T>, keep = false) => {
         if (over) return;
         over = true;
         clearTimeout(timer);
-        if (channel !== null) this.link.detach(channel);
-        channel = null;
+        if (keep && channel !== null) late = setTimeout(free, lateTabMs);
+        else free();
         resolve(r);
       };
       const fail = (message: string) => { done({ ok: false, message }); };
-      const timer = setTimeout(() => { fail(holdChannelClosed('timeout', session, this.host.name)); }, jobMs);
+      const timer = setTimeout(() => {
+        done({ ok: false, message: holdChannelClosed('timeout', session, this.host.name, wrote) }, job.late !== null);
+      }, this.o.jobMs ?? jobMs);
       const job: Job<T> = {
         send: (frames) => { if (channel !== null) this.link.send(channel, frames); },
-        // The layout is answered in turn: by then hold has read, and refused or taken, what came before.
-        mark: (value) => { marked = { value }; job.send([toHold.layout()]); },
+        write: (to, bytes) => { wrote = true; job.send([toHold.take(to), ...toHold.input(to, bytes)]); },
+        // Answered in turn, and to this channel only: by then hold has read, and refused or taken, what came before.
+        mark: (value) => { marked = { value }; job.send([toHold.sync()]); },
         fail,
         onFrame: null,
+        late: null,
       };
       channel = this.link.attach(session, {
         frame: (f) => {
+          if (over) {
+            if (job.late?.(f) === true) free();
+            return;
+          }
+          if (isSync(f)) {
+            if (marked !== null) done({ ok: true, value: marked.value });
+            return;
+          }
           switch (f.type) {
             case 'S': {
               const info = sessionInfo(f.payload);
@@ -364,17 +406,16 @@ export class HoldHolder implements SessionHolder {
               else begin(job, info.panes);
               break;
             }
-            case 'L':
-              // The first follows the hello.
-              if (!greeted) greeted = true;
-              else if (marked !== null) done({ ok: true, value: marked.value });
-              break;
             case 'E': { const r = refusal(f.payload); fail(holdRefused(r.what, r.why, session, pane)); break; }
             case 'e': { const r = refusal(paneOf(f.payload)?.body ?? f.payload); fail(holdRefused(r.what, r.why, session, pane)); break; }
             default: job.onFrame?.(f);
           }
         },
-        closed: (why) => { channel = null; fail(holdChannelClosed(why, session, this.host.name)); },
+        closed: (why) => {
+          channel = null;
+          free();
+          fail(holdChannelClosed(why, session, this.host.name, wrote));
+        },
       });
       if (channel === null) fail(this.waiting());
     });
@@ -386,12 +427,24 @@ export class HoldHolder implements SessionHolder {
    * (hold then answers the program's queries itself again).
    */
   async writeBytes(session: string, pane: number, bytes: Uint8Array): Promise<Outcome> {
-    if (bytes.length === 0 || this.shown(session, pane)?.input(bytes) === true) return null;
+    if (bytes.length === 0) return null;
+    // Whole or not at all: hold takes 1 MB waiting and drops what comes past it.
+    if (bytes.length > maxWrite) return holdRefused('input', 'too long', session, pane);
+    const through = this.through(session, pane, bytes);
+    if (through !== null) {
+      // A job on a channel of its own would take the pane from the terminal, for good.
+      let timer: NodeJS.Timeout | undefined;
+      const end = await Promise.race([through, new Promise<'timeout'>((r) => { timer = setTimeout(() => { r('timeout'); }, this.o.jobMs ?? jobMs); })]);
+      clearTimeout(timer);
+      if (end === null) return null;
+      if (end === 'timeout' || end === 'lost') return holdChannelClosed(end === 'lost' ? 'link' : 'timeout', session, this.host.name, true);
+      if (end !== otherPane) return holdRefused('input', end, session, pane);
+    }
     const r = await this.job<null>(session, pane, (j, panes) => {
       const p = panes.find((x) => x.id === pane);
       if (p === undefined) { j.fail(holdRefused('input', 'no pane', session, pane)); return; }
-      if (p.ended) { j.fail(`Pane ${String(pane)} of ${session} has ended.`); return; }
-      j.send([toHold.take(pane), ...toHold.input(pane, bytes)]);
+      if (p.ended) { j.fail(holdRefused('input', 'ended', session, pane)); return; }
+      j.write(pane, bytes);
       j.mark(null);
     });
     return r.ok ? null : r.message;
@@ -399,11 +452,15 @@ export class HoldHolder implements SessionHolder {
 
   typeText(session: string, pane: number, text: string): Promise<Outcome> { return this.writeBytes(session, pane, utf8Encode(text)); }
 
-  /** Keys by zellij's names, as a terminal writes them to a program that asked for nothing. */
+  /**
+   * Keys by zellij's names, as a terminal writes them: the arrows as the program asked for them
+   * when a terminal shows the pane and knows; to a program that asked for nothing otherwise.
+   */
   keys(session: string, pane: number, keys: readonly string[]): Promise<Outcome> {
+    const modes = { appCursor: this.shown(session, pane)?.appCursor ?? false };
     let out = '';
     for (const k of keys) {
-      const bytes = namedKeyBytes(k);
+      const bytes = namedKeyBytes(k, modes);
       if (bytes === null) return Promise.resolve(`“${k}” can't be written to a program in this kind of session.`);
       out += bytes;
     }
@@ -415,26 +472,47 @@ export class HoldHolder implements SessionHolder {
    * terminal showing the pane says its program asked for them; plain when no terminal shows it
    * (commit 5 brings one for every pane).
    */
-  send(session: string, pane: number, text: string, enter: boolean): Promise<Outcome> {
+  async send(session: string, pane: number, text: string, enter: boolean): Promise<Outcome> {
     const bracketed = this.shown(session, pane)?.bracketed ?? false;
-    return this.writeBytes(session, pane, utf8Encode(`${pasteBytes(text, bracketed)}${enter ? '\r' : ''}`));
+    const parts = sendParts(text, enter, bracketed);
+    if (parts.paste !== null) {
+      const pasted = await this.writeBytes(session, pane, utf8Encode(pasteBytes(parts.paste, bracketed)));
+      if (pasted !== null || !parts.enter) return pasted;
+      // A Return right on the heels of a paste can be taken as part of it.
+      await this.host.sleep(sendReturnAfterMs);
+    }
+    return parts.enter ? this.writeBytes(session, pane, utf8Encode('\r')) : null;
   }
+
+  /** The tag of this app's nth new pane. */
+  tabTag(n: number): string { return `tab-${this.tagBase}-${String(n)}`; }
 
   /**
    * A new pane running what the session's first pane runs (its shell), in the tab's folder,
    * with the tab's line typed into it. Nothing shows it yet: the app's own tabs are step 6's.
    */
   async newTab(session: string, tab: NewTab): Promise<Result<number>> {
-    const tag = `tab-${String(++this.tags)}`;
+    const tag = this.tabTag(++this.tags);
     const r = await this.job<number>(session, 0, (j, panes) => {
       const first = panes[0];
       if (first === undefined || first.command.length === 0) { j.fail(`${session} has no pane to take its shell from.`); return; }
-      j.onFrame = (f) => {
+      const mine = (f: Frame) => {
         const p = f.type === 'n' ? paneOf(f.payload) : null;
         const opened = p === null ? null : openedPane(p.body);
-        if (opened?.tag !== tag) return;
-        j.send([toHold.take(opened.id), ...toHold.input(opened.id, utf8Encode(`${tab.line}\r`))]);
+        return opened?.tag === tag ? opened : null;
+      };
+      j.onFrame = (f) => {
+        const opened = mine(f);
+        if (opened === null) return;
+        j.late = null;
+        j.write(opened.id, utf8Encode(`${tab.line}\r`));
         j.mark(opened.id);
+      };
+      // The caller was told it failed: a pane that opens after that would run with nobody knowing of it.
+      j.late = (f) => {
+        const opened = mine(f);
+        if (opened !== null) j.send([toHold.close(opened.id)]);
+        return opened !== null || (f.type === 'E' && refusal(f.payload).tag === tag);
       };
       j.send([toHold.open({ tag, cmd: first.command, dir: tab.folder ?? '', cols: first.cols, rows: first.rows })]);
     });

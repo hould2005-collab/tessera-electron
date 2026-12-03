@@ -4,11 +4,13 @@
 // hold is test/thismac/hold-link.test.ts and test/hosts/hold-link.test.ts.
 import { afterEach, describe, expect, test } from 'vitest';
 import { commandResult } from '../../src/core/command-result';
-import { holdVersionLine } from '../../src/core/hold';
+import { holdVersionLine, sendReturnAfterMs } from '../../src/core/hold';
+import { maxWrite } from '../../src/core/hold-frames';
 import type { PaneEvent, PaneHandle } from '../../src/core/pane-feed';
 import { devProfile, hostSide } from '../../src/core/profile';
 import { utf8Decode, utf8Encode } from '../../src/core/utf8';
 import { HoldHolder } from '../../src/host/hold-holder';
+import { linkSilentMs } from '../../src/host/hold-link';
 import type { HolderHost } from '../../src/host/holder-host';
 import { simHold } from '../support/sim-hold';
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
@@ -26,11 +28,15 @@ const open: HoldHolder[] = [];
 afterEach(() => { for (const h of open.splice(0)) h.away(); });
 process.on('exit', () => { rmSync(binaries, { recursive: true, force: true }); });
 
-function world() {
+function world(o: { jobMs?: number } = {}) {
   const sim = simHold();
   const log: string[] = [];
   const state: { now: HolderHost['state'] } = { now: { kind: 'ready' } };
   let listed = 0;
+  /** Every wait asked of the host, in ms: they are cut to 20 ms here. */
+  const sleeps: number[] = [];
+  /** What proj's first pane had been written as each wait began. */
+  const written: string[] = [];
   const host: HolderHost = {
     name: 'box', isLocal: false, side: hostSide(devProfile('/Users/me', '/tmp/'), 'x'), home: '/home/zm',
     get state() { return state.now; },
@@ -43,26 +49,38 @@ function world() {
     runDirect: () => Promise.resolve(commandResult({ status: 0, overSSH: true })),
     stream: () => ({ ok: false, message: 'none' }),
     duplex: (script, to) => sim.duplex(script, to),
-    reconnect: () => undefined, now: () => 2000, sleep: (ms) => new Promise((r) => setTimeout(r, Math.min(ms, 20))),
+    reconnect: () => undefined, now: () => 2000,
+    sleep: (ms) => {
+      sleeps.push(ms);
+      written.push(sim.sessions.get('proj')?.[0]?.input ?? '');
+      return new Promise((r) => setTimeout(r, Math.min(ms, 20)));
+    },
     log: (l) => { log.push(l); },
     events: { listed: () => undefined, agentsChanged: () => undefined, agentsPolled: () => undefined },
   };
-  const holder = new HoldHolder(host, { binaries, system: () => 'Linux aarch64', pollMs: 15 });
+  const holder = new HoldHolder(host, { binaries, system: () => 'Linux aarch64', pollMs: 15, ...o });
   open.push(holder);
   /** A terminal on a session: what it was told, as text. */
   const terminal = (session: string) => {
     const events: string[] = [];
     const show = (e: PaneEvent) => (e.kind === 'output' ? `output ${utf8Decode(e.bytes)}` : e.kind === 'waiting' ? `waiting: ${e.text}` : e.kind === 'ended' ? `ended ${String(e.status)}`
       : e.kind === 'size' ? `size ${String(e.cols)}x${String(e.rows)}` : e.kind === 'live' ? `live ${String(e.cols)}x${String(e.rows)}` : e.kind === 'driver' ? `driver ${e.on ? 'on' : 'off'}` : e.kind);
-    const handle: PaneHandle = holder.panes(session, (e) => { events.push(show(e)); });
-    return { events, handle, take: () => events.splice(0) };
+    let gen = 0;
+    const handle: PaneHandle = holder.panes(session, (e) => {
+      if (e.kind === 'replay') gen = e.gen;
+      // As a page that draws what it gets.
+      if (e.kind === 'output' && draws.on) handle.drawn(e.bytes.length);
+      events.push(e.kind === 'refused' ? `refused: ${e.text}` : show(e));
+    });
+    const draws = { on: true };
+    return { events, handle, draws, take: () => events.splice(0), seen: () => { handle.seen(gen); } };
   };
-  return { sim, holder, log, state, terminal, listed: () => listed };
+  return { sim, holder, log, state, terminal, sleeps, written, listed: () => listed };
 }
 
 /** hold ready and its link up, with a session `proj` of one pane. */
-async function up() {
-  const w = world();
+async function up(o: { jobMs?: number } = {}) {
+  const w = world(o);
   w.sim.add('proj');
   w.holder.ready(() => true);
   await until(() => w.holder.linkUp);
@@ -124,6 +142,21 @@ describe('the link', () => {
     expect(w.log.filter((l) => l.includes('spare')).length).toBe(1);
   });
 
+  test('a link that says nothing (its host took the session, then hung) is ended after 15 s and started again', async () => {
+    const w = world();
+    w.sim.add('proj');
+    w.sim.silent = true;
+    w.holder.ready(() => true);
+    await until(() => w.sim.starts >= 2);
+    expect([w.holder.linkUp, w.sleeps.includes(linkSilentMs), w.log.includes("box: hold's link to box said nothing")]).toEqual([false, true, true]);
+    w.sim.silent = false;
+    await until(() => w.holder.linkUp);
+    // One that has spoken isn't ended by the wait that was started with it.
+    const starts = w.sim.starts;
+    await new Promise((r) => setTimeout(r, 60));
+    expect([w.holder.linkUp, w.sim.starts]).toEqual([true, starts]);
+  });
+
   test("a link that speaks another protocol isn't used", async () => {
     const w = world();
     w.sim.add('proj');
@@ -168,7 +201,7 @@ describe("a terminal's pane", () => {
     w.sim.end('proj', 1, 7);
     await until(() => t.events.includes('ended 7'));
     expect(w.sim.sessions.has('proj')).toBe(true);
-    t.handle.seen();
+    t.seen();
     await until(() => t.events.includes('gone'));
     await until(() => w.holder.status('proj') === 'closed');
     expect(w.sim.sessions.has('proj')).toBe(false);
@@ -214,15 +247,106 @@ describe('writing to a pane', () => {
     expect(w.sim.pane('proj', 1).input).toBe(`\x03${esc}[A\r${esc}b`);
   });
 
-  test("send: a paste, then Return unless asked not; bracketed when the pane's terminal says the program asked", async () => {
+  test("keys: the arrows as the program asked for them, when the pane's terminal says it asked", async () => {
     const w = await up();
-    expect(await w.holder.send('proj', 1, 'echo hi\nls', true)).toBeNull();
-    expect(await w.holder.send('proj', 1, 'x', false)).toBeNull();
-    expect(w.sim.pane('proj', 1).input).toBe('echo hi\rls\rx');
     const t = w.terminal('proj');
     t.handle.ready(80, 24);
     await until(() => t.events.includes('live 80x24'));
-    t.handle.modes({ bracketed: true });
+    t.handle.modes({ bracketed: false, appCursor: true });
+    expect(await w.holder.keys('proj', 1, ['Up', 'Ctrl c'])).toBeNull();
+    expect(w.sim.pane('proj', 1).input).toBe(`${esc}OA\x03`);
+  });
+
+  test('during a replay the write waits for it, through the terminal: the pane is never taken from it', async () => {
+    const w = await up();
+    w.sim.stalled = true;
+    const t = w.terminal('proj');
+    t.handle.ready(80, 24);
+    // The link's pipe is full: the terminal's channel isn't even attached yet.
+    const wrote = w.holder.typeText('proj', 1, 'early');
+    w.sim.drain();
+    await until(() => t.events.includes('live 80x24'));
+    const driver = w.sim.pane('proj', 1).driver;
+    const second = w.holder.typeText('proj', 1, ' late');
+    expect([await wrote, await second]).toEqual([null, null]);
+    expect([w.sim.pane('proj', 1).input, w.sim.pane('proj', 1).driver === driver, t.events.includes('driver off')]).toEqual(['early late', true, false]);
+  });
+
+  test("a write to a program that isn't reading, through its terminal: the verb says so, the terminal doesn't; what is typed there is said there", async () => {
+    const w = await up();
+    const t = w.terminal('proj');
+    t.handle.ready(80, 24);
+    await until(() => t.events.includes('live 80x24'));
+    w.sim.pane('proj', 1).full = true;
+    expect(await w.holder.typeText('proj', 1, 'x')).toBe("The program in pane 1 of proj isn't reading: only part of that was written.");
+    expect(t.events.some((e) => e.startsWith('refused'))).toBe(false);
+    t.handle.input(utf8Encode('y'));
+    await until(() => t.events.includes("refused: The program isn't reading: only part of that was written."));
+  });
+
+  test('more than one write may be is refused whole, by a verb and from a terminal, and nothing of it is written', async () => {
+    const w = await up();
+    const big = new Uint8Array(maxWrite + 1).fill(0x61);
+    expect(await w.holder.writeBytes('proj', 1, big)).toBe('That is too long to write at once: 768 KB is the most.');
+    const t = w.terminal('proj');
+    t.handle.ready(80, 24);
+    await until(() => t.events.includes('live 80x24'));
+    expect(await w.holder.writeBytes('proj', 1, big)).toBe('That is too long to write at once: 768 KB is the most.');
+    t.handle.input(big);
+    expect(t.events.at(-1)).toBe('refused: Too long to paste at once.');
+    expect(w.sim.pane('proj', 1).input).toBe('');
+  });
+
+  test('another client changes the layout while a verb writes: its refusal is still heard', async () => {
+    const w = await up();
+    w.sim.layoutOnInput = true;
+    w.sim.pane('proj', 1).full = true;
+    // Every client got an 'L' just before the refusal: it marks nothing.
+    expect(await w.holder.writeBytes('proj', 1, utf8Encode('x'))).toBe("The program in pane 1 of proj isn't reading: only part of that was written.");
+    w.sim.pane('proj', 1).full = false;
+    expect(await w.holder.writeBytes('proj', 1, utf8Encode('y'))).toBeNull();
+    expect(w.sim.pane('proj', 1).input).toBe('y');
+  });
+
+  test("hold stops answering after the input went: the verb says it may have been written, not that it wasn't", async () => {
+    const w = await up({ jobMs: 60 });
+    w.sim.mute = true;
+    expect(await w.holder.writeBytes('proj', 1, utf8Encode('rm x\r'))).toBe("hold on box didn't answer for proj. It may have been written.");
+    expect(w.sim.pane('proj', 1).input).toBe('rm x\r');
+    // Through a terminal too.
+    const t = w.terminal('proj');
+    t.handle.ready(80, 24);
+    await until(() => t.events.includes('live 80x24'));
+    expect(await w.holder.writeBytes('proj', 1, utf8Encode('y'))).toBe("hold on box didn't answer for proj. It may have been written.");
+    // Before any input went, nothing was.
+    w.sim.mute = false;
+    w.sim.stalled = true;
+    expect(await w.holder.writeBytes('proj', 9, utf8Encode('z'))).toBe("hold on box didn't answer for proj.");
+    w.sim.drain();
+  });
+
+  test("send: a paste, then Return unless asked not; bracketed when the pane's terminal says the program asked", async () => {
+    const w = await up();
+    expect(await w.holder.send('proj', 1, 'echo hi\nls', true)).toBeNull();
+    // Return is written on its own, 0.2 s after the paste: with it, a program takes it for more of the paste.
+    const gap = w.sleeps.lastIndexOf(sendReturnAfterMs);
+    expect([gap >= 0, w.written[gap], w.sim.pane('proj', 1).input]).toEqual([true, 'echo hi\rls', 'echo hi\rls\r']);
+    const waits = w.sleeps.filter((ms) => ms === sendReturnAfterMs).length;
+    expect(await w.holder.send('proj', 1, 'x', false)).toBeNull();
+    expect(w.sim.pane('proj', 1).input).toBe('echo hi\rls\rx');
+    // No text: Return alone, with no wait; neither: nothing, as zellij's path.
+    w.sim.pane('proj', 1).input = '';
+    expect([await w.holder.send('proj', 1, '', true), await w.holder.send('proj', 1, '', false)]).toEqual([null, null]);
+    expect([w.sim.pane('proj', 1).input, w.sleeps.filter((ms) => ms === sendReturnAfterMs).length]).toEqual(['\r', waits]);
+    // A line end at the end is the Return asked for, not a second one.
+    w.sim.pane('proj', 1).input = '';
+    expect(await w.holder.send('proj', 1, 'ls\n', true)).toBeNull();
+    expect(w.sim.pane('proj', 1).input).toBe('ls\r');
+    w.sim.pane('proj', 1).input = '';
+    const t = w.terminal('proj');
+    t.handle.ready(80, 24);
+    await until(() => t.events.includes('live 80x24'));
+    t.handle.modes({ bracketed: true, appCursor: false });
     w.sim.pane('proj', 1).input = '';
     expect(await w.holder.send('proj', 1, 'a\nb', true)).toBeNull();
     await until(() => w.sim.pane('proj', 1).input !== '');
@@ -233,7 +357,7 @@ describe('writing to a pane', () => {
     const w = await up();
     expect(await w.holder.writeBytes('proj', 9, utf8Encode('x'))).toBe('proj has no pane 9.');
     w.sim.pane('proj', 1).full = true;
-    expect(await w.holder.writeBytes('proj', 1, utf8Encode('x'))).toBe("The program in pane 1 isn't reading: nothing more was written.");
+    expect(await w.holder.writeBytes('proj', 1, utf8Encode('x'))).toBe("The program in pane 1 of proj isn't reading: only part of that was written.");
     w.sim.end('proj', 1, 0);
     expect(await w.holder.writeBytes('proj', 1, utf8Encode('x'))).toBe('Pane 1 of proj has ended.');
     expect(await w.holder.writeBytes('nowhere', 1, utf8Encode('x'))).toBe("nowhere isn't running in hold on box.");
@@ -255,8 +379,25 @@ describe('writing to a pane', () => {
     expect(await w.holder.newTab('proj', { name: 'x', folder: null, line: 'x', what: 'x', shown: false })).toEqual({ ok: true, value: 3 });
     expect(w.sim.pane('proj', 3).folder).toBe('');
     await until(() => w.sim.channels().length === 0);
+    // Its tags are this app's own: another Mac's app on the session counts its tabs from 1 too.
+    const other = await up();
+    expect(w.holder.tabTag(1)).not.toBe(other.holder.tabTag(1));
+    expect(w.holder.tabTag(1)).toMatch(/^tab-[0-9a-f]{12}-1$/);
     w.sim.refuse = 'ending';
     expect(await w.holder.newTab('proj', { name: 'x', folder: null, line: 'x', what: 'codex', shown: false }))
       .toEqual({ ok: false, message: "Could not start codex: hold couldn't open a pane in proj: ending" });
+  });
+
+  test("a new tab whose pane opens after the wait for it ended: closed again, since nobody was told of it", async () => {
+    const w = await up({ jobMs: 60 });
+    w.sim.slowOpen = true;
+    expect(await w.holder.newTab('proj', { name: 'x', folder: null, line: 'codex', what: 'codex', shown: false }))
+      .toEqual({ ok: false, message: "Could not start codex: hold on box didn't answer for proj." });
+    // The channel is kept to hear of it.
+    expect(w.sim.channels()).toEqual(['proj']);
+    w.sim.open();
+    await until(() => w.sim.closed.length === 1);
+    expect([w.sim.closed, w.sim.sessions.get('proj')?.map((p) => p.id)]).toEqual([[2], [1]]);
+    await until(() => w.sim.channels().length === 0);
   });
 });

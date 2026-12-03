@@ -235,6 +235,34 @@ test("the window made smaller: the terminal's size is the program's", async () =
   await until('the program saw it', async () => (await text()).includes(`size:${String(s?.rows)} ${String(s?.cols)}`), 20_000);
 });
 
+test('a paste too long to write at once is refused whole: a note over the terminal, which keeps its size', async () => {
+  const was = await state();
+  await page.evaluate(() => { (window as unknown as PanesWindow).term?.paste('x'.repeat((768 << 10) + 1)); });
+  await until('the note', async () => (await state())?.strip === 'Too long to paste at once.', 10_000);
+  // Over the terminal's foot, taking no room: a line that came and went would resize the program twice.
+  expect(await page.evaluate(() => {
+    const line = document.getElementById('strip');
+    return line === null ? null : [getComputedStyle(line).position, line.hidden];
+  })).toEqual(['absolute', false]);
+  const now = await state();
+  expect([now?.cols, now?.rows]).toEqual([was?.cols, was?.rows]);
+  // Nothing of it reached the program, which reads on.
+  await type('after-paste');
+  await until('the stand-in read it', async () => (await text()).includes('got:after-paste'), 20_000);
+  expect(await text()).not.toContain('xxxx');
+  await until('the note gone', async () => (await state())?.strip === null, 15_000);
+  expect(await page.locator('#strip').isVisible()).toBe(false);
+});
+
+test("a full reset in the output forgets what the program asked of the keyboard", async () => {
+  await type('keys');
+  await until('the flags kept', () => page.evaluate(() => (window as unknown as PanesWindow).__panes?.kitty.disambiguates(false) === true), 10_000);
+  await page.evaluate(() => new Promise<void>((done) => { (window as unknown as PanesWindow).term?.write('\x1bc', done); }));
+  expect(await page.evaluate(() => (window as unknown as PanesWindow).__panes?.kitty.disambiguates(false))).toBe(false);
+  // hold's parser forgets them at the same place; the program is told too, to stay in step.
+  await type('nokeys');
+});
+
 test('the program ends: its status is shown under its last output, hold lets the session go, and Return closes the view', async () => {
   await type('bye');
   await until('the shell again', async () => (await text()).trimEnd().endsWith('zm$'), 20_000);

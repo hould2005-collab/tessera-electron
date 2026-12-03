@@ -341,9 +341,17 @@ Commits:
        zellij chose the form each program had asked for; the app's verbs don't know a
        pane's modes until commit 5's headless terminal, so Shift+Enter and the like go as
        the plain key.
-     - Not in the plan: a write with no terminal showing the pane waits for hold to have
-       read it (a layout query answered in order), so `tessera send` to a pane that has
-       gone, or a program that reads nothing, says so rather than ending well.
+     - Not in the plan: a write waits for hold to have read it, so `tessera send` to a pane
+       that has gone, or a program that reads nothing, says so rather than ending well.
+     - **After its review:** the mark is a frame only its sender is answered (`toHold.sync`),
+       not a layout query, whose answer any client's change also brings; `send` writes its
+       Return 0.2 s after the paste; a write that timed out after its input went says it
+       may have been written; a new tab's pane that opens after its job gave up is closed,
+       and its tag names the app's run; a link silent for 15 s is started again; the
+       link's pipe has a queue on the app's side, pongs first (`LinkOut`); the link's ssh
+       session is freed when the link is stopped; a verb's write goes through the pane's
+       terminal also during its replay, so the pane is never taken from it; `keys` follows
+       application cursor mode; one write is at most 768 KB.
      - Checked: Vitest (frames split inside the header and the length, over-long frames,
        the link's channels and pings, the feed, key names, pastes, the budget;
        `HoldHolder` against a link and sessions kept in memory, `test/support/sim-hold.ts`);
@@ -367,6 +375,14 @@ Commits:
        the row is a folder to start in again. Resume on one that ended while the app was
        away does the same. Nothing is started in its place.
      - **`redraw`** is passed to the page and noted only: hold's forced redraw is output.
+     - **After its review:** hold's parser keeps kitty's keyboard flags and a cut replay
+       puts them back; a pane that ends while its terminal is behind is attached first,
+       and `k` waits until the page has drawn up to the end of the replay it names; a
+       paste over 768 KB is refused whole with a note; the line that says why the pane
+       waits lies over the terminal instead of taking a row; a view made for the wrong
+       kind of page is made again once its session is listed; typed input past 256 KB
+       during a replay goes whole from there on; the terminal's answers are dropped while
+       it replays or is behind.
      - Found while building it: a page measured before it is laid out says 2×1, and a pane
        attached at that has its shell redraw for it, into the history (zellij's page had the
        same at zero size). The page now measures after `load` and says no size under 10×3.

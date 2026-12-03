@@ -10,6 +10,7 @@ import { holdFolder, holdPath } from '../../src/core/hold-scripts';
 import { asObject, asString, parseJSON } from '../../src/core/json';
 import { nameForDisplayPath } from '../../src/core/session-name';
 import { utf8Encode } from '../../src/core/utf8';
+import { maxWrite } from '../../src/core/hold-frames';
 import { behindLimit } from '../../src/core/pane-feed';
 import { hostKit, isState, terminal, type Kit } from '../support/host-kit';
 import { thisMac, type ThisMac } from './harness';
@@ -26,6 +27,12 @@ describe("hold's link on This Mac", () => {
   const links = () => spawnSync('ps', ['-axww', '-o', 'pid=,command='], { encoding: 'utf8' }).stdout.split('\n')
     .filter((l) => l.includes(`link -d ${sockets()}`)).map((l) => Number(l.trim().split(/\s+/)[0]));
   const name = nameForDisplayPath('~/link proj');
+  /** A session of its own for a case, running a plain sh. */
+  const fresh = async (session: string) => {
+    expect(sh(`"${bin()}" new -d "${sockets()}" -n '${session}' -x 80 -y 24 -c "$HOME" -e PS1='$ ' -- /bin/sh`).ok).toBe(true);
+    await kit.until(() => kit.host.status(session) === 'running', 10_000);
+    return session;
+  };
 
   beforeAll(async () => {
     mac = await thisMac();
@@ -144,6 +151,64 @@ describe("hold's link on This Mac", () => {
     t.handle.stop();
   });
 
+  test('one write of the most a write may be arrives whole; a longer one is refused, and nothing of it is written', async () => {
+    const big = await fresh('big write');
+    const t = terminal(kit, big);
+    t.handle.ready(80, 24);
+    await kit.until(() => t.live, 10_000);
+    // No line editing in the way: the program reads exactly that many bytes, and says how many
+    // it got. Not before it says it is there: a tty still editing lines drops a line that long.
+    t.type('stty -icanon -echo; echo go$((1+1)); head -c ' + String(maxWrite) + ' > "$HOME/got"; stty sane; echo got$(($(wc -c < "$HOME/got")))\r');
+    await kit.until(() => t.text.includes('go2'), 10_000);
+    expect(await kit.host.writeBytes(big, 1, new Uint8Array(maxWrite + (512 << 10)).fill(0x62))).toBe('That is too long to write at once: 768 KB is the most.');
+    expect(await kit.host.writeBytes(big, 1, new Uint8Array(maxWrite).fill(0x61))).toBeNull();
+    await kit.until(() => t.text.includes(`got${String(maxWrite)}`), 30_000);
+    expect(sh('tr -d a < "$HOME/got" | wc -c').out.trim()).toBe('0');
+    // From a terminal, a paste that long is refused whole too, and the terminal is told.
+    t.handle.input(new Uint8Array(maxWrite + 1).fill(0x63));
+    expect(t.refused).toEqual(['Too long to paste at once.']);
+    t.handle.stop();
+    expect(await kit.host.killSession(big)).toBeNull();
+  }, 60_000);
+
+  test('a flood, then the program ends, at a terminal that is behind: its last output is replayed before the end is seen', async () => {
+    const flood = await fresh('flood exit');
+    const slow = terminal(kit, flood, { draws: false });
+    slow.handle.ready(80, 24);
+    await kit.until(() => slow.live, 10_000);
+    slow.type("head -c 6000000 /dev/zero | tr '\\0' x; echo; echo last$((1+1)); exit 3\r");
+    // Cut off past the limit, it hears of the end on a channel that isn't attached: the replay brings the rest.
+    await kit.until(() => slow.events.includes('ended'), 60_000);
+    expect(slow.events.filter((e) => e === 'replay').length).toBe(2);
+    expect(slow.text).toContain('last2');
+    // Said seen before it has drawn that: hold keeps the pane.
+    slow.seen();
+    await new Promise((r) => setTimeout(r, 400));
+    expect([slow.events.includes('gone'), listed().some((s) => asString(s.name) === flood)]).toEqual([false, true]);
+    slow.drawAll();
+    await kit.until(() => slow.events.includes('gone'), 10_000);
+    await kit.until(() => kit.host.status(flood) === 'closed', 10_000);
+    slow.handle.stop();
+  }, 90_000);
+
+  test("a replay cut to hold's history still says what the program asked of the keyboard", async () => {
+    const keys = await fresh('kitty keys');
+    const t = terminal(kit, keys);
+    t.handle.ready(80, 24);
+    await kit.until(() => t.live, 10_000);
+    // As Claude Code asks, then more output than hold keeps.
+    t.type("printf '\\033[>1u'; head -c 5000000 /dev/zero | tr '\\0' x; echo; echo done$((1+1))\r");
+    await kit.until(() => t.text.includes('done2'), 60_000);
+    const late = terminal(kit, keys);
+    late.handle.ready(80, 24);
+    await kit.until(() => late.live, 20_000);
+    expect(late.sent).toBeLessThan(5_000_000);
+    expect(late.text.slice(0, 64)).toContain('\x1b[>1u');
+    t.handle.stop();
+    late.handle.stop();
+    expect(await kit.host.killSession(keys)).toBeNull();
+  }, 90_000);
+
   test('the program ends: the terminal is told its status, and once seen the session has gone', async () => {
     const t = terminal(kit, name);
     t.handle.ready(80, 24);
@@ -151,7 +216,7 @@ describe("hold's link on This Mac", () => {
     t.type('exit 3\r');
     await kit.until(() => t.events.includes('ended'), 10_000);
     expect(listed().map((s) => asString(s.name))).toEqual([name]);
-    t.handle.seen();
+    t.seen();
     await kit.until(() => t.events.includes('gone'), 10_000);
     await kit.until(() => kit.host.status(name) === 'closed', 10_000);
     expect(listed()).toEqual([]);

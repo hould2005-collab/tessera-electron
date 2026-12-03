@@ -243,7 +243,18 @@ first), 98 for `web_server_bus`. Test roots are under `/tmp/zmT.*` for this reas
         each server's ping on its channel, so the page needn't be awake for the app to stay
         a session's client.
       - A frame longer than the link relays (64 MB), or a link that says another protocol
-        first, ends the link with the reason.
+        first, ends the link with the reason. So does a link that hasn't said its version
+        15 s after its start (`linkSilentMs`: a host that took the session and hung); it is
+        then started again like any other that ended. A frame that comes before the version
+        is passed over, not taken for the end of the read.
+      - **What waits for the link's pipe** (`LinkOut`). One pipe carries every session, and
+        `Host.duplex` says when it is full. Then pongs go first (a server drops a client
+        silent for 20 s), a channel's other frames go ahead of other channels' waiting input
+        but never ahead of their own channel's, and input goes in pieces of at most 64 KB a
+        write as the pipe drains.
+      - The link's ssh session goes back to the budget when the link is stopped, not when
+        its process has closed: the link started next, at a reconnect, mustn't find the
+        slot still taken.
     - **A terminal's pane** (`Host.panes(session, event)` → `PaneHandle`; the decisions are
       `PaneFeed` in `src/core/pane-feed.ts`). The terminal says it is ready with its size;
       the feed opens a channel, gives hold the colours, attaches the session's first running
@@ -263,31 +274,60 @@ first), 98 for `web_server_bus`. Test roots are under `/tmp/zmT.*` for this reas
         attached on that channel and replayed: the terminal comes to now for the cost of
         one history, whatever was printed meanwhile.
       - What is typed during a replay is kept (up to 256 KB) and sent when it ends; what was
-        typed into a channel that closed is not typed into the next.
+        typed into a channel that closed is not typed into the next. Once the 256 KB are
+        full, everything typed after goes too until the replay ends: keys after a hole would
+        read as something else.
+      - The terminal's own answers to the program (`input(bytes, answer)`) go only while it
+        shows what is live: during a replay, and while it is behind, they are about output
+        from before.
+      - **One write or paste is at most 768 KB** (`maxWrite`), whole or not at all: hold takes
+        1 MB of input waiting and drops what comes past it piece by piece, which could lose
+        a bracketed paste's end mark. A longer one is refused with `refused` ("Too long to
+        paste at once."), which the page shows. hold's own refusal of input to a program
+        that isn't reading says that only part was written.
       - Input goes only once the replay has ended. A terminal that isn't the pane's driver
         (another took it) takes the pane back with its next input, and the pane then takes
         its size: the plan's "on a key".
       - Only the driver resizes. A size that changed during the replay is sent at its end.
-      - `seen` (`k`) is sent for an ended pane; the session ends with its last pane, the
-        feed says `gone`, and the list is asked again at once.
+      - `seen(gen)` (`k`) is sent for an ended pane, once: only for the end of the replay
+        now shown (each `replay` has a number, which the page says back), and only when the
+        terminal has drawn the output up to the end, since hold forgets the pane at that
+        word. The session ends with its last pane, the feed says `gone`, and the list is
+        asked again at once.
+      - **An end while behind.** A pane that ends while its terminal is cut off (above) is
+        attached at once, so the replay holds the program's last output and the end comes
+        after it. One that goes meanwhile is `gone`, and nothing is attached afterwards.
     - **The app's own writes** (`writeBytes`, `typeText`, `keys`, `send`, and `newTab`'s
-      line) go through the terminal that shows the pane when there is one, which stays its
-      driver. With none they go on a channel made for the write: it takes the pane, writes,
-      asks for the layout, and is done when that is answered, since hold answers in order
-      and has by then taken or refused the write (`e`: no pane, full). Then the channel is
-      let go and the pane has no driver, so hold answers the program's queries itself again.
-      Ten seconds without an answer fail it.
-      - `keys` takes zellij's key names and writes what a terminal writes to a program that
-        asked for nothing (`namedKeyBytes`, `legacyBytes` in `src/core/pane-bytes.ts`): zellij
-        translated keys for each program, and nothing does now. A name with Super, or one
-        that isn't a key, is refused.
-      - `send` is a paste, then Return unless told not to (`pasteBytes`: line ends as
-        Return; between the bracketed-paste marks when the terminal showing the pane says
-        its program asked for them, with any end mark in the text taken out). With no
+      line) go through the terminal that shows the pane when there is one (`PaneFeed.write`),
+      which stays its driver: during a replay, and before the session has said which pane
+      the terminal shows, they wait their turn with what is typed there. With none they go
+      on a channel made for the write, which takes the pane, writes, and is let go; the
+      pane then has no driver, so hold answers the program's queries itself again.
+      - **Done when hold has read it.** After the write goes a mark (`toHold.sync`: a frame
+        for a pane no session has), which hold refuses in turn and to this channel only. By
+        then it has taken or refused the write (`e`: no pane, full). A layout query wouldn't
+        do: every client gets an `L` whenever any of them changes the layout.
+      - Ten seconds without the mark fail it. If the input had gone by then, the message
+        says it may have been written, so the caller doesn't send it twice.
+      - More than 768 KB is refused whole, as from a terminal.
+      - `keys` takes zellij's key names and writes what a terminal writes
+        (`namedKeyBytes`, `legacyBytes` in `src/core/pane-bytes.ts`): the arrows in
+        application cursor mode when the terminal showing the pane says the program asked,
+        and otherwise as to a program that asked for nothing. zellij translated keys for
+        each program, and nothing does now. A name with Super, or one that isn't a key, is
+        refused.
+      - `send` is a paste, then Return on its own 0.2 s later unless told not to
+        (`sendParts`; zellij's `paneSend` waits as long, since a Return on the heels of a
+        paste can be read as part of it). `pasteBytes`: line ends as Return; between the
+        bracketed-paste marks when the terminal showing the pane says its program asked for
+        them, with any end mark in the text taken out. No text is no paste, and outside the
+        marks a line end at the end of the text is the Return, not a second one. With no
         terminal showing the pane it is plain, until commit 5 gives every pane one.
       - `newTab` opens a pane running what the session's first pane runs, in the tab's
         folder, at that pane's size, and types the tab's line into it. Nothing shows it
-        until step 6.
+        until step 6. Its tag names this run of the app (`tab-<random>-N`), since every
+        client of the session hears of a new pane. A pane that opens after its job gave up
+        is closed (`c`): the channel is kept a minute to hear of it.
       - Day and Night (`setTheme`) gives every channel's server the colours again.
     - `view` is `{ kind: 'panes' }`, never null: the app's own page ("The app's own terminal
       page") needs nothing from the host to load, and says itself when there is no link.
@@ -671,8 +711,9 @@ page's decisions are `src/core/pane-page.ts`, so they are checked with no xterm.
   - Its policy is `default-src 'none'` with its own scripts, and inline styles let in, since
     xterm.js writes its styles into `<style>` elements.
 - **From main to the page:** `PaneEvent`s, in order (`panes:event`). **From the page:**
-  `PageSaid` (`panes:say`): `ready` and `resize` with the size the view holds, `typed`,
-  `drawn`, `modes`, `endShown`, `close`. Main checks each (`pageSaid`), and takes a sender only
+  `PageSaid` (`panes:say`): `ready` and `resize` with the size the view holds, `typed`
+  (with `answer` for what the terminal says by itself), `drawn`, `modes` (bracketed paste,
+  application cursor keys), `endShown` with the replay's number, `close`. Main checks each (`pageSaid`), and takes a sender only
   from its own view.
 - **The page is the pane's driver, in the order the output is parsed.** xterm.js parses a
   write later, so every event but output is applied from the callback of an empty write
@@ -704,7 +745,10 @@ page's decisions are `src/core/pane-page.ts`, so they are checked with no xterm.
   - xterm.js 6.0 keeps no kitty keyboard flags, so the page does (`KittyKeys`: `CSI > u`,
     `< u`, `= u`, `? u`, a stack for each screen). Only the first level, "disambiguate", is
     taken and reported; with it a key goes as `keyBytes` has it (`CSI 13;2u` for
-    Shift+Return), which is what Claude Code and neovim ask for.
+    Shift+Return), which is what Claude Code and neovim ask for. hold's parser keeps the
+    same flags and stacks (`hold/vt.go`), and a replay whose start was cut puts them back
+    with the other modes, each screen's on its screen. A full reset (`ESC c`) clears them
+    in both.
   - ⌥ is Meta and ⌘←, ⌘→, ⌘⌫ are the line edits, as before. The ⌘ keys are the window's.
 - **Looks:** `terminalLook`'s font, size and colours, Night's or Day's as
   `prefers-color-scheme` says, followed live; Unicode 11 widths; 50,000 lines kept above the
@@ -716,15 +760,22 @@ page's decisions are `src/core/pane-page.ts`, so they are checked with no xterm.
   takes off.
 - **A pane that ends.** Its last output stays, and a line under the terminal says "Ended." or
   "Ended with status 3.", and that Return closes it. The terminal shrinks to leave the line
-  room rather than be covered. Once that is on screen in the view being shown, main tells
-  hold it was seen (`k`): hold lets the pane go, the session ends with its last pane, and the
+  room rather than be covered. Once that is on screen in the view being shown, the page says
+  what it has drawn and then `endShown`, and main tells the feed (`seen`), which tells hold
+  (`k`) when the output up to the end is drawn: hold lets the pane go, the session ends with its last pane, and the
   row becomes a folder to start in again. The view stays until Return, which drops it
   (`Store.terminalEnded`). This is also what Resume does for a hold session that ended while
   the app was away: it opens the view, which shows the end and lets it go. Quit and Delete
   work as before.
 - **No link.** While the host isn't connected, hold isn't checked yet or isn't answering, or
   the link is down, the line says why (`holdWaiting`), over whatever the terminal last
-  showed. When the link is back the pane is replayed.
+  showed. When the link is back the pane is replayed. While the pane lives the line lies
+  over the terminal's foot and takes no room (`PaneView.stripOver`): a line that came and
+  went at each reconnect would resize the program twice. A refusal (`refused`) is said the
+  same way, for 5 s.
+- **Which page a view has** is decided when it is made, from the session's holder, and a
+  name not listed yet gets the page new sessions have. A view whose session is then listed
+  by the other holder is let go and made again (`wrongPage`, in `TerminalPool.placed`).
 
 ## The app's state *(M2: the rules are in `src/core`, the store in `src/app`)*
 

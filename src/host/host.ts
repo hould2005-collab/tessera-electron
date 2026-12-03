@@ -673,7 +673,15 @@ export class Host implements HostSessions {
     let stderr = '';
     child.stdout.on('data', (b: Buffer) => { to.data(new Uint8Array(b)); });
     child.stderr.on('data', (d: Buffer | string) => { stderr = (stderr + String(d)).slice(-2000); });
-    let over = false;
+    let over = false, freed = false;
+    const free = () => {
+      if (freed) return;
+      freed = true;
+      release?.();
+    };
+    child.stdin.on('drain', () => { if (!over) to.drain?.(); });
+    // A pipe closed under a write says so here: its end is the 'close' below.
+    child.stdin.on('error', () => undefined);
     const finish = (code: number | null) => {
       if (over) return;
       over = true;
@@ -683,7 +691,7 @@ export class Host implements HostSessions {
         this.dropDeadChannels();
         this.budget.refusedAt(this.budget.inUse());
       }
-      release?.();
+      free();
       if (refused) this.allowsFewer();
       else if (code !== 0 && code !== null && stderr.trim() !== '') this.deps.log(`${this.name}: ${stderr.trim().split('\n').at(-1) ?? ''}`);
       to.end(code);
@@ -694,8 +702,9 @@ export class Host implements HostSessions {
     return {
       ok: true,
       value: {
-        write: (bytes) => { if (!over && child.stdin.writable) child.stdin.write(bytes); },
-        stop: () => { stopGroup(child); },
+        write: (bytes) => (!over && child.stdin.writable ? child.stdin.write(bytes) : true),
+        // Its session is free for the link started next, which mustn't wait for this one's 'close'.
+        stop: () => { free(); stopGroup(child); },
       },
     };
   }

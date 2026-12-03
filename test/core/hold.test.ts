@@ -301,3 +301,35 @@ describe.each(['/bin/sh', '/bin/dash'].filter((s) => existsSync(s)))('the instal
     expect(r.err).toContain("Couldn't create");
   });
 });
+
+describe("what a hold session's verbs say and write", () => {
+  test('send: the paste, then Return on its own; no text, no paste; a line end at the end is the Return', () => {
+    expect(holdCore.sendParts('ls', true, false)).toEqual({ paste: 'ls', enter: true });
+    expect(holdCore.sendParts('ls', false, false)).toEqual({ paste: 'ls', enter: false });
+    expect(holdCore.sendParts('', true, true)).toEqual({ paste: null, enter: true });
+    expect(holdCore.sendParts('', false, false)).toEqual({ paste: null, enter: false });
+    expect(holdCore.sendParts('a\nb\n', true, false)).toEqual({ paste: 'a\nb', enter: true });
+    expect(holdCore.sendParts('ls\r\n', true, false)).toEqual({ paste: 'ls', enter: true });
+    expect(holdCore.sendParts('\n', true, false)).toEqual({ paste: null, enter: true });
+    // Not asked to press Return: the text is as given. Between the paste marks a line end is text.
+    expect(holdCore.sendParts('ls\n', false, false)).toEqual({ paste: 'ls\n', enter: false });
+    expect(holdCore.sendParts('ls\n', true, true)).toEqual({ paste: 'ls\n', enter: true });
+    expect(holdCore.sendReturnAfterMs).toBe(200);
+  });
+
+  test("a channel that closed after the input went: it may have been written, and the message says so", () => {
+    expect(holdCore.holdChannelClosed('timeout', 'proj', 'box')).toBe("hold on box didn't answer for proj.");
+    expect(holdCore.holdChannelClosed('timeout', 'proj', 'box', true)).toBe("hold on box didn't answer for proj. It may have been written.");
+    expect(holdCore.holdChannelClosed('link', 'proj', 'box', true)).toBe('The link to hold on box dropped. It may have been written.');
+    expect(holdCore.holdChannelClosed('ended', 'proj', 'box', true)).toBe('proj ended. It may have been written.');
+    expect(holdCore.holdChannelClosed('no session', 'proj', 'box', true)).toBe("proj isn't running in hold on box.");
+  });
+
+  test('what hold refused, said plainly', () => {
+    expect(holdCore.holdRefused('input', 'full', 'proj', 2)).toBe("The program in pane 2 of proj isn't reading: only part of that was written.");
+    expect(holdCore.holdRefused('input', 'too long', 'proj', 2)).toBe('That is too long to write at once: 768 KB is the most.');
+    expect(holdCore.holdRefused('input', 'busy', 'proj', 2)).toBe('The terminal showing pane 2 of proj is still drawing it: try again.');
+    expect(holdCore.holdRefused('input', 'ended', 'proj', 2)).toBe('Pane 2 of proj has ended.');
+    expect(holdCore.holdRefused('drive', 'no pane', 'proj', 2)).toBe('proj has no pane 2.');
+  });
+});

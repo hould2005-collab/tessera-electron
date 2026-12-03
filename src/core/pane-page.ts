@@ -24,13 +24,16 @@ export type PageSaid =
   /** The terminal is there, with the size its view holds. */
   | { kind: 'ready'; cols: number; rows: number }
   | { kind: 'resize'; cols: number; rows: number }
-  /** For the program: what was typed, a mouse report, the terminal's answer. `binary`: one byte a character. */
-  | { kind: 'typed'; data: string; binary: boolean }
+  /**
+   * For the program: what was typed or pasted, or (`answer`) the terminal's own: a mouse or
+   * focus report, its answer to a query. `binary`: one byte a character.
+   */
+  | { kind: 'typed'; data: string; binary: boolean; answer: boolean }
   /** This many more bytes of output have been drawn. */
   | { kind: 'drawn'; bytes: number }
-  | { kind: 'modes'; bracketed: boolean }
-  /** The pane's end is on screen, under its last output. */
-  | { kind: 'endShown' }
+  | { kind: 'modes'; bracketed: boolean; appCursor: boolean }
+  /** The end of replay `gen` is on screen, under the pane's last output. */
+  | { kind: 'endShown'; gen: number }
   /** Return on a pane that has ended: the view can go. */
   | { kind: 'close' };
 
@@ -46,7 +49,7 @@ export interface PanesBridge {
 }
 
 const size = (n: unknown): n is number => typeof n === 'number' && Number.isInteger(n) && n >= 1 && n <= 0xffff;
-/** More than a paste can be: hold takes 1 MB a frame, and the feed cuts input into frames. */
+/** More than a paste may be (`maxWrite`): the feed refuses the longer ones, and says so. */
 const maxTyped = 8 << 20;
 
 /** A message from the page, checked: main takes nothing from a page on trust. */
@@ -55,10 +58,10 @@ export function pageSaid(body: unknown): PageSaid | null {
   const b = body as Record<string, unknown>;
   switch (b.kind) {
     case 'ready': case 'resize': return size(b.cols) && size(b.rows) && usablePane({ cols: b.cols, rows: b.rows }) ? { kind: b.kind, cols: b.cols, rows: b.rows } : null;
-    case 'typed': return typeof b.data === 'string' && b.data !== '' && b.data.length <= maxTyped ? { kind: 'typed', data: b.data, binary: b.binary === true } : null;
+    case 'typed': return typeof b.data === 'string' && b.data !== '' && b.data.length <= maxTyped ? { kind: 'typed', data: b.data, binary: b.binary === true, answer: b.answer === true } : null;
     case 'drawn': return typeof b.bytes === 'number' && Number.isInteger(b.bytes) && b.bytes > 0 ? { kind: 'drawn', bytes: b.bytes } : null;
-    case 'modes': return { kind: 'modes', bracketed: b.bracketed === true };
-    case 'endShown': return { kind: 'endShown' };
+    case 'modes': return { kind: 'modes', bracketed: b.bracketed === true, appCursor: b.appCursor === true };
+    case 'endShown': return typeof b.gen === 'number' && Number.isInteger(b.gen) && b.gen > 0 ? { kind: 'endShown', gen: b.gen } : null;
     case 'close': return { kind: 'close' };
     default: return null;
   }
@@ -98,10 +101,24 @@ export type PageDo =
   | { do: 'resize'; cols: number; rows: number }
   /** The size the view holds: this terminal is the pane's. */
   | { do: 'fit' }
-  /** The line under the terminal changed (`PaneView.strip`). */
+  /** The line under or over the terminal changed (`PaneView.strip`). */
   | { do: 'strip' }
-  /** Tell main the end is on screen. */
-  | { do: 'endShown' };
+  /** A note is up (`PaneView.note`): taken down again after `noteMs`, with `noteDone`. */
+  | { do: 'note' }
+  /** Tell main the end of this replay is on screen. */
+  | { do: 'endShown'; gen: number };
+
+/** How long a note stays up. */
+export const noteMs = 5000;
+
+/**
+ * Whether a view made for one kind of page must be made again: its session is listed, by the
+ * holder with the other kind. A view's preload is its for good, and a view made before the
+ * session was listed took the kind new sessions get.
+ */
+export function wrongPage(has: 'page' | 'panes', listed: boolean, now: 'page' | 'panes' | null): boolean {
+  return listed && now !== null && now !== has;
+}
 
 export const stripTexts = {
   ended: (status: number): string => (status === 0 ? 'Ended. Return closes it.' : `Ended with status ${String(status)}. Return closes it.`),
@@ -119,12 +136,16 @@ export class PaneView {
   private ended: number | null = null;
   private gone = false;
   private waiting: string | null = null;
+  /** Something typed here didn't go: said over the terminal for a while. */
+  note: string | null = null;
+  private gen = 0;
 
   /** An event from main, at its place among the writes. Output isn't one: it is written. */
   apply(e: Exclude<PaneEvent, { kind: 'output' }>): PageDo[] {
     switch (e.kind) {
       case 'replay':
         this.replaying = true;
+        this.gen = e.gen;
         this.live = false;
         this.ended = null;
         this.gone = false;
@@ -146,7 +167,7 @@ export class PaneView {
       // The line takes room from the terminal, which fits what is left once the page has laid it out.
       case 'ended':
         this.ended = e.status;
-        return [{ do: 'strip' }, { do: 'endShown' }];
+        return [{ do: 'strip' }, { do: 'endShown', gen: this.gen }];
       case 'gone':
         this.gone = true;
         return [{ do: 'strip' }];
@@ -155,8 +176,15 @@ export class PaneView {
         this.live = false;
         return [{ do: 'strip' }];
       case 'refused':
-        return [];
+        this.note = e.text;
+        return [{ do: 'strip' }, { do: 'note' }];
     }
+  }
+
+  /** The note has been up long enough. */
+  noteDone(): PageDo[] {
+    this.note = null;
+    return [{ do: 'strip' }];
   }
 
   /** This terminal's size is the pane's: what the view holds, not what hold says. */
@@ -164,9 +192,9 @@ export class PaneView {
 
   /**
    * The terminal takes the size its view holds. Also when nobody else has a say in it: an ended
-   * pane, whose last lines the line under it would otherwise cover, and one with no link.
+   * pane, whose last lines the line under it would otherwise cover.
    */
-  get fits(): boolean { return this.sizeIsOwn || this.closes || this.waiting !== null; }
+  get fits(): boolean { return this.sizeIsOwn || this.closes; }
 
   /**
    * Whether the terminal answers what the program asks at this place in the output (its
@@ -187,12 +215,19 @@ export class PaneView {
   /** Return lets the view go: there is nothing left to type into. */
   get closes(): boolean { return this.gone || this.ended !== null; }
 
-  /** The line under the terminal, or null for none. */
+  /** The line under the terminal, or (`stripOver`) over its foot; null for none. */
   get strip(): string | null {
     if (this.ended !== null) return stripTexts.ended(this.ended);
     if (this.gone) return stripTexts.gone;
-    return this.waiting;
+    return this.note ?? this.waiting;
   }
+
+  /**
+   * The line lies over the terminal and takes no room from it. A pane that waits for its link
+   * or says a note is still a program's terminal: a row less, at every reconnect, would have
+   * the program told of a new size twice.
+   */
+  get stripOver(): boolean { return !this.closes; }
 }
 
 // MARK: Keys

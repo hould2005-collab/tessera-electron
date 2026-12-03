@@ -18,7 +18,7 @@ import { detailState } from '../core/detail';
 import type { Layout, Rect } from '../core/layout';
 import { previewRequest } from '../core/hover-preview';
 import type { PaneHandle } from '../core/pane-feed';
-import { binaryBytes, pageSaid, paneChannels, panesNavigation } from '../core/pane-page';
+import { binaryBytes, pageSaid, paneChannels, panesNavigation, wrongPage } from '../core/pane-page';
 import { modeScript } from '../core/path-preview';
 import type { ScreenRow } from '../core/paths-on-screen';
 import {
@@ -61,9 +61,8 @@ interface PanesSide {
   handle: PaneHandle | null;
   /** The pane has ended, or gone: Return lets the view go. */
   over: boolean;
-  /** The page has the end on screen, and hold has been told it was seen. */
-  endShown: boolean;
-  seen: boolean;
+  /** The replay whose end the page has on screen, as it said; null for none. */
+  endShown: number | null;
 }
 
 const viewKey = (host: string, name: string): string => `${host}\n${name}`;
@@ -136,6 +135,12 @@ export class TerminalPool implements Terminals {
       // folder remembered). After this snapshot's turn, since opening sends another.
       const ref = { host: d.host.id, name: d.name };
       if (d.host.sessions.find((r) => r.item.name === d.name)?.attached !== true) queueMicrotask(() => { this.store?.open(ref); });
+      const had = want === null ? undefined : this.views.get(want);
+      const host = this.store?.host(d.host.id);
+      // Made before its session was listed, for the page the other holder's sessions have.
+      if (had !== undefined && host !== undefined && wrongPage(had.panes === null ? 'page' : 'panes', host.status(d.name) !== 'closed', host.view(d.name)?.kind ?? null)) {
+        void this.retire(had);
+      }
       if (want !== null && !this.views.has(want)) this.make(d.host.id, d.name);
     }
     for (const v of this.views.values()) {
@@ -184,7 +189,7 @@ export class TerminalPool implements Terminals {
   private make(host: string, name: string): View {
     const partition = hostPartition(host);
     this.guard(partition);
-    // Which page it is can't change: the preload is the view's for good.
+    // Which page it is can't change: the preload is the view's for good. One made for the wrong page is made again (`placed`).
     const panes = this.store?.host(host)?.view(name)?.kind === 'panes';
     const view = new WebContentsView({
       webPreferences: {
@@ -198,7 +203,7 @@ export class TerminalPool implements Terminals {
     const wc = view.webContents;
     const v: View = {
       key: viewKey(host, name), host, name, view, wc, port: 0, appLoad: false, loaded: false, failed: false, bounds: '',
-      panes: panes ? { handle: null, over: false, endShown: false, seen: false } : null,
+      panes: panes ? { handle: null, over: false, endShown: null } : null,
     };
     this.views.set(v.key, v);
     this.byContents.set(wc.id, v);
@@ -352,10 +357,10 @@ export class TerminalPool implements Terminals {
     switch (m.kind) {
       case 'ready': this.feed(v, p, m.cols, m.rows); break;
       case 'resize': p.handle?.resize(m.cols, m.rows); break;
-      case 'typed': p.handle?.input(m.binary ? binaryBytes(m.data) : utf8Encode(m.data)); break;
+      case 'typed': p.handle?.input(m.binary ? binaryBytes(m.data) : utf8Encode(m.data), m.answer); break;
       case 'drawn': p.handle?.drawn(m.bytes); break;
-      case 'modes': p.handle?.modes({ bracketed: m.bracketed }); break;
-      case 'endShown': p.endShown = true; this.seen(v); break;
+      case 'modes': p.handle?.modes({ bracketed: m.bracketed, appCursor: m.appCursor }); break;
+      case 'endShown': p.endShown = m.gen; this.seen(v); break;
       // Only a pane that is over: a page can't close a running session's view.
       case 'close': if (p.over) this.store?.terminalEnded(v.host, v.name); break;
     }
@@ -366,7 +371,7 @@ export class TerminalPool implements Terminals {
     this.stopFeed(v);
     const handle = this.store?.host(v.host)?.panes(v.name, (e) => {
       if (p.handle !== handle || v.wc.isDestroyed()) return;
-      if (e.kind === 'replay') p.over = p.endShown = p.seen = false;
+      if (e.kind === 'replay') { p.over = false; p.endShown = null; }
       else if (e.kind === 'ended' || e.kind === 'gone') p.over = true;
       v.wc.send(paneChannels.event, e);
     }) ?? null;
@@ -380,7 +385,8 @@ export class TerminalPool implements Terminals {
     if (p === null) return;
     const handle = p.handle;
     p.handle = null;
-    p.over = p.endShown = p.seen = false;
+    p.over = false;
+    p.endShown = null;
     handle?.stop();
   }
 
@@ -390,10 +396,10 @@ export class TerminalPool implements Terminals {
    * them until Return.
    */
   private seen(v: View): void {
-    const p = v.panes;
-    if (p === null || !p.endShown || p.seen || this.target !== v.key || !v.loaded) return;
-    p.seen = true;
-    p.handle?.seen();
+    const gen = v.panes?.endShown ?? null;
+    if (gen === null || this.target !== v.key || !v.loaded) return;
+    // The feed takes it once, and only for the replay it now shows.
+    v.panes?.handle?.seen(gen);
   }
 
   /** zellij moved this client to another session: the view now shows that one. */

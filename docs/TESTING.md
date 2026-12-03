@@ -1144,13 +1144,26 @@ compile it failed and left the last build in `out/hold`. shellcheck passes on it
     started when hold is ready, started again when it ends, not started on another protocol;
     a terminal's events; each verb with and without a terminal showing the pane; a write
     refused (no pane, an ended pane, a program not reading, a session gone, no link);
-    `newTab`; the colours at each hello and on Day and Night.
+    `newTab`; the colours at each hello and on Day and Night. After the review: a link that
+    says nothing ended after 15 s and started again; `send`'s Return 0.2 s after the paste,
+    by the wait asked of the host and what had been written when it began; no text, and a
+    line end at the end; `keys` in application cursor mode; a write during a replay, and
+    before the session's word, going through the terminal, which stays the driver; a
+    refusal heard although every client got an `L` first; a timeout after the input went
+    saying it may have been written, and one before it not; a write over 768 KB refused
+    whole by a verb and from a terminal; a new tab's pane that opens late closed again.
+    `hold-link.test.ts` has `LinkOut` (pongs first, a channel's order kept, input in pieces
+    as the pipe drains) and a version that follows a stray frame in one read;
+    `pane-feed.test.ts` the writes through a feed and their ends (read, refused, lost,
+    ended, busy, another pane).
   - This Mac (`test/thismac/hold-link.test.ts`, the real binary): one link process; `send`,
     `typeText`, `keys` and `writeBytes` to a pane no terminal shows, found in the replay
     after; a terminal's replay, what it types coming back as output, `stty size` after its
     attach and after a resize; the link's process killed, the terminal told it waits, a new
     process, and the replay with what was there before; a session started with `-k 300`
-    kept for 2.5 s with no channel lost; `exit 3` told, seen, and the session gone.
+    kept for 2.5 s with no channel lost; `exit 3` told, seen, and the session gone. After
+    the review: a write of 768 KB read whole by `head -c` in a raw tty, and one of 1.25 MB
+    refused with nothing written.
   - Docker (`test/hosts/hold.test.ts`): the link is one ssh session of the connection
     (`sessionsInUse('holder')`), a write and a round trip go through it, and with the link
     killed on the host the app starts another and the pane is replayed, the connection
@@ -1166,11 +1179,19 @@ compile it failed and left the last build in `out/hold`. shellcheck passes on it
     the next channel; within the limit nothing changes; past it the channel is let go, a new
     one takes the pane and ^C goes; caught up, attached and replayed at the size it has now; a
     replay alone, however long, pauses nothing; the pane ending or going, and the link lost,
-    meanwhile).
+    meanwhile). After the review: a pane that ends while its terminal is behind is attached
+    at once, and seen only when the page has drawn up to the end, and only for the replay
+    named; one that goes meanwhile attaches nothing; typed past the limit leaves no hole;
+    answers dropped during a replay and while behind; a refusal as a note over the
+    terminal, and the waiting line taking no room; `wrongPage`; kitty's flags after hold's
+    prefix. Go: `TestParserKittyKeys`, `TestCutReplayKittyKeys`.
   - This Mac (`hold-link.test.ts`, the real binary): of two terminals on a pane printing
     12 MB, the one that says what it draws gets it all, and the one that says nothing is sent
     4 to 8 MB and no more; when it says it has drawn them it is replayed, with the end of the
-    output in it, and can type.
+    output in it, and can type. After the review: 6 MB and then `exit 3` at a terminal that
+    draws nothing ends in a second replay with the last line in it, and hold keeps the pane
+    until that terminal has drawn it; and a second terminal on a pane that asked for
+    kitty's keys and then printed 5 MB gets `CSI > 1 u` at the start of its cut replay.
   - e2e (`test/e2e/hold-view.spec.ts`, the test profile with `TESSERA_HOLDER=hold`): a new
     session is hold's, and one view with `panes.html` sits at the terminal's place, with
     nothing of zellij's in it, the pane at the page's size and one prompt on screen; a
@@ -1182,7 +1203,10 @@ compile it failed and left the last build in `out/hold`. shellcheck passes on it
     smaller gives the program the terminal's new size (`stty size`); and `exit 3` shows
     "Ended with status 3." under the last output, with the terminal above the line, hold
     lists nothing, the row is closed, the view stays until Return and then goes, leaving
-    Start. WebGL drew here (`renderer` was `webgl`).
+    Start. WebGL drew here (`renderer` was `webgl`). After the review: a paste of 768 KB
+    and a byte shows "Too long to paste at once." over the terminal, which keeps its
+    columns and rows, nothing of it reaches the program, and the note goes; `ESC c` written
+    to the terminal forgets kitty's flags.
 - **The packaged app** (`test/packaged`): the four binaries and the manifest are in
   `Contents/Resources/hold`, the Linux ones byte for byte as built, the macOS ones signed
   again and each passing `codesign --verify --strict`; this Mac's runs from there and says
@@ -1344,8 +1368,13 @@ on this Mac and the Docker hosts, with stand-in programs. Nobody has used it. No
   and the replay take, and ^C during it. Checked only with a terminal that says nothing.
 - **WebGL's context lost** and the DOM renderer after it; many panes open at once.
 - **Over ssh to a real host:** the page fed through the link on a slow connection, the
-  connection dropped and back with a pane open (the line under it, then the replay), and a
-  host at its MaxSessions.
+  connection dropped and back with a pane open (the line over its foot, then the replay), and
+  a host at its MaxSessions.
+- **From the review's fixes:** a long paste to a slow program over a real ssh link (the
+  queue's order was checked against a pipe in memory, and ssh's own pipe on This Mac never
+  filled); a link that hangs before its version on a real host; a reconnect right after the
+  link was stopped, at a host with few sessions; a view made for zellij's page and made
+  again as hold's (only the decision is tested); and the note and the waiting line by eye.
 - **A second Mac on the same session:** the pane taken on a key, its size following, and
   the first Mac's terminal showing the other's size.
 - **Files dropped on a hold pane, and ⌘V with files:** where they go (hold has no focused

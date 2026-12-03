@@ -2,7 +2,7 @@
 // feed sends hold and what it tells the terminal, from the hello to the pane's end, and again
 // when the link or the channel is lost.
 import { describe, expect, test } from 'vitest';
-import { FrameReader, frame, paneFrame, type HoldColours } from '../../src/core/hold-frames';
+import { FrameReader, frame, maxWrite, noPane, paneFrame, type HoldColours } from '../../src/core/hold-frames';
 import type { ChannelEnd } from '../../src/core/hold-link';
 import { behindLimit, PaneFeed, typedLimit, type PaneEvent } from '../../src/core/pane-feed';
 import { utf8Decode, utf8Encode } from '../../src/core/utf8';
@@ -182,15 +182,22 @@ describe('typing, and whose the pane is', () => {
 describe("the pane's end", () => {
   test('the program ended: its status is told, nothing more is written, and seen lets the pane go', () => {
     const f = attached();
-    f.feed.seen();
+    f.feed.seen(1);
     expect(f.take().sent).toEqual([]);
     f.pane('o', 1, 'bye');
     f.pane('x', 1, '3');
     expect(f.take().events).toEqual(['output bye', 'ended 3']);
     expect([f.feed.writable, f.feed.input(utf8Encode('x'))]).toEqual([false, false]);
     f.feed.resize(10, 10);
-    f.feed.seen();
+    // Not before the terminal has drawn the last output: hold forgets the pane at this word.
+    f.feed.seen(1);
+    expect(f.take().sent).toEqual([]);
+    f.feed.drawn(3);
     expect(f.take().sent).toEqual(['k 1']);
+    // Once.
+    f.feed.seen(1);
+    f.feed.drawn(1);
+    expect(f.take().sent).toEqual([]);
     // hold lets it go, and its session with it.
     f.pane('g', 1);
     f.closed('ended');
@@ -205,7 +212,12 @@ describe("the pane's end", () => {
     f.live(1, { driver: true, ended: true });
     f.pane('x', 1, '0');
     expect(f.take()).toEqual({ sent: [`C ${JSON.stringify(night)}`, 'a 1 {"cols":80,"rows":24,"redraw":"auto"}'], events: ['replay', 'output last words', 'live 80x24 driver', 'ended 0'] });
-    f.feed.seen();
+    // The end of an earlier replay, said late, isn't this one's.
+    f.feed.drawn(10);
+    f.feed.seen(0);
+    f.feed.seen(2);
+    expect(f.take().sent).toEqual([]);
+    f.feed.seen(1);
     expect(f.take().sent).toEqual(['k 1']);
     // The server closed with its last pane, before the pane's own goodbye was read.
     f.closed('ended');
@@ -323,18 +335,119 @@ describe('typed during a replay', () => {
     expect(f.take().sent).toEqual([]);
   });
 
-  test('no more than the limit is kept: the first keys stay', () => {
+  test('no more than the limit is kept: the first keys stay, and nothing typed after the first that went', () => {
     const f = fed();
     f.feed.ready(80, 24);
     f.session([{ id: 1 }]);
     f.feed.type(new Uint8Array(typedLimit - 1).fill(0x61));
     f.feed.type(utf8Encode('bb'));
+    // It would fit, but after a hole: "rm -rf " lost and "x" kept is another command.
     f.feed.type(utf8Encode('c'));
     f.take();
     f.live(1);
     const sent = f.take().sent;
-    expect(sent.at(-1)).toBe('i 1 c');
-    expect(sent.some((s) => s.includes('bb'))).toBe(false);
+    expect(sent.length).toBe(Math.ceil((typedLimit - 1) / (16 << 10)));
+    expect(sent.some((s) => s.includes('bb') || s.endsWith('c'))).toBe(false);
+    // Live again, keys go as they come; and the next replay keeps keys again.
+    f.feed.type(utf8Encode('c'));
+    expect(f.take().sent).toEqual(['i 1 c']);
+  });
+
+  test("the terminal's own answers aren't kept through a replay: they are about output from before", () => {
+    const f = fed();
+    f.feed.ready(80, 24);
+    f.session([{ id: 1 }]);
+    f.feed.type(utf8Encode('\x1b[?1;2c'), true);
+    f.feed.type(utf8Encode('k'));
+    f.take();
+    f.live(1);
+    expect(f.take().sent).toEqual(['i 1 k']);
+    f.feed.type(utf8Encode('\x1b[?1;2c'), true);
+    expect(f.take().sent).toEqual(['i 1 <1b 5b 3f 31 3b 32 63>']);
+  });
+
+  test('more than one write may be is refused whole, and said', () => {
+    const f = attached();
+    f.feed.type(new Uint8Array(maxWrite + 1).fill(0x61));
+    expect(f.take()).toEqual({ sent: [], events: ['refused input: too long'] });
+    f.feed.type(new Uint8Array(maxWrite).fill(0x61));
+    expect(f.take().sent.length).toBe(maxWrite / (16 << 10));
+  });
+});
+
+describe("the app's own writes, through the terminal's feed", () => {
+  const ends = (p: Promise<string | null> | null) => {
+    const got: (string | null)[] = [];
+    void p?.then((e) => { got.push(e); });
+    return got;
+  };
+  const tick = () => new Promise<void>((r) => { setTimeout(r, 0); });
+
+  test("written on the feed's channel, then a mark: done when hold says it has read that far", async () => {
+    const f = attached();
+    const got = ends(f.feed.write(utf8Encode('ls\r'), 1));
+    expect(f.take().sent).toEqual(['i 1 <6c 73 0d>', `d ${String(noPane)}`]);
+    await tick();
+    expect(got).toEqual([]);
+    f.pane('e', noPane, { what: 'drive', why: 'no pane' });
+    await tick();
+    expect([got, f.take().events]).toEqual([[null], []]);
+  });
+
+  test('during a replay it waits its turn with what is typed, and the terminal stays the driver', async () => {
+    const f = fed();
+    f.feed.ready(80, 24);
+    // Before the session has said its panes: kept, and given back if the terminal's isn't that one.
+    const early = ends(f.feed.write(utf8Encode('e'), 1)), other = ends(f.feed.write(utf8Encode('o'), 2));
+    f.session([{ id: 1 }]);
+    await tick();
+    expect([early, other]).toEqual([[], ['other']]);
+    expect(f.feed.write(utf8Encode('x'), 2)).toBeNull();
+    f.feed.type(utf8Encode('a'));
+    const got = ends(f.feed.write(utf8Encode('b'), 1));
+    f.feed.type(utf8Encode('c'));
+    f.take();
+    f.live(1);
+    expect(f.take().sent).toEqual(['i 1 e', `d ${String(noPane)}`, 'i 1 a', 'i 1 b', `d ${String(noPane)}`, 'i 1 c']);
+    f.pane('e', noPane, { what: 'drive', why: 'no pane' });
+    f.pane('e', noPane, { what: 'drive', why: 'no pane' });
+    await tick();
+    expect([early, got]).toEqual([[null], [null]]);
+  });
+
+  test("a program that isn't reading: the verb is told, not the terminal; what is typed there is the terminal's to say", async () => {
+    const f = attached();
+    const got = ends(f.feed.write(utf8Encode('x'), 1));
+    f.pane('e', 1, { what: 'input', why: 'full' });
+    f.pane('e', noPane, { what: 'drive', why: 'no pane' });
+    await tick();
+    expect([got, f.take().events]).toEqual([['full'], []]);
+    f.pane('e', 1, { what: 'input', why: 'full' });
+    expect(f.take().events).toEqual(['refused input: full']);
+  });
+
+  test('the channel closed, or the program ended, before hold said it had read it: lost, and said', async () => {
+    const f = attached();
+    const a = ends(f.feed.write(utf8Encode('x'), 1));
+    f.closed('link');
+    await tick();
+    expect(a).toEqual(['lost']);
+    const g = attached();
+    const b = ends(g.feed.write(utf8Encode('x'), 1));
+    g.pane('x', 1, '0');
+    await tick();
+    expect(b).toEqual(['ended']);
+    expect(g.feed.write(utf8Encode('x'), 1)).toBeNull();
+  });
+
+  test('more waiting through a replay than one write may be: busy', async () => {
+    const f = fed();
+    f.feed.ready(80, 24);
+    f.session([{ id: 1 }]);
+    const a = ends(f.feed.write(new Uint8Array(maxWrite), 1));
+    const b = ends(f.feed.write(utf8Encode('x'), 1));
+    await tick();
+    expect([a, b]).toEqual([[], ['busy']]);
   });
 });
 
@@ -408,6 +521,47 @@ describe('a terminal that falls behind', () => {
     expect(f.state.closes).toBe(0);
     f.live(1);
     expect(f.state.closes).toBe(0);
+  });
+
+  test('the program ended while the terminal was behind: attached at once, so the replay holds its last output before the end is said', () => {
+    const f = attached();
+    for (let i = 0; i < 9; i++) f.pane('o', 1, new Uint8Array(512 << 10));
+    f.take();
+    // Paused: the channel has the pane, and isn't attached. Its end comes to every client.
+    f.pane('x', 1, '3');
+    expect(f.take()).toEqual({ sent: ['a 1 {"cols":80,"rows":24,"redraw":"auto"}'], events: ['replay'] });
+    f.pane('o', 1, 'last words');
+    f.live(1, { ended: true });
+    f.pane('x', 1, '3');
+    expect(f.take().events).toEqual(['output last words', 'live 80x24 driver', 'ended 3']);
+    // Seen only once the terminal has drawn it all: the 4.5 MB from before, and the replay.
+    f.feed.seen(2);
+    f.feed.drawn(9 * (512 << 10));
+    expect(f.take().sent).toEqual([]);
+    f.feed.drawn(10);
+    expect(f.take().sent).toEqual(['k 1']);
+  });
+
+  test('the pane went while the terminal was behind: gone, and what it draws afterwards attaches nothing', () => {
+    const f = attached();
+    for (let i = 0; i < 9; i++) f.pane('o', 1, new Uint8Array(512 << 10));
+    f.take();
+    f.pane('g', 1);
+    expect(f.take().events).toEqual(['gone']);
+    // It would have been a replay of nothing, over the output the terminal still shows.
+    f.feed.drawn(9 * (512 << 10));
+    expect(f.take()).toEqual({ sent: [], events: [] });
+  });
+
+  test('an answer from a terminal that is behind goes nowhere: it is about output from before', () => {
+    const f = attached();
+    for (let i = 0; i < 9; i++) f.pane('o', 1, new Uint8Array(512 << 10));
+    f.take();
+    f.feed.type(utf8Encode('\x1b[1;1R'), true);
+    expect(f.take().sent).toEqual([]);
+    // What the person types still does (^C at a program that prints without end).
+    f.feed.type(Uint8Array.of(3));
+    expect(f.take().sent).toEqual(['d 1', 'i 1 <03>']);
   });
 
   test('the pane ended while the terminal caught up: the replay brings its end', () => {

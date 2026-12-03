@@ -463,6 +463,50 @@ printf '` + x("d", 1500) + `END'; exec sleep 60`
 	return frames, end, name
 }
 
+func TestParserKittyKeys(t *testing.T) {
+	prefix := func(in, want string) {
+		t.Helper()
+		p := newParser()
+		p.feed([]byte(in))
+		if got := string(p.prefix()); got != want {
+			t.Errorf("after %q: prefix %q, want %q", in, got, want)
+		}
+	}
+	// Claude Code's way: pushed once, on the main screen.
+	prefix("\x1b[>1u", "\x1b[>1u")
+	// Popped again: nothing to put back.
+	prefix("\x1b[>1u\x1b[<u", "")
+	prefix("\x1b[>1u\x1b[<1u", "")
+	// A stack: each entry comes back at its depth, so the pops after the replay find them.
+	prefix("\x1b[=5u\x1b[>1u\x1b[>3u", "\x1b[=5;1u\x1b[>1u\x1b[>3u")
+	prefix("\x1b[>1u\x1b[>0u", "\x1b[>1u\x1b[>0u")
+	// Set, added and taken away.
+	prefix("\x1b[=1;1u\x1b[=4;2u\x1b[=1;3u", "\x1b[=4;1u")
+	// More pops than pushes leave none.
+	prefix("\x1b[>1u\x1b[<9u", "")
+	// Each screen has its own: neovim pushes on the alternate screen, under a shell that asked for none.
+	prefix("\x1b[?1049h\x1b[>1u", "\x1b[?1049h\x1b[>1u")
+	prefix("\x1b[>1u\x1b[?1049h\x1b[>3u\x1b[?1049l", "\x1b[>1u")
+	prefix("\x1b[>1u\x1b[?1049h\x1b[>3u", "\x1b[>1u\x1b[?1049h\x1b[>3u")
+	// RIS forgets them; a soft reset doesn't. CSI u alone restores the cursor, and CSI ? u only asks.
+	prefix("\x1b[>1u\x1bc", "")
+	prefix("\x1b[>1u\x1b[!p", "\x1b[>1u")
+	prefix("\x1b[>1u\x1b[u\x1b[?u\x1b[13;2u", "\x1b[>1u")
+	// The stack keeps its newest sixteen.
+	p := newParser()
+	p.feed([]byte("\x1b[>1u" + strings.Repeat("\x1b[>0u", 20)))
+	if len(p.kstack[0]) != maxKittyStack {
+		t.Errorf("stack of %d", len(p.kstack[0]))
+	}
+}
+
+func TestCutReplayKittyKeys(t *testing.T) {
+	frames, _, _ := cut(t, `\033[>1u\033[?2004h`, `\033]`, `\007`)
+	if got, want := string(frames[1].p), "\x1b[>1u\x1b[?2004h"; got != want {
+		t.Errorf("prefix %q, want %q", got, want)
+	}
+}
+
 func TestTrim(t *testing.T) {
 	frames, _, name := cut(t, `\033[?1049h\033[?1000h\033[?1006h\033[?2004h\033[?25l\033[?1h\033=`, `\033]`, `\007`)
 	if got, want := string(frames[1].p), "\x1b[?1049h\x1b[?1h\x1b[?2004h\x1b[?1000h\x1b[?1006h\x1b[?25l\x1b="; got != want {

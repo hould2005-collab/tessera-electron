@@ -119,10 +119,12 @@ export const isState = (h: Host, kind: HostState['kind']): boolean => h.state.ki
 /** A terminal's end of a pane: what it was told, and the output since the last replay began. */
 export function terminal(kit: Kit, session: string, o: { draws: boolean } = { draws: true }) {
   const events: PaneEvent['kind'][] = [];
-  let text = '', live = false, waits = 0, sent = 0, drawn = 0;
+  let text = '', live = false, waits = 0, sent = 0, drawn = 0, gen = 0;
+  const refused: string[] = [];
   const handle = kit.host.panes(session, (e) => {
     events.push(e.kind);
-    if (e.kind === 'replay') { text = ''; live = false; }
+    if (e.kind === 'refused') refused.push(e.text);
+    if (e.kind === 'replay') { text = ''; live = false; gen = e.gen; }
     else if (e.kind === 'output') {
       text += utf8Decode(e.bytes);
       sent += e.bytes.length;
@@ -143,5 +145,9 @@ export function terminal(kit: Kit, session: string, o: { draws: boolean } = { dr
     type: (s: string) => { h.input(utf8Encode(s)); },
     /** A stalled page draws what it has. */
     drawAll: () => { h.drawn(sent - drawn); drawn = sent; },
+    /** The end of the replay it shows is on screen. */
+    seen: () => { h.seen(gen); },
+    /** What it was told didn't go. */
+    refused,
   };
 }

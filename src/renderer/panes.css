@@ -10,3 +10,6 @@ body { display: flex; flex-direction: column; }
   flex: none; padding: 5px 10px; font: 12px -apple-system, system-ui, sans-serif;
   white-space: nowrap; overflow: hidden; text-overflow: ellipsis; user-select: none;
 }
+/* While the pane lives the line lies over the terminal's foot: its coming and going must not
+   change the terminal's size, which is the program's. */
+#strip.over { position: absolute; left: 0; right: 0; bottom: 0; z-index: 10; }

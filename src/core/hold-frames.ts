@@ -17,6 +17,15 @@ export const maxClientFrame = 1 << 20;
 export const maxServerFrame = 64 << 20;
 /** Input goes in pieces of this many bytes: a pane takes 1 MB waiting, in at most 1024 pieces. */
 export const inputChunk = 16 << 10;
+/**
+ * The most one write or paste may be. A pane takes 1 MB of input waiting and refuses what comes
+ * past it, piece by piece, so a longer paste could lose its end mark and leave the program
+ * reading what is typed next as pasted. Under it, a write is whole or (to a program that isn't
+ * reading) cut where hold says so.
+ */
+export const maxWrite = 768 << 10;
+/** A pane no session has: hold counts its panes from 1. */
+export const noPane = 0xffffffff;
 
 export interface Frame {
   /** One character: 'o', 'S'… */
@@ -100,6 +109,12 @@ export const toHold = {
   open: (s: PaneSpec): Uint8Array => frame('N', json({ tag: s.tag, cmd: s.cmd, dir: s.dir, cols: s.cols, rows: s.rows })),
   /** Attaches to a pane at a size: its replay follows. `redraw`: whether a cut full-screen program is made to draw again. */
   attach: (pane: number, cols: number, rows: number, redraw: 'auto' | 'always' | 'never' = 'auto'): Uint8Array => paneFrame('a', pane, json({ cols, rows, redraw })),
+  /**
+   * Marks that what was sent before it has been read: hold refuses a frame for a pane it
+   * doesn't have ('e', "no pane") to the client that sent it only, in turn. `isSync` reads the
+   * answer. A layout ('L') wouldn't do: every client gets one whenever any of them changes it.
+   */
+  sync: (): Uint8Array => paneFrame('d', noPane),
   /** Takes the pane from another driver. */
   take: (pane: number): Uint8Array => paneFrame('d', pane),
   /** Input, in pieces hold takes. */
@@ -247,6 +262,11 @@ export function refusal(body: Uint8Array): { what: string; why: string; tag: str
 }
 
 /** 'x': the program's exit status. */
+/** The answer to `toHold.sync`. */
+export function isSync(f: Frame): boolean {
+  return f.type === 'e' && paneOf(f.payload)?.pane === noPane;
+}
+
 export function exitStatus(body: Uint8Array): number {
   const n = Number(utf8Decode(body));
   return Number.isInteger(n) ? n : 0;

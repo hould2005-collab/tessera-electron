@@ -13,7 +13,9 @@ import '@xterm/xterm/css/xterm.css';
 import './panes.css';
 import { palettes } from '../core/appearance';
 import type { KeyPress } from '../core/keys';
-import { drawnEvery, drawnEveryMs, KittyKeys, paneKeyBytes, paneScrollback, PaneView, usablePane, type PageDo, type PanesBridge } from '../core/pane-page';
+import { maxWrite } from '../core/hold-frames';
+import { refusedText } from '../core/pane-feed';
+import { drawnEvery, drawnEveryMs, KittyKeys, noteMs, paneKeyBytes, paneScrollback, PaneView, usablePane, type PageDo, type PanesBridge } from '../core/pane-page';
 import { fontSizes, terminalLook } from '../core/terminal-look';
 import { keyInputNames } from '../core/terminal-page';
 
@@ -116,8 +118,14 @@ function start(bridge: PanesBridge, host: HTMLElement, strip: HTMLElement): void
   /** Set while the person's own input passes through xterm.js, which tells it from the terminal's answers. */
   let typing = false;
   const typed = (f: () => void) => { typing = true; try { f(); } finally { typing = false; } };
-  term.onData((data) => { if (view.passes(typing)) bridge.say({ kind: 'typed', data, binary: false }); });
-  term.onBinary((data) => { if (view.passes(typing)) bridge.say({ kind: 'typed', data, binary: true }); });
+  const say = (data: string, binary: boolean) => {
+    if (!view.passes(typing)) return;
+    // Main refuses it too, but nothing this long is worth sending there to be refused.
+    if (data.length > maxWrite) { for (const d of view.apply({ kind: 'refused', what: 'input', why: 'too long', text: refusedText('input', 'too long') })) act(d); return; }
+    bridge.say({ kind: 'typed', data, binary, answer: !typing });
+  };
+  term.onData((data) => { say(data, false); });
+  term.onBinary((data) => { say(data, true); });
   // Main's paste (`pageCalls.paste`) is the person's too.
   const paste = term.paste.bind(term);
   term.paste = (text) => { typed(() => { paste(text); }); };
@@ -202,9 +210,11 @@ function start(bridge: PanesBridge, host: HTMLElement, strip: HTMLElement): void
   P.registerCsiHandler({ prefix: '<', final: 'u' }, (p) => { kitty.pop(alt(), n(p[0], 1)); return true; });
   P.registerCsiHandler({ prefix: '=', final: 'u' }, (p) => { kitty.set(alt(), n(p[0], 0), n(p[1], 1)); return true; });
   P.registerCsiHandler({ prefix: '?', final: 'u' }, () => {
-    if (view.answers) bridge.say({ kind: 'typed', data: kitty.report(alt()), binary: false });
+    if (view.answers) bridge.say({ kind: 'typed', data: kitty.report(alt()), binary: false, answer: true });
     return true;
   });
+  // A full reset (ESC c) is the keyboard's too; xterm.js does the rest.
+  P.registerEscHandler({ final: 'c' }, () => { kitty.reset(); return false; });
 
   // MARK: Main's events
 
@@ -215,18 +225,21 @@ function start(bridge: PanesBridge, host: HTMLElement, strip: HTMLElement): void
     if (pending > 0) bridge.say({ kind: 'drawn', bytes: pending });
     pending = 0;
   };
-  let bracketed = false;
+  let bracketed = false, appCursor = false;
   const wrote = (bytes: number) => {
     pending += bytes;
     if (pending >= drawnEvery) sayDrawn();
     else timer ??= window.setTimeout(sayDrawn, drawnEveryMs);
-    // The app's own pastes into this pane (`tessera send`) follow what the program asked.
-    if (term.modes.bracketedPasteMode !== bracketed) {
-      bracketed = term.modes.bracketedPasteMode;
-      bridge.say({ kind: 'modes', bracketed });
+    // The app's own writes into this pane (`tessera send`, `keys`) follow what the program asked.
+    const m = term.modes;
+    if (m.bracketedPasteMode !== bracketed || m.applicationCursorKeysMode !== appCursor) {
+      bracketed = m.bracketedPasteMode;
+      appCursor = m.applicationCursorKeysMode;
+      bridge.say({ kind: 'modes', bracketed, appCursor });
     }
   };
-  const act = (d: PageDo) => {
+  let noteTimer: number | null = null;
+  function act(d: PageDo): void {
     switch (d.do) {
       case 'reset':
         term.reset();
@@ -238,12 +251,22 @@ function start(bridge: PanesBridge, host: HTMLElement, strip: HTMLElement): void
         const text = view.strip;
         strip.textContent = text ?? '';
         strip.hidden = text === null;
+        strip.classList.toggle('over', view.stripOver);
         break;
       }
-      // Once it is on screen, not when it was decided.
-      case 'endShown': requestAnimationFrame(() => { bridge.say({ kind: 'endShown' }); }); break;
+      case 'note':
+        if (noteTimer !== null) window.clearTimeout(noteTimer);
+        noteTimer = window.setTimeout(() => { noteTimer = null; for (const next of view.noteDone()) act(next); }, noteMs);
+        break;
+      // Once it is on screen, not when it was decided; and after the count of what was drawn
+      // before it, which main waits for.
+      case 'endShown': {
+        const gen = d.gen;
+        requestAnimationFrame(() => { sayDrawn(); bridge.say({ kind: 'endShown', gen }); });
+        break;
+      }
     }
-  };
+  }
   bridge.onEvent((e) => {
     if (e.kind === 'output') {
       const bytes = e.bytes;

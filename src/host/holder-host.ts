@@ -26,6 +26,8 @@ export interface StreamEnds {
   data(bytes: Uint8Array): void;
   /** It ended, with its exit status (null when it was stopped, or never started). */
   end(status: number | null): void;
+  /** A duplex's stdin takes more, after a write that said it was full. */
+  drain?(): void;
 }
 
 export interface HostStream {
@@ -34,8 +36,8 @@ export interface HostStream {
 
 /** A process on the host the holder writes to as well as reads. */
 export interface HostDuplex extends HostStream {
-  /** To its stdin, in order. */
-  write(bytes: Uint8Array): void;
+  /** To its stdin, in order. False when its pipe is full: `drain` says when it takes more. */
+  write(bytes: Uint8Array): boolean;
 }
 
 /** What a holder tells the host, which tells the store. */

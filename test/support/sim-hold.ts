@@ -1,7 +1,7 @@
 // A small `hold link` and its sessions in memory, for HoldHolder's tests (no process): it
 // answers the frames the app writes as hold does, as far as the app's verbs go (hold/main.go's
 // protocol). The real hold is in test/thismac and test/hosts.
-import { frame, FrameReader, maxClientFrame, onChannel, paneFrame, paneOf, sizeOf, type ChannelFrame } from '../../src/core/hold-frames';
+import { frame, FrameReader, maxClientFrame, noPane, onChannel, paneFrame, paneOf, sizeOf, type ChannelFrame } from '../../src/core/hold-frames';
 import type { Result } from '../../src/core/cli';
 import { utf8Decode, utf8Encode } from '../../src/core/utf8';
 import type { HostDuplex, StreamEnds } from '../../src/host/holder-host';
@@ -45,12 +45,26 @@ export interface SimHold {
   running: boolean;
   /** The channels open now, by session. */
   channels(): string[];
+  /** The panes closed with 'c'. */
+  closed: number[];
   /** The colours the app last gave, by session. */
   colours: Map<string, unknown>;
   /** New starts fail with this. */
   refuse: string | null;
   /** It takes what is written and answers nothing (a host that hangs). */
   silent: boolean;
+  /** Its pipe is full: writes are kept, and read at `drain`. */
+  stalled: boolean;
+  drain(): void;
+  /** Sends bytes as the link would, to every channel's reader. */
+  say(bytes: Uint8Array): void;
+  /** Another client changes the layout as input arrives: every channel gets an 'L' before the input is taken or refused. */
+  layoutOnInput: boolean;
+  /** Marks (`toHold.sync`) go unanswered: a server that stopped reading. */
+  mute: boolean;
+  /** A pane opened by 'N' is announced only at `open`. */
+  slowOpen: boolean;
+  open(): void;
   protocol: number;
 }
 
@@ -103,8 +117,8 @@ export function simHold(): SimHold {
         const spec = JSON.parse(utf8Decode(f.payload)) as { tag: string; cmd: string[]; dir: string; cols: number; rows: number };
         if (sim.refuse !== null) { send(frame('E', json({ what: 'open', why: sim.refuse, tag: spec.tag }))); return; }
         const p = newPane(Math.max(0, ...panes.map((x) => x.id)) + 1, { command: spec.cmd, folder: spec.dir, cols: spec.cols, rows: spec.rows });
-        panes.push(p);
-        all(c.session, paneFrame('n', p.id, json(info(p, spec.tag))));
+        const open = () => { panes.push(p); all(c.session, paneFrame('n', p.id, json(info(p, spec.tag)))); };
+        if (sim.slowOpen) opening.push(open); else open();
         return;
       }
     }
@@ -119,7 +133,11 @@ export function simHold(): SimHold {
       send(paneFrame('d', pane.id, Uint8Array.of(1)));
     };
     const names: Record<string, string> = { a: 'attach', d: 'drive', i: 'input', r: 'resize', c: 'close', k: 'seen' };
-    if (p === undefined) { refuse(names[f.type] ?? '', 'no pane'); return; }
+    if (p === undefined) {
+      if (!(sim.mute && about.pane === noPane)) refuse(names[f.type] ?? '', 'no pane');
+      return;
+    }
+    if (f.type === 'i' && sim.layoutOnInput) all(c.session, frame('L', u32(1)));
     switch (f.type) {
       case 'a': {
         const a = JSON.parse(utf8Decode(about.body)) as { cols: number; rows: number };
@@ -133,6 +151,11 @@ export function simHold(): SimHold {
         return;
       }
       case 'd': drive(p); return;
+      case 'c':
+        panes.splice(panes.indexOf(p), 1);
+        sim.closed.push(p.id);
+        all(c.session, paneFrame('g', p.id));
+        return;
       case 'k':
         if (!p.ended) { refuse('seen', 'running'); return; }
         panes.splice(panes.indexOf(p), 1);
@@ -154,7 +177,22 @@ export function simHold(): SimHold {
   const newPane = (id: number, more: Partial<SimPane> = {}): SimPane =>
     ({ id, history: '', input: '', cols: 80, rows: 24, ended: false, status: 0, driver: null, full: false, command: ['/bin/zsh'], folder: '/p', ...more });
 
+  const opening: (() => void)[] = [];
+  let kept: Uint8Array[] = [];
+  let mine: StreamEnds | null = null;
   const sim: SimHold = {
+    stalled: false,
+    layoutOnInput: false,
+    mute: false,
+    drain: () => {
+      sim.stalled = false;
+      for (const bytes of kept.splice(0)) for (const f of reader.push(bytes)) handle(f);
+      mine?.drain?.();
+    },
+    say: (bytes) => { emit(bytes); },
+    slowOpen: false,
+    open: () => { for (const o of opening.splice(0)) o(); },
+    closed: [],
     sessions: new Map(),
     colours: new Map(),
     starts: 0,
@@ -169,13 +207,19 @@ export function simHold(): SimHold {
       to = ends;
       reader = new FrameReader({ channels: true, limit: maxClientFrame });
       conns = new Map();
-      const mine = ends;
+      kept = [];
+      mine = ends;
       if (!sim.silent) emit(onChannel(0, frame('V', json({ build: 'sim', protocol: sim.protocol }))));
       return Promise.resolve({
         ok: true,
         value: {
-          write: (bytes) => { if (to === mine && !sim.silent) for (const f of reader.push(bytes)) handle(f); },
-          stop: () => { if (to === mine) sim.kill(); },
+          write: (bytes) => {
+            if (to !== ends || sim.silent) return true;
+            if (sim.stalled) { kept.push(bytes); return false; }
+            for (const f of reader.push(bytes)) handle(f);
+            return true;
+          },
+          stop: () => { if (to === ends) sim.kill(); },
         },
       });
     },

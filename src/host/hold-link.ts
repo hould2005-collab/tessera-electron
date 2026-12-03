@@ -14,6 +14,9 @@ export interface LinkEvents {
   down(why: string): void;
 }
 
+/** A link that hasn't said its version in this long (a host that took the session and then hung) is ended, and started again. */
+export const linkSilentMs = 15_000;
+
 export class HoldLink {
   private process: HostDuplex | null = null;
   private mux: LinkMux | null = null;
@@ -36,11 +39,15 @@ export class HoldLink {
     this.starting = true;
     let process: HostDuplex | null = null;
     // Made first: what the link says can come before the start has answered.
-    const mux = new LinkMux((bytes) => { process?.write(bytes); });
+    const mux = new LinkMux((bytes) => process?.write(bytes));
     this.mux = mux;
+    void this.host.sleep(linkSilentMs).then(() => {
+      if (run === this.run && mux.version === null) this.gone(`hold's link to ${this.host.name} said nothing`);
+    });
     const made = await this.host.duplex(this.script(), {
       data: (bytes) => { if (run === this.run) this.read(mux, bytes); },
       end: (status) => { if (run === this.run) this.gone(`hold's link to ${this.host.name} ended${status === null ? '' : ` (${String(status)})`}`); },
+      drain: () => { if (run === this.run) mux.drained(); },
     });
     if (run !== this.run) {
       // Stopped, or it ended, while it was being started.

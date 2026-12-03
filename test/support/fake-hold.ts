@@ -12,7 +12,7 @@ export function said(f: ChannelFrame): string {
   const text = (b: Uint8Array) => (b.every((c) => c >= 0x20 && c < 0x7f) ? utf8Decode(b) : `<${[...b].map((c) => c.toString(16).padStart(2, '0')).join(' ')}>`);
   const about = f.channel === 0 || (f.type >= 'a' && f.type <= 'z');
   if (!about) return `${String(f.channel)} ${f.type} ${text(f.payload)}`.trimEnd();
-  const id = ((f.payload[0] ?? 0) << 24) | ((f.payload[1] ?? 0) << 16) | ((f.payload[2] ?? 0) << 8) | (f.payload[3] ?? 0);
+  const id = (((f.payload[0] ?? 0) << 24) | ((f.payload[1] ?? 0) << 16) | ((f.payload[2] ?? 0) << 8) | (f.payload[3] ?? 0)) >>> 0;
   return `${String(f.channel)} ${f.type} ${String(id)} ${text(f.payload.subarray(4))}`.trimEnd();
 }
 

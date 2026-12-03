@@ -2,14 +2,14 @@
 // in the output, when it answers a program, what it tells main, and the bytes of a key.
 import { describe, expect, test } from 'vitest';
 import type { KeyPress } from '../../src/core/keys';
-import { binaryBytes, KittyKeys, pageSaid, paneKeyBytes, PaneView, panesNavigation, stripTexts, usablePane } from '../../src/core/pane-page';
+import { binaryBytes, KittyKeys, pageSaid, paneKeyBytes, PaneView, panesNavigation, stripTexts, usablePane, wrongPage } from '../../src/core/pane-page';
 
 const live = (driver: boolean, redraw = false) => ({ kind: 'live' as const, cols: 90, rows: 30, driver, redraw, trimmed: false });
 
 describe('the page, event by event', () => {
   test('a replay starts from nothing; during it the sizes are hold\'s, nothing is answered, and typing still passes', () => {
     const v = new PaneView();
-    expect(v.apply({ kind: 'replay' })).toEqual([{ do: 'reset' }, { do: 'strip' }]);
+    expect(v.apply({ kind: 'replay', gen: 1 })).toEqual([{ do: 'reset' }, { do: 'strip' }]);
     expect(v.apply({ kind: 'size', cols: 80, rows: 24 })).toEqual([{ do: 'resize', cols: 80, rows: 24 }]);
     expect([v.replaying, v.answers, v.sizeIsOwn, v.fits]).toEqual([true, false, false, false]);
     // A key is the person's and is kept for after; an answer or a mouse report is about old output.
@@ -18,7 +18,7 @@ describe('the page, event by event', () => {
 
   test("live as the pane's driver: the view's own size, hold's echo of it passed over, and the program answered", () => {
     const v = new PaneView();
-    v.apply({ kind: 'replay' });
+    v.apply({ kind: 'replay', gen: 1 });
     expect(v.apply(live(true))).toEqual([{ do: 'fit' }]);
     expect([v.replaying, v.answers, v.passes(true), v.passes(false)]).toEqual([false, true, true, true]);
     expect(v.apply({ kind: 'size', cols: 80, rows: 24 })).toEqual([]);
@@ -26,7 +26,7 @@ describe('the page, event by event', () => {
 
   test("live where another terminal has the pane: that one's sizes, and no answers; taking it back fits", () => {
     const v = new PaneView();
-    v.apply({ kind: 'replay' });
+    v.apply({ kind: 'replay', gen: 1 });
     expect(v.apply(live(false))).toEqual([{ do: 'resize', cols: 90, rows: 30 }]);
     expect(v.answers).toBe(false);
     expect(v.apply({ kind: 'size', cols: 100, rows: 40 })).toEqual([{ do: 'resize', cols: 100, rows: 40 }]);
@@ -40,26 +40,26 @@ describe('the page, event by event', () => {
 
   test('hold says the pane is this terminal\'s before the replay: nothing is fitted until it ends', () => {
     const v = new PaneView();
-    v.apply({ kind: 'replay' });
+    v.apply({ kind: 'replay', gen: 1 });
     expect(v.apply({ kind: 'driver', on: true })).toEqual([]);
     expect(v.answers).toBe(false);
   });
 
   test('a forced redraw is noted, and forgotten at the next replay', () => {
     const v = new PaneView();
-    v.apply({ kind: 'replay' });
+    v.apply({ kind: 'replay', gen: 1 });
     v.apply(live(true, true));
     expect(v.redraw).toBe(true);
-    v.apply({ kind: 'replay' });
+    v.apply({ kind: 'replay', gen: 1 });
     expect(v.redraw).toBe(false);
   });
 
   test('the program ended: its status under its output, said to main once drawn, and Return closes', () => {
     const v = new PaneView();
-    v.apply({ kind: 'replay' });
+    v.apply({ kind: 'replay', gen: 1 });
     v.apply(live(true));
     expect([v.strip, v.closes]).toEqual([null, false]);
-    expect(v.apply({ kind: 'ended', status: 3 })).toEqual([{ do: 'strip' }, { do: 'endShown' }]);
+    expect(v.apply({ kind: 'ended', status: 3 })).toEqual([{ do: 'strip' }, { do: 'endShown', gen: 1 }]);
     expect([v.strip, v.closes, v.answers, v.passes(true), v.passes(false)]).toEqual([stripTexts.ended(3), true, false, false, false]);
     // Nobody sizes it now: it fits the room the line under it leaves.
     expect([v.fits, v.sizeIsOwn]).toEqual([true, false]);
@@ -72,7 +72,7 @@ describe('the page, event by event', () => {
 
   test('the session went with no end told (killed elsewhere)', () => {
     const v = new PaneView();
-    v.apply({ kind: 'replay' });
+    v.apply({ kind: 'replay', gen: 1 });
     v.apply(live(true));
     v.apply({ kind: 'gone' });
     expect([v.strip, v.closes, v.passes(true)]).toEqual(['This session has ended. Return closes it.', true, false]);
@@ -81,18 +81,46 @@ describe('the page, event by event', () => {
   test('no link: the page says why, keeps what it shows, and the next replay clears the line', () => {
     const v = new PaneView();
     expect(v.apply({ kind: 'waiting', text: "hold isn't answering on box yet." })).toEqual([{ do: 'strip' }]);
-    expect([v.strip, v.closes, v.answers, v.fits]).toEqual(["hold isn't answering on box yet.", false, false, true]);
-    v.apply({ kind: 'replay' });
+    expect([v.strip, v.closes, v.answers, v.fits]).toEqual(["hold isn't answering on box yet.", false, false, false]);
+    v.apply({ kind: 'replay', gen: 1 });
     v.apply(live(true));
     v.apply({ kind: 'waiting', text: 'Connecting to box…' });
     expect([v.strip, v.answers, v.sizeIsOwn]).toEqual(['Connecting to box…', false, false]);
-    v.apply({ kind: 'replay' });
+    v.apply({ kind: 'replay', gen: 1 });
     expect(v.strip).toBeNull();
   });
 
-  test('a refusal changes nothing', () => {
+  test('a refusal is a note over the terminal for a while, which takes no room from it', () => {
     const v = new PaneView();
-    expect(v.apply({ kind: 'refused', what: 'input', why: 'full' })).toEqual([]);
+    v.apply({ kind: 'replay', gen: 1 });
+    v.apply({ kind: 'live', cols: 80, rows: 24, driver: true, redraw: false, trimmed: false });
+    expect(v.apply({ kind: 'refused', what: 'input', why: 'too long', text: 'Too long to paste at once.' })).toEqual([{ do: 'strip' }, { do: 'note' }]);
+    expect([v.strip, v.stripOver, v.sizeIsOwn]).toEqual(['Too long to paste at once.', true, true]);
+    expect(v.noteDone()).toEqual([{ do: 'strip' }]);
+    expect(v.strip).toBeNull();
+  });
+
+  test("the line while it waits lies over the terminal, whose size stays the pane's; an end's line is under it", () => {
+    const v = new PaneView();
+    v.apply({ kind: 'replay', gen: 1 });
+    v.apply({ kind: 'live', cols: 80, rows: 24, driver: false, redraw: false, trimmed: false });
+    v.apply({ kind: 'waiting', text: 'Connecting to hold on box.' });
+    // Neither fitted to the view nor made smaller: nothing is resized at a reconnect.
+    expect([v.strip, v.stripOver, v.fits]).toEqual(['Connecting to hold on box.', true, false]);
+    v.apply({ kind: 'replay', gen: 2 });
+    v.apply({ kind: 'live', cols: 80, rows: 24, driver: true, redraw: false, trimmed: false });
+    expect(v.apply({ kind: 'ended', status: 0 })).toEqual([{ do: 'strip' }, { do: 'endShown', gen: 2 }]);
+    expect([v.stripOver, v.fits]).toEqual([false, true]);
+  });
+
+  test('a view made for the other kind of page is made again once its session is listed', () => {
+    // Made while the name wasn't listed, as a new session's page; the list gives it to hold.
+    expect(wrongPage('page', true, 'panes')).toBe(true);
+    expect(wrongPage('panes', true, 'page')).toBe(true);
+    expect(wrongPage('panes', true, 'panes')).toBe(false);
+    // Not listed: the guess may be as wrong as the first. No view to be had now: it stays.
+    expect(wrongPage('page', false, 'panes')).toBe(false);
+    expect(wrongPage('panes', true, null)).toBe(false);
   });
 });
 
@@ -100,17 +128,18 @@ describe('what the page tells main, checked', () => {
   test('each message as itself', () => {
     expect(pageSaid({ kind: 'ready', cols: 80, rows: 24 })).toEqual({ kind: 'ready', cols: 80, rows: 24 });
     expect(pageSaid({ kind: 'resize', cols: 10, rows: 65535, more: 1 })).toEqual({ kind: 'resize', cols: 10, rows: 65535 });
-    expect(pageSaid({ kind: 'typed', data: 'ls\r' })).toEqual({ kind: 'typed', data: 'ls\r', binary: false });
-    expect(pageSaid({ kind: 'typed', data: '\x1b[M !!', binary: true })).toEqual({ kind: 'typed', data: '\x1b[M !!', binary: true });
+    expect(pageSaid({ kind: 'typed', data: 'ls\r' })).toEqual({ kind: 'typed', data: 'ls\r', binary: false, answer: false });
+    expect(pageSaid({ kind: 'typed', data: '\x1b[M !!', binary: true, answer: true })).toEqual({ kind: 'typed', data: '\x1b[M !!', binary: true, answer: true });
     expect(pageSaid({ kind: 'drawn', bytes: 4096 })).toEqual({ kind: 'drawn', bytes: 4096 });
-    expect(pageSaid({ kind: 'modes', bracketed: true })).toEqual({ kind: 'modes', bracketed: true });
-    expect(pageSaid({ kind: 'modes' })).toEqual({ kind: 'modes', bracketed: false });
-    expect([pageSaid({ kind: 'endShown' }), pageSaid({ kind: 'close' })]).toEqual([{ kind: 'endShown' }, { kind: 'close' }]);
+    expect(pageSaid({ kind: 'modes', bracketed: true })).toEqual({ kind: 'modes', bracketed: true, appCursor: false });
+    expect(pageSaid({ kind: 'modes', appCursor: true })).toEqual({ kind: 'modes', bracketed: false, appCursor: true });
+    expect([pageSaid({ kind: 'endShown', gen: 2 }), pageSaid({ kind: 'close' })]).toEqual([{ kind: 'endShown', gen: 2 }, { kind: 'close' }]);
   });
   test.each([
     null, 'ready', {}, { kind: 'other' },
     { kind: 'ready', cols: 0, rows: 24 }, { kind: 'ready', cols: 2, rows: 1 }, { kind: 'resize', cols: 80, rows: 2 }, { kind: 'resize', cols: 9, rows: 24 }, { kind: 'ready', cols: 80.5, rows: 24 }, { kind: 'resize', cols: 80, rows: 65536 }, { kind: 'resize', cols: '80', rows: 24 },
     { kind: 'typed', data: '' }, { kind: 'typed', data: 7 }, { kind: 'typed', data: 'x'.repeat((8 << 20) + 1) },
+    { kind: 'endShown' }, { kind: 'endShown', gen: 0 }, { kind: 'endShown', gen: '1' },
     { kind: 'drawn', bytes: 0 }, { kind: 'drawn', bytes: -5 }, { kind: 'drawn', bytes: 1.5 }, { kind: 'drawn', bytes: '9' },
   ])('not taken: %j', (body) => { expect(pageSaid(body)).toBeNull(); });
 
@@ -150,6 +179,27 @@ describe("the keyboard flags a program asks for (kitty's protocol, first level)"
     expect([k.flags(true), k.flags(false)]).toEqual([0, 1]);
     k.pop(false, 0);
     expect(k.flags(false)).toBe(0);
+  });
+  test("hold's prefix of a cut replay puts them back: the oldest set, each after it pushed, so the program's pops still find them", () => {
+    // What hold/vt.go's kittyPrefix writes for a stack of 5, 1 and then 3 in effect.
+    const k = new KittyKeys();
+    k.set(false, 5, 1);
+    k.push(false, 1);
+    k.push(false, 3);
+    expect(k.flags(false)).toBe(1);
+    k.pop(false, 1);
+    expect(k.flags(false)).toBe(1);
+    k.pop(false, 1);
+    expect(k.flags(false)).toBe(1);
+    k.pop(false, 1);
+    expect(k.flags(false)).toBe(0);
+    // Claude Code's: one push on the main screen, nothing on the other.
+    const c = new KittyKeys();
+    c.push(false, 1);
+    expect([c.disambiguates(false), c.disambiguates(true)]).toEqual([true, false]);
+    // A full reset (ESC c) in the output forgets them, as hold's parser does.
+    c.reset();
+    expect(c.disambiguates(false)).toBe(false);
   });
   test('only the first level is taken, and a query is answered with what is', () => {
     const k = new KittyKeys();

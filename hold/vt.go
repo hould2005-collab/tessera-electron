@@ -27,6 +27,12 @@ type parser struct {
 	insert bool
 	g      [4]string // G0 to G3 as designated ("(0": line drawing in G0); "" is ASCII
 	gl     int       // which of them is in use: SO, SI, LS2, LS3
+	// The kitty keyboard protocol's flags, for the main screen and the
+	// alternate one: what is in effect, and the stack under it. The app's
+	// terminal writes keys by them, so a replay that lost them would have
+	// Shift+Return submit what it should only break.
+	kitty  [2]int
+	kstack [2][]int
 
 	n     int64 // bytes read
 	altAt int64 // n when the alternate screen was last switched on
@@ -43,6 +49,10 @@ const (
 )
 
 const maxQuery = 32
+
+// maxKittyStack is how deep a screen's stack of keyboard flags goes; the
+// oldest entry goes first, as in kitty.
+const maxKittyStack = 16
 
 func newParser() *parser {
 	return &parser{modes: map[int]bool{7: true, 25: true}}
@@ -124,6 +134,7 @@ func (p *parser) step(b byte) {
 				p.gl = 3
 			case 'c': // RIS
 				p.alt, p.mouse, p.enc = false, 0, 0
+				p.kitty, p.kstack = [2]int{}, [2][]int{}
 				p.softReset()
 			}
 			p.st = stGround
@@ -244,11 +255,74 @@ func (p *parser) csi(final byte) {
 		}
 	case final == 'p' && s == "!": // DECSTR
 		p.softReset()
+	case final == 'u' && s != "" && strings.IndexByte("><=", s[0]) >= 0:
+		p.kittyKeys(s[0], s[1:])
 	case final == 'c' && (s == "" || s == "0") && p.query != nil:
 		p.query("da1")
 	case final == 'n' && s == "5" && p.query != nil:
 		p.query("dsr5")
 	}
+}
+
+// kittyKeys follows the kitty keyboard protocol: CSI > flags u pushes the
+// flags in effect and sets new ones, CSI < n u pops n (one when not said),
+// CSI = flags ; mode u sets (1, or not said), adds (2) or takes away (3).
+// Each screen has its own.
+func (p *parser) kittyKeys(kind byte, params string) {
+	num := func(i, or int) int {
+		f := strings.Split(params, ";")
+		if i < len(f) {
+			if n, err := strconv.Atoi(f[i]); err == nil && n >= 0 && n < 1<<16 {
+				return n
+			}
+		}
+		return or
+	}
+	s := 0
+	if p.alt {
+		s = 1
+	}
+	switch kind {
+	case '>':
+		p.kstack[s] = append(p.kstack[s], p.kitty[s])
+		if len(p.kstack[s]) > maxKittyStack {
+			p.kstack[s] = p.kstack[s][1:]
+		}
+		p.kitty[s] = num(0, 0)
+	case '<':
+		for n := max(1, num(0, 1)); n > 0; n-- {
+			p.kitty[s] = 0
+			if l := len(p.kstack[s]); l > 0 {
+				p.kitty[s], p.kstack[s] = p.kstack[s][l-1], p.kstack[s][:l-1]
+			}
+		}
+	case '=':
+		switch f := num(0, 0); num(1, 1) {
+		case 2:
+			p.kitty[s] |= f
+		case 3:
+			p.kitty[s] &^= f
+		default:
+			p.kitty[s] = f
+		}
+	}
+}
+
+// kittyPrefix puts one screen's flags and stack back, on the screen the
+// terminal is on: the oldest set, each after it pushed.
+func (p *parser) kittyPrefix(s int) string {
+	all := append(append([]int{}, p.kstack[s]...), p.kitty[s])
+	if len(all) == 1 && all[0] == 0 {
+		return ""
+	}
+	out := ""
+	if all[0] != 0 {
+		out = "\x1b[=" + strconv.Itoa(all[0]) + ";1u"
+	}
+	for _, f := range all[1:] {
+		out += "\x1b[>" + strconv.Itoa(f) + "u"
+	}
+	return out
 }
 
 // softReset is what xterm.js puts back on DECSTR. The alternate screen and
@@ -299,8 +373,12 @@ func (p *parser) setMode(n int, on bool) {
 func (p *parser) prefix() []byte {
 	var b strings.Builder
 	set := func(n int) { b.WriteString("\x1b[?" + strconv.Itoa(n) + "h") }
+	// The keyboard flags are each screen's own: the main screen's first,
+	// while the terminal is still on it.
+	b.WriteString(p.kittyPrefix(0))
 	if p.alt {
 		set(1049)
+		b.WriteString(p.kittyPrefix(1))
 	}
 	for _, n := range []int{1, 1004, 2004} {
 		if p.modes[n] {

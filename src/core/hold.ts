@@ -6,6 +6,7 @@
 // sessions' sockets are in `hold/` there (AGENTS.md rule 5). The app writes the binary only
 // when the build id it says differs from the one the app carries.
 
+import { maxWrite } from './hold-frames';
 import type { Result } from './cli';
 import { succeeded, summary, transportFailed, type CommandResult } from './command-result';
 import { asInt, asObject, asObjects, asString, parseJSON } from './json';
@@ -237,17 +238,42 @@ export function holdWaiting(o: { host: string; connected: boolean; state: 'unkno
 /** Why hold didn't take what a verb wrote to a pane (`tessera send`, `keys`, `type`, `write`), from its refusal. */
 export function holdRefused(what: string, why: string, session: string, pane: number): string {
   if (why === 'no pane') return `${session} has no pane ${String(pane)}.`;
-  if (what === 'input' && why === 'full') return `The program in pane ${String(pane)} isn't reading: nothing more was written.`;
+  if (what === 'input' && why === 'full') return `The program in pane ${String(pane)} of ${session} isn't reading: only part of that was written.`;
+  if (what === 'input' && why === 'too long') return `That is too long to write at once: ${String(maxWrite >> 10)} KB is the most.`;
+  if (what === 'input' && why === 'busy') return `The terminal showing pane ${String(pane)} of ${session} is still drawing it: try again.`;
+  if (what === 'input' && why === 'ended') return `Pane ${String(pane)} of ${session} has ended.`;
   if (what === 'open') return `hold couldn't open a pane in ${session}: ${why}`;
   return `hold refused ${what === '' ? 'it' : what}: ${why}`;
 }
 
-/** Why a verb's channel to a session closed before its work was done. */
-export function holdChannelClosed(why: 'no session' | 'ended' | 'refused' | 'link' | 'timeout', session: string, host: string): string {
+/**
+ * Why a verb's channel to a session closed before its work was done. `wrote`: its input had
+ * gone out by then, so nobody knows whether the program got it, and the message says so: a
+ * caller told "didn't answer" sends it again.
+ */
+export function holdChannelClosed(why: 'no session' | 'ended' | 'refused' | 'link' | 'timeout', session: string, host: string, wrote = false): string {
+  const unsure = wrote ? ' It may have been written.' : '';
   switch (why) {
     case 'no session': return `${session} isn't running in hold on ${host}.`;
-    case 'ended': return `${session} ended.`;
-    case 'timeout': return `hold on ${host} didn't answer for ${session}.`;
-    case 'refused': case 'link': return `The link to hold on ${host} dropped.`;
+    case 'ended': return `${session} ended.${unsure}`;
+    case 'timeout': return `hold on ${host} didn't answer for ${session}.${unsure}`;
+    case 'refused': case 'link': return `The link to hold on ${host} dropped.${unsure}`;
   }
+}
+
+/** How long after a paste its Return is written: a program reading a paste takes a Return that comes with it as part of the text (zellij's `paneSend` waits as long). */
+export const sendReturnAfterMs = 200;
+
+/** How long a pane opened for a tab is waited for after its job gave up, to close it: nobody would. */
+export const lateTabMs = 60_000;
+
+/**
+ * What `tessera send` writes: the paste, then Return on its own after `sendReturnAfterMs`.
+ * As zellij's path has it: no text, no paste; and text that ends in a line end with `enter`
+ * gives one Return, not two.
+ */
+export function sendParts(text: string, enter: boolean, bracketed: boolean): { paste: string | null; enter: boolean } {
+  // Inside the marks a line end is text, as in zellij's paste; outside it is a Return already.
+  const body = enter && !bracketed ? text.replace(/(\r\n|\r|\n)$/, '') : text;
+  return { paste: body === '' ? null : body, enter };
 }
