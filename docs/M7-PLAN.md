@@ -160,7 +160,7 @@ What it costs, and how step 5 meets it:
   it, and adds a keepalive.
 - **Packages instead of zellij's copy:** `@xterm/xterm`, its fit, webgl and unicode11 addons,
   and `@xterm/headless`, from npm. They are downloads: step 5 names them, with their sizes,
-  for the owner's OK before adding them.
+  for the owner's OK before adding them. (Added: the 6.0 line, below.)
 
 tmux could later sit behind the same interface as a second holder, for hosts where it is
 wanted.
@@ -336,7 +336,15 @@ Asked of the owner:
 - Before commit 3, rule 5's words, which add `bin/hold` and its sockets in `hold/`. Those
   sockets stay while sessions run, not only while connected. The owner agreed on 2026-12-03
   ("Yes, change rule 5").
-- Before commit 4, the npm packages, with their versions and sizes.
+- Before commit 4, the npm packages, with their versions and sizes. The owner chose the 6.0
+  line on 2026-12-04 ("Yes, add 6.0"), once it was clear 6.0 is the stable release (npm's
+  `latest`; 6.1 is in beta): `@xterm/xterm` 6.0.0, `@xterm/addon-fit` 0.11.0,
+  `@xterm/addon-webgl` 0.19.0, `@xterm/addon-unicode11` 0.9.0, `@xterm/headless` 6.0.0 and
+  `@xterm/addon-serialize` 0.14.0, pinned exactly. Over 5.5, which the spike tried and
+  zellij's page has: synchronized output (mode 2026, which Claude Code draws with) and
+  OSC 52. Against it: the viewport and scroll bar were rewritten, Alt no longer stands for
+  Ctrl, and the spike's replays were checked on 5.5, so commit 4's tests check them on 6.0.
+  zellij's page keeps its own 5.5 until step 9.
 
 ### 6. Tessera's tabs and panes for the new kind of session (drawn up before it starts)
 The same keys as step 1 and the prefix of step 2; selection, copy, search, links, file drops
