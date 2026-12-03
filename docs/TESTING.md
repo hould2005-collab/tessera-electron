@@ -983,6 +983,14 @@ and no ssh host was connected (step 0 ran the real `codex app-server` with a sta
 - The conversation's page in the dev app, with a real agent's long output (steps 5 and 6).
   Its pictures, with the fake and the demo, were looked at.
 
+From M6 step 1, the queue against the fakes only: a real Codex's `turn/steer` from Send Now
+and `tessera send --now`, and its answer to `turn/start` before or after it says the turn
+began (either is handled; the fake answers first); a real agy's Send Now (the stop, then the
+prompt), and whether a real agy takes a prompt mid-turn at all (Google's ACP page says it
+steers); a queue held through an ssh drop and sent after; and the 30 s hold on a real clock
+with a prompt queued. Attention through a queue (no finished news between its turns) is
+checked in the store's tests, not with real notifications.
+
 From M5 step 3: the link against the fake only. Whether a real Codex asks its approvals for a
 sub-agent's work (`collabAgentToolCall`) under the sub-agent's own thread: if so, the link
 denies them as a thread no tab has (the log says so), and the tab shows nothing. And an ssh

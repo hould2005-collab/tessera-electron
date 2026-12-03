@@ -213,8 +213,8 @@ function cancelAsked(s: AcpSession): AcpStep {
 /**
  * A prompt: its turn starts, with the prompt in it (the agent doesn't say it back). Refused
  * while a turn runs (`running` is the tab's, the session's own counts too): ACP has no way to
- * add to one, and a prompt kept for later would wait unseen and go with a drop. Refused too
- * while the session is held for a stopped prompt's answer.
+ * add to one, so the app queues it (src/core/prompt-queue.ts). Refused too while the session
+ * is held for a stopped prompt's answer.
  */
 export function acpSend(s: AcpSession, turnId: string, text: string, running: string | null): { ok: true; step: AcpStep } | { ok: false; message: string } {
   if (running !== null || s.turnId !== null) return { ok: false, message: acpBusy };

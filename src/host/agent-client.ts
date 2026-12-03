@@ -23,7 +23,8 @@ export interface ClientDeps extends ProcessDeps {
  * A prompt sent: its turn, or why not, and whether the agent itself refused it. `busy`: not
  * sent at all, because the agent can't take a prompt now (the text is the person's to keep).
  */
-export type SendResult = { ok: true; value: string } | { ok: false; message: string; refused: boolean; busy?: boolean };
+/** `unsure`: it didn't answer, or went, with the prompt: it may have taken it. */
+export type SendResult = { ok: true; value: string } | { ok: false; message: string; refused: boolean; busy?: boolean; unsure?: boolean };
 
 /** `ended`: this program can never open it again, so the conversation is over. */
 export type ResumeResult = { ok: true; value: Turn[] } | { ok: false; message: string; ended?: boolean };

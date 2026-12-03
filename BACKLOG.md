@@ -16,6 +16,9 @@ Known problems and work not started, most useful first. Take an item off when it
   After 30 s the tab shows the turn stopped, but takes no prompt until agy answers the old
   one (what agy still does for it can't be told from a next turn's). If it never does, the
   conversation is only good for reading: close it and start another.
+  - With prompts queued (M6 step 1), the queue holds with agy's words, and doesn't go on its
+    own when agy does answer the old prompt: that answer changes nothing the tab shows, so
+    nothing tells the queue. Send Now sends it then.
 
 - **A conversation's line in the sidebar can lose its title** (M5 step 6). At the sidebar's
   usual width, "Codex conversation" and "needs you" leave the title only "…", so two tabs

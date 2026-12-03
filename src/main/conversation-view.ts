@@ -12,6 +12,7 @@ import type { Store } from '../app/store';
 import { tabKey, type TabRef } from '../core/agent-tabs';
 import type { Snapshot } from '../core/api';
 import type { Conversation } from '../core/conversation';
+import type { QueueView } from '../core/prompt-queue';
 import { askAllowed, conversationChannels, linkAllowed, pageRequestAllowed, parseFromPage, reloadDelay, type ConversationHead, type ToPage } from '../core/conversation-page';
 import { conversationPatch } from '../core/conversation-patch';
 import { detailState, viewerFills } from '../core/detail';
@@ -64,7 +65,7 @@ export class ConversationView {
   /** The page is loaded and listening. */
   private ready = false;
   /** What the page has: the conversation last sent whole or patched to, and its number. */
-  private sent: { key: string; conversation: Conversation; seq: number } | null = null;
+  private sent: { key: string; conversation: Conversation; seq: number; queue: QueueView | null } | null = null;
   private timer: NodeJS.Timeout | null = null;
   /** Hidden under the viewer filling the window. */
   private covered = false;
@@ -193,16 +194,24 @@ export class ConversationView {
     // Not one the store has: the page mustn't go on showing another tab's.
     if (c === null) { this.sent = null; this.send({ kind: 'none' }); return; }
     const sent = this.sent;
+    const queue = this.d.store.queueOf(shown.ref);
+    let now: NonNullable<typeof sent>;
     if (sent?.key === shown.key) {
-      if (sent.conversation === c) return;
-      const seq = sent.seq + 1;
-      this.sent = { key: shown.key, conversation: c, seq };
-      this.send({ kind: 'patch', seq, patch: conversationPatch(sent.conversation, c) });
-      return;
+      now = sent;
+      if (sent.conversation !== c) {
+        now = { ...sent, conversation: c, seq: sent.seq + 1 };
+        this.send({ kind: 'patch', seq: now.seq, patch: conversationPatch(sent.conversation, c) });
+      }
+    } else {
+      now = { key: shown.key, conversation: c, seq: (sent?.seq ?? 0) + 1, queue: null };
+      this.send({ kind: 'show', seq: now.seq, head: shown.head, conversation: c });
     }
-    const seq = (sent?.seq ?? 0) + 1;
-    this.sent = { key: shown.key, conversation: c, seq };
-    this.send({ kind: 'show', seq, head: shown.head, conversation: c });
+    // The same object until the queue changes (`queueView`).
+    if (now.queue !== queue) {
+      now = { ...now, queue };
+      this.send({ kind: 'queue', tab: shown.key, queue });
+    }
+    this.sent = now;
   }
 
   private send(m: ToPage): void {
@@ -220,7 +229,7 @@ export class ConversationView {
     }
     if (!askAllowed(m, this.shown?.key ?? null)) {
       // Sent as the tab changed: the prompt goes back to its composer rather than elsewhere.
-      if (m.kind === 'send') this.send({ kind: 'unsent', tab: m.tab, text: m.text, why: null });
+      if (m.kind === 'send') this.send({ kind: 'unsent', tab: m.tab, text: m.text });
       return;
     }
     const tab = tabsIn(this.snapshot).get(m.tab);
@@ -233,6 +242,7 @@ export class ConversationView {
         break;
       case 'interrupt': this.d.store.dispatch({ kind: 'agentInterrupt', tab }).catch(fail); break;
       case 'answer': this.d.store.dispatch({ kind: 'agentAnswer', tab, key: m.key, approve: m.approve }).catch(fail); break;
+      case 'queued': this.d.store.pageQueued(tab, m.tab, m.id, m.act).then((back) => { if (back !== null) this.send(back); }, fail); break;
       case 'link': {
         // Only as fast as a person clicks: a page clicking for itself doesn't get a browser full of tabs.
         const now = Date.now();

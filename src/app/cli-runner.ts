@@ -8,7 +8,7 @@
 // away or removing the host ends it.
 
 import type { AgentPane } from '../core/agents';
-import { isTabPane, tabNumberOf, tabPane, type AgentTab, type TabRef } from '../core/agent-tabs';
+import { isTabPane, tabNumberOf, type AgentTab, type TabRef } from '../core/agent-tabs';
 import * as C from '../core/cli';
 import { conversationJSON, conversationMarkdown } from '../core/conversation-text';
 import { isReady } from '../core/connection';
@@ -221,7 +221,7 @@ async function run(inv: C.CLIInvocation, c: Context): Promise<Answer> {
         const v = m.agentView(h, a);
         return { id, agent, state: C.stateName(v.state), waiting: v.waiting, since: C.iso(v.since), label: a.label, message: a.message };
       };
-      const tabRow = (t: AgentTab, h: Host): C.AgentRow => row(tabPane(t, m.conversations.conversation(t)), h, c.tabID(t), t.kind);
+      const tabRow = (t: AgentTab, h: Host): C.AgentRow => row(m.conversations.pane(t), h, c.tabID(t), t.kind);
       const rows: C.AgentRow[] = [];
       if (cmd.waiting) {
         // Panes and conversations together, most urgent first.
@@ -308,9 +308,10 @@ async function run(inv: C.CLIInvocation, c: Context): Promise<Answer> {
         if (!cmd.enter) return C.replyUsage("tessera send: --no-enter is for panes; a conversation's prompt always goes.");
         const text = c.text(cmd.text);
         if (text.trim() === '') return C.replyUsage('tessera send: nothing to send.');
-        const problem = await m.conversations.send(tab, text);
+        const problem = await (cmd.now ? m.conversations.sendNow(tab, text) : m.conversations.send(tab, text));
         return problem === null ? C.replyOK() : C.replyFailed(problem);
       }
+      if (cmd.now) return C.replyUsage("tessera send: --now is for a conversation's prompt.");
       const { ref, h, pane } = c.pane(cmd.target);
       const problem = await h.send(c.text(cmd.text), pane, ref.name, cmd.enter);
       return problem === null ? C.replyOK() : C.replyFailed(problem);
@@ -368,7 +369,7 @@ async function run(inv: C.CLIInvocation, c: Context): Promise<Answer> {
     case 'seen': {
       if (cmd.target === null) { m.markAllSeen(c.hosts.filter((h) => c.visible(h))); return C.replyOK(); }
       const { ref, h, pane, tab } = c.resolve(cmd.target);
-      if (tab !== null) { m.markAgentSeen(h, tabPane(c.tabNamed(ref, tab), m.conversations.conversation(c.tabNamed(ref, tab)))); return C.replyOK(); }
+      if (tab !== null) { m.markAgentSeen(h, m.conversations.pane(c.tabNamed(ref, tab))); return C.replyOK(); }
       const agents = (h.agents.get(ref.name) ?? []).filter((a) => pane === null || a.paneID === pane);
       if (agents.length === 0) return C.replyNotFound(`${c.id(ref, pane)} has no agent.`);
       for (const a of agents) m.markAgentSeen(h, a);
@@ -453,7 +454,7 @@ async function waitForTab(c: Context, h: Host, ref: TabRef, timeout: number): Pr
     if (t === undefined) return undefined;
     const conv = m.conversations.conversation(t);
     const last = conv.turns.at(-1);
-    return { pane: tabPane(t, conv), mark: JSON.stringify([last?.id ?? null, last?.state ?? null, conv.waiting.map((w) => w.key)]) };
+    return { pane: m.conversations.pane(t), mark: JSON.stringify([last?.id ?? null, last?.state ?? null, conv.waiting.map((w) => w.key)]) };
   };
   // Measured from its history once that is in (after a start or a reconnect): an old turn
   // the record brings back isn't one that just ended.

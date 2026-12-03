@@ -1,8 +1,9 @@
 // Agent tabs in the real app, on This Mac in the test profile, with the fake app-server as
 // `codex` (test/support/fake-codex.mjs) put first on the test HOME's PATH: never a real Codex,
 // never a model. A tab made, shown in place of the terminal; a prompt sent and answered; an
-// approval clicked; a turn interrupted; the terminal back. Pictures of the window with the
-// approval bar up and after the turn stopped go in test-results/pictures, for a person to look at.
+// approval clicked; prompts queued, one sent now into the turn; a turn interrupted; the
+// terminal back. Pictures of the window with the approval bar up, with the queue, and after the
+// turn stopped go in test-results/pictures, for a person to look at.
 
 import { randomUUID } from 'node:crypto';
 import { chmodSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
@@ -103,7 +104,7 @@ test('a Codex tab: made in the session, shown in place of its terminal, the fake
   expect((await row()).tabs[0]?.title).toBe('hello');
 });
 
-test('an approval asked, approved once in the bar; a turn stopped with Esc', async () => {
+test('an approval asked, approved once in the bar, with a prompt queued meanwhile that goes when the turn is done', async () => {
   test.setTimeout(90_000);
   const page = await conversationPage();
   const box = page.locator('.c-input');
@@ -113,17 +114,44 @@ test('an approval asked, approved once in the bar; a turn stopped with Esc', asy
   await expect(bar.locator('.c-ask-title')).toHaveText('Run touch made-by-test?');
   await expect(bar.locator('dl')).toContainText('HostThis Mac');
   expect((await row()).tabs[0]).toMatchObject({ waiting: true, state: 'needsYou' });
+  await expect(box).toHaveAttribute('placeholder', 'Queue a prompt for Codex');
+  await box.pressSequentially('hello again');
+  await box.press('Enter');
+  await expect(box).toHaveValue('');
+  await expect(page.locator('.c-queued-text')).toHaveText(['hello again']);
   await shoot('conversation-approval');
   await bar.getByRole('button', { name: 'Approve Once' }).click();
-  await expect(page.locator('.c-md').last()).toHaveText('Ran it.');
   await expect(bar).toHaveCount(0);
+  // The turn done, the queued prompt went: its own turn, answered.
+  await expect(page.locator('.c-turn')).toHaveCount(3);
+  await expect(page.locator('.c-turn').nth(1).locator('.c-md')).toHaveText('Ran it.');
+  await expect(page.locator('.c-turn').last().locator('.c-md')).toHaveText('Hello from the fake.');
+  await expect(page.locator('.c-queue')).toHaveCount(0);
+  expect((await row()).alert).toBeNull();
+});
 
+test('prompts queued while a turn runs: Send Now takes one into the turn; stopped with Esc, the rest hold until removed', async () => {
+  test.setTimeout(90_000);
+  const page = await conversationPage();
+  const box = page.locator('.c-input');
   await box.pressSequentially('slow');
   await box.press('Enter');
   await expect(page.locator('.c-md').last()).toContainText('Tick 1.');
+  for (const p of ['and faster', 'then tidy up']) { await box.pressSequentially(p); await box.press('Enter'); }
+  const rows = page.locator('.c-queued');
+  await expect(rows.locator('.c-queued-text')).toHaveText(['and faster', 'then tidy up']);
+  await shoot('conversation-queue');
+  await rows.first().getByRole('button', { name: 'Send Now' }).click();
+  // A steer: the prompt joins the running turn, as Codex says it back.
+  await expect(page.locator('.c-turn').last().locator('.c-user')).toHaveText(['slow', 'and faster']);
+  await expect(rows.locator('.c-queued-text')).toHaveText(['then tidy up']);
   await box.press('Escape');
   await expect(page.locator('.c-end').last()).toHaveText('Stopped.');
+  await expect(page.locator('.c-queue-note')).toHaveText('Held, as the last turn was stopped.');
+  await rows.first().getByRole('button', { name: 'Remove' }).click();
+  await expect(page.locator('.c-queue')).toHaveCount(0);
   await shoot('conversation');
+  expect(readFileSync(join(a().home, 'codex.log'), 'utf8')).toContain('"method":"turn/steer"');
 });
 
 test('the terminal back in front: the conversation view hides; the tab stays under its session', async () => {
@@ -134,7 +162,7 @@ test('the terminal back in front: the conversation view hides; the tab stays und
   expect(await viewShown()).toBe(true);
   const page = await conversationPage();
   // Shown again, it is sent whole: the turns are all there.
-  await expect(page.locator('.c-turn')).toHaveCount(3);
+  await expect(page.locator('.c-turn')).toHaveCount(4);
 });
 
 test('the viewer filling the window covers the conversation, which keeps its tab and comes back after', async () => {
@@ -182,7 +210,7 @@ test('the app quit and started again: the tab is back under its session, with it
   await until('the conversation shown', async () => (await row()).shownTab === 1 && await viewShown());
   const page = await conversationPage();
   // Codex's record of the thread: its messages, the commands it ran not among them.
-  await expect(page.locator('.c-turn')).toHaveCount(3);
+  await expect(page.locator('.c-turn')).toHaveCount(4);
   await expect(page.locator('.c-md').first()).toHaveText('Hello from the fake.');
   await expect(page.locator('.c-title')).toHaveText('hello');
 });

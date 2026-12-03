@@ -9,7 +9,8 @@ import { agentTitle } from '../core/agents';
 import { linkNote } from '../core/agent-link';
 import * as AT from '../core/agent-tabs';
 import { agentTitles, type AgentKind, type Conversation } from '../core/conversation';
-import { conversationLink, unsentPrompt, type ToPage } from '../core/conversation-page';
+import { conversationLink, type ToPage } from '../core/conversation-page';
+import { noQueue, type QueueView } from '../core/prompt-queue';
 import { cannotType, editorFolder, editorSession, isAFolder, noSessionForEditor } from '../core/editor-tab';
 import type { PreviewCard } from '../core/hover-preview';
 import type { AgentRow, AgentTabRow, Answers, AnswerTo, Confirm, FileAction, FileRef, HostCheck, HostRow, Intent, Overlay, Query, ScreenPath, SessionRow, Snapshot } from '../core/api';
@@ -318,7 +319,7 @@ export class Store {
 
   /** An agent tab as a line under its session: a pane id below zero, no zellij tab. */
   private tabAgentRow(h: Host, t: AT.AgentTab, shownTab: number | null): AgentRow {
-    const pane = AT.tabPane(t, this.conversations.conversation(t));
+    const pane = this.conversations.pane(t);
     const state = this.attention.shownState(h.id, pane);
     return {
       paneID: pane.paneID, tabID: pane.tabID, agent: t.kind, title: AT.tabLineTitle(t.kind), label: t.title, topic: null, tabName: '',
@@ -328,7 +329,7 @@ export class Store {
   }
 
   private tabRow(h: Host, t: AT.AgentTab): AgentTabRow {
-    const pane = AT.tabPane(t, this.conversations.conversation(t));
+    const pane = this.conversations.pane(t);
     const state = this.attention.shownState(h.id, pane);
     return {
       number: t.number, kind: t.kind, title: t.title, state, waiting: this.attention.isWaiting(h.id, pane),
@@ -1085,7 +1086,7 @@ export class Store {
     const tabs = this.conversations.tabs.filter((t) => t.host === h.id && this.conversations.inAttention(t));
     if (tabs.length === 0) return [];
     const rows = new Set(this.items(h).map((it) => it.name));
-    return tabs.filter((t) => rows.has(t.session)).map((t) => AT.tabPane(t, this.conversations.conversation(t)));
+    return tabs.filter((t) => rows.has(t.session)).map((t) => this.conversations.pane(t));
   }
 
   /** A tab of the host changed state: attention hears of it as of a poll. */
@@ -1265,13 +1266,24 @@ export class Store {
     return problem;
   }
 
-  /** A prompt from the conversation's page: what to tell the page if it didn't go, alerting only for a real problem. */
+  /** A prompt from the conversation's page: one that didn't go, and isn't queued, goes back to its composer, and why is said. */
   async pagePrompt(tab: AT.TabRef, key: string, text: string): Promise<ToPage | null> {
-    const problem = await this.conversations.prompt(tab, text);
-    if (problem === null) return null;
-    const u = unsentPrompt(key, text, problem);
-    this.say(u.alert);
-    return u.toPage;
+    const problem = await this.conversations.send(tab, text);
+    this.say(problem);
+    return problem === null ? null : { kind: 'unsent', tab: key, text };
+  }
+
+  /** Edit, Remove or Send Now on a queued prompt, from the page: Edit's text goes back to the composer. */
+  async pageQueued(tab: AT.TabRef, key: string, id: number, act: 'edit' | 'remove' | 'now'): Promise<ToPage | null> {
+    if (act === 'now') { this.say(await this.conversations.sendQueuedNow(tab, id)); return null; }
+    const text = this.conversations.unqueue(tab, id);
+    return act === 'edit' && text !== null ? { kind: 'unsent', tab: key, text } : null;
+  }
+
+  /** What the page shows of the tab's queue. */
+  queueOf(tab: AT.TabRef): QueueView {
+    const t = this.conversations.find(tab);
+    return t === undefined ? noQueue : this.conversations.queueView(t);
   }
 
   /** Shows the session's terminal, not one of its agent tabs, and opens the session. */

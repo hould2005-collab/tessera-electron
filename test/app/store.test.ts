@@ -577,17 +577,22 @@ describe('agent tabs (M5)', () => {
     expect(s.snapshot().alert).toBe('That tab is closed.');
   });
 
-  test('a prompt from the page that the agent was only too busy for goes back with why, and nothing alerts; a real problem alerts', async () => {
+  test('a prompt from the page the agent was too busy for waits in the queue, and nothing alerts; a real problem alerts and goes back; Edit gives the text back', async () => {
     const { s, links } = await store({ state: twoHosts, tabs: [tab()] });
     const l = links.get(H1);
     if (l === undefined) throw new Error('no link');
-    expect(await s.pagePrompt(ref, 'key', 'Fix it')).toBeNull();
     l.send = () => Promise.resolve({ ok: false, message: 'Antigravity is still working.', busy: true });
-    expect(await s.pagePrompt(ref, 'key', 'Fix it')).toEqual({ kind: 'unsent', tab: 'key', text: 'Fix it', why: 'Antigravity is still working.' });
+    expect(await s.pagePrompt(ref, 'key', 'Fix it')).toBeNull();
     expect(s.snapshot().alert).toBeNull();
+    const q = s.queueOf(ref);
+    expect([q.rows.map((r) => r.text), q.note]).toEqual([['Fix it'], 'Held: Antigravity is still working.']);
     l.send = () => Promise.resolve({ ok: false, message: 'Codex stopped.' });
-    expect(await s.pagePrompt(ref, 'key', 'Fix it')).toEqual({ kind: 'unsent', tab: 'key', text: 'Fix it', why: null });
+    expect(await s.pagePrompt(ref, 'key', 'Other')).toEqual({ kind: 'unsent', tab: 'key', text: 'Other' });
     expect(s.snapshot().alert).toBe('Codex stopped.');
+    expect(await s.pageQueued(ref, 'key', q.rows[0]?.id ?? 0, 'edit')).toEqual({ kind: 'unsent', tab: 'key', text: 'Fix it' });
+    expect(s.queueOf(ref).rows).toEqual([]);
+    // Gone already: nothing comes back.
+    expect(await s.pageQueued(ref, 'key', q.rows[0]?.id ?? 0, 'edit')).toBeNull();
   });
 
   test("a forgotten folder takes its tabs; a removed host ends its link", async () => {

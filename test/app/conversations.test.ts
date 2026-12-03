@@ -6,7 +6,9 @@ import { join } from 'node:path';
 import { afterAll, expect, test } from 'vitest';
 import { Conversations } from '../../src/app/conversations';
 import { agentTabsText, type AgentTab } from '../../src/core/agent-tabs';
-import type { AgentKind } from '../../src/core/conversation';
+import type { SendOutcome } from '../../src/core/agent-link';
+import type { AgentKind, ConversationEvent } from '../../src/core/conversation';
+import { noQueue } from '../../src/core/prompt-queue';
 import { FakeLink } from './fakes';
 
 const dirs: string[] = [];
@@ -21,7 +23,7 @@ function make(o: { file?: string; hosts?: string[]; folderAtFile?: boolean } = {
   if (o.file !== undefined) writeFileSync(file, o.file);
   if (o.folderAtFile === true) mkdirSync(file);
   const links = new Map<string, FakeLink>();
-  const told = { changed: 0, conversations: [] as string[], states: [] as string[], logged: [] as string[] };
+  const told = { changed: 0, conversations: [] as string[], states: [] as string[], logged: [] as string[], seen: [] as string[] };
   const hosts = new Set(o.hosts ?? ['h1', 'h2']);
   const c = new Conversations({
     file,
@@ -34,7 +36,8 @@ function make(o: { file?: string; hosts?: string[]; folderAtFile?: boolean } = {
     log: (l) => { told.logged.push(l); },
     changed: () => { told.changed += 1; },
     conversationChanged: (t) => { told.conversations.push(`${t.session}@${String(t.number)}`); },
-    statesChanged: (h) => { told.states.push(h); },
+    // Each tab's state as attention would read it when told.
+    statesChanged: (h) => { told.states.push(h); told.seen.push(c.tabs.map((t) => c.pane(t).state).join(',')); },
     now: () => Date.UTC(2026, 11, 3, 1, 2, 3),
   });
   const saved = async () => { await c.flushed(); return readFileSync(file, 'utf8'); };
@@ -137,6 +140,8 @@ test('the first prompt names the tab; send, interrupt and answer go to its threa
   const ref = { host: 'h1', session: '~∕a', number: 1 };
   expect(await c.send(ref, '\n  Fix the sidebar rows\nand more')).toBeNull();
   expect(c.find(ref)?.title).toBe('Fix the sidebar rows');
+  // Its turn seen and over: the next isn't queued behind it.
+  links.get('h1 codex')?.apply('t1', { kind: 'turnStarted', turnId: 'turn' }, { kind: 'turnEnded', turnId: 'turn', state: 'done', error: null });
   await c.send(ref, 'then this');
   expect(c.find(ref)?.title).toBe('Fix the sidebar rows');
   await c.interrupt(ref);
@@ -210,4 +215,207 @@ test("Codex and agy on one host: a link each, a session's numbers shared between
   expect(JSON.parse(await saved())).toMatchObject({ tabs: [{ kind: 'codex', number: 1 }, { kind: 'agy', number: 2 }, { kind: 'agy', number: 3 }] });
   c.hostGone('h1');
   expect([links.get('h1 codex')?.calls.at(-1), agy.calls.at(-1), c.tabs]).toEqual(['closeAll', 'closeAll', []]);
+});
+
+// MARK: The queue
+
+const started = (turnId: string): ConversationEvent => ({ kind: 'turnStarted', turnId });
+/** A turn's end; cut off is the connection going. */
+const ended = (turnId: string, state: 'done' | 'interrupted' | 'failed' | 'cutOff' = 'done'): ConversationEvent =>
+  (state === 'cutOff' ? { kind: 'dropped' } : { kind: 'turnEnded', turnId, state, error: null });
+const settle = () => new Promise((r) => setTimeout(r, 0));
+const ref = { host: 'h1', session: '~∕a', number: 1 };
+
+/** A tab whose history is in, on a link whose sends answer with the turns `turns` names in order (each turn seen only when the test says). */
+async function queued(kind: AgentKind = 'codex') {
+  const m = make({ file: agentTabsText({ tabs: [tab({ kind })], next: {} }) });
+  await m.c.load(['h1']);
+  const l = m.links.get(`h1 ${kind}`);
+  const t = m.c.tabs[0];
+  if (l === undefined || t === undefined) throw new Error('no tab');
+  l.resume('t1', []);
+  const answers: SendOutcome[] = [];
+  l.send = (threadId, text) => {
+    l.calls.push(`send ${threadId} ${text}`);
+    return Promise.resolve(answers.shift() ?? { ok: true, value: `turn-${String(l.calls.length)}` });
+  };
+  const rows = () => m.c.queueView(t).rows.map((r) => r.text);
+  return { ...m, l, t, answers, rows, state: () => m.c.pane(t).state, sent: () => l.calls.filter((x) => x.startsWith('send ')) };
+}
+
+test('a prompt while a turn runs waits in the queue, and goes when that turn ends done; the tab works on between them', async () => {
+  const { c, l, t, told, answers, rows, state, sent } = await queued();
+  l.apply('t1', started('u1'));
+  expect(await c.send(ref, 'then this')).toBeNull();
+  expect(await c.send(ref, 'and this')).toBeNull();
+  expect([sent(), rows()]).toEqual([[], ['then this', 'and this']]);
+  answers.push({ ok: true, value: 'u2' }, { ok: true, value: 'u3' });
+  const seen = told.seen.length;
+  l.apply('t1', ended('u1'));
+  // At once, as the turn ends: no gap for a "done" to show in.
+  expect([sent(), rows(), state()]).toEqual([['send t1 then this'], ['and this'], 'working']);
+  await settle();
+  // Codex answered with its turn, not yet seen: still on its way.
+  expect([state(), c.queueView(t).sending]).toEqual(['working', true]);
+  l.apply('t1', started('u2'));
+  expect([state(), c.queueView(t).sending]).toEqual(['working', false]);
+  l.apply('t1', ended('u2'));
+  expect(sent()).toEqual(['send t1 then this', 'send t1 and this']);
+  await settle();
+  l.apply('t1', started('u3'), ended('u3'));
+  expect([state(), rows(), c.queueView(t)]).toEqual(['done', [], noQueue]);
+  // Attention heard no change from working until the last turn was done.
+  expect(told.seen.slice(seen)).toEqual(['done']);
+});
+
+test('stopped, failed or cut off, the queue holds and says why; a prompt sent then goes now, and the queue goes on after its turn', async () => {
+  for (const how of ['interrupted', 'failed', 'cutOff'] as const) {
+    const { c, l, t, rows, state, sent } = await queued();
+    l.apply('t1', started('u1'));
+    await c.send(ref, 'queued');
+    l.apply('t1', ended('u1', how));
+    expect([sent(), rows()]).toEqual([[], ['queued']]);
+    expect(c.queueView(t).note).toMatch(/^Held, as the last turn/);
+    expect(state()).toBe(how === 'interrupted' ? 'idle' : 'failed');
+    expect(await c.send(ref, 'now')).toBeNull();
+    expect(sent()).toEqual(['send t1 now']);
+    await settle();
+    l.apply('t1', started('turn-2'));
+    expect(c.queueView(t).note).toBeNull();
+    l.apply('t1', ended('turn-2'));
+    expect(sent()).toEqual(['send t1 now', 'send t1 queued']);
+  }
+});
+
+test('Edit and Remove take a prompt out, once; a closed tab takes its queue; it holds 50', async () => {
+  const { c, l, t, rows } = await queued();
+  l.apply('t1', started('u1'));
+  await c.send(ref, 'one');
+  await c.send(ref, 'two');
+  const [one, two] = c.queueView(t).rows;
+  expect(c.unqueue(ref, one?.id ?? 0)).toBe('one');
+  expect(c.unqueue(ref, one?.id ?? 0)).toBeNull();
+  expect(rows()).toEqual(['two']);
+  for (let n = 0; n < 49; n += 1) expect(await c.send(ref, `p${String(n)}`)).toBeNull();
+  expect(await c.send(ref, 'one too many')).toBe('The queue is full: 50 prompts are waiting.');
+  expect(rows()).toHaveLength(50);
+  c.close(ref);
+  expect([c.queueView(t), c.unqueue(ref, two?.id ?? 0)]).toEqual([noQueue, null]);
+});
+
+test('Send Now, Codex: the prompt joins the running turn; one Codex turns down is put back first, saying why until the turn ends', async () => {
+  const { c, l, t, answers, rows, sent } = await queued();
+  l.apply('t1', started('u1'));
+  await c.send(ref, 'faster');
+  await c.send(ref, 'later');
+  answers.push({ ok: true, value: 'u1' });
+  const first = c.queueView(t).rows[0]?.id ?? 0;
+  expect(await c.sendQueuedNow(ref, first)).toBeNull();
+  expect([sent(), rows()]).toEqual([['send t1 faster'], ['later']]);
+  // A turn that can't be steered (a review): the prompt stays queued, first.
+  answers.push({ ok: false, message: 'Codex didn’t take the prompt: not steerable' });
+  expect(await c.sendQueuedNow(ref, c.queueView(t).rows[0]?.id ?? 0)).toBeNull();
+  expect(rows()).toEqual(['later']);
+  // Not held: it goes with the turn's end, and says why it didn't go now.
+  expect(c.queueView(t).note).toBe('Waits for this turn. Codex didn’t take the prompt: not steerable');
+  l.apply('t1', ended('u1'));
+  expect(sent()).toEqual(['send t1 faster', 'send t1 later', 'send t1 later']);
+});
+
+test('a turn refused a steer, then stopped: the line says the stop, not the refusal', async () => {
+  const { c, l, t, answers } = await queued();
+  l.apply('t1', started('u1'));
+  await c.send(ref, 'faster');
+  answers.push({ ok: false, message: 'Codex didn’t take the prompt: not steerable' });
+  await c.sendQueuedNow(ref, c.queueView(t).rows[0]?.id ?? 0);
+  l.apply('t1', ended('u1', 'interrupted'));
+  expect(c.queueView(t).note).toBe('Held, as the last turn was stopped.');
+});
+
+test('a queued prompt Codex may have taken (no answer) holds the queue until the person says: never sent again on its own', async () => {
+  const { c, l, t, answers, rows, sent } = await queued();
+  l.apply('t1', started('u1'));
+  await c.send(ref, 'next');
+  answers.push({ ok: false, message: 'Codex didn’t answer the prompt: timed out', unsure: true });
+  l.apply('t1', ended('u1'));
+  await settle();
+  expect([rows(), c.queueView(t).note]).toEqual([['next'], 'Held: Codex didn’t answer the prompt: timed out It may have gone anyway; Send Now sends it again.']);
+  // It had taken it after all: its turn runs and ends, and the queue doesn't send it again.
+  l.apply('t1', started('x'), ended('x'));
+  expect(sent()).toEqual(['send t1 next']);
+  expect(await c.sendQueuedNow(ref, c.queueView(t).rows[0]?.id ?? 0)).toBeNull();
+  expect(sent()).toEqual(['send t1 next', 'send t1 next']);
+});
+
+test('Edit or Remove on the prompt a stop was asked for: the next isn’t sent in its place; the queue holds', async () => {
+  const { c, l, t, rows, sent } = await queued('agy');
+  l.apply('t1', started('u1'));
+  await c.send(ref, 'A');
+  await c.send(ref, 'B');
+  await c.sendQueuedNow(ref, c.queueView(t).rows[0]?.id ?? 0);
+  expect(c.unqueue(ref, c.queueView(t).rows[0]?.id ?? 0)).toBe('A');
+  l.apply('t1', ended('u1', 'interrupted'));
+  expect([sent(), rows(), c.queueView(t).note]).toEqual([[], ['B'], 'Held, as the last turn was stopped.']);
+});
+
+test('Send Now, Antigravity: the turn is stopped, and the prompt goes once the stop is over; a session still held keeps it first', async () => {
+  const { c, l, t, answers, rows, sent } = await queued('agy');
+  l.apply('t1', started('u1'));
+  await c.send(ref, 'instead');
+  await c.send(ref, 'after');
+  expect(await c.sendQueuedNow(ref, c.queueView(t).rows[1]?.id ?? 0)).toBeNull();
+  // The one asked for goes first, once the stop is over.
+  expect([l.calls.at(-1), rows(), c.queueView(t)]).toEqual(['interrupt t1', ['after', 'instead'], expect.objectContaining({ note: 'Sends once Antigravity has stopped.', sending: true })]);
+  // Asked again meanwhile: nothing more.
+  expect(await c.sendQueuedNow(ref, c.queueView(t).rows[0]?.id ?? 0)).toBeNull();
+  expect(l.calls.filter((x) => x === 'interrupt t1')).toHaveLength(1);
+  l.apply('t1', ended('u1', 'interrupted'));
+  expect([sent(), rows()]).toEqual([['send t1 after'], ['instead']]);
+  await settle();
+  l.apply('t1', started('turn-3'));
+  // agy didn't say it stopped in time: held, and the prompt is put back first with why.
+  expect(await c.sendQueuedNow(ref, c.queueView(t).rows[0]?.id ?? 0)).toBeNull();
+  answers.push({ ok: false, message: 'Antigravity hasn’t stopped the last prompt yet.', busy: true });
+  l.apply('t1', ended('turn-3', 'interrupted'));
+  await settle();
+  expect([rows(), c.queueView(t).note]).toEqual([['instead'], 'Held: Antigravity hasn’t stopped the last prompt yet.']);
+});
+
+test('a prompt the agent was busy for waits in the queue, saying why; any other that didn’t go is said', async () => {
+  const { c, t, answers, rows } = await queued('agy');
+  answers.push({ ok: false, message: 'Antigravity hasn’t stopped the last prompt yet.', busy: true });
+  expect(await c.send(ref, 'go')).toBeNull();
+  expect([rows(), c.queueView(t).note]).toEqual([['go'], 'Held: Antigravity hasn’t stopped the last prompt yet.']);
+  answers.push({ ok: false, message: 'Antigravity stopped: exit 1.' });
+  expect(await c.send(ref, 'other')).toBe('Antigravity stopped: exit 1.');
+  expect(rows()).toEqual(['go']);
+});
+
+test('send --now: Codex steers at once; Antigravity is stopped and it goes next', async () => {
+  const codex = await queued();
+  codex.l.apply('t1', started('u1'));
+  await codex.c.send(ref, 'queued');
+  expect(await codex.c.sendNow(ref, 'steer')).toBeNull();
+  expect([codex.sent(), codex.rows()]).toEqual([['send t1 steer'], ['queued']]);
+  const agy = await queued('agy');
+  agy.l.apply('t1', started('u1'));
+  await agy.c.send(ref, 'queued');
+  expect(await agy.c.sendNow(ref, 'now')).toBeNull();
+  expect([agy.l.calls.at(-1), agy.rows()]).toEqual(['interrupt t1', ['now', 'queued']]);
+  agy.l.apply('t1', ended('u1', 'interrupted'));
+  expect(agy.sent()).toEqual(['send t1 now']);
+  // Idle, it simply goes.
+  const idle = await queued('agy');
+  expect(await idle.c.sendNow(ref, 'hi')).toBeNull();
+  expect(idle.sent()).toEqual(['send t1 hi']);
+});
+
+test("a program that goes: a turn it never told of isn't waited for", async () => {
+  const { c, l, t, state } = await queued();
+  expect(await c.send(ref, 'hi')).toBeNull();
+  await settle();
+  expect([state(), c.queueView(t).sending]).toEqual(['working', true]);
+  l.state = { kind: 'down', message: 'Codex stopped.', retrying: true };
+  l.onState();
+  expect([state(), c.queueView(t)]).toEqual(['idle', noQueue]);
 });

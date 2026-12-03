@@ -133,14 +133,37 @@ describe('listing and reading', () => {
 describe('acting on one', () => {
   test('send: the prompt goes to its thread (from stdin too); --no-enter is for panes', async () => {
     const { run, link } = await start();
+    const l = link(GPU);
     expect((await run(['send', ID, 'Run the tests'])).status).toBe(200);
+    // Its turn seen and over, as Codex would say.
+    l.apply('t1', { kind: 'turnStarted', turnId: 'turn' }, { kind: 'turnEnded', turnId: 'turn', state: 'done', error: null });
     expect((await run(['send', ID, '-'], 'mac', 'from stdin'))).toMatchObject({ status: 200 });
-    expect(link(GPU).calls.filter((c) => c.startsWith('send'))).toEqual(['send t1 Run the tests', 'send t1 from stdin']);
+    expect(l.calls.filter((c) => c.startsWith('send'))).toEqual(['send t1 Run the tests', 'send t1 from stdin']);
     expect((await run(['send', '--no-enter', ID, 'x'])).status).toBe(400);
     for (const [text, stdin] of [['', null], ['  \n', null], ['-', '']] as const) {
       expect(await run(['send', ID, text], 'mac', stdin)).toEqual({ status: 400, body: 'tessera send: nothing to send.' });
     }
-    expect(link(GPU).calls.filter((c) => c.startsWith('send'))).toHaveLength(2);
+    expect(l.calls.filter((c) => c.startsWith('send'))).toHaveLength(2);
+  });
+
+  test('send while a turn runs: it waits in the queue and goes when the turn ends; --now takes it into the turn', async () => {
+    const { run, link, s: m } = await start();
+    const l = link(GPU);
+    l.resume('t1', []);
+    l.apply('t1', { kind: 'turnStarted', turnId: 'u1' });
+    expect((await run(['send', ID, 'Then this'])).status).toBe(200);
+    expect(l.calls.filter((c) => c.startsWith('send'))).toEqual([]);
+    // Codex answers a steer with the running turn's id.
+    l.send = (threadId, text) => { l.calls.push(`send ${threadId} ${text}`); return Promise.resolve({ ok: true, value: 'u1' }); };
+    expect((await run(['send', '--now', ID, 'Faster'])).status).toBe(200);
+    expect(l.calls.filter((c) => c.startsWith('send'))).toEqual(['send t1 Faster']);
+    l.apply('t1', { kind: 'turnEnded', turnId: 'u1', state: 'done', error: null });
+    expect(l.calls.filter((c) => c.startsWith('send'))).toEqual(['send t1 Faster', 'send t1 Then this']);
+    // A turn ended with more queued is still working to `agents`.
+    expect(JSON.parse((await run(['agents', '--json'])).body)).toContainEqual(expect.objectContaining({ id: ID, state: 'working' }));
+    expect(m.queueOf({ host: GPU, session: tab().session, number: 1 }).rows).toEqual([]);
+    expect(await run(['send', '--now', '--no-enter', ID, 'x'])).toMatchObject({ status: 400 });
+    expect(await run(['send', '--now', 'gpu:~/a', 'x'])).toEqual({ status: 400, body: "tessera send: --now is for a conversation's prompt." });
   });
 
   test('approve and deny answer what it asks; one no longer waiting says so; interrupt stops its turn', async () => {
@@ -220,6 +243,7 @@ describe('an agy conversation, by its id ending in @agy-N', () => {
     expect((await run(['approve', AGY, 'k1'])).status).toBe(200);
     expect((await run(['interrupt', '@agy-2'], 'mac')).status).toBe(404);
     expect((await run(['interrupt', AGY])).status).toBe(200);
+    l.apply('s2', { kind: 'turnEnded', turnId: 'u1', state: 'interrupted', error: null });
     expect((await run(['send', AGY, 'More'])).status).toBe(200);
     expect(l.calls.slice(1)).toEqual(['answer s2 k1 true', 'interrupt s2', 'send s2 More']);
     expect(link(GPU).calls.filter((c) => !c.startsWith('open'))).toEqual([]);

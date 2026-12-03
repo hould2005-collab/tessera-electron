@@ -13,7 +13,7 @@ How Tessera 1.0 is built. 0.2's behaviour, which 1.0 matches, is in
 | M3 | The Electron app at parity, and the features asked for since | on `feat/m3`: step 0's checks are in TESTING.md; the window's decisions are in `src/core` (step 1); main's shell, the app's pages and the demo (step 2); the terminal views, keys, paste and drop (step 3); the sidebar, the detail's panels and the menus (step 4); the palette, the sheets, the questions and the transfer panel (step 5); the viewer, hover previews and the Mac's side of files (step 6); attention on screen (step 7); the Host menu (step 8); favourites and order, Copy as Plain Text, Open in Editor and LazyVim (step 9); the e2e filled out, with pictures of the real window (step 10). Left: the checks by hand, and the merge into `main` ([HANDOFF.md](HANDOFF.md)) |
 | M4 | Switch: the standard profile, install and rollback, checks by hand | on `feat/m4` ([M4-PLAN.md](M4-PLAN.md)): settings in UserDefaults (step 1); the standard profile in a packaged build (step 2); the build, install and rollback, and the packaged e2e (step 3); the owner's notes for the switch, [SWITCH.md](SWITCH.md) (step 4) |
 | M5 | Codex and agy GUI | on `feat/m5` ([M5-PLAN.md](M5-PLAN.md)): the checks it rests on, with the real Codex and a stand-in model (step 0); the conversation and Codex's events, in `src/core` (step 1); the Codex connection: JSON-RPC, the client, starting `codex app-server` on a host (step 2); one link a host, reconnecting (step 3); the tabs in the store, and attention (step 4); the conversation's view, page and preload (step 5); the tabs in the sidebar, menus and palette (step 6); the `tessera` verbs for conversations (step 7); agy over ACP: its events, client and stand-in, one link for both agents (step 8); the docs (step 9). Left: the checks by hand ([TESTING.md](TESTING.md)), and the merges into `main` |
-| M6 | The conversations beside the agents' own apps | on `feat/m6` ([M6-PLAN.md](M6-PLAN.md)), from `feat/m5`: approved; no step built yet |
+| M6 | The conversations beside the agents' own apps | on `feat/m6` ([M6-PLAN.md](M6-PLAN.md)), from `feat/m5`: step 1 (the queue) built |
 
 Parts below marked *(planned)* aren't built yet.
 
@@ -708,8 +708,9 @@ buttons. Edit is shown for a file, not a folder. `demo.html` is the same pages w
     `"agy"`), and `--waiting` those asking.
   - `read` prints one as Markdown (`conversationMarkdown`), each question waiting with its KEY, or
     `--json`; `--lines`, `--full` and `--ansi` are for panes, and `--json` for conversations.
-  - `send` sends a prompt (a steer while a Codex turn runs; Antigravity refuses it then; `-` reads stdin; `--no-enter` is for
-    panes; nothing to send is refused); `wait` waits until its turn ends or it needs the
+  - `send` sends a prompt, or puts it in the tab's queue while a turn runs, as the composer
+    does; `--now` doesn't wait (`sendNow`: Codex steers, and a turn it can't steer refuses
+    the prompt, which isn't queued; Antigravity's turn is stopped and it goes after); `-` reads stdin; `--no-enter` is for panes; nothing to send is refused; `wait` waits until its turn ends or it needs the
     person, counting from its history once that is in, so an old turn brought back isn't one
     that just ended. On a conversation that is over (its agy went and can't open it again)
     `wait` fails at once with what the tab says, and when it times out it names the state
@@ -837,8 +838,8 @@ session's panes ([M5-PLAN.md](M5-PLAN.md)).
     `max_turn_requests` and `refusal` done with a note saying which; an error answer failed,
     with its message, or with where to sign in when that is why (`-32000`, the same for a new
     session and a load).
-  - A prompt while a turn runs is refused (`acpSend`): ACP has no way to add to a turn, and
-    one queued would wait unseen, and be lost with a drop.
+  - A prompt while a turn runs is refused (`acpSend`), with `busy`: ACP has no way to add to a
+    turn. The store's queue keeps it (Agent tabs, below), shown, and through a drop.
   - `session/update`s: chunks of one kind (the user's, the agent's, its thoughts) join into one
     message until another kind of update comes, or the chunk's `messageId` changes; then the
     message is done. A tool call is a file change when its content has diffs, a command when
@@ -923,7 +924,7 @@ session's panes ([M5-PLAN.md](M5-PLAN.md)).
     in 30 s (`acpStopMs`), the tab shows the turn as stopped, with a note that the agent
     didn't say so, and the session is held (`AcpSession.held`): the agent may still be at
     the old prompt, and ACP has no turn ids to tell its work from a next turn's. Until that
-    prompt's answer comes, prompts are refused in plain words, updates are dropped and
+    prompt's answer comes, prompts are refused in plain words (and wait in the queue), updates are dropped and
     permissions cancelled; then the session is free.
   - While a session loads, its updates are gathered into the turns `session/load` returns, not
     passed on as news. A load that times out (120 s) leaves the connection be, for the other
@@ -954,7 +955,7 @@ session's panes ([M5-PLAN.md](M5-PLAN.md)).
   - A start can be overtaken (the last tab closed, the host removed): each stop moves a
     generation on, and a start from before ends what it made and says nothing. A new tab's
     start isn't overtaken by another tab closing.
-  - A prompt during a turn is `turn/steer`; if Codex turns it down because the turn has just
+  - A prompt during a turn (Send Now, `send --now`) is `turn/steer`; if Codex turns it down because the turn has just
     ended, it is sent again as `turn/start`, but not when Codex didn't answer or went.
   - An agy that can't load a session leaves it over once the program has gone (or the app has
     restarted): the tab says Antigravity can't open the conversation again, a prompt for it is
@@ -996,6 +997,9 @@ session's panes ([M5-PLAN.md](M5-PLAN.md)).
     failed. A tab joins attention once its history is in (Codex's record, or started here),
     so nothing it did before the app started is news; and only while its session has a row.
     Quitting, the tabs leave it, so nothing posts on the way out.
+  - While a prompt of the tab's queue is on its way (from the end of one turn until the
+    agent's next is seen) the tab is working (`queuedState`), so a turn that ends with more
+    queued isn't finished news, and `tessera wait` waits for the queue too.
   - A tab is on screen when its session is selected and the tab is shown in place of the
     terminal (`shownTab`); the panes in the terminal aren't on screen then.
   - Nothing about a tab goes to zellij: it isn't marked seen there, and going to one (⌘J, a
@@ -1007,7 +1011,8 @@ session's panes ([M5-PLAN.md](M5-PLAN.md)).
   needs the host, not the session running). Unlike a terminal it has no smallest size.
   - The page is the app's own but has no privileges: a partition of its own with every
     permission refused, no navigating away, no new windows, and a preload that passes only the
-    conversation in and four asks out (send, interrupt, answer, follow a link). Main checks
+    conversation and its queue in and five asks out (send, interrupt, answer, a queued
+    prompt's Edit, Remove or Send Now, follow a link). Main checks
     each ask (`parseFromPage`) and acts only for the tab it shows (`askAllowed`): one page
     draws every host's agents in turn, so one agent's text can't prompt or approve on another
     host's tab. A prompt sent as the tab changed goes back to its composer. Its policy is
@@ -1054,13 +1059,29 @@ session's panes ([M5-PLAN.md](M5-PLAN.md)).
     (`⟨11 blank lines⟩`). Approve Once and Deny, which wait 600 ms after a question comes, so a
     click meant for the last one doesn't answer it; nothing for the session.
   - The composer: Return sends, ⇧Return is a new line, an input method's Return stays its own;
-    Esc or ⌘. stops the turn. While a turn runs a prompt is a steer with Codex; with
-    Antigravity, which can't take one then, Return and Send do nothing, the text stays, and
-    a line over it says so (`composerSends`, `composerHeld`). A prompt that went anyway and
-    found the agent busy (a turn began as it left, or a stopped one isn't over: `busy` on the
-    link's answer) comes back to the composer with why over it and no alert
-    (`unsentPrompt`); any other failure alerts as before. Each tab keeps its draft while
-    another is shown.
+    Esc or ⌘. stops the turn. Each tab keeps its draft while another is shown.
+  - The queue (M6, `prompt-queue.ts`; the store keeps each tab's, in memory only): a prompt
+    sent while a turn runs, or while one of the queue is on its way, waits there
+    (`promptWaits`), shown above the composer: each row its text (the first 1,000
+    characters), Edit (taken out, back into the composer before its text) and Remove; Send
+    Now on the first. The page gets it as its own message, after the conversation and when it
+    changes (`queueView` keeps one object until then). At most 50.
+    - It waits on the running turn; when that ends done, the first goes (`queueStep`).
+      Stopped, failed or cut off (a drop too), it holds, and the line over it says why, for
+      the person to send or clear; a prompt sent then goes at once, and the queue goes on when
+      its turn ends done. A prompt the agent was busy for (`busy`: agy still at a stopped
+      prompt) waits there too, held, with the agent's words.
+    - Send Now: Codex takes it into the running turn (`turn/steer`), or starts one. A running
+      Antigravity turn is stopped first (`afterStop`); the prompt goes when the turn's stop is
+      over, or stays first, held, when agy is still at it (`acpUnstopped`). One that doesn't
+      go is put back first, saying why; a Codex turn that can't be steered (a review) keeps it
+      until the turn is done. Edit or Remove on the one a stop was asked for leaves the queue
+      to hold after the stop, rather than send the next.
+    - One the agent may have taken (Codex didn't answer, or went: `unsure`) holds the queue
+      until the person sends it again or takes it out: sent again on its own, it would run
+      twice.
+    - A prompt is on its way from its send until the agent's turn for it is seen (Codex may
+      answer `turn/start` before it says the turn began); a program that goes ends the wait.
 - **In the sidebar, menus and palette** (step 6): in the app's words a tab is a
   "conversation" (New Codex Conversation, New Antigravity Conversation, Close Conversation,
   `:chat`, `:close`), since "New Codex Tab" already names a zellij tab running Codex's TUI.

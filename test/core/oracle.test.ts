@@ -117,12 +117,13 @@ const ported: Record<string, Fn> = {
   },
   httpResponse: (status: number, body: string) => [...cli.httpResponse(cli.reply(status, body))],
   reply: (body: string) => cli.reply(200, body).body,
-  // In 0.2's shape: what 1.0 added to read, wait and new is left out when it is 0.2's behaviour.
+  // In 0.2's shape: what 1.0 added to read, wait, new and send is left out when it is 0.2's behaviour.
   parseCLI: (args: string[]) => {
     const r = cli.parseCLI(args);
-    // new's usage line names --agent (M5): the rest of the answer is 0.2's.
-    if (!r.ok) return (args[0] ?? '').toLowerCase() === 'new' ? { ...r, message: r.message.replace(' [--agent AGENT]', '') } : r;
+    // new's usage line names --agent (M5), send's --now (M6): the rest of the answer is 0.2's.
+    if (!r.ok) return { ...r, message: r.message.replace(' [--agent AGENT]', '').replace(' [--now]', '') };
     const c = r.value.command;
+    if (c.kind === 'send' && !c.now) { const { now: _n, ...rest } = c; return { ...r, value: { ...r.value, command: rest } }; }
     if (c.kind === 'read' && !c.ansi) { const { ansi: _a, ...rest } = c; return { ...r, value: { ...r.value, command: rest } }; }
     if (c.kind === 'wait' && c.until.kind === 'agent') { const { until: _u, ...rest } = c; return { ...r, value: { ...r.value, command: rest } }; }
     if (c.kind === 'new' && c.agent === null) { const { agent: _g, ...rest } = c; return { ...r, value: { ...r.value, command: rest } }; }

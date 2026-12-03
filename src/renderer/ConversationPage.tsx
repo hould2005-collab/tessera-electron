@@ -1,12 +1,13 @@
-// The conversation's page (M5): an agent tab's turns, the approval bar and the composer. It
+// The conversation's page (M5): an agent tab's turns, the approval bar, the queue and the composer. It
 // runs in a view of its own with no privileges (src/main/conversation-view.ts): what it shows
 // comes from main, and all it can do is ask (src/core/conversation-page.ts).
 
 import { memo, useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { agentTitles, emptyConversation, runningTurn, type AgentKind, type Conversation, type Item, type Turn, type Waiting } from '../core/conversation';
 import { agentHTML, settledParts } from '../core/conversation-markdown';
-import { askView, composerHeld, composerHint, composerSends, withUnsent, type ConversationBridge, type ConversationHead } from '../core/conversation-page';
+import { askView, composerHint, withUnsent, type ConversationBridge, type ConversationHead, type QueueAct } from '../core/conversation-page';
 import { applyPatch } from '../core/conversation-patch';
+import { noQueue, sendNowTitle, type QueueView } from '../core/prompt-queue';
 
 /** Close enough to the end that new text keeps it in view. */
 const stickPx = 40;
@@ -24,6 +25,7 @@ function atEnd(): boolean {
 export function ConversationPage({ bridge }: { bridge: ConversationBridge }): React.JSX.Element | null {
   const [head, setHead] = useState<ConversationHead | null>(null);
   const [conv, setConv] = useState<Conversation>(emptyConversation);
+  const [queue, setQueue] = useState<QueueView>(noQueue);
   const had = useRef<{ seq: number; conv: Conversation; tab: string | null }>({ seq: 0, conv: emptyConversation, tab: null });
   /** Kept at the end while it was there; left where the person scrolled to otherwise. */
   const stick = useRef(true);
@@ -34,16 +36,20 @@ export function ConversationPage({ bridge }: { bridge: ConversationBridge }): Re
           had.current = { seq: 0, conv: emptyConversation, tab: null };
           setHead(null);
           setConv(emptyConversation);
+          setQueue(noQueue);
           break;
         case 'show':
           // Another tab starts at its end.
           stick.current = m.head.tab !== had.current.tab || atEnd();
+          // Its queue comes next, if it has one; not the last tab's meanwhile.
+          if (m.head.tab !== had.current.tab) setQueue(noQueue);
           had.current = { seq: m.seq, conv: m.conversation, tab: m.head.tab };
           setHead(m.head);
           setConv(m.conversation);
           break;
+        case 'queue': if (m.tab === had.current.tab) setQueue(m.queue); break;
         case 'head': if (m.head.tab === had.current.tab) setHead(m.head); break;
-        case 'unsent': unsent(m.tab, m.text, m.why); break;
+        case 'unsent': unsent(m.tab, m.text); break;
         case 'patch': {
           const next = m.seq === had.current.seq + 1 ? applyPatch(had.current.conv, m.patch) : null;
           // Lost track: the whole of it again.
@@ -59,11 +65,11 @@ export function ConversationPage({ bridge }: { bridge: ConversationBridge }): Re
     return stop;
   }, [bridge]);
   if (head === null) return null;
-  return <Shown key={head.tab} head={head} conv={conv} bridge={bridge} stick={stick} />;
+  return <Shown key={head.tab} head={head} conv={conv} queue={queue} bridge={bridge} stick={stick} />;
 }
 
-function Shown({ head, conv, bridge, stick }: {
-  head: ConversationHead; conv: Conversation; bridge: ConversationBridge; stick: React.RefObject<boolean>;
+function Shown({ head, conv, queue, bridge, stick }: {
+  head: ConversationHead; conv: Conversation; queue: QueueView; bridge: ConversationBridge; stick: React.RefObject<boolean>;
 }): React.JSX.Element {
   const tab = head.tab;
   const agent = agentTitles[head.kind];
@@ -122,36 +128,56 @@ function Shown({ head, conv, bridge, stick }: {
           {conv.waiting.length > 1 ? <div className="c-ask-more">{`${String(conv.waiting.length - 1)} more waiting`}</div> : null}
         </div>
       )}
-      <Composer key={tab} tab={tab} kind={head.kind} working={working} send={send} interrupt={interrupt} />
+      {queue.rows.length === 0 ? null : (
+        <QueueRows queue={queue} title={sendNowTitle(head.kind, working)}
+          act={(id, act) => { bridge.ask({ kind: 'queued', tab, id, act }); }} />
+      )}
+      {/* Between turns, with one of the queue on its way, a prompt is queued too. */}
+      <Composer key={tab} tab={tab} kind={head.kind} working={working} queues={working || queue.sending} send={send} interrupt={interrupt} />
+    </div>
+  );
+}
+
+/** Prompts waiting for the turn to end, first to go at the top. */
+function QueueRows({ queue, title, act }: { queue: QueueView; title: string; act: (id: number, act: QueueAct) => void }): React.JSX.Element {
+  return (
+    <div className="c-queue" role="list" aria-label="Queued prompts">
+      {queue.note === null ? null : <div className="c-queue-note" role="status">{queue.note}</div>}
+      {queue.rows.map((r, n) => (
+        <div key={r.id} className="c-queued" role="listitem">
+          <div className="c-queued-text">{r.text}</div>
+          <div className="c-queued-buttons">
+            {n === 0 ? <button type="button" className="c-now" title={title} disabled={queue.sending} onClick={() => { act(r.id, 'now'); }}>Send Now</button> : null}
+            <button type="button" className="c-edit" title="Back into the box below" onClick={() => { act(r.id, 'edit'); }}>Edit</button>
+            <button type="button" className="c-remove" onClick={() => { act(r.id, 'remove'); }}>Remove</button>
+          </div>
+        </div>
+      ))}
     </div>
   );
 }
 
 /** Drafts kept while another tab is shown. */
 const drafts = new Map<string, string>();
-/** The composer on screen, told of a prompt that didn't go. */
-const composers = new Map<string, (text: string, why: string | null) => void>();
+/** The composer on screen, told of a prompt that didn't go or is to be edited. */
+const composers = new Map<string, (text: string) => void>();
 
-/** A prompt main couldn't send goes back to its tab's composer, before what is there now. */
-function unsent(tab: string, text: string, why: string | null): void {
+/** A prompt back from main goes to its tab's composer, before what is there now. */
+function unsent(tab: string, text: string): void {
   const shown = composers.get(tab);
-  if (shown !== undefined) shown(text, why);
+  if (shown !== undefined) shown(text);
   else drafts.set(tab, withUnsent(drafts.get(tab) ?? '', text));
 }
 
-function Composer({ tab, kind, working, send, interrupt }: {
-  tab: string; kind: AgentKind; working: boolean; send: (text: string) => void; interrupt: () => void;
+function Composer({ tab, kind, working, queues, send, interrupt }: {
+  tab: string; kind: AgentKind; working: boolean; queues: boolean; send: (text: string) => void; interrupt: () => void;
 }): React.JSX.Element {
   const [text, setText] = useState(() => drafts.get(tab) ?? '');
-  /** Why the last prompt came back, until the next one goes. */
-  const [refused, setRefused] = useState<string | null>(null);
-  const sends = composerSends(kind, working);
-  const held = composerHeld(kind, working, text, refused);
   const box = useRef<HTMLTextAreaElement>(null);
   useEffect(() => { box.current?.focus(); }, []);
   useEffect(() => { if (text === '') drafts.delete(tab); else drafts.set(tab, text); }, [tab, text]);
   useEffect(() => {
-    composers.set(tab, (back, why) => { setText((now) => withUnsent(now, back)); setRefused(why); });
+    composers.set(tab, (back) => { setText((now) => withUnsent(now, back)); box.current?.focus(); });
     return () => { composers.delete(tab); };
   }, [tab]);
   // As tall as its text, up to a third of the page.
@@ -162,19 +188,16 @@ function Composer({ tab, kind, working, send, interrupt }: {
     el.style.height = `${String(Math.min(el.scrollHeight, Math.round(window.innerHeight / 3)))}px`;
   }, [text]);
   const go = (): void => {
-    // Not now (`composerSends`): the text stays for when it can go.
-    if (text.trim() === '' || !sends) return;
+    // While a turn runs, main puts it in the queue.
+    if (text.trim() === '') return;
     send(text);
     setText('');
-    setRefused(null);
   };
   return (
     <div className="c-composer">
-      {held === null ? null : <div className="c-held" role="status">{held}</div>}
       <textarea ref={box} className="c-input" rows={1} value={text} spellCheck={false}
-        placeholder={composerHint(kind, working)}
-        // An edit answers the last refusal: the text is no longer what came back.
-        onChange={(e) => { setText(e.target.value); setRefused(null); }}
+        placeholder={composerHint(kind, queues)}
+        onChange={(e) => { setText(e.target.value); }}
         onKeyDown={(e) => {
           // Return sends; ⇧Return is a new line; an input method composing keeps its Return.
           if (e.key !== 'Enter' || e.shiftKey || e.altKey || e.metaKey || e.ctrlKey || e.nativeEvent.isComposing) return;
@@ -182,7 +205,7 @@ function Composer({ tab, kind, working, send, interrupt }: {
           go();
         }} />
       {working ? <button type="button" className="c-stop" title="Stop (Esc)" onClick={interrupt}>Stop</button> : null}
-      <button type="button" className="c-send" title="Send (Return)" disabled={text.trim() === '' || !sends} onClick={go}>Send</button>
+      <button type="button" className="c-send" title={queues ? 'Queue (Return)' : 'Send (Return)'} disabled={text.trim() === ''} onClick={go}>{queues ? 'Queue' : 'Send'}</button>
     </div>
   );
 }

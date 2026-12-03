@@ -1,6 +1,6 @@
 // The conversation's page on its own (conversation-demo.html), in Electron's Chromium with the
 // page's own policy and no main: the agent's Markdown drawn inert, links asked of main, the
-// composer's keys, the approval bar, and patches.
+// composer's keys, the approval bar, the queue, and patches.
 
 import { join } from 'node:path';
 import { _electron as electron, expect, test, type ElectronApplication, type Page } from '@playwright/test';
@@ -135,23 +135,42 @@ test('a long command asked: all of it before the buttons, its length said; a new
   await expect(bar.getByRole('button', { name: 'Approve Once' })).toBeEnabled();
 });
 
-test("a prompt main couldn't send goes back to the composer", async () => {
+test("a prompt main couldn't send goes back to the composer, before what is there", async () => {
   await open();
   const box = page.locator('.c-input');
   await box.pressSequentially('and test it');
-  await page.evaluate((t) => { window.__convDemo?.show({ kind: 'unsent', tab: t, text: 'Fix it', why: null }); }, tab);
+  await page.evaluate((t) => { window.__convDemo?.show({ kind: 'unsent', tab: t, text: 'Fix it' }); }, tab);
   await expect(box).toHaveValue('Fix it\n\nand test it');
-  await expect(page.locator('.c-held')).toHaveCount(0);
-  // One the agent was only too busy for says why over the text, until the next goes or the text changes.
-  const why = 'Antigravity hasn’t stopped the last prompt yet.';
-  await page.evaluate(([t, w]) => { window.__convDemo?.show({ kind: 'unsent', tab: t, text: 'Again', why: w }); }, [tab, why] as const);
-  await expect(page.locator('.c-held')).toHaveText(why);
-  await box.press('Enter');
-  await expect(page.locator('.c-held')).toHaveCount(0);
-  await page.evaluate(([t, w]) => { window.__convDemo?.show({ kind: 'unsent', tab: t, text: 'Once more', why: w }); }, [tab, why] as const);
-  await expect(page.locator('.c-held')).toHaveText(why);
-  await box.press('!');
-  await expect(page.locator('.c-held')).toHaveCount(0);
+  // Another tab's goes to that tab's draft, not this composer.
+  await page.evaluate(() => { window.__convDemo?.show({ kind: 'unsent', tab: 'elsewhere', text: 'Not here' }); });
+  await expect(box).toHaveValue('Fix it\n\nand test it');
+});
+
+test('the queue: its prompts above the composer, Send Now on the first, each one’s Edit and Remove asked of main', async () => {
+  await open();
+  await expect(page.locator('.c-queue')).toHaveCount(0);
+  const show = (queue: unknown) => page.evaluate(([t, q]) => { window.__convDemo?.show({ kind: 'queue', tab: t, queue: q as never }); }, [tab, queue] as const);
+  await show({ rows: [{ id: 4, text: 'Then run the tests' }, { id: 5, text: 'and say what failed\nin one line' }], note: null, sending: false });
+  const rows = page.locator('.c-queued');
+  await expect(rows).toHaveCount(2);
+  await expect(rows.nth(1).locator('.c-queued-text')).toHaveText('and say what failed\nin one line');
+  await expect(rows.nth(0).getByRole('button', { name: 'Send Now' })).toBeEnabled();
+  await expect(rows.nth(1).getByRole('button', { name: 'Send Now' })).toHaveCount(0);
+  await rows.nth(0).getByRole('button', { name: 'Send Now' }).click();
+  await rows.nth(1).getByRole('button', { name: 'Edit' }).click();
+  await rows.nth(0).getByRole('button', { name: 'Remove' }).click();
+  expect((await asked()).filter((m) => m.kind === 'queued')).toEqual([
+    { kind: 'queued', tab, id: 4, act: 'now' }, { kind: 'queued', tab, id: 5, act: 'edit' }, { kind: 'queued', tab, id: 4, act: 'remove' },
+  ]);
+  // On its way: Send Now has nothing to do, and the line says why it waits.
+  await show({ rows: [{ id: 5, text: 'x' }], note: 'Sends once Codex has stopped.', sending: true });
+  await expect(page.locator('.c-queue-note')).toHaveText('Sends once Codex has stopped.');
+  await expect(rows.nth(0).getByRole('button', { name: 'Send Now' })).toBeDisabled();
+  // Another tab's queue isn't drawn here.
+  await page.evaluate(() => { window.__convDemo?.show({ kind: 'queue', tab: 'elsewhere', queue: { rows: [], note: null, sending: false } }); });
+  await expect(rows).toHaveCount(1);
+  await show({ rows: [], note: null, sending: false });
+  await expect(page.locator('.c-queue')).toHaveCount(0);
 });
 
 test('a message being written: what has settled is drawn once and stays, so it can be selected', async () => {
@@ -235,6 +254,12 @@ test('a patch adds to what is shown; one it can’t place asks for the whole aga
 test('a picture of the demo conversation, for a person to look at (test-results/pictures)', async () => {
   await open();
   await page.locator('.c-turn').first().waitFor();
+  // Two prompts queued behind the turn, as a person would have them.
+  await page.evaluate((t) => {
+    window.__convDemo?.show({ kind: 'queue', tab: t, queue: { rows: [
+      { id: 1, text: 'Then run the parser tests' }, { id: 2, text: 'and tell me which failed, with the line for each' },
+    ], note: null, sending: false } });
+  }, tab);
   // Its approval's buttons armed, as a person would see them after a moment.
   await expect(page.locator('.c-ask').getByRole('button', { name: 'Approve Once' })).toBeEnabled();
   await page.screenshot({ path: join(repo, 'test-results/pictures/conversation-demo.png') });

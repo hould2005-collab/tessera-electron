@@ -33,7 +33,8 @@ export function linkNote(s: LinkState, title: string): string | null {
 
 /**
  * A prompt sent through a link: its turn's id, or why not. `busy`: the agent can't take a
- * prompt now (a turn runs, or a stopped one isn't over), so nothing was sent and the text is
- * the person's to keep.
+ * prompt now (a turn runs, or a stopped one isn't over), so nothing was sent; it waits in the
+ * tab's queue (src/core/prompt-queue.ts). `unsure`: the agent didn't answer, or went, while it
+ * had the prompt, so it may have taken it.
  */
-export type SendOutcome = { ok: true; value: string } | { ok: false; message: string; busy?: boolean };
+export type SendOutcome = { ok: true; value: string } | { ok: false; message: string; busy?: boolean; unsure?: boolean };

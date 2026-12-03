@@ -1,8 +1,8 @@
 // agy tabs in the real app, on This Mac in the test profile, with the fake ACP agent as `agy`
 // (test/support/fake-acp.mjs) put first on the test HOME's PATH: never a real agy, never a
-// model, nothing in ~/.gemini. A tab made; a prompt answered; a permission approved once; a
-// prompt refused while a turn runs; the turn stopped; the app quit and started again with the
-// session loaded.
+// model, nothing in ~/.gemini. A tab made; a prompt answered; a permission approved once;
+// prompts queued while a turn runs, one edited, one sent now (the turn stopped first); a turn
+// stopped; the app quit and started again with the session loaded.
 
 import { randomUUID } from 'node:crypto';
 import { chmodSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
@@ -109,29 +109,49 @@ test('a permission asked, approved once in the bar: the agent’s allow_once opt
   expect(log()).toContain('"result":{"outcome":{"outcome":"selected","optionId":"allow_once-id"}}');
 });
 
-test('while a turn runs Return doesn’t send: the text stays, the composer says why, and nothing alerts; Esc stops the turn', async () => {
+test('while a turn runs a prompt is queued; Edit takes one back; Send Now stops the turn and sends it once agy has stopped', async () => {
   test.setTimeout(90_000);
   const page = await conversationPage();
   const box = page.locator('.c-input');
   await box.pressSequentially('slow');
   await box.press('Enter');
   await expect(page.locator('.c-md').last()).toContainText('Tick 1.');
-  await expect(box).toHaveAttribute('placeholder', 'Antigravity is working');
-  await box.pressSequentially('faster');
-  await expect(page.locator('.c-held')).toHaveText('Antigravity is working. Stop it to send this.');
-  await expect(page.locator('.c-send')).toBeDisabled();
-  await box.press('Enter');
-  await expect(box).toHaveValue('faster');
+  await expect(box).toHaveAttribute('placeholder', 'Queue a prompt for Antigravity');
+  for (const p of ['hello', 'and then this']) { await box.pressSequentially(p); await box.press('Enter'); }
+  const rows = page.locator('.c-queued');
+  await expect(rows.locator('.c-queued-text')).toHaveText(['hello', 'and then this']);
   expect((await row()).alert).toBeNull();
-  await box.press('Escape');
-  await expect(page.locator('.c-end').last()).toHaveText('Stopped.');
-  // The turn over, the text can go.
-  await expect(page.locator('.c-held')).toHaveCount(0);
-  await expect(page.locator('.c-send')).toBeEnabled();
+  await rows.nth(1).getByRole('button', { name: 'Edit' }).click();
+  await expect(box).toHaveValue('and then this');
+  await expect(rows.locator('.c-queued-text')).toHaveText(['hello']);
+  await box.fill('');
+  await rows.first().getByRole('button', { name: 'Send Now' }).click();
+  // Stopped, then sent: its own turn, answered.
+  await expect(page.locator('.c-turn').nth(2).locator('.c-end')).toHaveText('Stopped.');
+  await expect(page.locator('.c-turn')).toHaveCount(4);
+  await expect(page.locator('.c-turn').last().locator('.c-md')).toHaveText('Hello from the fake.');
+  await expect(page.locator('.c-queue')).toHaveCount(0);
   expect((await row()).alert).toBeNull();
   expect(log()).toContain('"method":"session/cancel"');
-  expect(log().split('\n').filter((l) => l.startsWith('in ') && l.includes('"method":"session/prompt"'))).toHaveLength(3);
-  await box.fill('');
+  expect(log().split('\n').filter((l) => l.startsWith('in ') && l.includes('"method":"session/prompt"'))).toHaveLength(4);
+});
+
+test('Esc stops a turn; what is queued holds, and goes with Send Now', async () => {
+  test.setTimeout(90_000);
+  const page = await conversationPage();
+  const box = page.locator('.c-input');
+  await box.pressSequentially('slow');
+  await box.press('Enter');
+  await expect(page.locator('.c-md').last()).toContainText('Tick 1.');
+  await box.pressSequentially('hello');
+  await box.press('Enter');
+  await box.press('Escape');
+  await expect(page.locator('.c-end').last()).toHaveText('Stopped.');
+  await expect(page.locator('.c-queue-note')).toHaveText('Held, as the last turn was stopped.');
+  await page.locator('.c-queued').first().getByRole('button', { name: 'Send Now' }).click();
+  await expect(page.locator('.c-turn')).toHaveCount(6);
+  await expect(page.locator('.c-turn').last().locator('.c-md')).toHaveText('Hello from the fake.');
+  await expect(page.locator('.c-queue')).toHaveCount(0);
 });
 
 test('the app quit and started again: the tab is back, its session loaded, and it takes a prompt', async () => {
@@ -153,13 +173,13 @@ test('the app quit and started again: the tab is back, its session loaded, and i
   await until('the conversation shown', async () => (await row()).shownTab === 1 && await viewShown());
   const page = await conversationPage();
   // agy's replay of the session: every turn, with the command it ran.
-  await expect(page.locator('.c-turn')).toHaveCount(3);
+  await expect(page.locator('.c-turn')).toHaveCount(6);
   await expect(page.locator('.c-md').first()).toHaveText('Hello from the fake.');
   await expect(page.locator('.c-command')).toHaveCount(1);
   expect(log().slice(before.length)).toContain('"method":"session/load"');
   const box = page.locator('.c-input');
   await box.pressSequentially('again');
   await box.press('Enter');
-  await expect(page.locator('.c-turn')).toHaveCount(4);
+  await expect(page.locator('.c-turn')).toHaveCount(7);
   await expect(page.locator('.c-md').last()).toHaveText('Hello from the fake.');
 });

@@ -6,8 +6,9 @@
 // `server:~/x@codex-2` stays itself when `@codex-1` closes.
 
 import type { AgentPane, AgentState } from './agents';
-import { agentTitles, lastLine, tabState, type AgentKind, type Conversation } from './conversation';
+import { agentTitles, lastLine, type AgentKind, type Conversation } from './conversation';
 import { asInt, asObject, asString } from './json';
+import { queuedState } from './prompt-queue';
 import { displayPathForName, expand } from './session-name';
 
 export interface AgentTab {
@@ -149,9 +150,9 @@ export function tabFolder(session: string, home: string): string | null {
   return expand(displayPathForName(session) ?? '~', home);
 }
 
-/** What the sidebar shows of a tab, apart from attention's state: it changes when this does. */
-export function tabSummary(tab: AgentTab, c: Conversation): string {
-  const state = tabState(c);
+/** What the sidebar shows of a tab, apart from attention's state: it changes when this does. `going`: a queued prompt is on its way. */
+export function tabSummary(tab: AgentTab, c: Conversation, going = false): string {
+  const state = queuedState(c, going);
   // Not what it says while it works: that changes with every word.
   return JSON.stringify([tab.title, state, state === 'working' ? '' : lastLine(c)]);
 }
@@ -194,9 +195,13 @@ export function tabOnScreen(o: { active: boolean; windowShown: boolean; selected
   return o.active && o.windowShown && o.selected && o.shownTab === tabNumberOf(a.paneID);
 }
 
-/** A tab as attention sees it: needing you while it asks, done after a turn, failed when cut off. */
-export function tabPane(tab: AgentTab, c: Conversation): AgentPane {
-  const state: AgentState = tabState(c);
+/**
+ * A tab as attention sees it: needing you while it asks, done after a turn, failed when cut
+ * off; working while a prompt of its queue is on its way (`going`), so a turn with more queued
+ * isn't finished news.
+ */
+export function tabPane(tab: AgentTab, c: Conversation, going = false): AgentPane {
+  const state: AgentState = queuedState(c, going);
   return {
     session: tab.session, paneID: -tab.number, tabID: -tab.number, tabPosition: -1, tabName: tab.title,
     agent: tab.kind, state, message: lastLine(c), kind: state === 'needsYou' ? 'permission' : null,

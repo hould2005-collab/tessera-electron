@@ -5,7 +5,7 @@ import { describe, expect, test } from 'vitest';
 import { agentHTML, markdownLimit, settledParts } from '../../src/core/conversation-markdown';
 import {
   askAllowed, askView, conversationLink, linkAfterInput, linkAllowed, linkGap, linkScheme, maxExternal, maxPrompt, pageRequestAllowed, parseFromPage, reloadDelay,
-  composerHeld, composerHint, composerSends, unsentPrompt, visibleBlanks, visibleControls, withUnsent,
+  composerHint, visibleBlanks, visibleControls, withUnsent,
 } from '../../src/core/conversation-page';
 
 describe('what the page may ask', () => {
@@ -15,10 +15,13 @@ describe('what the page may ask', () => {
     expect(parseFromPage({ kind: 'answer', tab: 't', key: 'k', approve: false })).toEqual({ kind: 'answer', tab: 't', key: 'k', approve: false });
     expect(parseFromPage({ kind: 'link', tab: 't', href: 'x.ts' })).toEqual({ kind: 'link', tab: 't', href: 'x.ts' });
     expect(parseFromPage({ kind: 'interrupt', tab: 't' })).toEqual({ kind: 'interrupt', tab: 't' });
+    for (const act of ['edit', 'remove', 'now']) expect(parseFromPage({ kind: 'queued', tab: 't', id: 3, act })).toEqual({ kind: 'queued', tab: 't', id: 3, act });
   });
   test('anything else is turned away', () => {
     for (const x of [null, 'ready', {}, { kind: 'send', tab: 't' }, { kind: 'answer', tab: 't', key: 'k', approve: 'yes' },
-      { kind: 'send', tab: 't', text: 'x'.repeat(maxPrompt + 1) }, { kind: 'agentAnswer', tab: 't' }, { kind: 'link', tab: 1, href: 'x' }]) {
+      { kind: 'send', tab: 't', text: 'x'.repeat(maxPrompt + 1) }, { kind: 'agentAnswer', tab: 't' }, { kind: 'link', tab: 1, href: 'x' },
+      { kind: 'queued', tab: 't', id: 1, act: 'send' }, { kind: 'queued', tab: 't', id: '1', act: 'edit' }, { kind: 'queued', tab: 't', id: 1.5, act: 'now' },
+      { kind: 'queued', tab: 't', id: 0, act: 'now' }, { kind: 'queued', tab: 't', id: 2 ** 60, act: 'remove' }]) {
       expect(parseFromPage(x)).toBeNull();
     }
   });
@@ -123,25 +126,9 @@ test("a prompt that didn't go is put back before what the composer has now", () 
   expect(withUnsent('and test', 'Fix it')).toBe('Fix it\n\nand test');
 });
 
-test('the composer: a prompt joins a running turn with Codex; with Antigravity it doesn’t send then, and says why', () => {
+test('the composer: while a turn runs, a prompt is queued', () => {
   expect([composerHint('codex', false), composerHint('agy', false)]).toEqual(['Ask Codex', 'Ask Antigravity']);
-  expect([composerSends('codex', false), composerSends('agy', false)]).toEqual([true, true]);
-  expect([composerSends('codex', true), composerHint('codex', true)]).toEqual([true, 'Add to what Codex is doing']);
-  expect([composerSends('agy', true), composerHint('agy', true)]).toEqual([false, 'Antigravity is working']);
-});
-
-test('the line over text the composer keeps: what happened to it and what to do; nothing over an empty one', () => {
-  expect(composerHeld('agy', true, 'faster', null)).toBe('Antigravity is working. Stop it to send this.');
-  expect([composerHeld('agy', true, ' ', null), composerHeld('agy', false, 'x', null), composerHeld('codex', true, 'x', null)]).toEqual([null, null, null]);
-  // A prompt that came back: why, until the turn it ran into is what holds it.
-  expect(composerHeld('agy', false, 'again', 'Antigravity hasn’t stopped the last prompt yet.')).toBe('Antigravity hasn’t stopped the last prompt yet.');
-  expect(composerHeld('agy', true, 'again', 'Antigravity is still working.')).toBe('Antigravity is working. Stop it to send this.');
-  expect(composerHeld('agy', false, '', 'x')).toBeNull();
-});
-
-test('a prompt that didn’t go: back to the composer; an alert only when something is wrong', () => {
-  expect(unsentPrompt('k', 'hi', { message: 'Busy.', busy: true })).toEqual({ toPage: { kind: 'unsent', tab: 'k', text: 'hi', why: 'Busy.' }, alert: null });
-  expect(unsentPrompt('k', 'hi', { message: 'It stopped.', busy: false })).toEqual({ toPage: { kind: 'unsent', tab: 'k', text: 'hi', why: null }, alert: 'It stopped.' });
+  expect([composerHint('codex', true), composerHint('agy', true)]).toEqual(['Queue a prompt for Codex', 'Queue a prompt for Antigravity']);
 });
 
 test("the page's requests: only its own files, or its dev server's", () => {

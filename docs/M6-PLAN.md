@@ -53,7 +53,7 @@ Looked at:
 Each is a commit with its docs and its CHANGELOG line, its decisions in `src/core` with Vitest
 cases, reviewed before it lands.
 
-### 1. One queue for prompts sent while the agent works
+### 1. One queue for prompts sent while the agent works (done)
 - Return while a turn runs puts the prompt in the tab's queue, shown above the composer: each
   row its text, Edit (back into the composer) and Remove; Send Now on the first.
 - The store keeps the queue per tab, so it goes when a turn ends on a tab that isn't shown; the

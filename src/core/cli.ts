@@ -194,7 +194,7 @@ export type CLICommand =
   | { kind: 'new'; folder: string; go: boolean; agent: AgentKind | null }
   /** `agent` null: the one ⌘T would start. `in` null: this terminal's session. */
   | { kind: 'tab'; agent: string | null; in: string | null; prompt: string | null; go: boolean }
-  | { kind: 'send'; target: string; text: string; enter: boolean }
+  | { kind: 'send'; target: string; text: string; enter: boolean; now: boolean }
   | { kind: 'read'; target: string; lines: number | null; full: boolean; ansi: boolean }
   | { kind: 'wait'; target: string; timeout: number; until: WaitUntil }
   | { kind: 'keys'; target: string; keys: string[] }
@@ -248,10 +248,11 @@ const specs: readonly Spec[] = [
       + 'Without it, the one ⌘T starts on that host.',
   }),
   spec('send', 'TARGET TEXT', 'Type text into a pane and press Return', {
-    flags: [flag('no-enter', "Don't press Return")],
+    flags: [flag('no-enter', "Don't press Return"), flag('now', "A conversation's prompt: don't wait for the turn")],
     detail: 'TEXT "-" is read from stdin. The text is pasted, so line breaks don\'t send it early. '
-      + "To a conversation (an id ending in @codex-N or @agy-N), TEXT is a prompt; while a turn runs, Codex takes it "
-      + 'into that turn, and Antigravity refuses it until the turn ends.',
+      + 'To a conversation (an id ending in @codex-N or @agy-N), TEXT is a prompt; while a turn runs it waits in the '
+      + "conversation's queue, and goes when the turns before it end. With --now, Codex takes it into the running turn "
+      + "(or says why it can't), and Antigravity stops the turn and then sends it.",
   }),
   spec('keys', 'TARGET KEY...', 'Press keys in a pane', {
     detail: 'KEY is a character or a key\'s name, after any modifiers: Enter, Esc, Tab, Up, F5, a, "Ctrl c", '
@@ -407,7 +408,8 @@ export function parseCLI(args: readonly string[]): Result<CLIInvocation> {
     }
     case 'send':
       if (p.length < 2) return usage(p.length === 0 ? 'which pane, and what text?' : 'what text?');
-      return ok(invocation({ kind: 'send', target: first, text: p.slice(1).join(' '), enter: !values.has('no-enter') }));
+      if (values.has('now') && values.has('no-enter')) return usage('--now or --no-enter, not both.');
+      return ok(invocation({ kind: 'send', target: first, text: p.slice(1).join(' '), enter: !values.has('no-enter'), now: values.has('now') }));
     case 'read': {
       if (p.length !== 1) return usage(p.length === 0 ? 'which pane?' : 'one pane at a time.');
       const n = number('lines', 1);

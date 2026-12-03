@@ -23,12 +23,16 @@ Versions before 1.0 were built in Swift. Their changes are in that repository's 
 - Conversations with Antigravity (`agy`), beside Codex's: New Antigravity Conversation in the
   same menus (on a host that has agy), `:chat agy` in ⌘K, and `tessera new --agent agy FOLDER`;
   ids end in `@agy-N`. `:chat` now asks which agent. Approve Once and Deny are Antigravity's
-  own "once" answers, never "always". While it works, Return doesn't send: the prompt stays in
-  the composer, which says why, until the turn ends or you stop it. A turn it doesn't stop
-  within 30 s is shown as stopped, and the conversation takes no prompt until it has. After
+  own "once" answers, never "always". A turn it doesn't stop within 30 s is shown as stopped,
+  and a prompt sent then waits in the queue, held; Send Now sends it once agy has stopped. After
   agy stops, or the app restarts, the conversation comes back if that agy can load it;
   otherwise the tab says it can't be opened again, and `tessera wait` on it fails at once.
   Not yet tried with a real agy.
+- A prompt sent while Codex or Antigravity works waits in a queue above the composer, and goes
+  when the turn is done. Each row has Edit and Remove; the first has Send Now, which adds it to
+  what Codex is doing, or stops Antigravity and sends it. A turn that is stopped, fails or is cut
+  off holds the queue until you send it or clear it. A turn with more queued isn't news; the
+  last one's end is. `tessera send` queues the same way; `tessera send --now` doesn't wait.
 - `tessera` reaches the conversations too. `agents` lists them (ids like `gpu:~/x@codex-1`),
   `read` prints one as Markdown or `--json`, `send`, `wait`, `go` and `seen` take them,
   `approve` and `deny` answer a question by its key (from a host only with Full Access for

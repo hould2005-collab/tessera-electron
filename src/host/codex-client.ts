@@ -98,7 +98,9 @@ export class CodexClient implements AgentClient {
     if (!a.ok) {
       // Codex said no, rather than not answering or going: it didn't take the prompt.
       const refused = a.error.code !== rpcCodes.connectionClosed && a.error.code !== rpcCodes.timedOut;
-      return { ok: false, message: `Codex didn't take the prompt: ${failed(a)}`, refused };
+      return refused
+        ? { ok: false, message: `Codex didn't take the prompt: ${failed(a)}`, refused }
+        : { ok: false, message: `Codex didn't answer the prompt: ${failed(a)}`, refused, unsure: true };
     }
     const r = asObject(a.result);
     const turnId = running === null ? asString(asObject(r?.turn)?.id) : asString(r?.turnId);
