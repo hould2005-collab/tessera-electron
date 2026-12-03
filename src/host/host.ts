@@ -13,7 +13,7 @@ import { editorFolder, editorFrom, editorLine, editorName, editorProbe, editorTa
 import { afterWake, Connection, isReady, PollHealth, type HostState } from '../core/connection';
 import { isLocal, sshTarget, type HostConfig } from '../core/host-config';
 import { cp, open, realpath } from 'node:fs/promises';
-import { createSession, deleteSession, ensureWebServer, freshToken, hostZellijEnvironment, killSession, listFolders, listSessions, probe, resolveFolder, revokeToken, shareSession, waitForClient } from '../core/host-scripts';
+import { createSession, deleteSession, ensureWebServer, freshToken, hostZellijEnvironment, killSession, listFolders, listSessions, probe, resolveFolder, revokeToken, shareSession, themeScript, waitForClient } from '../core/host-scripts';
 import { agentPoll, agentPollSupported, agentsDue, attachCommand, clientCount, hiddenClientCommand, zellijAttach } from '../core/host-sessions';
 import { agentInstalled, zellijOutdated } from '../core/installs';
 import { agentLaunch, agentPrograms, agentTools, parseAgentTools } from '../core/agent-launch';
@@ -145,6 +145,8 @@ export class Host {
   readonly shown = new ShownTabs();
   /** Each session's last terminal move (M7), so they run in turn. */
   private readonly moves = new Map<string, Promise<void>>();
+  /** Each session's theme calls, in turn (`setTheme`). */
+  private readonly themes = new Map<string, Promise<void>>();
   /** Which agents the host's shell finds. Empty until checked. */
   tools: Readonly<Record<string, ToolState>> = {};
   /** Whether each conversation agent's program would start here, as last reported (`parseAgentTools`). */
@@ -298,7 +300,7 @@ export class Host {
 
     if (!this.step(flow, 'Starting the zellij web server')) return;
     // Safe to send again: it starts the server only when none answers.
-    let web = await this.run(ensureWebServer(this.deps.side, this.zellijPath, this.web), { timeoutMs: 25_000, rerun: true });
+    let web = await this.run(ensureWebServer(this.side, this.zellijPath, this.web), { timeoutMs: 25_000, rerun: true });
     if (!live()) return;
     let server = parseWebProcess(web.stdout);
     if (server === null) { this.fail(flow, succeeded(web) ? "Could not read the zellij web server's environment." : summary(web)); return; }
@@ -306,7 +308,7 @@ export class Host {
     if (problem !== null) { this.fail(flow, problem); return; }
     if (!server.canReuse) {
       // Not sent again: it stops a server, and would then find the new one.
-      web = await this.run(ensureWebServer(this.deps.side, this.zellijPath, server, true), { timeoutMs: 35_000 });
+      web = await this.run(ensureWebServer(this.side, this.zellijPath, server, true), { timeoutMs: 35_000 });
       if (!live()) return;
       server = parseWebProcess(web.stdout);
       if (server?.canReuse !== true) { this.fail(flow, succeeded(web) ? "The zellij web server didn't start with Tessera's config." : summary(web)); return; }
@@ -526,7 +528,7 @@ export class Host {
   /** Starts a session for a folder that has none. Returns a problem, or null. */
   async startSession(displayPath: string): Promise<string | null> {
     const name = nameForDisplayPath(displayPath);
-    const r = await this.runZellij(createSession(this.deps.side, this.zellijPath, name, expand(displayPath, this.home)), { timeoutMs: 30_000 });
+    const r = await this.runZellij(createSession(this.side, this.zellijPath, name, expand(displayPath, this.home)), { timeoutMs: 30_000 });
     if (r.status === 3) return `The folder ${displayPath} no longer exists on ${this.name}.`;
     await this.refreshSessions();
     return this.live.some((s) => s.name === name) ? null : `zellij did not start the session: ${summary(r)}`;
@@ -647,6 +649,25 @@ export class Host {
     } finally {
       if (tab) this.shown.switchEnded(session, this.deps.now());
     }
+  }
+
+  /**
+   * Day or Night in a session's zellij, after any still on its way there: the last asked wins.
+   * Whether it switched.
+   */
+  setTheme(session: string, dark: boolean): Promise<boolean> {
+    const last = this.themes.get(session) ?? Promise.resolve();
+    const run = last.then(async () => {
+      const r = await this.runZellij(themeScript(this.zellijPath, session, dark), { timeoutMs: 20_000, rerun: true });
+      // Says nothing when it switched; otherwise why not (a session whose config pins one theme).
+      const ok = succeeded(r) && r.stdout.trim() === '';
+      if (!ok) this.deps.log(`${this.name}: the theme of ${session}: ${summary(r)}`);
+      return ok;
+    });
+    const kept = run.then(() => undefined, () => undefined);
+    this.themes.set(session, kept);
+    void kept.then(() => { if (this.themes.get(session) === kept) this.themes.delete(session); });
+    return run.catch(() => false);
   }
 
   async markSeen(a: Pick<AgentPane, 'session' | 'paneID'>): Promise<void> {
@@ -992,6 +1013,9 @@ export class Host {
   get canInstallZellij(): boolean { return zellijTarget(this.system) !== null; }
   /** Whether the zellij in use is older than the one the app installs. */
   get zellijOutdated(): boolean { return zellijOutdated(this.version); }
+
+  /** The profile's side of this host: Night only where its zellij is older than the app's (`nightOnlyConfig`). */
+  private get side(): HostSide { return this.zellijOutdated ? { ...this.deps.side, nightOnly: true } : this.deps.side; }
 
   /** Installs zellij's own build into ~/.local/bin and connects again. Returns a problem. */
   async installZellij(): Promise<string | null> {

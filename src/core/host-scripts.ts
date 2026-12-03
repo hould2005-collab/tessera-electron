@@ -162,6 +162,14 @@ done
 `;
 }
 
+/**
+ * Switches a session's zellij to config.kdl's theme_dark or theme_light (Day and Night). The
+ * theme is the session's, so a client that attaches later draws it too.
+ */
+export function themeScript(z: string, session: string, dark: boolean): string {
+  return `${shq(z)} --session ${shq(session)} action set-${dark ? 'dark' : 'light'}-theme 2>&1`;
+}
+
 export function killSession(z: string, name: string): string {
   return `${shq(z)} kill-session ${shq(name)} 2>&1`;
 }

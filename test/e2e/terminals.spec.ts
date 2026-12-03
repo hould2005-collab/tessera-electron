@@ -6,7 +6,7 @@
 
 import { execFileSync, spawnSync } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
-import { existsSync, mkdirSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { expect, test, type Page } from '@playwright/test';
 import type { Store } from '../../src/app/store';
@@ -265,6 +265,30 @@ test('⌃Space and one key, as in tmux, then back to locked; ⌃Space twice reac
   await page.keyboard.press('h');
   await reaches('back at cat, the pane on the left', (w) => w.pane === first);
   await page.keyboard.press('Control+C');
+});
+
+test("Day and Night: the app's pages, the terminal's own colours and zellij's theme follow; the setting is kept", async () => {
+  /** What each part draws now: Electron's source, the window's page, xterm's theme and zellij's first cell. */
+  const looks = async () => ({
+    source: await a().app.evaluate(({ nativeTheme }) => nativeTheme.themeSource),
+    window: await a().page.evaluate(() => getComputedStyle(document.body).backgroundColor),
+    terminal: await page.evaluate(() => {
+      const t = (window as unknown as { term: XtermTerminal }).term;
+      // The first row is zellij's tab bar, which zellij paints in its theme's colours.
+      const cell = t.buffer.active.getLine(t.buffer.active.viewportY)?.getCell(0) as unknown as { isBgRGB(): boolean; getBgColor(): number } | undefined;
+      return { theme: t.options.theme?.background, cell: cell?.isBgRGB() === true ? cell.getBgColor() : null, page: getComputedStyle(document.body).backgroundColor };
+    }),
+  });
+  const settings = () => JSON.parse(readFileSync(join(a().root, 'support/settings.json'), 'utf8')) as Record<string, unknown>;
+  const night = { source: 'dark', window: 'rgb(40, 42, 54)', terminal: { theme: '#282a36', cell: 0x282a36, page: 'rgb(40, 42, 54)' } };
+  const day = { source: 'light', window: 'rgb(255, 251, 235)', terminal: { theme: '#fffbeb', cell: 0xfffbeb, page: 'rgb(255, 251, 235)' } };
+  for (const [value, look] of [['night', night], ['day', day], ['night', night]] as const) {
+    await dispatch({ kind: 'appearance', value });
+    let now: Awaited<ReturnType<typeof looks>> | undefined;
+    await until(`${value}: ${JSON.stringify(look)}`, async () => { now = await looks(); return JSON.stringify(now) === JSON.stringify(look); }, 20_000)
+      .catch((e: unknown) => { throw new Error(`${String(e)}; drawn: ${JSON.stringify(now)}`); });
+    expect(settings().Appearance).toBe(value);
+  }
 });
 
 test('quitting the session lets its view go', async () => {

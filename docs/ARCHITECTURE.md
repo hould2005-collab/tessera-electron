@@ -14,7 +14,7 @@ How Tessera 1.0 is built. 0.2's behaviour, which 1.0 matches, is in
 | M4 | Switch: the standard profile, install and rollback, checks by hand | on `feat/m4` ([M4-PLAN.md](M4-PLAN.md)): settings in UserDefaults (step 1); the standard profile in a packaged build (step 2); the build, install and rollback, and the packaged e2e (step 3); the owner's notes for the switch, [SWITCH.md](SWITCH.md) (step 4) |
 | M5 | Codex and agy GUI | on `feat/m5` ([M5-PLAN.md](M5-PLAN.md)): the checks it rests on, with the real Codex and a stand-in model (step 0); the conversation and Codex's events, in `src/core` (step 1); the Codex connection: JSON-RPC, the client, starting `codex app-server` on a host (step 2); one link a host, reconnecting (step 3); the tabs in the store, and attention (step 4); the conversation's view, page and preload (step 5); the tabs in the sidebar, menus and palette (step 6); the `tessera` verbs for conversations (step 7); agy over ACP: its events, client and stand-in, one link for both agents (step 8); the docs (step 9). Left: the checks by hand ([TESTING.md](TESTING.md)), and the merges into `main` |
 | M6 | The conversations beside the agents' own apps | on `feat/m6` ([M6-PLAN.md](M6-PLAN.md)), from `feat/m5`: all seven steps built, 1 (the queue), 2 (Start Again), 3 (the plan in view), 4 (a turn's changes), 5 (the sidebar line), 6 (⌘Return on the approval bar) and 7 (reads and searches together); `check`, `e2e`, `test:host`, `e2e:packaged` and `check:hosts` (Docker through OrbStack) pass here |
-| M7 | The terminal's tabs, panes and keys become Tessera's | on `feat/m7` ([M7-PLAN.md](M7-PLAN.md)), from `feat/m6`: ⌘ keys for zellij's tabs and panes (step 1); ⌃Space and one key, as in tmux (step 2) |
+| M7 | The terminal's tabs, panes and keys become Tessera's | on `feat/m7` ([M7-PLAN.md](M7-PLAN.md)), from `feat/m6`: ⌘ keys for zellij's tabs and panes (step 1); ⌃Space and one key, as in tmux (step 2); Day and Night, asked for beside them |
 
 Parts below marked *(planned)* aren't built yet.
 
@@ -58,10 +58,11 @@ Some checks ask Swift while they run, where swiftc and the Swift repository are
 writes the sizes `byteCount` writes.
 
 **Host texts.** `config.kdl` and the fixed sh scripts are files in `assets/host`, copied from
-0.2 unchanged but for `config.kdl`'s keys (M7 step 2: ⌃Space and one key, as in tmux). `src/core`
-imports them with `?raw`. The scripts with values in them are template literals in
+0.2 unchanged but for `config.kdl`'s keys (M7 step 2: ⌃Space and one key, as in tmux) and its
+themes (Day and Night: `theme_dark` and `theme_light` in place of `theme`, and Alucard Velvet).
+`src/core` imports them with `?raw`. The scripts with values in them are template literals in
 `src/core/host-scripts.ts` and `host-setup.ts`, with every value quoted by `shq`. Under the
-standard profile, all of them come out byte for byte as 0.2's do, but for those keys
+standard profile, all of them come out byte for byte as 0.2's do, but for those keys and themes
 (`oracle.test.ts` puts 0.2's back and compares).
 
 ## Profiles
@@ -628,6 +629,33 @@ tests:
   out of rename, scroll and resize, which it leads to, ends in locked too, also when ⌃⇧G led
   there (the test checks each against `zellij setup --dump-keybinds default`). The app takes no
   part: the page sends ⌃Space as `CSI 32;5u`, and zellij matches it.
+- **Day and Night** (`appearance.ts`): the setting (`Appearance`, 1.0's own: follow macOS, Day
+  or Night) is Electron's `nativeTheme.themeSource`, so every page sees `prefers-color-scheme`
+  and draws itself. `velvet.css` and the viewer's `page.css` swap their variables in a
+  `prefers-color-scheme: light` block; the terminal page's `bridge` gives xterm.js the look's
+  Night or Day colours over the background and foreground zellij's web client sends (always
+  the same two, whatever zellij's theme); `terminalExtras`' card and tip take the palette's.
+  The bridge also repaints zellij's page behind the grid, which zellij's client paints only at
+  boot. Main paints the window and each view with the page's background (`watchHue`), so a
+  view coming up doesn't flash the other look. zellij paints its own bars and frames in its
+  theme's colours (a pane's text uses xterm.js's), so each session's zellij is told as well:
+  `config.kdl` names `theme_dark` (Dracula Velvet) and `theme_light` (Alucard Velvet) and pins
+  neither, and zellij draws the dark one until told. The store runs `zellij action
+  set-dark-theme` or `set-light-theme` (`themeScript`) on each session it has a terminal of
+  (loaded, or moved to in zellij's session manager) once its host is ready and lists it running
+  (a session resumed by its page, within a poll), and again on each change of look;
+  `SessionThemes` and `themeState` decide which are due. The theme is the session's: a client
+  that attaches later draws it too. One session's calls go in turn. A failed call is made
+  again when the host next changes or lists, three times a look. A session that stops, or
+  whose host goes, is told again once it is back, since it starts again in Night; one whose
+  terminal goes is forgotten. One started with a config that pins `theme` (0.2's, or 1.0's
+  before) refuses until its config file changes: zellij reloads it live, and the app writes it
+  on every connect. A
+  host whose zellij is older than the app's (0.46.1, where this was checked; zellij took
+  `theme_dark` in 0.44.2) gets 0.2's `theme "dracula-velvet"` instead (`nightOnlyConfig`) and
+  isn't told: its bars stay Night. The palettes are in `appearance.ts`; a test holds the CSS's
+  colours of the same roles, the terminal's background and text and `config.kdl`'s to them,
+  and the terminal's 16 ANSI colours to `config.kdl`'s.
 - **`menu.ts`:** the menu bar and the context menus from `menus.ts`. The menu bar is built again
   only when its data changes, so a checkbox's click puts back the tick Electron flipped: Full
   Access asks first, and stays unticked until it is given. A click dispatches the item's intent or runs main's own action
@@ -640,7 +668,8 @@ tests:
   again the clients of a refused session that is showing.
 
 **The renderer** (`src/renderer`): React, reading snapshots and sending intents. Velvet's
-colours are CSS variables (`velvet.css`). The window's page draws the strip (room for the
+colours are CSS variables (`velvet.css`), Night's and, under `prefers-color-scheme: light`,
+Day's. The window's page draws the strip (room for the
 window's buttons, a drag region whose double click zooms), the sidebar and its divider (a drag
 holds the terminals' resizes, as 0.2's did), and the detail's states, at the same `layout()`
 main places the views at. `Sidebar.tsx` draws the inbox, Favourites, and each host's section

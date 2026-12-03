@@ -23,8 +23,8 @@ import type { PasteMode } from '../core/transfer-list';
 import type { PasteItem } from '../host/transfers';
 import type { MainPlatform } from './platform';
 import type { AppWindow } from './window';
+import { background } from './appearance';
 
-const background = '#282a36';
 /** A live resize that sends no `resized` (or a hold nobody let go of) ends after this. */
 const holdSafetyMs = 1000;
 /** The longest a quit waits for its terminal's page to be destroyed. */
@@ -156,7 +156,7 @@ export class TerminalPool implements Terminals {
         backgroundThrottling: false, spellcheck: false,
       },
     });
-    view.setBackgroundColor(background);
+    view.setBackgroundColor(background());
     view.setVisible(false);
     const wc = view.webContents;
     const v: View = { key: viewKey(host, name), host, name, view, wc, port: 0, appLoad: false, loaded: false, failed: false, bounds: '' };
@@ -173,6 +173,8 @@ export class TerminalPool implements Terminals {
       if (this.byContents.get(wc.id) !== v || v.failed) return;
       v.loaded = true;
       if (this.target === v.key) { v.view.setVisible(true); this.win?.focusView(wc); }
+      // A new client of the session's zellij, which starts in its dark theme: Day or Night.
+      this.store?.terminalLoaded(v.host, v.name);
       // A page that loads during a hold starts held too.
       if (this.holds.size > 0) void wc.executeJavaScript(pageCalls.resizeHold(true)).catch(() => undefined);
     });

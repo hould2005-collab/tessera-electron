@@ -243,8 +243,8 @@ const fixedIn10: Record<string, { why: string; skip: (args: unknown[]) => boolea
     why: "1.0's tessera has keys, type, write and watch, more options for read and wait, and conversations for new and send (cli.test.ts)",
     skip: ([c]) => c === null || ['nope', 'x', '-h', 'read', 'wait', 'new', 'send'].includes(c as string),
   },
-  // The scripts that carry config.kdl are checked below: they differ from 0.2's by its keys alone.
-  writeConfig: { why: "1.0's config.kdl has the ⌃Space prefix (M7 step 2, host-setup.test.ts)", skip: () => true },
+  // The scripts that carry config.kdl are checked below: they differ from 0.2's by its keys and Day alone.
+  writeConfig: { why: "1.0's config.kdl has the ⌃Space prefix (M7 step 2) and a theme for Day (host-setup.test.ts)", skip: () => true },
   createSession: { why: 'it writes config.kdl', skip: () => true },
   // The scripts that carry it are checked below: they differ from 0.2's by the script alone.
   cliScript: { why: "1.0's tessera script prints `watch` as it comes (command-server.test.ts)", skip: () => true },
@@ -276,7 +276,8 @@ function equalish(a: unknown, b: unknown): boolean {
   try { expect(a).toEqual(b); return true; } catch { return false; }
 }
 
-// 0.2's keys in config.kdl, which 1.0's replace (M7 step 2); the rest of the file is 0.2's.
+// 0.2's keys in config.kdl, which 1.0's replace (M7 step 2), and its one theme, which 1.0's Night
+// and Day replace; the rest of the file is 0.2's.
 const keys02 = `// Every client starts locked, so programs in the pane (Codex, Claude Code, vim) get every
 // key; the app's ⌘ keys and palette do what zellij's would. Ctrl+Shift+G unlocks zellij's
 // keys for a while, leaving Ctrl+G to the program (Codex's external editor). A session
@@ -293,15 +294,19 @@ keybinds {
 }
 `;
 const keysNow = /\/\/ Every client starts locked[\s\S]*?\nkeybinds \{\n[\s\S]*?\n\}\n/;
-const config02 = setup.standardConfig.replace(keysNow, () => keys02);
+const themesNow = /\/\/ Night and Day: [\s\S]*?\ntheme_light "alucard-velvet"\n/;
+const dayTheme = / {4}\/\/ Alucard Velvet, for Day:[\s\S]*?\n {4}alucard-velvet \{\n[\s\S]*?\n {4}\}\n/;
+const config02 = setup.standardConfig.replace(keysNow, () => keys02).replace(themesNow, () => 'theme "dracula-velvet"\n').replace(dayTheme, '');
 
 describe("the scripts that carry 1.0's config.kdl", () => {
-  test('only its keys are new', () => {
+  test('only its keys and Day are new', () => {
     expect(keysNow.test(setup.standardConfig)).toBe(true);
+    expect(themesNow.test(setup.standardConfig)).toBe(true);
+    expect(dayTheme.test(setup.standardConfig)).toBe(true);
     expect(config02).not.toBe(setup.standardConfig);
   });
   test.each(cases.filter((c) => c.fn === 'writeConfig' || c.fn === 'createSession').map((c) => [c.fn, c] as const))(
-    '%s differs from 0.2 by them alone', (fn, c) => {
+    '%s differs from 0.2 by those alone', (fn, c) => {
       expect(String(c.want)).toContain(config02);
       const f = ported[fn] as (...a: unknown[]) => unknown;
       expect(f(...c.args)).toBe(String(c.want).replace(config02, () => setup.standardConfig));

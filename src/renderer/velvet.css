@@ -1,4 +1,6 @@
-/* Dracula Velvet, 0.2's Theme: the same palette as the zellij theme and the p10k prompt. */
+/* Dracula Velvet, 0.2's Theme: the same palette as the zellij theme and the p10k prompt. Night;
+   Day is Alucard, below. A test holds the roles both have in src/core/appearance.ts' palettes
+   equal to them; the rest (the sidebar's lines, the rows' tints) are this file's own. */
 :root {
   --background: #282a36;
   /* Dracula's darker shade: the sidebar sits one step below the terminal. */
@@ -17,6 +19,26 @@
   color-scheme: dark;
   font: 13px/1.35 -apple-system, BlinkMacSystemFont, system-ui, sans-serif;
   accent-color: var(--purple);
+}
+
+/* Day: Alucard, Dracula's light theme, as macOS's appearance or View ▸ Appearance says. */
+@media (prefers-color-scheme: light) {
+  :root {
+    --background: #fffbeb;
+    --sidebar: #f3eed7;
+    --raised: #cfcfde;
+    --comment: #635d97;
+    --dim: #57536e;
+    --text: #1f1f1f;
+    --purple: #644ac9;
+    --orange: #a34d14;
+    --green: #14710a;
+    --red: #cb3a2a;
+    --cyan: #036a96;
+    color-scheme: light;
+  }
+  /* Above the rule further down, which is written for Night. */
+  :root .folder-list { background: rgb(0 0 0 / 0.035); }
 }
 
 html, body, #root { margin: 0; height: 100%; overflow: hidden; }

@@ -1,6 +1,6 @@
 // The main screens with 0.2's demo data, compared with pictures made on a Mac
 // (screens.spec.ts-snapshots): the window, the palette, New Session, a question, the viewer,
-// the transfers and Favourites. A change meant to show makes them again with
+// the transfers and Favourites, in Night; the window, the palette and the viewer in Day. A change meant to show makes them again with
 // `npx playwright test test/renderer/screens.spec.ts --update-snapshots`; look at them before
 // committing.
 //
@@ -49,9 +49,9 @@ test.beforeEach(() => { test.skip(otherMac !== null, otherMac ?? ''); });
 
 const same = { maxDiffPixelRatio: 0.002 };
 /** The demo's snapshot with this over it, on the overlay's page. */
-async function over(o: Partial<Snapshot>): Promise<void> {
-  await d.open({ page: 'overlay', select: '~/code/api' });
-  await d.set({ ...(await d.snapshot()), ...o });
+async function over(o: Partial<Snapshot>, on: DemoApp = d): Promise<void> {
+  await on.open({ page: 'overlay', select: '~/code/api' });
+  await on.set({ ...(await on.snapshot()), ...o });
 }
 
 test('the window: Waiting on you, the hosts, a session selected, its detail', async () => {
@@ -103,4 +103,27 @@ test('Favourites, across hosts', async () => {
   });
   await expect(d.page.getByRole('region', { name: 'Favourites' })).toBeVisible();
   await expect(d.page).toHaveScreenshot('favourites.png', same);
+});
+
+test.describe('Day', () => {
+  let day: DemoApp;
+  test.beforeAll(async () => { day = await launchDemo({ day: true }); });
+  test.afterAll(async () => { await day.close(); });
+
+  test('the window', async () => {
+    await day.open();
+    await expect(day.page).toHaveScreenshot('window-day.png', same);
+  });
+
+  test('the palette', async () => {
+    await over({ overlay: { kind: 'palette', seed: '', nonce: 1 } }, day);
+    await expect(day.page.getByRole('listbox').getByRole('option').first()).toBeVisible();
+    await expect(day.page).toHaveScreenshot('palette-day.png', same);
+  });
+
+  test('the viewer', async () => {
+    await day.open({ viewer: '1' });
+    await expect(day.page.getByRole('region', { name: 'Viewer' })).toBeVisible();
+    await expect(day.page).toHaveScreenshot('viewer-day.png', same);
+  });
 });

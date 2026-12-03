@@ -1,6 +1,7 @@
 // What the store needs from Electron, as interfaces, so a test runs the whole app minus its
 // windows (test/app/fakes.ts). M3's main process implements them.
 
+import type { Appearance } from '../core/appearance';
 import type { Notice } from '../core/attention';
 import type { Picture, PictureWhat } from '../core/hover-preview';
 import type { ScreenRow } from '../core/paths-on-screen';
@@ -74,4 +75,6 @@ export interface Platform {
   freePort(): Promise<number>;
   /** Whether the app is in front, and a window of it is shown (not hidden or minimised). */
   focus(): { active: boolean; windowShown: boolean };
+  /** Day, Night or macOS's for every page (Electron's `nativeTheme`); main says the result back (`Store.hueChanged`). */
+  appearance(a: Appearance): void;
 }

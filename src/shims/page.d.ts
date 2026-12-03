@@ -52,7 +52,10 @@ export interface XtermTerminal {
 }
 
 /** How the terminal looks (src/core/terminal-look.ts), in zellij's config's terms. */
-export interface TerminalLook { font: string; font_size: number; theme: Record<string, string> }
+/** The popups' colours, by role (appearance.ts' `Palette`). */
+export interface PopupColours { background: string; sunk: string; raised: string; comment: string; text: string; purple: string; cyan: string }
+
+export interface TerminalLook { font: string; font_size: number; theme: Record<string, string>; light: Record<string, string> }
 
 /** A path the app says exists: which word it was (row, index), and where it leads. */
 export interface PathHit { row: number; index: number; path: string; dir: boolean; display: string; line?: number; column?: number }

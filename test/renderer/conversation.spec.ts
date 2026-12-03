@@ -17,7 +17,7 @@ let app: ElectronApplication;
 let page: Page;
 
 test.beforeAll(async () => {
-  app = await electron.launch({ args: [join(import.meta.dirname, 'demo-main.mjs')], env: { ...process.env, DEMO_PAGE: demoPage } });
+  app = await electron.launch({ args: [join(import.meta.dirname, 'demo-main.mjs')], env: { ...process.env, DEMO_PAGE: demoPage }, colorScheme: 'dark' });
   page = await app.firstWindow();
 });
 test.afterAll(async () => { await app.close(); });

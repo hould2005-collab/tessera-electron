@@ -4,6 +4,7 @@
 // File all take the same one.
 import { describe, expect, test } from 'vitest';
 import type { PageMessage } from '../../src/shims/page';
+import { palettes } from '../../src/core/appearance';
 import { terminalExtras } from '../../src/shims/terminal-extras';
 
 interface Token { text: string; col: number; fileLink: boolean }
@@ -25,6 +26,7 @@ const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
  */
 function page(rows: FakeCell[][], cols: number, resolve: (t: Token, index: number) => object | null, links: Record<number, string> = {}) {
   const win = new EventTarget() as EventTarget & Record<string, unknown>;
+  win.matchMedia = () => ({ matches: false, addEventListener: () => undefined });
   const doc = new EventTarget() as EventTarget & Record<string, unknown>;
   const bounds = { left: 0, top: 0, right: cols, bottom: rows.length, width: cols, height: rows.length };
   doc.querySelector = () => ({ getBoundingClientRect: () => bounds });
@@ -38,7 +40,7 @@ function page(rows: FakeCell[][], cols: number, resolve: (t: Token, index: numbe
     zmpreview: { postMessage: (body: object) => { previews.push(body); return Promise.resolve(null); } },
   } };
   Object.assign(globalThis, { window: win, document: doc });
-  terminalExtras();
+  terminalExtras(palettes);
   let provider: Provider | undefined;
   const blank: FakeCell = { getChars: () => ' ', getWidth: () => 1 };
   win.term = {

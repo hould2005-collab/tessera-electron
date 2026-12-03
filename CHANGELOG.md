@@ -109,6 +109,13 @@ Versions before 1.0 were built in Swift. Their changes are in that repository's 
   get it at once. macOS's own ⌃Space (Select the previous input source) has to be off or moved
   in Keyboard Shortcuts › Input Sources. ⌃⇧G still turns all of zellij's keys on and off; its
   rename, scroll and resize now end in locked too.
+- Day and Night: View ▸ Appearance (or `:appearance`, `:theme` in ⌘K) follows macOS, or keeps
+  to Day or Night. Night is the Dracula Velvet the app had; Day is Alucard Velvet, Dracula's
+  light theme, with the same roles. The window, the palette and sheets, the viewer, the
+  conversations, the terminal and each session's zellij turn together. A session started
+  before this version turns too, once the app has connected to its host again. On a host
+  whose zellij is older than 0.46.1, zellij's own bars stay Night; Install zellij updates it,
+  for sessions started after.
 
 ### Changed
 - A new agent tab opened from a menu or ⌘T is the one the session's terminal shows, also when

@@ -10,8 +10,8 @@ import type { PageKind } from '../core/app-page';
 import { windowTitle } from '../core/detail';
 import { layout, type Layout, type LayoutInput } from '../core/layout';
 import { frameKey, openingFrame, smallestWindow } from '../core/window-frame';
+import { background } from './appearance';
 
-const background = '#282a36';
 
 /** The app's own page, from Vite's server in `npm run dev`, else from the build. */
 export function loadAppPage(wc: WebContents, page: PageKind): Promise<void> {
@@ -62,7 +62,7 @@ export class AppWindow {
     this.win = new BrowserWindow({
       ...frame,
       minWidth: smallestWindow.width, minHeight: smallestWindow.height,
-      title: 'Tessera', titleBarStyle: 'hidden', backgroundColor: background, show: false,
+      title: 'Tessera', titleBarStyle: 'hidden', backgroundColor: background(), show: false,
       webPreferences: { preload: appPreload(), sandbox: true, contextIsolation: true },
     });
     const wc = this.win.webContents;
@@ -90,6 +90,12 @@ export class AppWindow {
     wc.setWindowOpenHandler(() => ({ action: 'deny' }));
     wc.once('destroyed', () => { this.pages.delete(wc); });
     wc.on('focus', () => { this.focusOwner = wc; });
+  }
+
+  /** Day or Night behind the window's page and every view, for what shows before a page draws. */
+  paint(colour: string): void {
+    this.win.setBackgroundColor(colour);
+    for (const v of this.viewOf.values()) v.setBackgroundColor(colour);
   }
 
   /** A view (a terminal, the viewer): focus it gets comes back to it when the window becomes key again. */

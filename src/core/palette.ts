@@ -12,6 +12,7 @@ import { isReady } from './connection';
 import { conversationAgents } from './conversation';
 import * as F from './folder-completion';
 import { fuzzyScore, fuzzyTerms, parsePaletteInput, resolveCommandName, type PaletteInput } from './navigation';
+import { appearances } from './appearance';
 import { previewModes } from './path-preview';
 import { displayPathForName } from './session-name';
 import { leaf, sessionAgents, sidebarRefs, title } from './sidebar';
@@ -74,6 +75,7 @@ export function paletteCommands(tabAgent: string | null): PaletteCommand[] {
     cmd('fill', 'The viewer fills the window, or stops', { keys: '⇧⌘\\' }),
     cmd('font', 'Terminal font: + bigger, - smaller, 0 usual', { keys: '⌘+ ⌘- ⌘0', argument: { kind: 'choice', values: ['+', '-', '0'] } }),
     cmd('previews', 'Hover previews: automatic, option (while ⌥ is held) or off', { argument: { kind: 'choice', values: previewModes } }),
+    cmd('appearance', 'Day, night, or as macOS is (system)', { aliases: ['theme'], argument: { kind: 'choice', values: appearances } }),
     cmd('reconnect', "Reconnect this session's host", { keys: '⇧⌘R' }),
     cmd('host', 'Add an ssh host or this Mac', { aliases: ['add-host'], keys: '⇧⌘N' }),
     cmd('copy-path', "Copy this session's folder path", { aliases: ['yank'] }),
@@ -436,6 +438,7 @@ export const problems = {
   noViewer: 'Nothing is open in the viewer.',
   font: '+, - or 0',
   previews: 'automatic, option or off',
+  appearance: 'system, day or night',
   noHostAtAll: 'No host.',
   noFolder: 'This session has no folder.',
   noConversation: 'No conversation shown.',
@@ -495,6 +498,10 @@ export function paletteRun(s: Snapshot, name: string, arg: string): PaletteRun {
     case 'previews': {
       const mode = previewModes.find((m) => m === arg);
       return mode === undefined ? problem(problems.previews) : intent({ kind: 'previewMode', mode });
+    }
+    case 'appearance': {
+      const value = appearances.find((a) => a === arg);
+      return value === undefined ? problem(problems.appearance) : intent({ kind: 'appearance', value });
     }
     case 'reconnect': {
       const h = s.hosts.find((x) => x.id === sel?.host) ?? s.hosts[0];

@@ -1,4 +1,4 @@
-import type { PageMessage, PathHit, PreviewData, XtermLink, XtermTerminal } from './page';
+import type { PageMessage, PathHit, PreviewData, PopupColours, XtermLink, XtermTerminal } from './page';
 
 /**
  * Makes the terminal behave like a Mac terminal app:
@@ -14,7 +14,10 @@ import type { PageMessage, PathHit, PreviewData, XtermLink, XtermTerminal } from
  *  - `__zmScreenPaths()` lists the path-like words on screen, for Open File; `__zmCursor()` gives
  *    the cursor's cell, for telling which pane a paste goes to.
  */
-export function terminalExtras(): void {
+/** `colours`: Night's and Day's (appearance.ts), taken as `prefers-color-scheme` says when each popup is drawn. */
+export function terminalExtras(colours: { night: PopupColours; day: PopupColours }): void {
+  const day = window.matchMedia('(prefers-color-scheme: light)');
+  const k = () => (day.matches ? colours.day : colours.night);
   const tell = (msg: PageMessage) => { window.webkit?.messageHandlers?.zm?.postMessage(msg); };
   const resolver = () => window.webkit?.messageHandlers?.zmpath;
 
@@ -424,24 +427,25 @@ export function terminalExtras(): void {
     hideCard();
     hideTip();
     const mono = `12px/1.45 ${c.t.options.fontFamily ?? 'monospace'}`;
+    const K = k();
     const me = el('div', null, 'position:fixed;z-index:60;pointer-events:none;visibility:hidden;box-sizing:border-box;' +
-      'max-width:min(640px,calc(100vw - 16px));min-width:200px;background:#21222c;color:#f8f8f2;' +
-      'border:1px solid #6272a4;border-radius:8px;box-shadow:0 10px 30px rgba(0,0,0,.5);overflow:hidden;' +
+      `max-width:min(640px,calc(100vw - 16px));min-width:200px;background:${K.sunk};color:${K.text};` +
+      `border:1px solid ${K.comment};border-radius:8px;box-shadow:0 10px 30px rgba(0,0,0,${day.matches ? '.18' : '.5'});overflow:hidden;` +
       'font:12px -apple-system,sans-serif;');
-    const head = el('div', null, 'display:flex;gap:12px;align-items:baseline;padding:5px 10px;background:#282a36;border-bottom:1px solid #44475a;');
+    const head = el('div', null, `display:flex;gap:12px;align-items:baseline;padding:5px 10px;background:${K.background};border-bottom:1px solid ${K.raised};`);
     head.append(
       el('span', data.display + (data.mark ? `:${String(data.mark)}` : ''),
-        'flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:#bd93f9;font-weight:600;'),
-      el('span', 'Click to open', 'color:#6272a4;white-space:nowrap;font-size:11px;'));
+        `flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:${K.purple};font-weight:600;`),
+      el('span', 'Click to open', `color:${K.comment};white-space:nowrap;font-size:11px;`));
     me.append(head);
     let body: HTMLElement;
     if (data.kind === 'text') {
       body = el('div', null, `padding:5px 0;font:${mono};`);
       (data.lines ?? []).forEach((text, i) => {
         const n = (data.first ?? 1) + i, mark = n === data.mark;
-        const line = el('div', null, `display:flex;white-space:pre;padding-right:10px;${mark ? 'background:rgba(189,147,249,.2);' : ''}`);
+        const line = el('div', null, `display:flex;white-space:pre;padding-right:10px;${mark ? `background:color-mix(in srgb,${K.purple} 20%,transparent);` : ''}`);
         line.append(
-          el('span', String(n), `flex:none;min-width:3em;text-align:right;padding:0 10px 0 6px;color:${mark ? '#bd93f9' : '#6272a4'};`),
+          el('span', String(n), `flex:none;min-width:3em;text-align:right;padding:0 10px 0 6px;color:${mark ? K.purple : K.comment};`),
           el('span', text || ' ', 'overflow:hidden;text-overflow:ellipsis;'));
         body.append(line);
       });
@@ -450,15 +454,15 @@ export function terminalExtras(): void {
       const img = el('img', null, 'display:block;max-width:360px;max-height:260px;margin:0 auto 5px;border-radius:4px;') as HTMLImageElement;
       img.onload = () => { place(me); };
       img.src = data.src ?? '';
-      body.append(img, el('div', data.caption ?? '', 'color:#6272a4;font-size:11px;'));
+      body.append(img, el('div', data.caption ?? '', `color:${K.comment};font-size:11px;`));
     } else if (data.kind === 'folder') {
       const entries = data.entries ?? [];
       body = el('div', null, `padding:5px 10px;font:${mono};${entries.length > 7 ? 'columns:2;column-gap:20px;' : ''}`);
       for (const e of entries) {
         body.append(el('div', e.name + (e.dir ? '/' : ''),
-          `white-space:nowrap;overflow:hidden;text-overflow:ellipsis;color:${e.dir ? '#8be9fd' : '#f8f8f2'};`));
+          `white-space:nowrap;overflow:hidden;text-overflow:ellipsis;color:${e.dir ? K.cyan : K.text};`));
       }
-      if (data.more) body.append(el('div', `+${String(data.more)} more`, 'color:#6272a4;'));
+      if (data.more) body.append(el('div', `+${String(data.more)} more`, `color:${K.comment};`));
     } else {
       body = el('div', data.text ?? '', 'padding:7px 10px;');
     }
@@ -485,8 +489,9 @@ export function terminalExtras(): void {
     hideTip();
     tip = document.createElement('div');
     tip.textContent = label;
+    const K = k();
     tip.style.cssText = 'position:fixed;z-index:50;pointer-events:none;font:12px -apple-system,sans-serif;' +
-      'color:#f8f8f2;background:#44475a;border:1px solid #6272a4;border-radius:6px;padding:3px 7px;' +
+      `color:${K.text};background:${K.raised};border:1px solid ${K.comment};border-radius:6px;padding:3px 7px;` +
       `left:${String(event.clientX + 14)}px;top:${String(event.clientY + 18)}px;max-width:70%;`;
     document.body.appendChild(tip);
   };

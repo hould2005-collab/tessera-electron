@@ -19,8 +19,8 @@ import { detailState, viewerFills } from '../core/detail';
 import type { Layout } from '../core/layout';
 import { displayPathForName } from '../core/session-name';
 import type { AppWindow } from './window';
+import { background } from './appearance';
 
-const background = '#282a36';
 export const conversationPartition = 'zm-conversation';
 /** The most often a changing conversation is sent to the page. */
 const frameMs = 32;
@@ -89,7 +89,7 @@ export class ConversationView {
     this.view = new WebContentsView({
       webPreferences: { partition: conversationPartition, preload: conversationPreload(), sandbox: true, contextIsolation: true, spellcheck: false },
     });
-    this.view.setBackgroundColor(background);
+    this.view.setBackgroundColor(background());
     this.view.setVisible(false);
     const wc = this.wc = this.view.webContents;
     const page = wc.getURL.bind(wc);

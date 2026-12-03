@@ -92,6 +92,8 @@ export async function launchApp(o: {
         ...(o.executable === undefined ? {} : { TESSERA_TEST_PLAYWRIGHT: '1' }),
       },
       timeout: 30_000,
+      // Playwright would make every page see Day: the app's own appearance setting decides.
+      colorScheme: null,
     });
     const a = app;
     // The window, the overlay and the corner all load the app's page; the hash says which.

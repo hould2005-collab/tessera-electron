@@ -13,6 +13,8 @@ import type { Fetch } from '../../src/host/web-sign-in';
 import { freePort } from '../thismac/harness';
 
 export interface Recorded {
+  /** The appearances asked of Electron. */
+  appearances: string[];
   posted: Notice[];
   withdrawn: string[];
   badges: number[];
@@ -52,7 +54,7 @@ const noDownloads: Fetch = () => Promise.reject(new Error('no downloads in tests
 
 export function fakePlatform(o: { settings?: Record<string, unknown>; fetch?: Fetch } = {}): FakePlatform {
   const rec: Recorded = {
-    posted: [], withdrawn: [], badges: [], beeps: 0, clipboard: [], opened: [], drops: [], dropAll: [], reloads: [], looks: [], pasted: [], revealed: [], items: [], downloaded: [], thumbnails: [], cookies: new Map(),
+    appearances: [], posted: [], withdrawn: [], badges: [], beeps: 0, clipboard: [], opened: [], drops: [], dropAll: [], reloads: [], looks: [], pasted: [], revealed: [], items: [], downloaded: [], thumbnails: [], cookies: new Map(),
   };
   const picture: { answer: Thumbnail | null } = { answer: { png: new Uint8Array([1, 2, 3]), what: { kind: 'image', width: 40, height: 30 } } };
   const values = new Map(Object.entries(o.settings ?? {}));
@@ -93,6 +95,7 @@ export function fakePlatform(o: { settings?: Record<string, unknown>; fetch?: Fe
     downloads: noDownloads,
     freePort,
     focus: () => ({ ...screen }),
+    appearance: (a) => { rec.appearances.push(a); },
   };
 }
 

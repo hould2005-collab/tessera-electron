@@ -7,6 +7,7 @@
 
 import { contextBridge, ipcRenderer, webUtils } from 'electron';
 import { terminalChannels as channel, keyInputNames, terminalValues } from '../core/terminal-page';
+import { palettes } from '../core/appearance';
 import { fontSizes, terminalLook } from '../core/terminal-look';
 import { bridge } from '../shims/bridge';
 import { diagnostics } from '../shims/diagnostics';
@@ -39,7 +40,7 @@ run(keyInput, keyInputNames);
 run(previewMode, values.previewMode);
 run(sessionName);
 run(bridge, terminalLook, values.fontDelta, fontSizes.min, fontSizes.max);
-run(terminalExtras);
+run(terminalExtras, palettes);
 installKeyInput();
 
 // Files dragged from Finder are pasted, as with ⌘V (0.2's TerminalWebView). Taken here, in the

@@ -5,7 +5,10 @@
 // zellij started by hand reads ~/.config/zellij/config.kdl instead, unless
 // ZELLIJ_CONFIG_FILE points here.
 
-theme "dracula-velvet"
+// Night and Day: the app switches each session it shows between these (View ▸ Appearance).
+// Until it does, zellij draws the dark one.
+theme_dark "dracula-velvet"
+theme_light "alucard-velvet"
 
 // Every client starts locked, so programs in the pane (Codex, Claude Code, vim) get every
 // key; the app's ⌘ keys and palette do what zellij's would. Ctrl+Space, then one key, is
@@ -291,6 +294,160 @@ themes {
             bright_magenta "#ff92df"
             bright_cyan "#a4ffff"
             bright_white "#ffffff"
+        }
+    }
+    // Alucard Velvet, for Day: the same roles in Alucard, Dracula's light theme, as the app's
+    // pages have it (src/core/appearance.ts).
+    alucard-velvet {
+        text_unselected {
+            base "#1f1f1f"
+            background "#fffbeb"
+            emphasis_0 "#a34d14"
+            emphasis_1 "#036a96"
+            emphasis_2 "#644ac9"
+            emphasis_3 "#a3144d"
+        }
+        text_selected {
+            base "#1f1f1f"
+            background "#cfcfde"
+            emphasis_0 "#a34d14"
+            emphasis_1 "#036a96"
+            emphasis_2 "#644ac9"
+            emphasis_3 "#a3144d"
+        }
+        ribbon_unselected {
+            base "#3b3950"
+            background "#cfcfde"
+            emphasis_0 "#a34d14"
+            emphasis_1 "#036a96"
+            emphasis_2 "#644ac9"
+            emphasis_3 "#a3144d"
+        }
+        ribbon_selected {
+            base "#fffbeb"
+            background "#644ac9"
+            emphasis_0 "#ffd6ec"
+            emphasis_1 "#c9f1ff"
+            emphasis_2 "#cdf7d5"
+            emphasis_3 "#ffd0d9"
+        }
+        ribbon_hover {
+            base "#1f1f1f"
+            background "#e4dfca"
+            emphasis_0 "#a34d14"
+            emphasis_1 "#036a96"
+            emphasis_2 "#644ac9"
+            emphasis_3 "#a3144d"
+        }
+        table_title {
+            base "#644ac9"
+            background "#fffbeb"
+            emphasis_0 "#a34d14"
+            emphasis_1 "#036a96"
+            emphasis_2 "#644ac9"
+            emphasis_3 "#a3144d"
+        }
+        table_cell_unselected {
+            base "#1f1f1f"
+            background "#fffbeb"
+            emphasis_0 "#a34d14"
+            emphasis_1 "#036a96"
+            emphasis_2 "#644ac9"
+            emphasis_3 "#a3144d"
+        }
+        table_cell_selected {
+            base "#1f1f1f"
+            background "#cfcfde"
+            emphasis_0 "#a34d14"
+            emphasis_1 "#036a96"
+            emphasis_2 "#644ac9"
+            emphasis_3 "#a3144d"
+        }
+        list_unselected {
+            base "#1f1f1f"
+            background "#fffbeb"
+            emphasis_0 "#a34d14"
+            emphasis_1 "#036a96"
+            emphasis_2 "#644ac9"
+            emphasis_3 "#a3144d"
+        }
+        list_selected {
+            base "#1f1f1f"
+            background "#cfcfde"
+            emphasis_0 "#a34d14"
+            emphasis_1 "#036a96"
+            emphasis_2 "#644ac9"
+            emphasis_3 "#a3144d"
+        }
+        frame_unselected {
+            base "#8e89b3"
+            background "#fffbeb"
+            emphasis_0 "#a34d14"
+            emphasis_1 "#036a96"
+            emphasis_2 "#14710a"
+            emphasis_3 "#a3144d"
+        }
+        frame_selected {
+            base "#644ac9"
+            background "#fffbeb"
+            emphasis_0 "#a34d14"
+            emphasis_1 "#036a96"
+            emphasis_2 "#14710a"
+            emphasis_3 "#a3144d"
+        }
+        frame_highlight {
+            base "#a34d14"
+            background "#fffbeb"
+            emphasis_0 "#036a96"
+            emphasis_1 "#a3144d"
+            emphasis_2 "#a34d14"
+            emphasis_3 "#a34d14"
+        }
+        exit_code_success {
+            base "#14710a"
+            background "#fffbeb"
+            emphasis_0 "#036a96"
+            emphasis_1 "#1f1f1f"
+            emphasis_2 "#a3144d"
+            emphasis_3 "#8e89b3"
+        }
+        exit_code_error {
+            base "#cb3a2a"
+            background "#fffbeb"
+            emphasis_0 "#846e15"
+            emphasis_1 "#a34d14"
+            emphasis_2 "#a3144d"
+            emphasis_3 "#036a96"
+        }
+        multiplayer_user_colors {
+            player_1 "#a3144d"
+            player_2 "#036a96"
+            player_3 "#14710a"
+            player_4 "#846e15"
+            player_5 "#a34d14"
+            player_6 "#644ac9"
+            player_7 "#cb3a2a"
+            player_8 "#7862d0"
+            player_9 "#047fb4"
+            player_10 "#bf185a"
+        }
+        terminal_colors {
+            black "#1f1f1f"
+            red "#cb3a2a"
+            green "#14710a"
+            yellow "#846e15"
+            blue "#644ac9"
+            magenta "#a3144d"
+            cyan "#036a96"
+            white "#7f7b88"
+            bright_black "#635d97"
+            bright_red "#d74c3d"
+            bright_green "#198d0c"
+            bright_yellow "#9e841a"
+            bright_blue "#7862d0"
+            bright_magenta "#bf185a"
+            bright_cyan "#047fb4"
+            bright_white "#5f5b6b"
         }
     }
 }

@@ -13,6 +13,7 @@ import { putItem } from '../app/pasteboard';
 import { pictureWhat } from '../app/pictures';
 import type { Platform, Settings, Terminals, Thumbnail } from '../app/platform';
 import type { Picture } from '../core/hover-preview';
+import { setAppearance } from './appearance';
 import type { Notice } from '../core/attention';
 import type { Intent } from '../core/api';
 import { hostPartition } from '../core/terminal-page';
@@ -184,5 +185,6 @@ export function electronPlatform(d: MainPlatformDeps): MainPlatform {
       const w = d.window();
       return { active: BrowserWindow.getFocusedWindow() !== null, windowShown: w !== null && w.isVisible() && !w.isMinimized() };
     },
+    appearance: setAppearance,
   };
 }

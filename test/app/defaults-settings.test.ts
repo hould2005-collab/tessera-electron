@@ -28,6 +28,7 @@ test("0.2's keys in the types 0.2 reads them as (AppModel.swift), and 1.0's own"
   expect(defaultsKeys).toEqual({
     SidebarHidden: 'boolean', SidebarWidth: 'double', TerminalFontDelta: 'integer', HoverPreviewMode: 'string',
     LastAgent: 'string', RecentSessions: 'array', FavoriteSessions: 'array', SessionOrder: 'array', WindowFrame: 'dictionary',
+    Appearance: 'string',
   });
   for (const k of Object.keys(settingsDefaults)) expect(Object.keys(defaultsKeys)).toContain(k);
 });

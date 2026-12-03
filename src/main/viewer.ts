@@ -12,8 +12,8 @@ import type { Layout } from '../core/layout';
 import { docURL, navigation, zmfileScheme, type Doc } from '../core/viewer-doc';
 import type { Menus } from './menu';
 import type { AppWindow } from './window';
+import { background } from './appearance';
 
-const background = '#282a36';
 export const viewerPartition = 'zm-viewer';
 /** How long after a click or a key a navigation still counts as the person's. */
 const clickMs = 1000;
@@ -53,7 +53,7 @@ export class ViewerView {
     ses.protocol.handle(zmfileScheme, (req) => this.respond(req.url));
     // `plugins`: Chromium's PDF viewer.
     this.view = new WebContentsView({ webPreferences: { partition: viewerPartition, sandbox: true, contextIsolation: true, plugins: true, spellcheck: false } });
-    this.view.setBackgroundColor(background);
+    this.view.setBackgroundColor(background());
     this.view.setVisible(false);
     const wc = this.wc = this.view.webContents;
     wc.on('input-event', (_e, input) => {

@@ -64,10 +64,11 @@ test.afterAll(async () => {
 
 test('the bridge gives the terminal the app\'s look, at the app\'s size', async () => {
   await until('the config', () => page.evaluate(() => typeof window.__zmBaseFontSize === 'number'));
-  // zellij sends only its theme's background and foreground, which win over the look's; the 16
-  // ANSI colours are the look's.
-  const look = await term((t) => ({ font: t.options.fontFamily, size: t.options.fontSize, red: t.options.theme?.red }));
-  expect(look).toEqual({ font: terminalFont, size: terminalLook.font_size + 2, red: terminalLook.theme.red });
+  // zellij's web client sends a background and foreground of its own (always the same); the
+  // look's win over them, Day's here (Playwright makes the page see light), and the 16 ANSI
+  // colours are the look's.
+  const look = await term((t) => ({ font: t.options.fontFamily, size: t.options.fontSize, red: t.options.theme?.red, background: t.options.theme?.background }));
+  expect(look).toEqual({ font: terminalFont, size: terminalLook.font_size + 2, red: terminalLook.light.red, background: terminalLook.light.background });
   expect(await page.evaluate(() => [window.__zmBaseFontSize, window.__zmPreviewMode])).toEqual([terminalLook.font_size, 'option']);
   await page.evaluate(() => { window.__zmSetFontDelta?.(-1); });
   await until('a size step', async () => (await term((t) => t.options.fontSize)) === terminalLook.font_size - 1);

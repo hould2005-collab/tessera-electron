@@ -19,6 +19,7 @@ import { ConversationView } from './conversation-view';
 import { connectPages } from './ipc';
 import { watchKeys } from './keys';
 import { Menus } from './menu';
+import { watchHue } from './appearance';
 import { Overlays } from './overlays';
 import { electronPlatform, type MainPlatform } from './platform';
 import { TerminalPool } from './terminals';
@@ -124,6 +125,7 @@ async function start(): Promise<void> {
   const overlays = new Overlays(window);
   connectPages(s, window, { menus, terminals, overlays, log });
   watchMac(s, window);
+  watchHue(s, window);
   if (profile.name === 'test') {
     // What Playwright reads and drives through `electronApp.evaluate`.
     Object.assign(globalThis, { tesseraTest: { store: s, window, terminals, menus, viewer, conversation, recorded: platform.recorded, platform, settings } });

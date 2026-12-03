@@ -20,6 +20,8 @@ import { isReady } from '../core/connection';
 import { isLocal, type HostConfig } from '../core/host-config';
 import { agents as installable, binFolder, cliScript, socketFolder } from '../core/host-setup';
 import { previewModes, type PreviewMode } from '../core/path-preview';
+import { parseAppearance, type Appearance } from '../core/appearance';
+import { SessionThemes, themeState } from '../core/session-themes';
 import { overlayShown } from '../core/overlays';
 import { moveSteps, type TerminalMove } from '../core/terminal-moves';
 import { hostSide, type Profile } from '../core/profile';
@@ -100,6 +102,11 @@ export class Store {
   private lastAgent: string;
   private fontDelta: number;
   private previewMode: PreviewMode;
+  private appearance: Appearance;
+  /** Whether the pages draw Night now, as main last said (`hueChanged`); Night until it does. */
+  private dark = true;
+  /** Which sessions' zellij to tell Day or Night, and when. */
+  private readonly themes = new SessionThemes();
   private sidebarHidden: boolean;
   private sidebarWidth: number;
   /** Favourites, in their order, and the order rows were dragged into: kept in the settings. */
@@ -143,6 +150,7 @@ export class Store {
     this.fontDelta = R.clamp(Math.trunc(num('TerminalFontDelta', 0)), R.fontDeltas);
     const mode = s.get('HoverPreviewMode');
     this.previewMode = previewModes.find((m) => m === mode) ?? 'automatic';
+    this.appearance = parseAppearance(s.get('Appearance'));
     const last = s.get('LastAgent');
     this.lastAgent = typeof last === 'string' && last !== '' ? last : R.settingsDefaults.LastAgent;
     const recent = s.get('RecentSessions');
@@ -197,6 +205,7 @@ export class Store {
     const store = new Store(o);
     store.saved = await store.load();
     store.p.terminals.look({ fontDelta: store.fontDelta, previewMode: store.previewMode });
+    store.p.appearance(store.appearance);
     // Listening before any host connects, so `tessera` works as soon as a host is ready.
     await store.server.listen('mac', `${store.macSockets}/mac.sock`);
     await store.writeMacScript();
@@ -300,7 +309,7 @@ export class Store {
       confirmInstall: this.confirmInstall,
       transfers: this.transfers.shown(now),
       installLog: abbreviate(logFile(this.o.profile.folders.logs, 'install'), this.o.home),
-      settings: { sidebarHidden: this.sidebarHidden, sidebarWidth: this.sidebarWidth, fontDelta: this.fontDelta, previewMode: this.previewMode },
+      settings: { sidebarHidden: this.sidebarHidden, sidebarWidth: this.sidebarWidth, fontDelta: this.fontDelta, previewMode: this.previewMode, appearance: this.appearance },
       tabAgent: this.tabAgent(),
       lastAgent: this.lastAgent,
       favourites: S.shownFavourites(this.favourites, this.hostItems()),
@@ -396,6 +405,7 @@ export class Store {
       case 'fontStep': this.setFontDelta(this.fontDelta + i.by); break;
       case 'fontReset': this.setFontDelta(0); break;
       case 'previewMode': this.setPreviewMode(i.mode); break;
+      case 'appearance': this.setAppearance(i.value); break;
       case 'sidebar':
         if (i.hidden !== undefined) { this.sidebarHidden = i.hidden; this.p.settings.set('SidebarHidden', i.hidden); }
         if (i.width !== undefined && Number.isFinite(i.width)) { this.sidebarWidth = R.clamp(i.width, R.sidebarWidths); this.p.settings.set('SidebarWidth', this.sidebarWidth); }
@@ -479,9 +489,10 @@ export class Store {
       deps.commandSocket = () => socket;
     }
     const events: HostEvents = {
-      changed: () => { this.changed(); },
+      changed: () => { this.tellThemes(); this.changed(); },
       listed: (h) => {
         this.hostListed(h);
+        this.tellThemes();
         this.conversations.sessionsListed(h.id, new Set(this.items(h).map((it) => it.name)));
         this.conversations.hostUp(h.id);
         this.changed();
@@ -889,7 +900,10 @@ export class Store {
     this.attached.set(host, set);
   }
 
-  private detach(host: string, name: string): void { this.attached.get(host)?.delete(name); }
+  private detach(host: string, name: string): void {
+    this.attached.get(host)?.delete(name);
+    this.themes.forget(key({ host, name }));
+  }
 
   /** Starts a closed session without showing it. Returns a problem. */
   async startQuietly(ref: Ref): Promise<string | null> {
@@ -1021,7 +1035,12 @@ export class Store {
   terminalSwitched(host: string, from: string, to: string, moved: boolean): void {
     const h = this.host(host);
     if (h === undefined) return;
-    if (moved) this.detach(host, from);
+    if (moved) {
+      this.detach(host, from);
+      // The page shows `to` now, with no load of its own.
+      this.themes.loaded(key({ host, name: to }));
+      this.tellThemes();
+    }
     if (R.followSwitch(moved, R.sameRef(this.selection, { host, name: from })) === 'keep') {
       this.attach(host, to);
       const path = displayPathForName(to);
@@ -1500,6 +1519,50 @@ export class Store {
     this.p.settings.set('TerminalFontDelta', next);
     this.p.terminals.look({ fontDelta: next, previewMode: this.previewMode });
     this.changed();
+  }
+
+  private setAppearance(a: Appearance): void {
+    if (a === this.appearance) return;
+    this.appearance = a;
+    this.p.settings.set('Appearance', a);
+    this.p.appearance(a);
+    this.changed();
+  }
+
+  /**
+   * Main's word on what the pages draw now: after a change of the setting, or of macOS's own
+   * (at sunset, under Auto). Each session shown so far follows.
+   */
+  hueChanged(dark: boolean): void {
+    if (dark === this.dark) return;
+    this.dark = dark;
+    this.tellThemes();
+  }
+
+  /**
+   * A session's terminal page loaded. Its zellij is told at once, before the page can say
+   * whether the session refused it: one started by hand (with a config of its own) takes the
+   * switch only if that config names both a theme_dark and a theme_light.
+   */
+  terminalLoaded(host: string, name: string): void {
+    this.themes.loaded(key({ host, name }));
+    this.tellThemes();
+  }
+
+  /** Tells each session that is due (`SessionThemes`); also when a host changes or lists its sessions. */
+  private tellThemes(): void {
+    const dark = this.dark;
+    const due = this.themes.due(dark, (k) => {
+      const ref = R.refFromKey(k), h = this.host(ref.host);
+      return themeState({
+        host: h === undefined ? undefined : { ready: h.state.kind === 'ready', outdated: h.zellijOutdated, status: h.status(ref.name) },
+        refused: this.refused.has(k),
+      });
+    });
+    for (const k of due) {
+      const ref = R.refFromKey(k);
+      void this.host(ref.host)?.setTheme(ref.name, dark).then((ok) => { if (!ok) this.themes.failed(k, dark); });
+    }
   }
 
   private setPreviewMode(m: PreviewMode): void {

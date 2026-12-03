@@ -30,11 +30,14 @@ export interface DemoApp {
   close(): Promise<void>;
 }
 
-export async function launchDemo(): Promise<DemoApp> {
+/** `day`: drawn in Day; otherwise Night, whatever this Mac's appearance. */
+export async function launchDemo(o: { day?: boolean } = {}): Promise<DemoApp> {
   const data = mkdtempSync(join(tmpdir(), 'zm-demo-'));
   const app = await electron.launch({
     args: [join(import.meta.dirname, 'demo-main.mjs')],
-    env: { ...process.env, DEMO_PAGE: demoPage, DEMO_DATA: data },
+    env: { ...process.env, DEMO_PAGE: demoPage, DEMO_DATA: data, DEMO_LOOK: o.day === true ? 'day' : 'night' },
+    // Playwright would otherwise make every page see Day (it emulates light by default).
+    colorScheme: o.day === true ? 'light' : 'dark',
   });
   const page = await app.firstWindow();
   await page.waitForFunction(() => window.__zmDemo !== undefined);

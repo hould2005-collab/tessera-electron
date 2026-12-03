@@ -279,7 +279,7 @@ describe("the overlay's questions (a host that isn't connected)", () => {
 describe('settings', () => {
   test("0.2's keys, read and kept in range", async () => {
     const { s, p } = await store({ settings: { TerminalFontDelta: 99, HoverPreviewMode: 'sometimes', SidebarHidden: true, SidebarWidth: 300, LastAgent: 'codex' } });
-    expect(s.snapshot().settings).toEqual({ sidebarHidden: true, sidebarWidth: 300, fontDelta: 27, previewMode: 'automatic' });
+    expect(s.snapshot().settings).toEqual({ sidebarHidden: true, sidebarWidth: 300, fontDelta: 27, previewMode: 'automatic', appearance: 'system' });
     expect(s.snapshot().tabAgent).toBe('codex');
     expect(p.rec.looks).toEqual([{ fontDelta: 27, previewMode: 'automatic' }]);
     await s.dispatch({ kind: 'fontStep', by: 1 });
@@ -289,6 +289,16 @@ describe('settings', () => {
     await s.dispatch({ kind: 'sidebar', width: 999, hidden: false });
     expect(p.rec.looks.slice(1)).toEqual([{ fontDelta: 0, previewMode: 'automatic' }, { fontDelta: 0, previewMode: 'option' }]);
     expect(Object.fromEntries(p.values)).toMatchObject({ TerminalFontDelta: 0, HoverPreviewMode: 'option', SidebarWidth: 420, SidebarHidden: false });
+  });
+  test('Day and Night: read back, given to Electron at the start and on each change, and kept', async () => {
+    const { s, p } = await store({ settings: { Appearance: 'day' } });
+    expect([s.snapshot().settings.appearance, p.rec.appearances]).toEqual(['day', ['day']]);
+    await s.dispatch({ kind: 'appearance', value: 'day' });
+    await s.dispatch({ kind: 'appearance', value: 'night' });
+    await s.dispatch({ kind: 'appearance', value: 'system' });
+    expect([s.snapshot().settings.appearance, p.rec.appearances, p.values.get('Appearance')]).toEqual(['system', ['day', 'night', 'system'], 'system']);
+    const { s: other, p: q } = await store({ settings: { Appearance: 'dusk' } });
+    expect([other.snapshot().settings.appearance, q.rec.appearances]).toEqual(['system', ['system']]);
   });
 });
 

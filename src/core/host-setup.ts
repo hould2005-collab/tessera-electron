@@ -20,6 +20,21 @@ export const zellijVersion = '0.46.1';
 /** The same on every host. A `default_shell` line is added where zsh exists. */
 export const standardConfig: string = configKdl;
 
+const switchedThemes = `// Night and Day: the app switches each session it shows between these (View ▸ Appearance).
+// Until it does, zellij draws the dark one.
+theme_dark "dracula-velvet"
+theme_light "alucard-velvet"
+`;
+
+/**
+ * For a zellij older than the one the app installs: Night only, with 0.2's line. zellij took
+ * theme_dark and theme_light from 0.44.2, and the switching was checked on 0.46.1 only; the
+ * app connects to 0.43 and up.
+ */
+export const nightOnlyConfig: string = standardConfig.replace(switchedThemes, `// Night only: this host's zellij is older than the one that switches to Day.
+theme "dracula-velvet"
+`);
+
 export const configFile = (h: HostSide): string => `${h.folder}/config.kdl`;
 export const binFolder = (h: HostSide): string => `${h.folder}/bin`;
 /**
@@ -33,10 +48,11 @@ export function socketPath(h: HostSide, home: string, via: string): string {
   return `${home}/${socketFolder(h)}/${via}.sock`;
 }
 
-/** The config a profile writes: the standard one, plus its own web port where it has one. */
+/** The config a profile writes: the standard one (or Night only), plus its own web port where it has one. */
 export function configText(h: HostSide): string {
-  if (h.webPort === null) return standardConfig;
-  return `${standardConfig}\n\n// This build's own web server, apart from the released app's.\nweb_server_port ${String(h.webPort)}`;
+  const config = h.nightOnly === true ? nightOnlyConfig : standardConfig;
+  if (h.webPort === null) return config;
+  return `${config}\n\n// This build's own web server, apart from the released app's.\nweb_server_port ${String(h.webPort)}`;
 }
 
 /**

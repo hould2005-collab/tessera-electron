@@ -7,6 +7,18 @@ Known problems and work not started, most useful first. Take an item off when it
 
 ## Found in 1.0
 
+- **0.2 and 1.0 write different config.kdl to the same file** (Day and Night, found in review).
+  Under the standard profile both apps keep a host's config in `~/.config/zellij-manager`, and
+  each rewrites it on connect; zellij reloads it live in every session. After 0.2 connects,
+  its `theme "dracula-velvet"` pins every session to Night, and a 1.0 that told them Day
+  doesn't know until it connects again. Only while both are in use.
+
+- **Day's ANSI white may not read on coloured backgrounds** (Day and Night, found in review).
+  Day's white and bright white (`terminal-look.ts`, `config.kdl`'s Alucard Velvet) are greys
+  chosen to read on the cream background, so white text on red or blue (`ls`'s setuid files,
+  vim's ErrorMsg, htop's bars) comes out near 1.3:1, and bright white is darker than white.
+  Computed, not seen: look at those programs in Day before choosing other greys.
+
 - **A ⌘ move with no terminal attached acts unseen, late** (M7 step 1, found in review). The
   script waits up to 10 s for the session's terminal (its page still loading, or gone), then
   goes ahead: a new tab or pane is made where nobody looks, a tab switch does nothing, and a

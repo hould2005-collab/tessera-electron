@@ -24,7 +24,7 @@ function page(body: string, script: string, nonce: string): string {
   return `<!doctype html>
 <html><head><meta charset="utf-8">
 <meta http-equiv="Content-Security-Policy" content="${viewerPolicy(nonce)}">
-<meta name="color-scheme" content="dark">
+<meta name="color-scheme" content="light dark">
 <style>${pageCss}</style>
 </head><body>
 ${body}

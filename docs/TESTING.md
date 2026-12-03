@@ -414,7 +414,8 @@ the one check that needs macOS's tar (sending files into a folder) is skipped; a
   is checked by hand.
   `screens.spec.ts`: the main screens compared with pictures taken on a Mac
   (`screens.spec.ts-snapshots`, at most 0.2 % of pixels may differ): the window, the palette,
-  New Session, a question, the viewer, the transfers in the corner and Favourites. A change
+  New Session, a question, the viewer, the transfers in the corner and Favourites, in Night;
+  the window, the palette and the viewer in Day (`launchDemo({ day: true })`). A change
   meant to show makes them again with `npx playwright test test/renderer/screens.spec.ts
   --update-snapshots`, and the new pictures are looked at before they are committed. What the
   page draws depends on the Mac (its macOS, its display's scale, whether the Nerd Font is
@@ -513,7 +514,10 @@ the one check that needs macOS's tar (sending files into a folder) is skipped; a
     ⌘= and ⌘ held alone, sent with `sendInputEvent`, reach `before-input-event`; quitting the
     session closes its view. ⌘ held alone is pressed again if the window loses focus to
     another app within the 450 ms, which cancels the hints, as it should: the Mac is in use
-    while the tests run.
+    while the tests run. Night, Day and Night again by the setting: Electron's theme source, the
+    window's background, xterm.js's and zellij's first cell, and the saved setting. The app is
+    launched with Playwright's `colorScheme: null`, since Playwright otherwise makes every page
+    see Day.
   - `attention.spec.ts`, with This Mac and a stand-in for Claude Code (a script named
     `claude` that sends a desktop notification, OSC 9, once the test says so) in sessions no
     window shows, shared with the web client: the agent needing you is posted with its words
@@ -1027,6 +1031,18 @@ each mode in a throwaway zellij in a terminal, with legacy bytes. Not tried: rea
 an input method or macOS takes ⌃Space first; on this Mac Select the previous input source is on
 ⇧⌃⌘Space), LazyVim's selection on a real nvim, `"` `{` `}` `!` `z` `o` through the page, and a
 session started before the change (it keeps its old keys).
+
+Day and Night: the e2e switches a session on This Mac (above), and the pictures are of the
+demo; `SessionThemes`' decisions are in Vitest. With a throwaway zellij 0.46.1 and the terminal
+page: a session started with 0.2's config (`theme` pinned) refused `set-light-theme`, and took
+it once its config file was rewritten as 1.0's (live reload); a session told Day with no
+client attached drew Day when the web client joined; zellij paints its bars, while a pane's
+text and background are xterm.js's. Not tried: macOS's own switch with Follow macOS (the e2e
+sets Day and Night); a session on an ssh host; a host with a zellij older than 0.46.1, also
+after Install zellij with its sessions still running; a failed call told again; a
+session resumed by its page, or reached in zellij's session manager, in Day; a conversation's
+page, an HTML file and a PDF in the viewer, and the setup prompt's sheet, in Day; programs that
+draw their own colours (nvim's colour scheme, htop) there.
 
 From M6, by hand, with computer use (the Claude app now has Accessibility and Screen
 Recording) in the built app in the test profile with the fake Codex, on This Mac:

@@ -6,16 +6,22 @@ import type { TerminalLook } from './page';
  * the app's steps (View ▸ Bigger / Smaller); and tells the app when zellij moves this client to
  * another session or refuses it.
  *
+ * The colours are the look's for Day or Night, as `prefers-color-scheme` says (the app's
+ * appearance, through Electron), and follow it when it changes.
+ *
  * `delta` is the app's current step count, `min` and `max` the sizes it may reach.
  */
 export function bridge(look: TerminalLook, delta: number, min: number, max: number): void {
   window.__zmFontDelta = delta;
   const isObject = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null;
+  const day = window.matchMedia('(prefers-color-scheme: light)');
+  const colours = () => (day.matches ? look.light : look.theme);
   const patch = (cfg: unknown) => {
     if (!isObject(cfg)) return cfg;
     cfg.font = look.font;
     if (!(typeof cfg.font_size === 'number' && cfg.font_size > 0)) cfg.font_size = look.font_size;
-    cfg.theme = Object.assign({}, look.theme, isObject(cfg.theme) ? cfg.theme : {});
+    // zellij's own background and foreground are a grey of its own, not its theme's: ours win.
+    cfg.theme = Object.assign({}, isObject(cfg.theme) ? cfg.theme : {}, colours());
     // Option is Meta, as zellij's Alt keybindings and neovim expect.
     cfg.mac_option_is_meta = true;
     return cfg;
@@ -26,6 +32,17 @@ export function bridge(look: TerminalLook, delta: number, min: number, max: numb
     const d = typeof window.__zmFontDelta === 'number' ? window.__zmFontDelta : 0;
     return Math.min(max, Math.max(min, Math.round(base + d)));
   };
+  day.addEventListener('change', () => {
+    const c = colours();
+    const t = window.term;
+    if (t) t.options.theme = Object.assign({}, t.options.theme, c);
+    // zellij's client paints the page behind the terminal (the edges the grid doesn't fill)
+    // from its config, only at boot and on SetConfig.
+    const bg = c.background;
+    for (const el of [document.body, document.getElementById('terminal')]) {
+      if (el?.style.background && bg !== undefined) el.style.background = bg;
+    }
+  });
   window.__zmSetFontDelta = (d) => {
     window.__zmFontDelta = d;
     const t = window.term, base = window.__zmBaseFontSize;

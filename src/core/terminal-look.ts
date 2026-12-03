@@ -9,9 +9,10 @@
 export const terminalFont = '"JetBrainsMono Nerd Font Mono", Menlo, "PingFang SC", "Hiragino Sans GB", monospace';
 
 /**
- * 13 px like Ghostty, and the full Dracula palette: zellij only sends the background and
- * foreground of its theme, so the 16 ANSI colours would otherwise be xterm's. A host's own
- * web_client theme colours still win over these.
+ * 13 px like Ghostty, and the full Dracula palette for Night, Alucard's for Day (appearance.ts):
+ * zellij only sends the web client a background and foreground of its own (not its theme's),
+ * so these win, and the 16 ANSI colours would otherwise be xterm's. The page takes the one
+ * `prefers-color-scheme` says, and follows it.
  */
 export const terminalLook = {
   font: terminalFont,
@@ -25,6 +26,17 @@ export const terminalLook = {
     brightBlack: '#6272a4', brightRed: '#ff6e6e', brightGreen: '#69ff94',
     brightYellow: '#ffffa5', brightBlue: '#d6acff', brightMagenta: '#ff92df',
     brightCyan: '#a4ffff', brightWhite: '#ffffff',
+  } as Record<string, string>,
+  // "White" is a grey that reads on the light background, as light terminal themes have it.
+  light: {
+    background: '#fffbeb', foreground: '#1f1f1f',
+    cursor: '#1f1f1f', cursorAccent: '#fffbeb',
+    selectionBackground: '#cfcfde', selectionInactiveBackground: '#cfcfde99',
+    black: '#1f1f1f', red: '#cb3a2a', green: '#14710a', yellow: '#846e15',
+    blue: '#644ac9', magenta: '#a3144d', cyan: '#036a96', white: '#7f7b88',
+    brightBlack: '#635d97', brightRed: '#d74c3d', brightGreen: '#198d0c',
+    brightYellow: '#9e841a', brightBlue: '#7862d0', brightMagenta: '#bf185a',
+    brightCyan: '#047fb4', brightWhite: '#5f5b6b',
   } as Record<string, string>,
 };
 

@@ -111,6 +111,8 @@ export interface HostSide {
   webPort: number | null;
   /** Written into config.kdl, so `grep "Written by"` on a host says which build it has. */
   writtenBy: string;
+  /** The host's zellij can't switch between Day and Night: config.kdl keeps to Night (`configText`). */
+  nightOnly?: boolean;
 }
 
 export function hostSide(p: Profile, writtenBy: string): HostSide {

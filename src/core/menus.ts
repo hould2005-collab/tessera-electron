@@ -13,6 +13,7 @@ import { isReady } from './connection';
 import { openInTitle } from './editor-tab';
 import { agents as installable, zellijVersion } from './host-setup';
 import { lastPathComponent, standardizingPath } from './ns-path';
+import { appearanceTitles, appearances } from './appearance';
 import { previewModeTitles, previewModes } from './path-preview';
 import { fontDeltas, menuHost, type SessionRef } from './store-rules';
 import type { PaneDirection, TerminalMove } from './terminal-moves';
@@ -185,6 +186,8 @@ export function menuBar(s: Snapshot): TopMenu[] {
       'separator',
       item('view.previews', 'Hover Previews', { submenu: previewModes.map((m) => item(`view.previews.${m}`, previewModeTitles[m],
         { type: 'radio', checked: s.settings.previewMode === m, intent: { kind: 'previewMode', mode: m } })) }),
+      item('view.appearance', 'Appearance', { submenu: appearances.map((a) => item(`view.appearance.${a}`, appearanceTitles[a],
+        { type: 'radio', checked: s.settings.appearance === a, intent: { kind: 'appearance', value: a } })) }),
       'separator',
       role('view.fullScreen', 'togglefullscreen', 'Enter Full Screen', 'Ctrl+Cmd+F'),
     ] },

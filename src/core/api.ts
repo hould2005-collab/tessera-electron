@@ -3,6 +3,7 @@
 
 import type { AgentState } from './agents';
 import type { TabRef } from './agent-tabs';
+import type { Appearance } from './appearance';
 import type { TerminalMove } from './terminal-moves';
 import type { AgentKind } from './conversation';
 import type { HostState } from './connection';
@@ -152,7 +153,7 @@ export interface Snapshot {
   transfers: TransferItem[];
   /** install.log, as the install question names it ("~/Library/Logs/…/install.log"). */
   installLog: string;
-  settings: { sidebarHidden: boolean; sidebarWidth: number; fontDelta: number; previewMode: PreviewMode };
+  settings: { sidebarHidden: boolean; sidebarWidth: number; fontDelta: number; previewMode: PreviewMode; appearance: Appearance };
   /** What ⌘T starts in the selected session, or null when its host has no agent. */
   tabAgent: string | null;
   /** The agent started last, which ⌘T starts where it can. */
@@ -223,6 +224,8 @@ export type Intent =
   | { kind: 'copySetupPrompt'; host: string } | { kind: 'editSetupPrompt' }
   | { kind: 'fontStep'; by: number } | { kind: 'fontReset' }
   | { kind: 'previewMode'; mode: PreviewMode }
+  /** View ▸ Appearance: follow macOS, Day or Night. */
+  | { kind: 'appearance'; value: Appearance }
   | { kind: 'sidebar'; hidden?: boolean; width?: number }
   | { kind: 'dismissAlert' }
   | { kind: 'cancelTransfer'; id: string } | { kind: 'dismissTransfer'; id: string }

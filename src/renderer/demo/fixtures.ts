@@ -50,7 +50,7 @@ export function demoSnapshot(now: number, select = '~/data/runs/2026-11'): Snaps
     selection: { host: SERVER, name: nameForDisplayPath(select) },
     waiting: [{ host: SERVER, session: api.ref.name, paneID: 2 }, { host: SERVER, session: zm.ref.name, paneID: 1 }],
     badge: 2, alert: null, confirmInstall: null, transfers: [], installLog: '~/Library/Logs/ZellijManager/install.log',
-    settings: { sidebarHidden: false, sidebarWidth: 260, fontDelta: 0, previewMode: 'automatic' },
+    settings: { sidebarHidden: false, sidebarWidth: 260, fontDelta: 0, previewMode: 'automatic', appearance: 'system' },
     tabAgent: 'claude', lastAgent: 'claude', favourites: [], recent: [],
     viewer: { tabs: [], current: null, shown: false, filling: false, width: 560 },
     overlay: null, confirm: null, hints: false,

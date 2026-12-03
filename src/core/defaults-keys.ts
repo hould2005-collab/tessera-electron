@@ -16,6 +16,8 @@ export const defaultsKeys = {
   FavoriteSessions: 'array',
   SessionOrder: 'array',
   WindowFrame: 'dictionary',
+  // 1.0's own: Day and Night.
+  Appearance: 'string',
 } as const satisfies Record<string, DefaultsType>;
 
 export type DefaultsKey = keyof typeof defaultsKeys;
