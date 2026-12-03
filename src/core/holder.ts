@@ -19,7 +19,8 @@ import type { TerminalMove } from './terminal-moves';
 import type { FocusedPane } from './transfer';
 import type { PaneSpot } from './viewer';
 
-export type HolderKind = 'zellij';
+/** zellij, or Tessera's own `hold` (M7 step 5), which no host has yet. */
+export type HolderKind = 'zellij' | 'hold';
 
 /** A problem to say, or null when it went. */
 export type Outcome = string | null;
@@ -122,6 +123,54 @@ export interface SessionHolder {
   view(session: string): TerminalView | null;
   /** What to type in a terminal on this Mac to attach to it (Open in Terminal, Copy). */
   attachCommand(session: string): string;
+}
+
+/** What a host answers for its holders together: a holder's verbs, with no kind of its own. */
+export type HostSessions = Omit<SessionHolder, 'holder'>;
+
+/**
+ * The sessions of every holder of a host as one list, in the holders' order. A name is one
+ * session to the app, so a name two holders list is listed once: the running one, else the
+ * earlier holder's, where the name first stood.
+ */
+export function mergeLists(lists: readonly (readonly ListedSession[])[]): ListedSession[] {
+  const out: ListedSession[] = [];
+  const at = new Map<string, number>();
+  for (const s of lists.flat()) {
+    const i = at.get(s.name);
+    if (i === undefined) {
+      at.set(s.name, out.length);
+      out.push(s);
+    } else if (out[i]?.exited === true && !s.exited) {
+      out[i] = s;
+    }
+  }
+  return out;
+}
+
+/**
+ * The holder a session belongs to: the one that lists it (`live`, from `mergeLists`). One not
+ * listed goes to `otherwise`: for the host, the holder a new session starts in.
+ */
+export function holderFor(live: readonly ListedSession[], name: string, otherwise: HolderKind): HolderKind {
+  return live.find((l) => l.name === name)?.holder ?? otherwise;
+}
+
+/**
+ * The agents of every holder of a host as one map. A holder's word on a session counts unless
+ * the list gives that session to another holder; of two that both speak of a session not
+ * listed, the earlier's.
+ */
+export function mergeAgents(
+  live: readonly ListedSession[], each: readonly { holder: HolderKind; agents: ReadonlyMap<string, readonly AgentPane[]> }[],
+): Map<string, readonly AgentPane[]> {
+  const out = new Map<string, readonly AgentPane[]>();
+  for (const { holder, agents } of each) {
+    for (const [session, panes] of agents) {
+      if (holderFor(live, session, holder) === holder && !out.has(session)) out.set(session, panes);
+    }
+  }
+  return out;
 }
 
 export function sessionStatus(live: readonly ListedSession[], name: string): SessionStatus {

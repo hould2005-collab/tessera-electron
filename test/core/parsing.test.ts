@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'vitest';
-import { createdToken, keyValues, portInStatus, sessions, version } from '../../src/core/parsing';
+import { createdToken, keyValues, listedBy, portInStatus, sessions, version } from '../../src/core/parsing';
 import { shq } from '../../src/core/shell';
 
 describe('parsing', () => {
@@ -17,6 +17,11 @@ describe('parsing', () => {
     ]);
   });
   test('no sessions', () => { expect(sessions('No active zellij sessions found.')).toEqual([]); });
+  test("a holder's list says whose it is", () => {
+    expect(listedBy('zellij', sessions(ls)).map((s) => [s.name, s.holder, s.exited])).toEqual([
+      ['adventurous-galaxy', 'zellij', false], ['~∕code∕my [proj]', 'zellij', false], ['old', 'zellij', true],
+    ]);
+  });
   const uuid = '3f2b8c1e-9a4d-4e6f-8b7a-1c2d3e4f5a6b';
   test('token', () => { expect(createdToken(`token_3: ${uuid}\n`)).toEqual({ name: 'token_3', token: uuid }); });
   test('read-only token', () => { expect(createdToken(`token_4: ${uuid} (read-only)`)).toEqual({ name: 'token_4', token: uuid }); });

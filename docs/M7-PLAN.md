@@ -98,6 +98,10 @@ As built (the design read every call the app makes to zellij):
   gives it `run` and `runDirect`, a stream for watches, a hidden client, the tunnel, the token's
   name, ready and reconnect, and the host's events; `Host` stays the facade the store calls, and
   routes by session.
+  - As built (step 5, commit 1): as designed, with the hidden client, the tunnel and the
+    token's name in `ZellijHost`, a piece of the interface for zellij alone. zellij's part of
+    the connect flow moved with it (`ZellijHolder.connect`); the probe and the moment the host
+    is ready stayed `Host`'s.
 
 ### 4. A pane drawn by Tessera (prototype)
 In `test/spikes`, not the app: xterm.js in a view of its own, fed by
@@ -189,6 +193,14 @@ Commits:
      the log and the host's events (and to zellij alone, the tunnel, the token's name and the
      hidden client).
    - `Host` stays the facade and routes by session; `ListedSession` gains its holder.
+   - As built: `src/host/holder-host.ts` and `zellij-holder.ts`, with `ZellijHost` for what is
+     zellij's alone; the routing is `mergeLists`, `holderFor` and `mergeAgents` in
+     `src/core/holder.ts`, and `HolderKind` names `hold` already so they could be written for
+     two. Kept in `Host`: the probe (it also finds the home folder and the system), installing
+     zellij, and an agent's and an editor's tab (its own verbs on `newTab`). The client count,
+     sharing and Day and Night aren't routed: they go to zellij. `sessions` stays 0.2's parser
+     (test/oracle), so the holder marks its list (`listedBy`). The same checks pass as before
+     it, with ten more cases in test/core.
 2. **hold at `hold/`** (moved from the spike, its own Go module).
    - Sessions of several panes, with pane ids in the frames, opening and closing panes,
      `list`, the layout (`get`; `set` only at the revision read), `link`, and

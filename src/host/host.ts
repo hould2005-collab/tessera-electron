@@ -1,21 +1,23 @@
-// One per host entry: its connection, the commands run on it, signing in to its web server,
-// and the session poll. It talks to the store only through `HostDeps` and `HostEvents`, so a
-// test runs it against This Mac or a Docker host with nothing else of the app.
+// One per host entry: its connection, the commands run on it, its files and transfers, and the
+// holders of its sessions (`SessionHolder`), which it routes to by session. zellij is the one
+// holder today (`ZellijHolder`); a holder reaches the connection only through `HolderHost`. It
+// talks to the store only through `HostDeps` and `HostEvents`, so a test runs it against This
+// Mac or a Docker host with nothing else of the app.
 //
-// The connect flow: the ssh master (not on This Mac), the probe, the web server, the tunnel,
-// signing in; then the sessions are listed and polled. Every wait in it is followed by a check
-// that the flow is still the newest (`Connection`), so a flow that was replaced stops there.
+// The connect flow: the ssh master (not on This Mac), the probe, then zellij's part (the web
+// server, the tunnel, signing in, its sessions listed); then the host is ready and the holder
+// polls. Every wait in it is followed by a check that the flow is still the newest
+// (`Connection`), so a flow that was replaced stops there.
 
-import { listPanesScript, focusScript, markSeenScript, newShellPane, newTabOutput, newTabScript, splitSessions, typeScript, type AgentPane } from '../core/agents';
-import { paneFocus, paneRead, paneSend, startLine, via, type Result } from '../core/cli';
+import type { AgentPane } from '../core/agents';
+import { startLine, via, type Result } from '../core/cli';
 import { commandResult, mayHaveRunMessage, sendAgain, sessionWasRefused, succeeded, summary, transportFailed, type CommandResult } from '../core/command-result';
 import { editorFolder, editorFrom, editorLine, editorName, editorProbe, editorTabName } from '../core/editor-tab';
-import { afterWake, Connection, isReady, PollHealth, type HostState } from '../core/connection';
+import { afterWake, Connection, isReady, type HostState } from '../core/connection';
 import { isLocal, sshTarget, type HostConfig } from '../core/host-config';
 import { cp, open, realpath } from 'node:fs/promises';
-import { createSession, deleteSession, ensureWebServer, freshToken, hostZellijEnvironment, killSession, listFolders, listSessions, probe, resolveFolder, revokeToken, shareSession, themeScript, waitForClient } from '../core/host-scripts';
-import { agentPoll, agentPollSupported, agentsDue, attachCommand, clientCount, hiddenClientCommand, zellijAttach } from '../core/host-sessions';
-import { agentInstalled, zellijOutdated } from '../core/installs';
+import { hostZellijEnvironment, listFolders, probe, resolveFolder } from '../core/host-scripts';
+import { agentInstalled } from '../core/installs';
 import { agentLaunch, agentPrograms, agentTools, parseAgentTools } from '../core/agent-launch';
 import type { AgentKind } from '../core/conversation';
 import { installAgent, prepareSocket, socketPath, zellijTarget, zellijVersion, type Agent, type ToolState } from '../core/host-setup';
@@ -24,40 +26,32 @@ import { lastPathComponent, standardizingPath } from '../core/ns-path';
 import { linesScript } from '../core/path-preview';
 import { pathHits, pathTries, type PathHit, type ScreenRow } from '../core/paths-on-screen';
 import { abbreviate, displayPathForName, expand, nameForDisplayPath, problemWithDisplayPath } from '../core/session-name';
-import { ShownTabs } from '../core/tabs';
-import { changesTab, moveFailed, moveScript, type TerminalMove } from '../core/terminal-moves';
-import { createdToken, keyValues, portInStatus, sessions, type ListedSession } from '../core/parsing';
+import type { TerminalMove } from '../core/terminal-moves';
+import { keyValues, type ListedSession } from '../core/parsing';
 import type { HostSide, Profile } from '../core/profile';
 import { controlPath } from '../core/socket-paths';
-import { forwardRefused, forwardRefusedMessage, SessionBudget, sessionLimits, sshArgs, zellijProblem, type SessionUse, type SSHSetup } from '../core/ssh';
+import { forwardRefused, SessionBudget, sessionLimits, sshArgs, type SessionUse, type SSHSetup } from '../core/ssh';
 import { fillSetupPrompt } from '../core/setup-prompt';
 import { shq } from '../core/shell';
-import { catScript, channelLoop, placeScript, sizeInBytes, sizeScript, tarScript, type Place } from '../core/transfer';
-import { existScript, isWithin, listScript, parsePaneSpots, parseList, parseStat, readScript, readWithinScript, statScript, type FileInfo, type PaneSpot } from '../core/viewer';
-import { parseWebProcess, webChanged, webChangedStatus, webCheck, webEnvironment, webPrelude, webProblem, type WebProcess } from '../core/web-process';
-import { fetchProblem, pagesNeedReload, type WebCookie } from '../core/web-sign-in';
-import { agentsAfterPoll, sameAgents, sessionStatus, type NewTab, type Outcome, type PaneWatch, type SessionHolder, type SessionStatus, type TerminalView, type WatchEnd } from '../core/holder';
-import { sessionURL } from '../core/terminal-page';
-import { focusedPaneScript, parseFocusedPane, type FocusedPane } from '../core/transfer';
+import { catScript, channelLoop, placeScript, sizeInBytes, sizeScript, tarScript, type FocusedPane, type Place } from '../core/transfer';
+import { existScript, isWithin, listScript, parseList, parseStat, readScript, readWithinScript, statScript, type FileInfo, type PaneSpot } from '../core/viewer';
+import { fetchProblem } from '../core/web-sign-in';
+import { holderFor, mergeAgents, mergeLists, sessionStatus, type HolderKind, type HostSessions, type NewTab, type Outcome, type PaneWatch, type SessionHolder, type SessionStatus, type TerminalView } from '../core/holder';
 import { ShellChannel } from './channel';
 import { HiddenClient } from './hidden-client';
+import type { HostRunOptions, HostStream, StreamEnds } from './holder-host';
 import { installZellij, runOnce } from './installs';
 import type { LogFile } from './logs';
 import { macRelay, type Relay } from './relay';
 import { fetchInto, sendItems, type PasteItem, type Progress, type Spawn, type TransferJob } from './transfers';
 import { defaultTimeoutMs, run, start, stopGroup, type PipedChild } from './process';
 import type { ChildProcess } from 'node:child_process';
-import { keysScript, writeScript } from '../core/pane-keys';
-import { ScreenFrames, watchExit, watchScript } from '../core/pane-watch';
 import { SSHMaster, sshPath } from './ssh-master';
-import { login, webAnswers, type Fetch } from './web-sign-in';
+import type { Fetch } from './web-sign-in';
+import { ZellijHolder, type CookieJar, type StandInClient, type Tunnel, type ZellijHost } from './zellij-holder';
 
-/** The host's own cookie jar: in the app, its partition's (`session.cookies`). */
-export interface CookieJar {
-  /** Replaces every cookie the jar has with this one. */
-  replace(c: WebCookie): Promise<void>;
-  clear(): Promise<void>;
-}
+export type { CookieJar } from './zellij-holder';
+export type { HostRunOptions } from './holder-host';
 
 export interface HostTiming {
   /** The session poll (PollHealth.everyMs). Tests make it shorter. */
@@ -107,46 +101,21 @@ export interface HostEvents {
   agentsPolled(h: Host): void;
 }
 
-export interface HostRunOptions {
-  timeoutMs?: number;
-  input?: Uint8Array | string;
-  /**
-   * It is safe to run twice (a read, a poll), so when a channel is lost after it was sent it is
-   * sent again. Otherwise it fails with "it may have run".
-   */
-  rerun?: boolean;
-}
-
-/** How many more times `untilEnded` lists the sessions, 200 ms apart, before giving up. */
-const endedChecks = 25;
-
 /**
- * A host: the connection to it (ssh, channels, the web server) and, for now, the zellij that
- * holds its sessions (`SessionHolder`).
+ * A host: the connection to it (ssh, channels, the budget of sessions), and the facade over the
+ * holders of its sessions: what the store asks of a session goes to the holder it belongs to.
  */
-export class Host implements SessionHolder {
-  readonly holder = 'zellij';
+export class Host implements HostSessions {
   readonly id: string;
   home = '';
-  zellijPath = '';
-  version = '';
   /** `uname -sm` of the host, e.g. "Linux x86_64". */
   system = '';
   /** The zsh this host's sessions run ("" when it has none). */
   zsh = '';
-  /** Why this host has no zellij the app can use, or null. */
-  zellijProblem: string | null = null;
+  /** The sessions of every holder, as last listed. */
   live: ListedSession[] = [];
-  localPort = 0;
-  webPort = 8082;
   /** Coding agents in the running sessions, by session. */
   agents: ReadonlyMap<string, readonly AgentPane[]> = new Map();
-  /** Which tabs each session's clients show. */
-  readonly shown = new ShownTabs();
-  /** Each session's last terminal move (M7), so they run in turn. */
-  private readonly moves = new Map<string, Promise<void>>();
-  /** Each session's theme calls, in turn (`setTheme`). */
-  private readonly themes = new Map<string, Promise<void>>();
   /** Which agents the host's shell finds. Empty until checked. */
   tools: Readonly<Record<string, ToolState>> = {};
   /** Whether each conversation agent's program would start here, as last reported (`parseAgentTools`). */
@@ -167,19 +136,14 @@ export class Host implements SessionHolder {
   private closing = 0;
   private readonly budget = new SessionBudget();
   private readonly waiting: (() => void)[] = [];
-  /** Kept in memory only, for the next sign-in; a new one is made when it stops working. */
-  private token: string | null = null;
-  private page: { port: number; cookie: string } | null = null;
-  /** What the pages load from after this sign-in; they load again once the host is ready. */
-  private nextPage: { port: number; cookie: string } | null = null;
-  /** The web server this connection's zellij commands are for (web-process.ts). */
-  private web: WebProcess | null = null;
+  private readonly zellij: ZellijHolder;
+  /** The holders of this host's sessions. */
+  private readonly holders: ReadonlyMap<HolderKind, SessionHolder>;
+  /** The holder a session not listed goes to: a new one starts there. */
+  private readonly fresh: HolderKind = 'zellij';
   private readyFlow = 0;
-  private pollTimer: NodeJS.Timeout | null = null;
-  private agentTimer: NodeJS.Timeout | null = null;
   private readonly timers = new Set<NodeJS.Timeout>();
   private stopped = false;
-  private readonly spotCache = new Map<string, { at: number; spots: PaneSpot[] }>();
   /** The host's end of `tessera`'s socket while it is forwarded. */
   private forwarded: string | null = null;
   private readonly watchers = new Set<ChildProcess>();
@@ -193,6 +157,8 @@ export class Host implements SessionHolder {
     this.prelude = isLocal(config) ? '' : hostZellijEnvironment(deps.profile);
     this.master = isLocal(config) ? null : new SSHMaster(this.setup, deps.env);
     this.master?.onExit(() => { this.dropped(); });
+    this.zellij = new ZellijHolder(this.zellijHost());
+    this.holders = new Map<HolderKind, SessionHolder>([[this.zellij.holder, this.zellij]]);
   }
 
   get config(): HostConfig { return this.cfg; }
@@ -200,7 +166,15 @@ export class Host implements SessionHolder {
   get isLocal(): boolean { return isLocal(this.cfg); }
   get target(): string { return this.setup.target; }
   get state(): HostState { return this.connection.state; }
-  get baseURL(): string { return `http://127.0.0.1:${String(this.localPort)}`; }
+
+  // zellij's own, for the host's panel and the tests; the store and main ask what a holder answers.
+  get zellijPath(): string { return this.zellij.zellijPath; }
+  get version(): string { return this.zellij.version; }
+  /** Why this host has no zellij the app can use, or null. */
+  get zellijProblem(): string | null { return this.zellij.zellijProblem; }
+  get localPort(): number { return this.zellij.localPort; }
+  get webPort(): number { return this.zellij.webPort; }
+  get baseURL(): string { return this.zellij.baseURL; }
 
   /** Full access for `tessera` on this host: the person turns it on or off. */
   setFullAccess(on: boolean): void {
@@ -236,7 +210,7 @@ export class Host implements SessionHolder {
   async check(): Promise<void> {
     if (!isReady(this.state)) return;
     const flow = this.readyFlow;
-    const ok = (this.master === null || await this.master.check()) && await this.webAlive();
+    const ok = (this.master === null || await this.master.check()) && await this.zellij.alive();
     if (!ok && this.connection.live(flow) && isReady(this.state)) this.connect();
   }
 
@@ -245,22 +219,15 @@ export class Host implements SessionHolder {
     if (this.stopped) return;
     this.stopped = true;
     this.connection.stop();
-    this.clearPoll();
+    this.zellij.stopPolls();
     for (const t of this.timers) clearTimeout(t);
     this.timers.clear();
-    const z = this.zellijPath, tokenName = this.cfg.tokenName, web = this.web;
-    // The token is in the web server's data folder. Not revoked there, its name is kept, for
-    // the next sign-in to revoke.
-    if (z !== '' && tokenName !== null && web !== null) {
-      await this.run(`(\n${webEnvironment(web)}${revokeToken(z, tokenName)}\n)`, { timeoutMs: 3000 });
-      this.setTokenName(null);
-    }
+    await this.zellij.signOut();
     // Rule 5: the socket is there only while connected. sshd leaves the file when the forward ends.
     if (this.forwarded !== null) await this.run(`rm -f ${shq(this.forwarded)}`, { timeoutMs: 3000 });
     this.forwarded = null;
     for (const w of this.watchers) stopGroup(w);
     for (const a of this.agentPrograms) stopGroup(a);
-    this.token = null;
     this.closeChannels();
     await this.master?.stop();
     this.events.changed(this);
@@ -276,8 +243,7 @@ export class Host implements SessionHolder {
 
   private async flow(flow: number): Promise<void> {
     const live = () => this.connection.live(flow) && !this.stopped;
-    this.clearPoll();
-    let mark = 0;
+    this.zellij.stopPolls();
     if (this.master !== null) {
       this.closeChannels();
       const problem = await this.master.start();
@@ -293,59 +259,16 @@ export class Host implements SessionHolder {
     this.home = kv.home ?? this.home;
     this.system = kv.system ?? this.system;
     this.zsh = kv.zsh ?? '';
-    this.version = kv.version ?? '';
-    this.zellijProblem = zellijProblem(kv, this.name);
-    if (this.zellijProblem !== null) { this.zellijPath = ''; this.fail(flow, this.zellijProblem); return; }
-    this.zellijPath = kv.zellij ?? '';
+    const none = this.zellij.probed(kv);
+    if (none !== null) { this.fail(flow, none); return; }
 
-    if (!this.step(flow, 'Starting the zellij web server')) return;
-    // Safe to send again: it starts the server only when none answers.
-    let web = await this.run(ensureWebServer(this.side, this.zellijPath, this.web), { timeoutMs: 25_000, rerun: true });
-    if (!live()) return;
-    let server = parseWebProcess(web.stdout);
-    if (server === null) { this.fail(flow, succeeded(web) ? "Could not read the zellij web server's environment." : summary(web)); return; }
-    const problem = webProblem(server, this.deps.profile, this.isLocal, portInStatus(web.stdout) ?? 8082);
-    if (problem !== null) { this.fail(flow, problem); return; }
-    if (!server.canReuse) {
-      // Not sent again: it stops a server, and would then find the new one.
-      web = await this.run(ensureWebServer(this.side, this.zellijPath, server, true), { timeoutMs: 35_000 });
-      if (!live()) return;
-      server = parseWebProcess(web.stdout);
-      if (server?.canReuse !== true) { this.fail(flow, succeeded(web) ? "The zellij web server didn't start with Tessera's config." : summary(web)); return; }
-    }
-    this.web = server;
-    this.webPort = portInStatus(web.stdout) ?? 8082;
-
-    if (this.master === null) {
-      this.localPort = this.webPort;
-    } else {
-      if (!this.step(flow, 'Opening the tunnel')) return;
-      mark = this.master.mark;
-      const port = await this.openTunnel();
-      if (!live()) return;
-      if (typeof port === 'string') { this.fail(flow, port); return; }
-      this.localPort = port;
-    }
-
-    if (!this.step(flow, 'Signing in')) return;
-    const refused = await this.signIn(live, mark);
-    if (!live()) return;
-    if (refused !== null) { this.fail(flow, refused); return; }
-
-    // Listed before it shows as ready, so the host never shows an empty list first, and before
-    // its pages load again: a page of a session that has ended would start it again.
-    const listed = await this.refreshSessions();
-    if (!live()) return;
-    if (!listed) { this.fail(flow, "Could not list the sessions of the zellij web server."); return; }
+    const zellij = await this.zellij.connect({ live, step: (text) => this.step(flow, text) });
+    if (zellij.kind === 'over') return;
+    if (zellij.kind === 'failed') { this.fail(flow, zellij.message); return; }
     if (!this.connection.ready(flow)) return;
     this.readyFlow = flow;
     this.events.changed(this);
-    if (this.nextPage !== null && pagesNeedReload(this.page, this.nextPage)) {
-      this.page = this.nextPage;
-      this.events.reloadPages(this);
-    }
-    this.startPolling(flow);
-    this.startWatchingAgents(flow);
+    this.zellij.ready(() => this.connection.live(flow) && isReady(this.state) && !this.stopped);
     await this.openCommandForward(live);
     await this.refreshTools();
     if (!live()) return;
@@ -377,56 +300,19 @@ export class Host implements SessionHolder {
    * Forwards a free local port to the web server. The port is tried again once with another:
    * something on this Mac can take it between looking and binding.
    */
-  private async openTunnel(): Promise<number | string> {
+  private async openTunnel(webPort: number): Promise<Tunnel | string> {
     const master = this.master;
-    if (master === null) return this.webPort;
+    if (master === null) return { port: webPort, refused: () => false };
+    const mark = master.mark;
     let last: CommandResult | null = null;
     for (let i = 0; i < 2; i++) {
       const port = await this.deps.freePort();
-      const spec = `127.0.0.1:${String(port)}:127.0.0.1:${String(this.webPort)}`;
+      const spec = `127.0.0.1:${String(port)}:127.0.0.1:${String(webPort)}`;
       const r = await master.ssh({ kind: 'forward', op: 'forward', direction: 'L', spec }, { timeoutMs: 10_000 });
-      if (succeeded(r)) return port;
+      if (succeeded(r)) return { port, refused: () => forwardRefused(master.logSince(mark)) };
       last = r;
     }
     return `Could not open the tunnel: ${last === null ? 'no port' : summary(last)}`;
-  }
-
-  /**
-   * Exchanges the login token for a cookie and puts it in the host's jar. The token is made
-   * again when there is none, or when the server says it was revoked (401).
-   */
-  private async signIn(live: () => boolean, mark: number): Promise<string | null> {
-    for (let attempt = 0; attempt < 2; attempt++) {
-      if (this.token === null || attempt > 0) {
-        const r = await this.runZellij(freshToken(this.zellijPath, this.cfg.tokenName), { timeoutMs: 20_000 });
-        if (!live()) return null;
-        const created = createdToken(`${r.stdout}\n${r.stderr}`);
-        if (created === null) {
-          this.setTokenName(null);
-          return `Could not create a zellij login token: ${summary(r)}`;
-        }
-        this.token = created.token;
-        this.setTokenName(created.name);
-      }
-      const answer = await login(this.deps.fetch, this.baseURL, this.token, this.deps.now());
-      if (!live()) return null;
-      switch (answer.kind) {
-        case 'newToken': continue;
-        case 'failed': return answer.message;
-        case 'unreachable': {
-          if (this.master === null) return answer.message;
-          // The master writes the refusal as the tunnel's connection closes; give it a moment.
-          await this.sleep(300);
-          return forwardRefused(this.master.logSince(mark)) ? forwardRefusedMessage(this.name) : answer.message;
-        }
-        case 'ok': {
-          await this.deps.cookies.replace(answer.cookie);
-          this.nextPage = { port: this.localPort, cookie: answer.cookie.value };
-          return null;
-        }
-      }
-    }
-    return 'zellij web rejected a freshly created login token.';
   }
 
   private fail(flow: number, message: string): void {
@@ -446,7 +332,7 @@ export class Host implements SessionHolder {
   private dropped(): void {
     if (this.stopped) return;
     this.closeChannels();
-    this.clearPoll();
+    this.zellij.stopPolls();
     const { flow, delay } = this.connection.lost(`Reconnecting to ${this.target}`);
     this.events.changed(this);
     this.later(delay * 1000, () => { if (this.connection.live(flow)) void this.flow(flow); });
@@ -458,48 +344,72 @@ export class Host implements SessionHolder {
     this.events.configChanged(this);
   }
 
+  // MARK: The holders
+
+  /** What a holder is given of this host; zellij's has what only zellij needs as well. */
+  private zellijHost(): ZellijHost {
+    const deps = this.deps;
+    // Read each time they are asked for: the probe, the flow and a sign-in change them.
+    const now = { home: () => this.home, state: () => this.state, tokenName: () => this.cfg.tokenName };
+    return {
+      name: this.name,
+      isLocal: this.isLocal,
+      side: deps.side,
+      get home() { return now.home(); },
+      get state() { return now.state(); },
+      run: (script, o) => this.run(script, o),
+      runDirect: (script, o) => this.runDirect(script, o),
+      stream: (script, to) => this.stream(script, to),
+      reconnect: () => { this.connect(); },
+      now: () => deps.now(),
+      sleep: (ms) => this.sleep(ms),
+      log: (line) => { deps.log(line); },
+      events: {
+        listed: () => { this.listed(); },
+        agentsChanged: () => {
+          const before = this.agents;
+          this.agents = this.mergedAgents();
+          this.events.agentsChanged(this, before);
+        },
+        agentsPolled: () => { this.events.agentsPolled(this); },
+      },
+      profile: deps.profile,
+      target: this.target,
+      prelude: this.prelude,
+      cookies: deps.cookies,
+      fetch: deps.fetch,
+      pollMs: deps.timing?.pollMs,
+      get tokenName() { return now.tokenName(); },
+      setTokenName: (name) => { this.setTokenName(name); },
+      openTunnel: (port) => this.openTunnel(port),
+      startClient: (command, cols, rows) => this.startClient(command, cols, rows),
+      reloadPages: () => { this.events.reloadPages(this); },
+    };
+  }
+
+  /** The holder a session belongs to: the one that lists it, else the one a new session starts in. */
+  private of(session: string): SessionHolder {
+    return this.holders.get(holderFor(this.live, session, this.fresh)) ?? this.zellij;
+  }
+
+  /** A holder listed its sessions: every holder's as one list, then the store is told. */
+  private listed(): void {
+    this.live = mergeLists([...this.holders.values()].map((h) => h.live));
+    this.agents = this.mergedAgents();
+    this.events.listed(this);
+  }
+
+  private mergedAgents(): ReadonlyMap<string, readonly AgentPane[]> {
+    return mergeAgents(this.live, [...this.holders.values()].map((h) => ({ holder: h.holder, agents: h.agents })));
+  }
+
   // MARK: Sessions
 
-  private startPolling(flow: number): void {
-    const health = new PollHealth();
-    const every = this.deps.timing?.pollMs ?? PollHealth.everyMs;
-    const tick = async () => {
-      this.pollTimer = null;
-      const live = () => this.connection.live(flow) && isReady(this.state) && !this.stopped;
-      if (!live()) return;
-      const { checkWeb } = health.next();
-      const listed = await this.refreshSessions();
-      if (!live()) return;
-      const web = checkWeb ? await this.webAlive() : null;
-      if (!live()) return;
-      if (health.record(listed, web)) { this.connect(); return; }
-      this.pollTimer = setTimeout(() => { void tick(); }, every);
-    };
-    this.clearPoll();
-    this.pollTimer = setTimeout(() => { void tick(); }, every);
-  }
-
-  private clearPoll(): void {
-    if (this.pollTimer !== null) clearTimeout(this.pollTimer);
-    if (this.agentTimer !== null) clearTimeout(this.agentTimer);
-    this.pollTimer = null;
-    this.agentTimer = null;
-  }
-
-  /**
-   * Lists the sessions. False when the host wasn't reached, a timeout included: 0.2 took a
-   * list that timed out on This Mac for an empty one.
-   */
+  /** Every holder lists again, in turn. False when one of them couldn't. */
   async refreshSessions(): Promise<boolean> {
-    if (this.zellijPath === '') return false;
-    const r = await this.runZellij(listSessions(this.zellijPath), { timeoutMs: 15_000, rerun: true });
-    // No session free on the connection this time: the connection is fine, the list unknown.
-    if (r.sessionRefused) return true;
-    // The host wasn't reached, or the web server has gone (the list script itself ends with 0).
-    if (transportFailed(r) || !succeeded(r)) return false;
-    this.live = sessions(r.stdout);
-    this.events.listed(this);
-    return true;
+    let ok = true;
+    for (const h of this.holders.values()) ok = await h.refreshSessions() && ok;
+    return ok;
   }
 
   /**
@@ -526,146 +436,26 @@ export class Host implements SessionHolder {
   }
 
   /** Starts a session for a folder that has none. Returns a problem, or null. */
-  async startSession(displayPath: string): Promise<string | null> {
-    const name = nameForDisplayPath(displayPath);
-    const r = await this.runZellij(createSession(this.side, this.zellijPath, name, expand(displayPath, this.home)), { timeoutMs: 30_000 });
-    if (r.status === 3) return `The folder ${displayPath} no longer exists on ${this.name}.`;
-    await this.refreshSessions();
-    return this.live.some((s) => s.name === name) ? null : `zellij did not start the session: ${summary(r)}`;
-  }
-
-  async killSession(name: string): Promise<string | null> {
-    const r = await this.runZellij(killSession(this.zellijPath, name));
-    if (!succeeded(r)) { await this.refreshSessions(); return summary(r); }
-    await this.untilEnded(name);
-    return null;
-  }
-
-  async deleteSession(name: string): Promise<string | null> {
-    const r = await this.runZellij(deleteSession(this.zellijPath, name));
-    if (!succeeded(r)) { await this.refreshSessions(); return summary(r); }
-    await this.untilEnded(name);
-    return null;
-  }
-
-  /**
-   * zellij lists a session it has just ended as running for a moment longer. Meanwhile the app
-   * would show its terminal again, and that page would make zellij's web server start it again.
-   */
-  private async untilEnded(name: string): Promise<void> {
-    for (let i = 0; ; i++) {
-      if (!(await this.refreshSessions()) || this.status(name) !== 'running' || i >= endedChecks) return;
-      await new Promise((r) => setTimeout(r, 200));
-    }
-  }
-
+  startSession(displayPath: string): Promise<Outcome> { return this.of(nameForDisplayPath(displayPath)).startSession(displayPath); }
+  killSession(name: string): Promise<Outcome> { return this.of(name).killSession(name); }
+  deleteSession(name: string): Promise<Outcome> { return this.of(name).deleteSession(name); }
   status(name: string): SessionStatus { return sessionStatus(this.live, name); }
 
-  // MARK: Agents
-
-  /**
-   * Asks zellij what every pane of the running sessions is doing: those with an agent every
-   * 2 s, the others every 10 (to notice an agent starting there).
-   */
-  private startWatchingAgents(flow: number): void {
-    if (!agentPollSupported(this.version)) return;
-    let tick = 0;
-    const step = async () => {
-      this.agentTimer = null;
-      const live = () => this.connection.live(flow) && isReady(this.state) && !this.stopped;
-      if (!live()) return;
-      const running = this.live.filter((s) => !s.exited).map((s) => s.name);
-      const due = agentsDue(tick, running, (s) => (this.agents.get(s)?.length ?? 0) > 0);
-      if (due.length > 0 && this.zellijPath !== '') {
-        const asked = this.deps.now();
-        const r = await this.runZellij(listPanesScript(this.zellijPath, due), { timeoutMs: 15_000, rerun: true });
-        if (!live()) return;
-        const parts = splitSessions(r.stdout);
-        const next = agentsAfterPoll(this.agents, running, parts);
-        this.shown.polled(asked, running, parts);
-        if (sameAgents(next, this.agents)) {
-          this.events.agentsPolled(this);
-        } else {
-          const before = this.agents;
-          this.agents = next;
-          this.events.agentsChanged(this, before);
-        }
-      }
-      tick += 1;
-      this.agentTimer = setTimeout(() => { void step(); }, agentPoll.everyMs);
-    };
-    void step();
-  }
+  // MARK: Agents and tabs
 
   /** The app is about to show `tab` in the session's terminal (attention counts it at once). */
-  willShow(session: string, tab: number): void { this.shown.willShow(session, tab, this.deps.now()); }
-
-  shownTabs(session: string): ReadonlySet<number> | undefined { return this.shown.tabs(session); }
-
+  willShow(session: string, tab: number): void { this.of(session).willShow(session, tab); }
+  shownTabs(session: string): ReadonlySet<number> | undefined { return this.of(session).shownTabs(session); }
   /** Shows the agent's tab and pane in its session (once a terminal is attached) and marks it seen. */
-  async focus(session: string, tab: number, pane: number): Promise<void> {
-    this.shown.switchBegan(session);
-    await this.runZellij(focusScript(this.zellijPath, session, tab, pane), { timeoutMs: 20_000 });
-    this.shown.switchEnded(session, this.deps.now());
-  }
-
-  /**
-   * One of the terminal's own moves in `session` (M7): a zellij tab or pane. A new tab or pane
-   * starts in the session's folder. A tab switch is told to the agent poll as `focus` tells it.
-   * Answers a problem.
-   */
-  async terminalMove(session: string, move: TerminalMove): Promise<string | null> {
-    const last = this.moves.get(session) ?? Promise.resolve();
-    // One at a time, in the order pressed: two quick ⇧⌘] are two tabs on, in turn.
-    const run = last.then(() => this.runMove(session, move));
-    const kept = run.then(() => undefined, () => undefined);
-    this.moves.set(session, kept);
-    void kept.then(() => { if (this.moves.get(session) === kept) this.moves.delete(session); });
-    return run;
-  }
-
+  focus(session: string, tab: number, pane: number): Promise<void> { return this.of(session).focus(session, tab, pane); }
+  focusPane(session: string, pane: number): Promise<void> { return this.of(session).focusPane(session, pane); }
+  markSeen(session: string, pane: number): Promise<void> { return this.of(session).markSeen(session, pane); }
+  /** One of the terminal's own moves in `session` (M7), in turn. Answers a problem. */
+  terminalMove(session: string, move: TerminalMove): Promise<Outcome> { return this.of(session).terminalMove(session, move); }
   /** A move of the session's is pressed or running. */
-  moveBusy(session: string): boolean { return this.moves.has(session); }
-
-  private async runMove(session: string, move: TerminalMove): Promise<string | null> {
-    const display = displayPathForName(session);
-    const folder = display === null ? null : expand(display, this.home);
-    const tab = changesTab(move);
-    if (tab) {
-      this.shown.switchBegan(session);
-      this.shown.willShowUnknown(session, this.deps.now());
-    }
-    try {
-      // The wait for the terminal is up to 40 tries of a zellij command: as `focus` gives it.
-      const r = await this.runZellij(moveScript(this.zellijPath, session, move, folder), { timeoutMs: 20_000 });
-      return succeeded(r) ? null : moveFailed(session, summary(r));
-    } finally {
-      if (tab) this.shown.switchEnded(session, this.deps.now());
-    }
-  }
-
-  /**
-   * Day or Night in a session's zellij, after any still on its way there: the last asked wins.
-   * Whether it switched.
-   */
-  setTheme(session: string, dark: boolean): Promise<boolean> {
-    const last = this.themes.get(session) ?? Promise.resolve();
-    const run = last.then(async () => {
-      const r = await this.runZellij(themeScript(this.zellijPath, session, dark), { timeoutMs: 20_000, rerun: true });
-      // Says nothing when it switched; otherwise why not (a session whose config pins one theme).
-      const ok = succeeded(r) && r.stdout.trim() === '';
-      if (!ok) this.deps.log(`${this.name}: the theme of ${session}: ${summary(r)}`);
-      return ok;
-    });
-    const kept = run.then(() => undefined, () => undefined);
-    this.themes.set(session, kept);
-    void kept.then(() => { if (this.themes.get(session) === kept) this.themes.delete(session); });
-    return run.catch(() => false);
-  }
-
-  async markSeen(session: string, pane: number): Promise<void> {
-    await this.runZellij(markSeenScript(this.zellijPath, session, pane), { timeoutMs: 10_000 });
-  }
+  moveBusy(session: string): boolean { return this.of(session).moveBusy(session); }
+  /** A new tab called `name`, in `folder`, whose shell is given `line`. */
+  newTab(session: string, tab: NewTab): Promise<Result<number>> { return this.of(session).newTab(session, tab); }
 
   /**
    * Opens a tab named after the agent in the session's folder and starts it there (on `prompt`,
@@ -686,95 +476,83 @@ export class Host implements SessionHolder {
     return this.newTab(session, { name: editorTabName(path), folder: editorFolder(path), line: editorLine(editor, path, line), what: editorName(editor), shown: true });
   }
 
-  /** A new tab called `name`, in `folder`, whose shell is given `line`. */
-  async newTab(session: string, { name, folder, line, what, shown }: NewTab): Promise<Result<number>> {
-    // A tab opened by the stand-in client isn't the one the terminal shows once it attaches: it
-    // shows the first. So a session being shown is given time for its terminal to attach.
-    if (shown) await this.runZellij(`${waitForClient(this.zellijPath, session)}true`, { timeoutMs: 15_000 });
-    const opened = await this.withClient(session, () => this.runZellij(newTabScript(this.zellijPath, session, name, folder), { timeoutMs: 15_000 }));
-    if (!opened.ok) return opened;
-    const r = opened.value;
-    const { before, after } = newTabOutput(r.stdout);
-    let pane = r.status === 3 ? null : newShellPane(name, before, after);
-    // A slow host may not list the new tab yet.
-    for (let i = 0; pane === null && r.status !== 3 && i < 5; i++) {
-      await this.sleep(500);
-      const l = await this.runZellij(listPanesScript(this.zellijPath, [session]), { timeoutMs: 10_000 });
-      pane = newShellPane(name, before, splitSessions(l.stdout)[0]?.json ?? '');
-    }
-    if (pane === null) return { ok: false, message: `Could not open a new tab in ${session}: ${summary(r)}` };
-    const typed = await this.runZellij(typeScript(this.zellijPath, session, pane, `${line}\r`), { timeoutMs: 10_000 });
-    return succeeded(typed) ? { ok: true, value: pane } : { ok: false, message: `Could not start ${what}: ${summary(typed)}` };
-  }
-
   // MARK: Panes, for the tessera command
 
   /** Types `text` into a pane: pasted, then Return unless `enter` is false. */
-  async send(session: string, pane: number, text: string, enter: boolean): Promise<Outcome> {
-    const r = await this.runZellij(paneSend(this.zellijPath, session, pane, text, enter), { timeoutMs: 15_000 });
-    return succeeded(r) ? null : `Couldn't type into pane ${String(pane)} of ${session}: ${summary(r)}`;
-  }
-
+  send(session: string, pane: number, text: string, enter: boolean): Promise<Outcome> { return this.of(session).send(session, pane, text, enter); }
   /** What a pane shows, with its scrollback when `full`, its colours and styles when `ansi`. */
-  async screen(session: string, pane: number, { full, ansi }: { full: boolean; ansi: boolean }): Promise<Result<string>> {
-    const r = await this.runZellij(paneRead(this.zellijPath, session, pane, full, ansi), { timeoutMs: 20_000, rerun: true, direct: true });
-    return succeeded(r) ? { ok: true, value: r.stdout } : { ok: false, message: `Couldn't read pane ${String(pane)} of ${session}: ${summary(r)}` };
-  }
-
+  screen(session: string, pane: number, o: { full: boolean; ansi: boolean }): Promise<Result<string>> { return this.of(session).screen(session, pane, o); }
   /** Presses keys (zellij's names, from `zellijKey`) in a pane. */
-  async keys(session: string, pane: number, keys: readonly string[]): Promise<Outcome> {
-    const r = await this.runZellij(keysScript(this.zellijPath, session, pane, keys), { timeoutMs: 15_000 });
-    return succeeded(r) ? null : `Couldn't press keys in pane ${String(pane)} of ${session}: ${summary(r)}`;
-  }
-
+  keys(session: string, pane: number, keys: readonly string[]): Promise<Outcome> { return this.of(session).keys(session, pane, keys); }
   /** Types text into a pane, character by character, with no Return. */
-  async typeText(session: string, pane: number, text: string): Promise<Outcome> {
-    const r = await this.runZellij(typeScript(this.zellijPath, session, pane, text), { timeoutMs: 15_000 });
-    return succeeded(r) ? null : `Couldn't type into pane ${String(pane)} of ${session}: ${summary(r)}`;
-  }
-
+  typeText(session: string, pane: number, text: string): Promise<Outcome> { return this.of(session).typeText(session, pane, text); }
   /** Writes bytes to a pane as they are. */
-  async writeBytes(session: string, pane: number, bytes: Uint8Array): Promise<Outcome> {
-    const r = await this.runZellij(writeScript(this.zellijPath, session, pane, bytes), { timeoutMs: 30_000, direct: true });
-    return succeeded(r) ? null : `Couldn't write to pane ${String(pane)} of ${session}: ${summary(r)}`;
-  }
+  writeBytes(session: string, pane: number, bytes: Uint8Array): Promise<Outcome> { return this.of(session).writeBytes(session, pane, bytes); }
+  /** A pane's screen each time it changes, until the pane or its session goes or `stop`. */
+  watch(session: string, pane: number, ansi: boolean, onScreen: (dump: string) => void): Result<PaneWatch> { return this.of(session).watch(session, pane, ansi, onScreen); }
+  /** Where the panes of a session are, and their folders. */
+  paneSpots(session: string): Promise<PaneSpot[]> { return this.of(session).paneSpots(session); }
+  focusedPane(session: string, cursor: { x: number; y: number } | null): Promise<FocusedPane | null> { return this.of(session).focusedPane(session, cursor); }
+  /** How the session's terminal is shown; null while it can't be. */
+  view(session: string): TerminalView | null { return this.of(session).view(session); }
+  /** What to type in a terminal on this Mac to attach to a session of this host. */
+  attachCommand(session: string): string { return this.of(session).attachCommand(session); }
+
+  // MARK: zellij's own (its web client: clients, sharing, Day and Night)
+
+  /** How many terminals are attached to a session (null when it can't be told). */
+  clientCount(session: string): Promise<number | null> { return this.zellij.clientCount(session); }
+  /** Turns web sharing on for a session started elsewhere with sharing off, so the app can show it. */
+  shareSession(session: string, cols: number, rows: number): Promise<Outcome> { return this.zellij.shareSession(session, cols, rows); }
+  /** Day or Night in a session's zellij. Whether it switched. */
+  setTheme(session: string, dark: boolean): Promise<boolean> { return this.zellij.setTheme(session, dark); }
+
+  // MARK: What the holders are given
 
   /**
-   * A pane's screen each time it changes, until the pane or its session goes or `stop`. It
-   * holds an ssh session of its own (a process of its own on This Mac); at most 3 a host.
+   * A watch's process: an ssh session of its own (a process of its own on This Mac); at most 3
+   * a host.
    */
-  watch(session: string, pane: number, ansi: boolean, onScreen: (dump: string) => void): Result<PaneWatch> {
+  private stream(script: () => Result<string>, to: StreamEnds): Result<HostStream> {
     switch (this.budget.check('watch')) {
       case 'limit': return { ok: false, message: `${this.name} has ${String(sessionLimits.watches)} watches or waits on screens going; one must end first.` };
       case 'wait': return { ok: false, message: `No ssh session is free on ${this.name} for a watch now; try again in a moment.` };
       case 'ok': break;
     }
-    const web = this.web;
-    if (web === null) return { ok: false, message: `${this.name} is not connected.` };
+    const made = script();
+    if (!made.ok) return made;
     this.budget.take('watch');
-    const script = webPrelude(web) + watchScript(this.zellijPath, session, pane, ansi);
     const child = this.master === null
-      ? start('/bin/sh', ['-c', script], this.deps.env)
-      : start(sshPath, sshArgs(this.setup, { kind: 'script', script: this.prelude + script }), this.deps.env);
+      ? start('/bin/sh', ['-c', made.value], this.deps.env)
+      : start(sshPath, sshArgs(this.setup, { kind: 'script', script: this.prelude + made.value }), this.deps.env);
     this.watchers.add(child);
     child.stdin.end();
-    const frames = new ScreenFrames();
-    child.stdout.on('data', (b: Buffer) => { for (const f of frames.push(new Uint8Array(b))) onScreen(f); });
+    child.stdout.on('data', (b: Buffer) => { to.data(new Uint8Array(b)); });
     child.stderr.resume();
-    let stopped = false;
-    const done = new Promise<WatchEnd>((resolve) => {
-      let over = false;
-      const finish = (code: number | null) => {
-        if (over) return;
-        over = true;
-        this.watchers.delete(child);
-        this.releaseSession('watch');
-        resolve(stopped ? 'stopped' : code === watchExit.paneGone ? 'paneGone' : code === watchExit.sessionGone ? 'sessionGone' : 'lost');
-      };
-      child.on('exit', (code) => { finish(code); });
-      child.on('error', () => { finish(null); });
-    });
-    return { ok: true, value: { done, stop: () => { if (stopped) return; stopped = true; stopGroup(child); } } };
+    let over = false;
+    const finish = (code: number | null) => {
+      if (over) return;
+      over = true;
+      this.watchers.delete(child);
+      this.releaseSession('watch');
+      to.end(code);
+    };
+    child.on('exit', (code) => { finish(code); });
+    child.on('error', () => { finish(null); });
+    return { ok: true, value: { stop: () => { stopGroup(child); } } };
+  }
+
+  /**
+   * A terminal no one sees, for zellij's stand-in client. Over ssh it holds one of the
+   * connection's sessions until stopped.
+   */
+  private async startClient(command: () => string, cols: number, rows: number): Promise<StandInClient | null> {
+    const release = this.master === null ? null : await this.session('client');
+    const hidden = this.master === null
+      ? HiddenClient.start('/bin/sh', ['-c', command()], { cols, rows, env: this.deps.env })
+      : HiddenClient.start(sshPath, sshArgs(this.setup, { kind: 'client', command: command() }), { cols, rows, env: this.deps.env });
+    if (hidden === null) { release?.(); return null; }
+    return { get running() { return hidden.running; }, stop: () => { hidden.stop(); release?.(); } };
   }
 
   /**
@@ -821,72 +599,6 @@ export class Host implements SessionHolder {
     return child;
   }
 
-  async focusPane(session: string, pane: number): Promise<void> {
-    await this.runZellij(paneFocus(this.zellijPath, session, pane), { timeoutMs: 20_000 });
-  }
-
-  // MARK: Clients
-
-  /** How many terminals are attached to a session (null when it can't be told). */
-  async clientCount(session: string): Promise<number | null> {
-    const r = await this.runZellij(`${shq(this.zellijPath)} --session ${shq(session)} action list-clients 2>/dev/null`, { timeoutMs: 10_000, rerun: true });
-    return succeeded(r) ? clientCount(r.stdout) : null;
-  }
-
-  /**
-   * Turns web sharing on for a session started elsewhere with sharing off, so the app can show
-   * it. A hidden client of the app's terminal size is attached meanwhile if none is, so the
-   * session isn't resized twice.
-   */
-  async shareSession(session: string, cols: number, rows: number): Promise<string | null> {
-    if (this.zellijPath === '') return `${this.name} is not connected.`;
-    const shared = await this.withClient(session, () => this.runZellij(shareSession(this.zellijPath, session), { timeoutMs: 20_000 }), cols, rows);
-    if (!shared.ok) return shared.message;
-    return succeeded(shared.value) ? null : `Couldn't turn web sharing on for ${session}: ${summary(shared.value)}`;
-  }
-
-  /**
-   * Runs `body` while a client is attached to the session: zellij carries out some actions only
-   * for a session that has one. When none is, a hidden client is, for as long as `body` runs.
-   */
-  async withClient<T>(session: string, body: () => Promise<T>, cols = 160, rows = 48): Promise<Result<T>> {
-    const attached = await this.clientCount(session);
-    if (attached === null) return { ok: false, message: `Couldn't reach ${session} on ${this.name}.` };
-    let hidden: HiddenClient | null = null;
-    let release: (() => void) | null = null;
-    try {
-      if (attached === 0) {
-        const web = this.web;
-        if (web === null) return { ok: false, message: `${this.name} is not connected.` };
-        if (this.master !== null) release = await this.session('client');
-        hidden = this.master === null
-          ? HiddenClient.start('/bin/sh', ['-c', webPrelude(web) + zellijAttach(this.zellijPath, session)], { cols, rows, env: this.deps.env })
-          : HiddenClient.start(sshPath, sshArgs(this.setup, { kind: 'client', command: hiddenClientCommand(this.zellijPath, session, this.prelude + webPrelude(web)) }), { cols, rows, env: this.deps.env });
-        if (hidden === null) return { ok: false, message: `Couldn't start a client for ${session}.` };
-        let joined = false;
-        for (let i = 0; i < 40 && !joined; i++) {
-          await new Promise((r) => setTimeout(r, 250));
-          joined = ((await this.clientCount(session)) ?? 0) > 0;
-          if (!hidden.running) break;
-        }
-        if (!joined) return { ok: false, message: `Couldn't attach a client to ${session}.` };
-      }
-      return { ok: true, value: await body() };
-    } finally {
-      hidden?.stop();
-      release?.();
-    }
-  }
-
-  /** What to type in a terminal on this Mac to attach to a session of this host. */
-  attachCommand(session: string): string {
-    return attachCommand({
-      local: this.isLocal, zellijPath: this.zellijPath, target: this.target,
-      socketDir: this.isLocal ? this.deps.profile.zellijSocketDir : null, prelude: this.prelude,
-      environment: this.web === null ? '' : webEnvironment(this.web),
-    }, session);
-  }
-
   // MARK: Files (the viewer, previews, paths on screen)
 
   async fileInfo(path: string): Promise<FileInfo | null> {
@@ -927,16 +639,6 @@ export class Host implements SessionHolder {
     return succeeded(r) ? parseList(r.stdout) : null;
   }
 
-  /** Where the panes of a session are, and their folders; kept for 3 s. */
-  async paneSpots(session: string): Promise<PaneSpot[]> {
-    const kept = this.spotCache.get(session);
-    if (kept !== undefined && this.deps.now() - kept.at < 3000) return kept.spots;
-    const r = await this.runZellij(`${shq(this.zellijPath)} --session ${shq(session)} action list-panes --json --all 2>/dev/null`, { timeoutMs: 10_000, rerun: true });
-    const spots = parsePaneSpots(r.stdout);
-    this.spotCache.set(session, { at: this.deps.now(), spots });
-    return spots;
-  }
-
   /** Which words of these rows of a session's terminal are paths that exist on this host. */
   async resolvePaths(session: string, rows: readonly ScreenRow[], limit = 600): Promise<PathHit[]> {
     if (this.home === '') return [];
@@ -946,17 +648,6 @@ export class Host implements SessionHolder {
     if (t.tries.length === 0) return [];
     const r = await this.run(existScript(t.tries.map((x) => x.path)), { timeoutMs: 10_000, rerun: true });
     return pathHits(r.stdout, t, rows, this.home);
-  }
-
-  async focusedPane(session: string, cursor: { x: number; y: number } | null): Promise<FocusedPane | null> {
-    const r = await this.run(focusedPaneScript(this.zellijPath, session), { timeoutMs: 10_000 });
-    return parseFocusedPane(r.stdout, session, cursor);
-  }
-
-  /** zellij's page for the session, through the web server's port on this Mac. */
-  view(session: string): TerminalView | null {
-    if (!isReady(this.state) || this.localPort === 0) return null;
-    return { kind: 'page', port: this.localPort, url: sessionURL(this.localPort, session) };
   }
 
   // MARK: Transfers
@@ -1010,10 +701,7 @@ export class Host implements SessionHolder {
   /** Whether zellij has a ready-made build for this host's system. */
   get canInstallZellij(): boolean { return zellijTarget(this.system) !== null; }
   /** Whether the zellij in use is older than the one the app installs. */
-  get zellijOutdated(): boolean { return zellijOutdated(this.version); }
-
-  /** The profile's side of this host: Night only where its zellij is older than the app's (`nightOnlyConfig`). */
-  private get side(): HostSide { return this.zellijOutdated ? { ...this.deps.side, nightOnly: true } : this.deps.side; }
+  get zellijOutdated(): boolean { return this.zellij.outdated; }
 
   /** Installs zellij's own build into ~/.local/bin and connects again. Returns a problem. */
   async installZellij(): Promise<string | null> {
@@ -1119,30 +807,6 @@ export class Host implements SessionHolder {
       }
     }
     return this.runDirect(script, o);
-  }
-
-  /**
-   * Runs a zellij command in the web server's environment, so it sees the sessions the server
-   * shows (web-process.ts). When the server has gone, the command ends without running and the
-   * host connects again, to whatever server is there now.
-   */
-  async runZellij(script: string, o: HostRunOptions & { direct?: boolean } = {}): Promise<CommandResult> {
-    const web = this.web;
-    if (web === null) return commandResult({ status: webChangedStatus, stderr: 'The zellij web server is not ready.' });
-    const command = webPrelude(web) + script;
-    const r = await (o.direct === true ? this.runDirect(command, o) : this.run(command, o));
-    if (webChanged(r) && this.web === web && isReady(this.state)) {
-      this.deps.log(`${this.name}: the zellij web server changed`);
-      this.connect();
-    }
-    return r;
-  }
-
-  /** The web server is still the one this connection's commands are for, and answers. */
-  private async webAlive(): Promise<boolean> {
-    const web = this.web;
-    if (web === null || !succeeded(await this.run(webCheck(web), { timeoutMs: 4000, rerun: true }))) return false;
-    return webAnswers(this.deps.fetch, this.baseURL);
   }
 
   /** Runs a script in an ssh session of its own: big outputs, stdin, long runs. */

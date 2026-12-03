@@ -14,7 +14,7 @@ How Tessera 1.0 is built. 0.2's behaviour, which 1.0 matches, is in
 | M4 | Switch: the standard profile, install and rollback, checks by hand | on `feat/m4` ([M4-PLAN.md](M4-PLAN.md)): settings in UserDefaults (step 1); the standard profile in a packaged build (step 2); the build, install and rollback, and the packaged e2e (step 3); the owner's notes for the switch, [SWITCH.md](SWITCH.md) (step 4) |
 | M5 | Codex and agy GUI | on `feat/m5` ([M5-PLAN.md](M5-PLAN.md)): the checks it rests on, with the real Codex and a stand-in model (step 0); the conversation and Codex's events, in `src/core` (step 1); the Codex connection: JSON-RPC, the client, starting `codex app-server` on a host (step 2); one link a host, reconnecting (step 3); the tabs in the store, and attention (step 4); the conversation's view, page and preload (step 5); the tabs in the sidebar, menus and palette (step 6); the `tessera` verbs for conversations (step 7); agy over ACP: its events, client and stand-in, one link for both agents (step 8); the docs (step 9). Left: the checks by hand ([TESTING.md](TESTING.md)), and the merges into `main` |
 | M6 | The conversations beside the agents' own apps | on `feat/m6` ([M6-PLAN.md](M6-PLAN.md)), from `feat/m5`: all seven steps built, 1 (the queue), 2 (Start Again), 3 (the plan in view), 4 (a turn's changes), 5 (the sidebar line), 6 (⌘Return on the approval bar) and 7 (reads and searches together); `check`, `e2e`, `test:host`, `e2e:packaged` and `check:hosts` (Docker through OrbStack) pass here |
-| M7 | The terminal's tabs, panes and keys become Tessera's | on `feat/m7` ([M7-PLAN.md](M7-PLAN.md)), from `feat/m6`: ⌘ keys for zellij's tabs and panes (step 1); ⌃Space and one key, as in tmux (step 2); the holder interface, with zellij behind it (step 3); a prototype of two holders, tmux's control mode and `hold`, and `hold` chosen (step 4); Day and Night, asked for beside them |
+| M7 | The terminal's tabs, panes and keys become Tessera's | on `feat/m7` ([M7-PLAN.md](M7-PLAN.md)), from `feat/m6`: ⌘ keys for zellij's tabs and panes (step 1); ⌃Space and one key, as in tmux (step 2); the holder interface, with zellij behind it (step 3); a prototype of two holders, tmux's control mode and `hold`, and `hold` chosen (step 4); `Host` split into the connection and a `ZellijHolder` (step 5, commit 1); Day and Night, asked for beside them |
 
 Parts below marked *(planned)* aren't built yet.
 
@@ -164,11 +164,37 @@ first), 98 for `web_server_bus`. Test roots are under `/tmp/zmT.*` for this reas
   client's page at a port on this Mac). Sessions go by Tessera's name, panes and tabs by the
   holder's numbers. Not in it: the connection, files and transfers, installs, and what
   zellij's page needs of the app (the web server, tokens and cookies, refusals, sharing,
-  clients, Day and Night), which stay zellij's. `Host` implements it, zellij behind it, and
-  builds a few verbs of its own on it (an agent's or an editor's tab on `newTab`, the paths on
-  screen on `paneSpots`). The store, `tessera` and main ask a host for sessions through these;
-  a lint rule keeps reads of `zellijPath`, `runZellij` and `localPort` out of `src/app` and
-  `src/main` (it doesn't stop a zellij script handed to `run`).
+  clients, Day and Night), which stay zellij's. `Host` answers the same verbs for its holders
+  together, and builds a few of its own on them (an agent's or an editor's tab on `newTab`, the
+  paths on screen on `paneSpots`). The store, `tessera` and main ask a host for sessions
+  through these; a lint rule keeps reads of `zellijPath`, `runZellij` and `localPort` out of
+  `src/app` and `src/main` (it doesn't stop a zellij script handed to `run`).
+- **`Host`, split into the connection and its holders** (M7 step 5, no change in behaviour):
+  - **`Host`** (`src/host/host.ts`) keeps the connection (the master, the channels, the budget
+    of sessions, the probe, `run` and `runDirect`), `tessera`'s socket, files and transfers,
+    installs, the agents' programs, and the tools and editor it finds. It is the facade the
+    store and main call, and routes each session's verb to the holder the session belongs to.
+  - **`ZellijHolder`** (`src/host/zellij-holder.ts`) is zellij as a `SessionHolder`: its path
+    and version, the web server and `runZellij`, the login token and the pages' cookie, the
+    port, its list of sessions, the agents and the tabs shown, the moves' and themes' chains,
+    both polls, and its part of the connect flow (the web server, the tunnel, signing in, the
+    first list). `Host` runs the probe before that part and says when the host is ready after
+    it, which starts the polls.
+  - **`HolderHost`** (`src/host/holder-host.ts`) is all a holder sees of the host: `run` and
+    `runDirect`, `stream` (a watch's process, with its ssh session), the side, whether it is
+    This Mac, the home folder, the state, `reconnect`, the clock (`now`, `sleep`), the log, and
+    three events (listed, agents changed, agents polled). What only zellij needs is
+    `ZellijHost`, beside its holder: the profile, the ssh target and the scripts' prelude (for
+    the attach command), the cookie jar and fetch, the token's name, `openTunnel`,
+    `startClient` (the hidden client, with its ssh session) and reloading the pages.
+  - **Routing** (`src/core/holder.ts`), written for two holders though a host has one: a
+    listed session says whose it is (`ListedSession.holder`); `mergeLists` makes the holders'
+    lists one (a name two of them list is one session: the running one, else the earlier
+    holder's); `holderFor` gives a session's holder, and one not listed goes to the holder a new
+    session starts in; `mergeAgents` gives each session its own holder's agents. zellij's
+    parser stays 0.2's (`sessions`), and its holder marks the list as its own (`listedBy`).
+    What only zellij's web client has (the client count, sharing, Day and Night) goes straight
+    to zellij.
 - **A host's connection** is a state machine (`src/core/connection.ts`): idle, connecting (with
   its step), ready, failed (with why).
   - Each connect flow has a generation number, and only the newest may change the state. In 0.2
@@ -233,8 +259,9 @@ first), 98 for `web_server_bus`. Test roots are under `/tmp/zmT.*` for this reas
   install.log and the relay's fetch) and
   `HostEvents` (changed, listed, config changed, reload the pages), so tests run it against This
   Mac and the Docker hosts with stand-ins for the store.
-  - The connect flow: the master (not on This Mac), the probe, the web server, the tunnel,
-    signing in, then the sessions are listed, and only then is the host ready. A list that
+  - The connect flow: the master (not on This Mac), the probe, then zellij's part
+    (`ZellijHolder.connect`): the web server, the tunnel, signing in, then the sessions are
+    listed, and only then is the host ready. A list that
     fails fails the connect. Pages load again only after that, once the host is ready, and the
     views of sessions that no longer run go first: loaded on a new server, zellij would start
     them again.
@@ -284,7 +311,7 @@ first), 98 for `web_server_bus`. Test roots are under `/tmp/zmT.*` for this reas
   - On an ssh host, the dev and test profiles run zellij with a socket folder of their own,
     `/tmp/zm-dev-<uid>` or `/tmp/zm-test-<uid>`: every script there starts with
     `hostZellijEnvironment`. The standard profile uses zellij's own, as 0.2 does.
-- **Sessions and agents** (`Host`, with the decisions in `src/core/host-sessions.ts`):
+- **Sessions and agents** (`ZellijHolder` behind `Host`, with the decisions in `src/core/host-sessions.ts`):
   - A folder typed by the user is made canonical by the host's own `cd && pwd`, and a session
     for it starts with the app's config. Quitting and deleting list the sessions again.
   - The agent poll asks `list-panes --json --all` and `list-tabs --json --state`: sessions with
@@ -572,7 +599,7 @@ tests:
     through the same check. Permission requests in a host's partition are refused.
   - Quit and Delete: the view's page is destroyed first (`drop`, at most 3 s; `close` only
     starts that), and the row stays "Quitting…" until zellij no longer lists the session as
-    running (`Host.untilEnded`, at most 5 s), which it does for a moment after `kill-session`
+    running (`ZellijHolder.untilEnded`, at most 5 s), which it does for a moment after `kill-session`
     returns. Otherwise the detail shows the terminal again, and its page connecting makes
     zellij's web server start the session again: CI caught that in about half the runs of
     Quit Session right after Turn On Sharing.
@@ -749,7 +776,7 @@ buttons. Edit is shown for a file, not a folder. `demo.html` is the same pages w
     other hosts."). A line and column (`notes.md:12`) isn't a host.
   - `namedBy` lists every argument of every command that names a session, pane or file, and the
     switch over commands is exhaustive, so a new command can't skip the check.
-- **Pane verbs on the pty itself** (`src/core/pane-keys.ts`, `pane-watch.ts`, `Host.keys`,
+- **Pane verbs on the pty itself** (`src/core/pane-keys.ts`, `pane-watch.ts`, `ZellijHolder.keys`,
   `typeText`, `writeBytes`, `watch`), each on zellij's own actions with the pane's id, so they
   work with no client attached:
   - `keys`: named keys through `send-keys`, checked against what zellij 0.46.1 takes. zellij
