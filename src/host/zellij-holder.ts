@@ -29,7 +29,7 @@ import { focusedPaneScript, parseFocusedPane, type FocusedPane } from '../core/t
 import { parsePaneSpots, type PaneSpot } from '../core/viewer';
 import { parseWebProcess, webChanged, webChangedStatus, webCheck, webEnvironment, webPrelude, webProblem, type WebProcess } from '../core/web-process';
 import { pagesNeedReload, type WebCookie } from '../core/web-sign-in';
-import type { HolderHost, HostRunOptions } from './holder-host';
+import type { ConnectFlow, HolderHost, HostRunOptions } from './holder-host';
 import { login, webAnswers, type Fetch } from './web-sign-in';
 
 /** The host's own cookie jar: in the app, its partition's (`session.cookies`). */
@@ -77,14 +77,6 @@ export interface ZellijHost extends HolderHost {
   startClient(command: () => string, cols: number, rows: number): Promise<StandInClient | null>;
   /** The open pages talk to an old tunnel or with an old cookie: load them again. */
   reloadPages(): void;
-}
-
-/** The host's connect flow, as zellij's part of it sees it. */
-export interface ConnectFlow {
-  /** It is still the newest flow, and the host isn't stopped. */
-  live(): boolean;
-  /** Says where the flow is. False when it is no longer the newest. */
-  step(text: string): boolean;
 }
 
 /** How zellij's part of a flow ended: `over` when the flow was replaced meanwhile. */

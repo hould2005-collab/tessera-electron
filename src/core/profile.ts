@@ -3,6 +3,9 @@
 // development never meets the user's sessions, nor the Swift app's web server, config.kdl or
 // mac.sock.
 
+import type { Result } from './cli';
+import type { HolderKind } from './holder';
+
 export type ProfileName = 'standard' | 'dev' | 'test';
 
 export interface Profile {
@@ -144,6 +147,24 @@ export interface Launch {
    * `TESSERA_TEST_DEFAULTS=1` asks a packaged build with a test bundle id for UserDefaults.
    */
   settings: 'defaults' | 'file';
+  /**
+   * The holder new sessions start in. zellij, unless `TESSERA_HOLDER=hold` asks the dev or test
+   * profile for Tessera's own (M7 step 5); the standard profile never reads it.
+   */
+  holder: HolderKind;
+}
+
+/** `TESSERA_HOLDER`'s values. */
+export const holderKinds: readonly HolderKind[] = ['zellij', 'hold'];
+
+/**
+ * The holder new sessions start in, from `TESSERA_HOLDER`: read for the dev and test profiles
+ * only, so a release keeps zellij whatever its environment says.
+ */
+export function chosenHolder(value: string | undefined, profile: ProfileName): Result<HolderKind> {
+  if (profile === 'standard' || value === undefined || value === '') return { ok: true, value: 'zellij' };
+  const kind = holderKinds.find((k) => k === value);
+  return kind === undefined ? { ok: false, message: `TESSERA_HOLDER is ${value}: it can be ${holderKinds.join(' or ')}.` } : { ok: true, value: kind };
 }
 
 /**
@@ -153,7 +174,8 @@ export interface Launch {
  * `id`); `dev`; or, unset, dev for an unpackaged build and standard for a packaged one.
  * `bundleId` is a packaged build's (null unpackaged). Only a packaged build with 0.2's bundle
  * id runs as the standard profile: its settings are that bundle's UserDefaults, and the test
- * builds, with their own id, must never meet the person's sessions. A string is the problem.
+ * builds, with their own id, must never meet the person's sessions. `TESSERA_HOLDER=hold`
+ * (dev and test only) starts new sessions in Tessera's own holder. A string is the problem.
  */
 export function chooseProfile(
   env: Readonly<Record<string, string | undefined>>,
@@ -164,8 +186,12 @@ export function chooseProfile(
     case 'standard':
       if (!o.packaged) return 'The standard profile is for a packaged build: set TESSERA_PROFILE to dev or test.';
       if (o.bundleId !== standardBundleId) return `This build is ${o.bundleId ?? 'unnamed'}, not ${standardBundleId}: set TESSERA_PROFILE to dev or test.`;
-      return { profile: standardProfile(o.home, o.tmp), home: o.home, ssh: null, pasteboard: null, settings: 'defaults' };
-    case 'dev': return { profile: devProfile(o.home, o.tmp), home: o.home, ssh: null, pasteboard: null, settings: 'file' };
+      return { profile: standardProfile(o.home, o.tmp), home: o.home, ssh: null, pasteboard: null, settings: 'defaults', holder: 'zellij' };
+    case 'dev': {
+      const holder = chosenHolder(env.TESSERA_HOLDER, 'dev');
+      if (!holder.ok) return holder.message;
+      return { profile: devProfile(o.home, o.tmp), home: o.home, ssh: null, pasteboard: null, settings: 'file', holder: holder.value };
+    }
     case 'test': {
       const root = env.TESSERA_TEST_ROOT ?? '', port = Number(env.TESSERA_TEST_PORT ?? '');
       if (!root.startsWith('/')) return 'TESSERA_TEST_ROOT must be an absolute folder.';
@@ -175,12 +201,15 @@ export function chooseProfile(
       // The domain is the bundle's: never 0.2's (a release build run as test), nor Electron's own
       // (unpackaged).
       if (defaults && !(o.packaged && (o.bundleId ?? '').endsWith('.test'))) return 'TESSERA_TEST_DEFAULTS needs a packaged build with a test bundle id.';
+      const holder = chosenHolder(env.TESSERA_HOLDER, 'test');
+      if (!holder.ok) return holder.message;
       return {
         profile: testProfile(root, port),
         home: env.TESSERA_TEST_HOME ?? `${trimSlash(root)}/home`,
         ssh: ssh === undefined ? null : { config: `${ssh}/config`, knownHosts: `${ssh}/known_hosts`, identity: `${ssh}/id` },
         pasteboard: env.TESSERA_TEST_PASTEBOARD ?? `zm-test-${String(port)}`,
         settings: defaults ? 'defaults' : 'file',
+        holder: holder.value,
       };
     }
     default: return `TESSERA_PROFILE is ${name}: it can be standard, dev or test.`;

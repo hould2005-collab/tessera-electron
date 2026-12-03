@@ -1073,6 +1073,35 @@ same four binaries each time (the manifest's sha256s). With a source file that d
 compile it failed and left the last build in `out/hold`. shellcheck passes on it
 (`check:hosts` has it in its list).
 
+**In the app (step 5, commit 3), with the switch on.** The suites that switch hold on need
+`scripts/hold.sh` run first, and say so when `out/hold` isn't there.
+- **Vitest** (`test/core/hold.test.ts`, `holder.test.ts`): the switch (dev and test only, the
+  standard profile never, another value refused); the binary for each `uname -sm`; the
+  manifest; when the binary is written; `hold list` parsed; the scripts under `sh -n` and
+  `dash -n`; and the install script run under sh and dash against a stand-in for the binary
+  (written and executable, cut short, another build than said, something that doesn't run, a
+  new build replacing the old in one step, a folder that can't be made). `mergeLists` keeping
+  a name with the holder that had it, list after list, and a start refused for a listed name.
+- **This Mac** (`test/thismac/hold.test.ts`, in the test profile's HOME): the connect writes
+  `bin/hold`, which says the app's build; a session starts in hold, in its folder, and
+  zellij doesn't list it; what isn't there yet says so; a second start is refused, and so is
+  one for a name zellij got since the last poll; the host stopped and a new `Host` made (the
+  app quit and came back) lists the session, same server, and writes nothing (the file's
+  inode and time unchanged); the poll sees a session end by itself; a kill ends the server
+  and its program; a stand-in saying another build is replaced on the next connect; and an
+  app with no hold to give still connects, logs why, and starts its sessions in zellij.
+- **Docker** (`test/hosts/hold.test.ts`, Debian with dash and Alpine with busybox, over ssh):
+  the Linux binary arrives whole and says the app's build; the scripts parse under each
+  host's own `sh`; a session starts in its folder; with the app's ssh connection closed the
+  server and its program run on, and a new connection lists the session and writes nothing;
+  a kill over ssh ends both. shellcheck has hold's five scripts for both profiles.
+- **The packaged app** (`test/packaged`): the four binaries and the manifest are in
+  `Contents/Resources/hold`, the Linux ones byte for byte as built, the macOS ones signed
+  again and each passing `codesign --verify --strict`; this Mac's runs from there and says
+  the manifest's build; `codesign --verify --deep --strict` passes on the app; and started
+  with `TESSERA_HOLDER=hold`, the packaged app writes hold from its Resources into the test
+  HOME, where it says that build.
+
 ## Not yet checked by hand
 
 From M4, the switch, which only the owner's Mac can show (this one has no 0.2 and no
@@ -1184,6 +1213,27 @@ each mode in a throwaway zellij in a terminal, with legacy bytes. Not tried: rea
 an input method or macOS takes ⌃Space first; on this Mac Select the previous input source is on
 ⇧⌃⌘Space), LazyVim's selection on a real nvim, `"` `{` `}` `!` `z` `o` through the page, and a
 session started before the change (it keeps its old keys).
+
+From M7 step 5, commit 3 (hold shipped and installed): everything above ran on this Mac
+(arm64) and in arm64 containers. Not tried:
+- **The amd64 binaries**, `hold-darwin-amd64` and `hold-linux-amd64`: built and shipped, never
+  run (no Intel Mac, no amd64 host or container here; CI's Docker job is arm64 too).
+- **A real ssh host:** the 3 MB binary over a slow or lossy link (a write cut short is
+  checked only with a stand-in), a host whose home is on NFS (the `flock` on `hold/`, and
+  two machines sharing one `bin/hold` of different systems: the second would write its own
+  over the first's on every connect), a home with no room or `noexec`, a host with SELinux,
+  and one whose `uname -m` is none of the five.
+- **macOS on a Mac other than this one:** a hold written into the real `~/.config`
+  (`zellij-manager-dev`) by the dev app, and whether Gatekeeper or a managed Mac refuses to
+  run a binary the app wrote there. Here it ran from a test HOME under `/tmp`.
+- **A session through a host's restart or the Mac's sleep**, and one left running for days.
+- **With the dev app:** `TESSERA_HOLDER=hold npm run dev` was never run (the brief for this
+  commit forbids running the dev app): the switch is checked through `chooseProfile`, the
+  hosts through `Host`, and the whole path once, in the packaged test build. In the window a
+  hold session has a row and no terminal (`view` is null until commit 4), which nobody has
+  looked at.
+- **0.2 beside it:** a folder that 0.2 opens in zellij while hold has its session is checked
+  with a zellij session started by hand in the test profile, not with 0.2.
 
 Day and Night: the e2e switches a session on This Mac (above), and the pictures are of the
 demo; `SessionThemes`' decisions are in Vitest. With a throwaway zellij 0.46.1 and the terminal

@@ -48,7 +48,14 @@ jobs:
         with:
           node-version: 24
           cache: npm
+      # hold's binaries (out/hold), which the suites that switch it on send to their hosts and
+      # the packaged app carries: Go, standard library only, nothing downloaded.
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: hold/go.mod
+          cache: false
       - run: npm ci
+      - run: scripts/hold.sh
       # An npm that holds back install scripts leaves Electron without its binary.
       - name: Electron's binary
         run: test -d node_modules/electron/dist || node node_modules/electron/install.js
@@ -105,7 +112,14 @@ jobs:
         with:
           node-version: 24
           cache: npm
+      # hold's binaries (out/hold), which the suites that switch it on send to their hosts and
+      # the packaged app carries: Go, standard library only, nothing downloaded.
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: hold/go.mod
+          cache: false
       - run: npm ci
+      - run: scripts/hold.sh
       - uses: actions/cache@v4
         with:
           path: test/hosts/.cache

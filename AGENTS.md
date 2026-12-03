@@ -12,14 +12,14 @@ This repository is Tessera 1.0, built with Electron and TypeScript. It replaces 
 
 | Folder | What it holds |
 |---|---|
-| `src/core` | Pure logic: parsing zellij's output, the host scripts, the decisions. No Node, DOM or Electron. |
+| `src/core` | Pure logic: parsing zellij's and hold's output, the host scripts, the decisions. No Node, DOM or Electron. |
 | `src/host` | Node only: processes, ssh, shell channels, the tunnel, polling, files, transfers. |
 | `src/app` | Node only: the app's store. Electron's pieces come in as interfaces. |
 | `src/main` | Electron: windows and views, menus and keys, notifications, Dock, pasteboard. |
 | `src/preload` | The app UI's bridge, and the terminal preload that runs the shims in zellij's page. |
 | `src/shims` | The JavaScript run in zellij's page. |
 | `src/renderer` | React: sidebar, palette, sheets, viewer, transfer panel. |
-| `hold/` | Go, standard library only: `hold`, which keeps terminal sessions running on a host and replays them to the app. Its own module and tests. |
+| `hold/` | Go, standard library only: `hold`, which keeps terminal sessions running on a host and replays them to the app. Its own module and tests. The packaged app carries its binaries in Resources. |
 | `assets/` | Texts kept as files: in `host/`, zellij's `config.kdl` and the fixed sh scripts; the setup prompt. `src/core` imports them with `?raw`. |
 | `scripts/` | `build.sh` (build, install, roll back), `release.sh` and `hold.sh` (hold's binaries), with electron-builder's hooks. |
 | `test/` | Vitest (`core`, `host`, `app`, `shims`, `scripts`; `thismac` in `test:host`), Playwright (`renderer`, `e2e`, `packaged`), Docker hosts (`hosts`), 0.2's outputs to match (`oracle`). |
@@ -33,6 +33,8 @@ Each `src` folder has its own tsconfig, and `eslint.config.js` sets which folder
   `npm run check:hold`). It needs Go 1.22 or later, and downloads nothing.
 - hold's binaries: `scripts/hold.sh` builds `out/hold/hold-{darwin,linux}-{arm64,amd64}` and
   `manifest.json` (the build id, the protocol version, each binary's size and sha256).
+  `scripts/build.sh` runs it, so a build needs Go; `npm run test:host` and
+  `npm run check:hosts` need it run first, for the cases that switch hold on.
 - The app in Playwright: `npm run e2e`. The packaged app, built with a test bundle id:
   `npm run e2e:packaged`.
 - Build and install: `scripts/build.sh` (`--install`, `--rollback`); releases:
@@ -41,9 +43,12 @@ Each `src` folder has its own tsconfig, and `eslint.config.js` sets which folder
   `npm run check:hosts` (Docker hosts through OrbStack, and shellcheck). Both are needed from
   M2 on, as well as `npm run check`.
 - Run the dev app: `npm run dev`. It uses the dev profile: its own zellij, folders and port.
+  `TESSERA_HOLDER=hold npm run dev` starts new sessions in hold (dev and test profiles only;
+  nothing shows them yet: M7 step 5).
 - Which zellij a profile sees: `ZELLIJ_SOCKET_DIR=<its socket folder> zellij list-sessions`.
-- CI (`.github/workflows/ci.yml`) runs `check` (with Go set up from `hold/go.mod`), `test:host`, `e2e` and `e2e:packaged` on a macOS runner, and
-  `check:hosts` on Linux, where Docker is, on every push and pull request.
+- CI (`.github/workflows/ci.yml`) runs `check`, `test:host`, `e2e` and `e2e:packaged` on a macOS runner, and
+  `check:hosts` on Linux, where Docker is, on every push and pull request. Every job sets Go
+  up from `hold/go.mod`, and those that run hosts or build the app run `scripts/hold.sh` first.
 
 ## Rules
 
@@ -59,7 +64,11 @@ Each `src` folder has its own tsconfig, and `eslint.config.js` sets which folder
 4. Put decisions in `src/core` as functions with Vitest cases, and keep `src/main` and `src/renderer` thin. 0.2's hand-found bugs were app-layer decisions that no check could reach.
 5. Hosts: the app installs nothing on a host except these, in the profile's config folder (`~/.config/zellij-manager` for the standard profile, `~/.config/zellij-manager-dev` for dev):
    - `config.kdl` and `bin/tessera`, which it writes on every connect;
-   - a socket in `sockets/` while connected.
+   - `bin/hold`, which it writes when the build id there differs from the app's;
+   - a socket in `sockets/` while connected;
+   - hold's sockets in `hold/`, which stay while its sessions run.
+
+   `bin/hold` and `hold/` only where hold is switched on: `TESSERA_HOLDER=hold`, which the dev and test profiles read and the standard one never does (M7 step 5).
 
    Host behaviour changes by changing the app.
    - Host scripts are POSIX `sh`, because hosts may have dash.

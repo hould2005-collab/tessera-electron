@@ -2,8 +2,11 @@
 // Used by the This Mac and Docker suites alike.
 
 import { randomUUID } from 'node:crypto';
+import { existsSync, readFileSync } from 'node:fs';
+import { join } from 'node:path';
 import type { AgentPane } from '../../src/core/agents';
 import type { HostState } from '../../src/core/connection';
+import { parseHoldManifest, type HoldManifest } from '../../src/core/hold';
 import type { HostConfig } from '../../src/core/host-config';
 import { hostSide, type Profile } from '../../src/core/profile';
 import type { SSHSetup } from '../../src/core/ssh';
@@ -48,6 +51,16 @@ export interface KitOptions {
   tokenName?: string | null;
   /** The relay's fetch; by default every download fails, so no test downloads from GitHub. */
   downloads?: Fetch;
+  /** Tessera's own holder switched on, as `TESSERA_HOLDER=hold` does, with the binaries scripts/hold.sh built, or another folder's. */
+  hold?: boolean | { binaries: string };
+}
+
+/** out/hold, which scripts/hold.sh builds: the suites that switch hold on need it first. */
+export function builtHold(): { binaries: string; manifest: HoldManifest } {
+  const binaries = join(import.meta.dirname, '../../out/hold');
+  const manifest = existsSync(join(binaries, 'manifest.json')) ? parseHoldManifest(readFileSync(join(binaries, 'manifest.json'), 'utf8')) : null;
+  if (manifest === null) throw new Error(`No hold in ${binaries}: run scripts/hold.sh first.`);
+  return { binaries, manifest };
 }
 
 const noDownloads: Fetch = () => Promise.reject(new Error('no downloads in tests'));
@@ -72,6 +85,7 @@ export function hostKit(o: KitOptions): Kit {
     installLog,
     downloads: o.downloads ?? noDownloads,
     timing: { pollMs: o.pollMs ?? 4000 },
+    hold: o.hold === true ? { binaries: builtHold().binaries } : o.hold === undefined || o.hold === false ? null : o.hold,
   };
   const config: HostConfig = {
     id: randomUUID().toUpperCase(), name: o.kind === 'local' ? 'This Mac' : (o.target ?? 'host'), kind: o.kind,

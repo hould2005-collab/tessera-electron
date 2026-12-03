@@ -252,6 +252,40 @@ Commits:
    - Checked: `test:host` (start, quit, list again, kill); `check:hosts` on both hosts (a
      session outliving its ssh, no rewrite on the same id); the packaged app's signature.
    - AGENTS.md rule 5 changes here.
+   - **As built:**
+     - **The switch.** `chooseProfile` reads `TESSERA_HOLDER` for dev and test only
+       (`Launch.holder`; another value is refused at launch); main gives the store the
+       binaries' folder (`process.resourcesPath/hold` packaged, `out/hold` otherwise), the
+       store gives it to each `Host` (`HostDeps.hold`), and a `Host` with it makes a
+       `HoldHolder`. Nothing below main reads the environment.
+     - **Shipped.** `scripts/build.sh` runs `scripts/hold.sh` after `electron-vite build`,
+       and `extraResources` carries `out/hold`. Signing signs the two macOS binaries again,
+       so they no longer match the manifest's size and sha256; the app sends the file's own
+       length, and the build id is what it checks.
+     - **Installed** (`src/core/hold.ts`, `hold-scripts.ts`, `src/host/hold-install.ts`), as
+       planned: after zellij's part of the connect, `bin/hold version` over the channel,
+       and on another build id the binary by `runDirect`, into `bin/hold.$$`, its size and
+       its version line checked, then `mv -f`. When a write fails and the hold there speaks
+       the app's protocol, that one stays in use; otherwise the host's new sessions are
+       zellij's (`Host.fresh`), with the reason in web.log.
+     - **`HoldHolder`** (`src/host/hold-holder.ts`): `hold list`, `new` and `kill`, with its
+       own poll. A session's shell is the one zellij's sessions run (`preferredShell`: zsh
+       where the host has it, else the login shell), not always the login shell, so the two
+       kinds of session and the editor probe agree. Its first pane is 80×24 until a terminal
+       attaches. A session whose panes have all ended lists as ended (`exited`), which the
+       sidebar shows as it shows a zellij session kept to resume; what Resume does for it is
+       commit 4's.
+     - **One name, one session.** `Host.startSession` refuses a name any holder lists
+       (`startProblem`), asking both holders again first when there are two. `mergeLists`
+       takes the list as it was: a name two holders list stays with the holder that had it
+       while that holder lists it; one new to both is the running one's, else zellij's.
+     - **`clientCount`, `shareSession` and `setTheme`** are in `SessionHolder` now and go to
+       the session's holder. hold's answer the connections it lists, nothing to share, and
+       nothing to switch.
+     - **Checked:** `check`, `test:host`, `check:hosts`, `e2e` and `e2e:packaged`
+       (TESTING.md, "hold"). Beyond the plan: the packaged build started with the switch on
+       writes hold from its Resources on This Mac. Not run: the amd64 binaries, a real ssh
+       host, and the dev app with the switch (TESTING.md, "Not yet checked by hand").
 4. **The link and the view.** `@xterm/xterm` and its fit, webgl and unicode11 addons come in.
    - `TerminalView` gains `{ kind: 'panes' }`. The terminal pool loads the app's own page
      with its own preload, and keeps what isn't zellij's: views, bounds, file drops, looks,

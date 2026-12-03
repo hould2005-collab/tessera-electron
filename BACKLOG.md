@@ -13,6 +13,24 @@ Known problems and work not started, most useful first. Take an item off when it
   stand-in) and places itself blind. Answering would take a headless terminal on the host, or
   a count of rows and columns kept by hold's parser.
 
+- **Two machines of different systems that share a home folder write `bin/hold` over each
+  other** (M7 step 5, commit 3; reasoned, not seen). The binary has one name whatever the
+  system, so on an NFS home a Linux arm64 host and a Linux x86_64 one each find the other's,
+  which doesn't run there, and write their own on every connect. Servers already running keep
+  theirs, so nothing breaks but the write each time. A name with the target in it
+  (`bin/hold-linux-arm64`) would end it; rule 5's words would follow.
+
+- **A hold that couldn't be written is tried again only at the next connect** (M7 step 5,
+  commit 3). The host's new sessions are zellij's until then, and only web.log says why. Once
+  hold is the holder people use (step 8), the host's panel should say it, with a way to try
+  again.
+
+- **The packaged app's macOS hold binaries aren't the manifest's bytes** (M7 step 5, commit 3).
+  Signing the app signs them again, so the manifest's size and sha256 hold only for the
+  Linux ones. The app checks the length of what it sends and the build id the binary says,
+  not the sha256, on any system. To check the sha256 on the host, `hold.sh` would have to
+  sign the macOS binaries itself, in a way the app's signing leaves alone.
+
 - **Emoji may take one column in the terminal page, where programs give them two** (M7 step 4,
   seen in the spike, not yet looked at in the app). zellij's web client loads xterm.js 5.5
   without the unicode11 addon, so xterm.js counts 🙂 as one column by Unicode 6. tmux and the

@@ -132,6 +132,8 @@ if [ -z "${TESSERA_BUILT:-}" ]; then
   fi
 
   npx electron-vite build
+  # hold's binaries for the hosts (out/hold), which go into Resources. It needs Go, and downloads nothing.
+  scripts/hold.sh
   # Read by the app for About and the Written by stamp (src/core/build-info.ts).
   printf '{"version":"%s","build":"%s","commit":"%s"}\n' "$version" "$build" "$commit" > out/build-info.json
   # In a config of its own, not as -c.x=y: electron-builder's parser takes 1.10 for 1.1.

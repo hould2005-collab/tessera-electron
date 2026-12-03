@@ -8,6 +8,7 @@ import { afterAll, expect, test } from 'vitest';
 import { agentLaunch, agentTools } from '../../src/core/agent-launch';
 import * as agents from '../../src/core/agents';
 import * as cli from '../../src/core/cli';
+import * as hold from '../../src/core/hold-scripts';
 import * as hs from '../../src/core/host-scripts';
 import * as setup from '../../src/core/host-setup';
 import * as pk from '../../src/core/pane-keys';
@@ -29,6 +30,8 @@ for (const [label, side] of [['standard', hostSide(standardProfile('/h', '/tmp')
     writeConfig: setup.writeConfig(side), cliScript: setup.cliScript(side), writeCLI: setup.writeCLI(side),
     tools: setup.tools(side), ...Object.fromEntries(setup.agents.map((a) => [`installAgent ${a.command}`, setup.installAgent(side, a)])),
     agentCodex: agentLaunch(side, 'codex'), agentAgy: agentLaunch(side, 'agy'), agentTools: agentTools(side),
+    holdVersion: hold.holdVersionScript(side), installHold: hold.installHoldScript(side, 3080318, { build: '4dbdd0eefb4f9c96', protocol: 1 }),
+    holdList: hold.holdList(side), holdNew: hold.holdNew(side, s, '/home/zm/x y'), holdKill: hold.holdKill(side, s),
   }).map(([k, v]) => [`${label} ${k}`, v])));
 }
 Object.assign(scripts, {

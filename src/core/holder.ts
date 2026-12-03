@@ -1,16 +1,16 @@
 // What the app asks of a holder of sessions on a host (M7 step 3): the programs kept running
-// while the app is away, their output kept for when it comes back. zellij today; steps 4 to 6
-// add another kind beside it. Read off what the app asked of zellij, itself or through the
-// host's own verbs built on these (an agent's or an editor's tab on `newTab`, paths on screen
-// on `paneSpots`): sessions and their state, the agents in their panes, focus and the
-// terminal's moves, writing to a pane and reading its screen, and how a session's terminal is
-// shown.
+// while the app is away, their output kept for when it comes back. zellij, and beside it
+// Tessera's own `hold` (step 5), where it is switched on. Read off what the app asked of
+// zellij, itself or through the host's own verbs built on these (an agent's or an editor's
+// tab on `newTab`, paths on screen on `paneSpots`): sessions and their state, the agents in
+// their panes, focus and the terminal's moves, writing to a pane and reading its screen, how
+// a session's terminal is shown, and what the app asks about a session's terminals (how many
+// are attached, sharing, Day and Night).
 //
 // Not in it: the connection (ssh, channels, the budget), files and transfers, installs, and
 // what zellij's way of showing a terminal (its web client) needs of the app: the web server,
-// tokens and cookies, refusals, sharing, clients, Day and Night. Those stay zellij's. Resize,
-// close and a tree of tabs and panes have no caller yet: step 6 adds them once step 4 says
-// what the chosen holder reports.
+// tokens and cookies, refusals. Those stay zellij's. Resize, close and a tree of tabs and
+// panes have no caller yet: step 6 adds them.
 
 import { parsePanes, type AgentPane } from './agents';
 import type { Result } from './cli';
@@ -19,7 +19,7 @@ import type { TerminalMove } from './terminal-moves';
 import type { FocusedPane } from './transfer';
 import type { PaneSpot } from './viewer';
 
-/** zellij, or Tessera's own `hold` (M7 step 5), which no host has yet. */
+/** zellij, or Tessera's own `hold` (M7 step 5): only where `TESSERA_HOLDER=hold` switches it on. */
 export type HolderKind = 'zellij' | 'hold';
 
 /** A problem to say, or null when it went. */
@@ -123,6 +123,14 @@ export interface SessionHolder {
   view(session: string): TerminalView | null;
   /** What to type in a terminal on this Mac to attach to it (Open in Terminal, Copy). */
   attachCommand(session: string): string;
+
+  // Its terminals
+  /** How many terminals are attached to it (null when it can't be told). */
+  clientCount(session: string): Promise<number | null>;
+  /** Lets the app show a session started elsewhere that it couldn't (zellij: web sharing on). */
+  shareSession(session: string, cols: number, rows: number): Promise<Outcome>;
+  /** Day or Night where the holder draws the session. Whether it now is as asked. */
+  setTheme(session: string, dark: boolean): Promise<boolean>;
 }
 
 /** What a host answers for its holders together: a holder's verbs, with no kind of its own. */
@@ -130,22 +138,40 @@ export type HostSessions = Omit<SessionHolder, 'holder'>;
 
 /**
  * The sessions of every holder of a host as one list, in the holders' order. A name is one
- * session to the app, so a name two holders list is listed once: the running one, else the
- * earlier holder's, where the name first stood.
+ * session to the app, so a name two holders list (0.2 opening a folder that has a session in
+ * hold) is listed once, where the name first stood. Whose it is:
+ *  - the holder that had it in `before`, the list as it was, for as long as that holder still
+ *    lists it: a session never changes holder between two lists while both list it;
+ *  - else the running one;
+ *  - else the earlier holder's.
  */
-export function mergeLists(lists: readonly (readonly ListedSession[])[]): ListedSession[] {
+export function mergeLists(lists: readonly (readonly ListedSession[])[], before: readonly ListedSession[] = []): ListedSession[] {
+  const had = new Map(before.map((s) => [s.name, s.holder]));
   const out: ListedSession[] = [];
   const at = new Map<string, number>();
   for (const s of lists.flat()) {
     const i = at.get(s.name);
-    if (i === undefined) {
+    const first = i === undefined ? undefined : out[i];
+    if (i === undefined || first === undefined) {
       at.set(s.name, out.length);
       out.push(s);
-    } else if (out[i]?.exited === true && !s.exited) {
+    } else if (had.get(s.name) === first.holder) {
+      // It stays with the holder that had it.
+    } else if (had.get(s.name) === s.holder || (first.exited && !s.exited)) {
       out[i] = s;
     }
   }
   return out;
+}
+
+/**
+ * Why a session can't be started under `name`: some holder already lists one, running or
+ * ended. A name is one session, whichever holder would start it. Null when it can be.
+ */
+export function startProblem(live: readonly ListedSession[], name: string, shown: string, host: string): Outcome {
+  const there = live.find((l) => l.name === name);
+  if (there === undefined) return null;
+  return `${shown} already has a session on ${host}${there.exited ? ', which has ended: delete it first' : ''}.`;
 }
 
 /**

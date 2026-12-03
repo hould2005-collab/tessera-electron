@@ -70,3 +70,11 @@ export interface HolderHost {
   log(line: string): void;
   readonly events: HolderEvents;
 }
+
+/** The host's connect flow, as a holder's part of it sees it. */
+export interface ConnectFlow {
+  /** It is still the newest flow, and the host isn't stopped. */
+  live(): boolean;
+  /** Says where the flow is. False when it is no longer the newest. */
+  step(text: string): boolean;
+}

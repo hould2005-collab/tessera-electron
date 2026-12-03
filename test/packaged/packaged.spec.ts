@@ -6,12 +6,13 @@
 // LaunchServices.
 
 import { execFileSync, spawnSync } from 'node:child_process';
-import { existsSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { homedir, tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { randomUUID } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import { expect, test } from '@playwright/test';
 import type { Store } from '../../src/app/store';
+import { holdVersionLine, parseHoldManifest } from '../../src/core/hold';
 import { launchApp, printLogsOnFailure, type TestApp } from '../e2e/app';
 import { until } from '../e2e/throwaway-zellij';
 import type { XtermTerminal } from '../../src/shims/page';
@@ -72,6 +73,27 @@ test("the bundle: 0.2's keys with the build's version, signed, with what the app
   expect(existsSync(join(app, 'Contents/Resources/default_app.asar'))).toBe(false);
   const helper = join(app, 'Contents/Resources/app.asar.unpacked/node_modules/node-pty/prebuilds', `darwin-${process.arch}`, 'spawn-helper');
   expect(statSync(helper).mode & 0o111).not.toBe(0);
+});
+
+test("hold's binaries are in Resources with their manifest, and the signature holds with them", () => {
+  const folder = join(app, 'Contents/Resources/hold');
+  const manifest = parseHoldManifest(readFileSync(join(folder, 'manifest.json'), 'utf8'));
+  if (manifest === null) throw new Error('no manifest');
+  // The same four, byte for byte where signing leaves them be, as scripts/hold.sh built them.
+  expect(readFileSync(join(folder, 'manifest.json'), 'utf8')).toBe(readFileSync(join(repo, 'out/hold/manifest.json'), 'utf8'));
+  expect(Object.keys(manifest.targets).sort()).toEqual(['darwin-amd64', 'darwin-arm64', 'linux-amd64', 'linux-arm64']);
+  expect(readdirSync(folder).sort()).toEqual([...Object.values(manifest.targets).map((t) => t.file), 'manifest.json'].sort());
+  for (const [target, t] of Object.entries(manifest.targets)) {
+    const file = join(folder, t.file);
+    expect(statSync(file).mode & 0o111, target).not.toBe(0);
+    // Signing the app signs its Mach-O files again, so only Linux's keep the manifest's bytes.
+    if (target.startsWith('linux-')) expect(createHash('sha256').update(readFileSync(file)).digest('hex'), target).toBe(t.sha256);
+    else expect(spawnSync('/usr/bin/codesign', ['--verify', '--strict', file], { encoding: 'utf8' }).status, target).toBe(0);
+  }
+  // The one for this Mac runs from there, and says the build the manifest names.
+  const mine = manifest.targets[`darwin-${process.arch === 'arm64' ? 'arm64' : 'amd64'}`]?.file ?? '';
+  expect(execFileSync(join(folder, mine), ['version'], { encoding: 'utf8' }).trim()).toBe(holdVersionLine(manifest));
+  expect(spawnSync('/usr/bin/codesign', ['--verify', '--deep', '--strict', app], { encoding: 'utf8' }).status).toBe(0);
 });
 
 test("it starts packaged, and says which build it is", async () => {
@@ -145,5 +167,26 @@ print([String(d.bool(forKey: "SidebarHidden")), width.map { String(Double($0)) }
   await closing.close();
   t = await launch();
   const settings = await a().app.evaluate(() => (globalThis as unknown as { tesseraTest: TesseraTest }).tesseraTest.store.snapshot().settings);
-  expect(settings).toEqual({ sidebarHidden: true, sidebarWidth: 333, fontDelta: 2, previewMode: 'option' });
+  // The appearance was never set: it follows macOS (Day and Night).
+  expect(settings).toEqual({ sidebarHidden: true, sidebarWidth: 333, fontDelta: 2, previewMode: 'option', appearance: 'system' });
+});
+
+test("switched on, the packaged app finds hold in its Resources and writes it on This Mac", async () => {
+  test.setTimeout(180_000);
+  const ready = () => until('This Mac ready', () => a().app.evaluate(() =>
+    (globalThis as unknown as { tesseraTest: TesseraTest }).tesseraTest.store.hosts[0]?.state.kind === 'ready'), 60_000);
+  // The app before is closed only once it has connected: a web server still starting as the
+  // app quits would start after the test's own `web --stop`, and be left.
+  await ready();
+  const closing = a();
+  t = undefined;
+  await closing.close();
+  t = await launchApp({ executable, defaults: true, holder: 'hold', state: JSON.stringify({ hosts: [{ id: MAC, name: 'This Mac', kind: 'local' }], folders: {} }) });
+  const hold = () => a().app.evaluate(() => (globalThis as unknown as { tesseraTest: TesseraTest }).tesseraTest.store.hosts[0]?.holdState ?? null);
+  await ready();
+  const manifest = parseHoldManifest(readFileSync(join(app, 'Contents/Resources/hold/manifest.json'), 'utf8'));
+  if (manifest === null) throw new Error('no manifest');
+  expect(await hold()).toEqual({ version: { build: manifest.build, protocol: manifest.protocol }, problem: null, writes: 1 });
+  const written = join(a().home, '.config/zellij-manager-test/bin/hold');
+  expect(execFileSync(written, ['version'], { encoding: 'utf8' }).trim()).toBe(holdVersionLine(manifest));
 });

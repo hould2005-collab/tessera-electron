@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'vitest';
 import type { AgentPane } from '../../src/core/agents';
-import { agentsAfterPoll, holderFor, mergeAgents, mergeLists, sameAgents, sessionStatus, type HolderKind } from '../../src/core/holder';
+import { agentsAfterPoll, holderFor, mergeAgents, mergeLists, sameAgents, sessionStatus, startProblem, type HolderKind } from '../../src/core/holder';
 import type { ListedSession } from '../../src/core/parsing';
 
 const pane = (title: string) =>
@@ -33,6 +33,45 @@ describe('the sessions of two holders', () => {
   test("both running, or both ended: the earlier holder's", () => {
     expect(names(mergeLists([[s('zellij', 'x')], [s('hold', 'x')]]))).toEqual(['zellij:x']);
     expect(names(mergeLists([[s('zellij', 'x', true)], [s('hold', 'x', true)]]))).toEqual(['zellij:x (ended)']);
+  });
+
+  test('a name both list stays with the holder that had it, while that holder lists it', () => {
+    const had = [s('hold', 'x')];
+    // 0.2 opened the folder: zellij now runs one too, and is the earlier holder.
+    expect(names(mergeLists([[s('zellij', 'x')], [s('hold', 'x')]], had))).toEqual(['hold:x']);
+    // Even ended beside a running one: it changes hands only when its holder lets go.
+    expect(names(mergeLists([[s('zellij', 'x')], [s('hold', 'x', true)]], had))).toEqual(['hold:x (ended)']);
+    expect(names(mergeLists([[s('zellij', 'x', true)], [s('hold', 'x')]], [s('zellij', 'x')]))).toEqual(['zellij:x (ended)']);
+    expect(names(mergeLists([[s('zellij', 'x')], []], had))).toEqual(['zellij:x']);
+  });
+  test('list after list, it never changes holder while both list it', () => {
+    const lists = [
+      [[s('zellij', 'x', true)], [s('hold', 'x')]], [[s('zellij', 'x')], [s('hold', 'x')]], [[s('zellij', 'x')], [s('hold', 'x', true)]],
+      [[s('zellij', 'x', true)], [s('hold', 'x', true)]], [[s('zellij', 'x')], [s('hold', 'x')]],
+    ];
+    let live: ListedSession[] = [];
+    const whose = lists.map((l) => { live = mergeLists(l, live); return live[0]?.holder; });
+    expect(whose).toEqual(['hold', 'hold', 'hold', 'hold', 'hold']);
+    // Its holder lets go, the other takes it, and keeps it when the first lists one again.
+    live = mergeLists([[s('zellij', 'x')], []], live);
+    live = mergeLists([[s('zellij', 'x', true)], [s('hold', 'x')]], live);
+    expect(names(live)).toEqual(['zellij:x (ended)']);
+  });
+  test('it keeps its place in the list, and the others theirs', () => {
+    const had = [s('zellij', 'a'), s('hold', 'x'), s('hold', 'c')];
+    expect(names(mergeLists([[s('zellij', 'a'), s('zellij', 'x'), s('zellij', 'y')], [s('hold', 'c'), s('hold', 'x')]], had))).toEqual(['zellij:a', 'hold:x', 'zellij:y', 'hold:c']);
+  });
+  test('a list of before that names neither holder of it changes nothing', () => {
+    expect(names(mergeLists([[s('zellij', 'x', true)], [s('hold', 'x')]], [s('zellij', 'other')]))).toEqual(['hold:x']);
+  });
+
+  test('starting a session refuses a name any holder lists', () => {
+    const listed = [s('zellij', 'a'), s('hold', 'b'), s('hold', 'c', true)];
+    expect(startProblem(listed, 'new', '~/new', 'box')).toBeNull();
+    expect(startProblem(listed, 'a', '~/a', 'box')).toBe('~/a already has a session on box.');
+    expect(startProblem(listed, 'b', '~/b', 'box')).toBe('~/b already has a session on box.');
+    expect(startProblem(listed, 'c', '~/c', 'box')).toBe('~/c already has a session on box, which has ended: delete it first.');
+    expect(startProblem([], 'a', '~/a', 'box')).toBeNull();
   });
 
   const live = mergeLists([[s('zellij', 'a'), s('zellij', 'x', true)], [s('hold', 'b'), s('hold', 'x')]]);

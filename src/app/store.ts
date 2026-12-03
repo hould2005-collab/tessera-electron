@@ -74,6 +74,8 @@ export interface StoreOptions {
   appVersion?: string;
   /** The link to a host's agent for its tabs; tests give a stand-in. */
   agentLink?: (host: Host, kind: AgentKind) => AgentLink;
+  /** Tessera's own holder is switched on, with its binaries in this folder (`HostDeps.hold`); main decides it with the profile. */
+  hold?: { binaries: string } | null;
 }
 
 type Ref = R.SessionRef;
@@ -483,6 +485,7 @@ export class Store {
       log: (line) => { void this.logs.web.write(webLogLine(new Date(this.p.now()), line)); },
       installLog: this.logs.install, downloads: this.p.downloads, timing: this.o.timing,
       note: (line) => { this.note(line); },
+      hold: this.o.hold ?? null,
     };
     if (!isLocal(c)) {
       const socket = this.hostSocket(c);

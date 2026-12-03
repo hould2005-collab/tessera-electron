@@ -14,7 +14,7 @@ How Tessera 1.0 is built. 0.2's behaviour, which 1.0 matches, is in
 | M4 | Switch: the standard profile, install and rollback, checks by hand | on `feat/m4` ([M4-PLAN.md](M4-PLAN.md)): settings in UserDefaults (step 1); the standard profile in a packaged build (step 2); the build, install and rollback, and the packaged e2e (step 3); the owner's notes for the switch, [SWITCH.md](SWITCH.md) (step 4) |
 | M5 | Codex and agy GUI | on `feat/m5` ([M5-PLAN.md](M5-PLAN.md)): the checks it rests on, with the real Codex and a stand-in model (step 0); the conversation and Codex's events, in `src/core` (step 1); the Codex connection: JSON-RPC, the client, starting `codex app-server` on a host (step 2); one link a host, reconnecting (step 3); the tabs in the store, and attention (step 4); the conversation's view, page and preload (step 5); the tabs in the sidebar, menus and palette (step 6); the `tessera` verbs for conversations (step 7); agy over ACP: its events, client and stand-in, one link for both agents (step 8); the docs (step 9). Left: the checks by hand ([TESTING.md](TESTING.md)), and the merges into `main` |
 | M6 | The conversations beside the agents' own apps | on `feat/m6` ([M6-PLAN.md](M6-PLAN.md)), from `feat/m5`: all seven steps built, 1 (the queue), 2 (Start Again), 3 (the plan in view), 4 (a turn's changes), 5 (the sidebar line), 6 (⌘Return on the approval bar) and 7 (reads and searches together); `check`, `e2e`, `test:host`, `e2e:packaged` and `check:hosts` (Docker through OrbStack) pass here |
-| M7 | The terminal's tabs, panes and keys become Tessera's | on `feat/m7` ([M7-PLAN.md](M7-PLAN.md)), from `feat/m6`: ⌘ keys for zellij's tabs and panes (step 1); ⌃Space and one key, as in tmux (step 2); the holder interface, with zellij behind it (step 3); a prototype of two holders, tmux's control mode and `hold`, and `hold` chosen (step 4); `Host` split into the connection and a `ZellijHolder` (step 5, commit 1); Day and Night, asked for beside them |
+| M7 | The terminal's tabs, panes and keys become Tessera's | on `feat/m7` ([M7-PLAN.md](M7-PLAN.md)), from `feat/m6`: ⌘ keys for zellij's tabs and panes (step 1); ⌃Space and one key, as in tmux (step 2); the holder interface, with zellij behind it (step 3); a prototype of two holders, tmux's control mode and `hold`, and `hold` chosen (step 4); `Host` split into the connection and a `ZellijHolder` (step 5, commit 1); `hold` built at `hold/` (commit 2); `hold` shipped in the app, written on hosts on connect, and its sessions listed, started and ended, behind `TESSERA_HOLDER=hold` in the dev and test profiles (commit 3: nothing shows them yet); Day and Night, asked for beside them |
 
 Parts below marked *(planned)* aren't built yet.
 
@@ -84,6 +84,15 @@ So a dev app started from inside a zellij pane can't act on that session.
 
 They are defined in `src/core/profile.ts`. What the host scripts need from a profile is its
 `HostSide`: the host folder, the web port, and the "Written by" stamp.
+
+**The holder switch** (M7 step 5). `TESSERA_HOLDER=hold` starts new sessions in Tessera's own
+holder. It is read where the profile is decided (`chooseProfile`, into `Launch.holder`), for
+the dev and test profiles only: the standard profile is zellij's whatever the environment
+says, and another value is a problem said at launch. From there it is passed down, never read
+again: main gives the store the folder of hold's binaries (`holdBinaries`:
+`process.resourcesPath/hold` packaged, `out/hold` beside the built main otherwise) as
+`StoreOptions.hold`, the store gives it to each `Host` as `HostDeps.hold`, and a `Host` with it
+makes a `HoldHolder`. Without it nothing of hold runs.
 
 zellij shares some things between socket folders (Spike A):
 - **Ended sessions.** zellij keeps them in its cache folder, which every socket folder sees. So
@@ -161,15 +170,17 @@ first), 98 for `web_server_bus`. Test roots are under `/tmp/zmT.*` for this reas
   and the tabs the terminals show, focuses a tab or pane, runs the terminal's moves, opens a
   tab running a line, writes to a pane (a paste, keys, text, bytes), reads its screen or
   watches it, and says how a session's terminal is shown (`view`: for zellij, its web
-  client's page at a port on this Mac). Sessions go by Tessera's name, panes and tabs by the
-  holder's numbers. Not in it: the connection, files and transfers, installs, and what
-  zellij's page needs of the app (the web server, tokens and cookies, refusals, sharing,
-  clients, Day and Night), which stay zellij's. `Host` answers the same verbs for its holders
+  client's page at a port on this Mac), and answers what the app asks about a session's
+  terminals (how many are attached, sharing, Day and Night). Sessions go by Tessera's name,
+  panes and tabs by the holder's numbers. Not in it: the connection, files and transfers,
+  installs, and what zellij's page needs of the app (the web server, tokens and cookies,
+  refusals), which stay zellij's. `Host` answers the same verbs for its holders
   together, and builds a few of its own on them (an agent's or an editor's tab on `newTab`, the
   paths on screen on `paneSpots`). The store, `tessera` and main ask a host for sessions
   through these; a lint rule keeps reads of `zellijPath`, `runZellij` and `localPort` out of
   `src/app` and `src/main` (it doesn't stop a zellij script handed to `run`).
-- **`Host`, split into the connection and its holders** (M7 step 5, no change in behaviour):
+- **`Host`, split into the connection and its holders** (M7 step 5; no change in behaviour
+  unless hold is switched on):
   - **`Host`** (`src/host/host.ts`) keeps the connection (the master, the channels, the budget
     of sessions, the probe, `run` and `runDirect`), `tessera`'s socket, files and transfers,
     installs, the agents' programs, and the tools and editor it finds. It is the facade the
@@ -187,14 +198,46 @@ first), 98 for `web_server_bus`. Test roots are under `/tmp/zmT.*` for this reas
     `ZellijHost`, beside its holder: the profile, the ssh target and the scripts' prelude (for
     the attach command), the cookie jar and fetch, the token's name, `openTunnel`,
     `startClient` (the hidden client, with its ssh session) and reloading the pages.
-  - **Routing** (`src/core/holder.ts`), written for two holders though a host has one: a
-    listed session says whose it is (`ListedSession.holder`); `mergeLists` makes the holders'
-    lists one (a name two of them list is one session: the running one, else the earlier
-    holder's); `holderFor` gives a session's holder, and one not listed goes to the holder a new
-    session starts in; `mergeAgents` gives each session its own holder's agents. zellij's
-    parser stays 0.2's (`sessions`), and its holder marks the list as its own (`listedBy`).
-    What only zellij's web client has (the client count, sharing, Day and Night) goes straight
-    to zellij.
+  - **`HoldHolder`** (`src/host/hold-holder.ts`) is hold as a `SessionHolder`, made only where
+    the switch is on ("Profiles"). Its part of the connect flow comes after zellij's: the
+    binary checked and written (below), then its first list, before the host shows as ready;
+    then it polls the list as zellij's holder does. `hold list` gives `live`
+    (`parseHoldList`: a session whose panes have all ended lists as ended); `startSession`
+    runs `hold new` in the folder with the shell zellij's sessions run (`preferredShell`), at
+    80×24 until a terminal attaches; `killSession` runs `hold kill`, and `deleteSession` is
+    the same, since hold keeps nothing to resume. What later commits and steps bring answers
+    that it isn't there yet (`notYet`) and never throws: `view` is null, `screen` and `watch`
+    refuse, the agents are empty, moves and writes say so. `clientCount` is the connections
+    hold lists for the session; sharing and Day and Night have nothing to do.
+  - **hold on a host** (`src/host/hold-install.ts`, decisions in `src/core/hold.ts`, scripts in
+    `hold-scripts.ts`): on connect the probe's `uname -sm` picks the binary (`holdTarget`:
+    Darwin arm64 and x86_64, Linux aarch64, arm64 and x86_64; anything else has none). A
+    script over the channel asks `bin/hold version` in the profile's config folder. Only when
+    its build id differs from the manifest's (`holdNeedsWriting`) does the binary go, as the
+    input of `installHoldScript` in an ssh session of its own (`runDirect`; on This Mac the
+    same script by `sh -c`): written under a name of its own in `bin/`, its size checked,
+    made executable, asked its version (which must be the app's line exactly), then
+    `mv -f` over the old one. Servers already running keep the binary they started from. The
+    same build id writes nothing. A problem (no build for the system, no manifest in the
+    app, a write that failed) is logged to web.log and never fails the connect: the host
+    then starts its new sessions in zellij (`Host.fresh`), unless an older hold that speaks
+    the same protocol is there, which stays in use (`holdUsable`). Its sessions' sockets are
+    in `hold/` beside `bin/`, and stay while the sessions run (AGENTS.md rule 5).
+  - **Routing** (`src/core/holder.ts`): a listed session says whose it is
+    (`ListedSession.holder`); `mergeLists` makes the holders' lists one; `holderFor` gives a
+    session's holder, and one not listed goes to the holder a new session starts in
+    (`Host.fresh`: hold where it is on and usable, else zellij); `mergeAgents` gives each
+    session its own holder's agents. zellij's parser stays 0.2's (`sessions`), and its holder
+    marks the list as its own (`listedBy`). The client count, sharing and Day and Night go to
+    the session's holder like every other verb.
+    - **A name is one session.** `Host.startSession` refuses a name any holder lists
+      (`startProblem`); with two holders it asks both again first, since 0.2 may have opened
+      the folder in zellij since the last poll.
+    - **A name two holders list anyway** is listed once, where the name first stood, and
+      stays with the holder that had it in the list before, for as long as that holder still
+      lists it (`mergeLists` is given the list as it was). So a session never changes holder
+      between two lists while both list it. One that neither had before is the running
+      one's, else the earlier holder's (zellij's).
 - **A host's connection** is a state machine (`src/core/connection.ts`): idle, connecting (with
   its step), ready, failed (with why).
   - Each connect flow has a generation number, and only the newest may change the state. In 0.2
@@ -394,7 +437,7 @@ first), 98 for `web_server_bus`. Test roots are under `/tmp/zmT.*` for this reas
   that began before the switch, or while it waits for the terminal, isn't taken for that
   session. 0.2 kept this in HostRuntime.
 
-## hold *(M7 step 5: the binary and its protocol; the app doesn't use it yet)*
+## hold *(M7 step 5: the binary and its protocol; the app ships it, writes it on hosts and starts sessions in it where `TESSERA_HOLDER=hold` switches it on, and shows none yet)*
 
 `hold/` is a Go module of its own, standard library only (the PTYs through `syscall`), built
 by `scripts/hold.sh` into one static binary per platform (about 3 MB). It keeps a host's
@@ -483,6 +526,11 @@ emulator. The protocol's own text is at the top of `hold/main.go` and `hold/link
   cgo, `GOEXPERIMENT`); `out/hold/manifest.json` has it with each binary's size and sha256. The same id means
   the same bytes, from any checkout. `out/hold` is replaced whole, and only by a build in
   which every target succeeded.
+- **In the app and on hosts:** the packaged app carries `out/hold` as `Contents/Resources/hold`
+  ("The build"); how a host gets its binary, and what `HoldHolder` does with it, is under
+  "Hosts". Signing the app signs the two macOS binaries again, so their bytes differ from
+  the manifest's size and sha256 (the Linux ones keep them); what the app checks on a host
+  is the length of the file it sends and the build id the binary says.
 
 ## The app's state *(M2: the rules are in `src/core`, the store in `src/app`)*
 
@@ -937,6 +985,10 @@ the other and rolls back to it:
   `out/electron-builder.json`), not as `-c.x=y`, whose parser takes 1.10 for 1.1. It signs
   last, ad hoc (no hardened runtime, so its default entitlements do nothing). An afterPack hook
   takes out Electron's `default_app.asar` before it signs. `dist/Tessera.app`.
+  - **hold** (M7 step 5): after `electron-vite build`, `scripts/hold.sh` builds hold's four
+    binaries and their manifest into `out/hold` (it needs Go, and downloads nothing), and
+    `extraResources` puts the folder in `Contents/Resources/hold`, before signing, so the
+    app's signature covers them.
 - **`--install`:** copies the new app in beside the installed one (`Tessera.app.new`), quits the
   installed app (by bundle id, only when its process runs; ended after 10 s, then waited for,
   since 1.0 refuses to start while 0.2 is still there), moves it to

@@ -13,6 +13,7 @@ import { localEnvironment } from '../core/environment';
 import { chooseProfile, macSocket, type Launch } from '../core/profile';
 import { standardConflict } from '../core/standard-conflict';
 import { buildStamp, infoPlistString, parseBuildInfo, type BuildInfo } from '../core/build-info';
+import { holdBinaries } from '../core/hold';
 import { appKitFrameKeys } from '../core/window-frame';
 import { runningExecutables, socketAnswers } from '../host/standard-check';
 import { ConversationView } from './conversation-view';
@@ -110,6 +111,8 @@ async function start(): Promise<void> {
   try {
     store = await Store.start({
       profile, platform, env, isolated: launch.ssh, home: launch.home, writtenBy: stamp.writtenBy, appVersion: app.getVersion(),
+      // The switch is the profile's (`chooseProfile`): the standard one never has it.
+      hold: launch.holder === 'hold' ? { binaries: holdBinaries({ packaged: app.isPackaged, resources: process.resourcesPath, main: import.meta.dirname }) } : null,
     });
   } catch (e) {
     fail(`Tessera couldn't start: ${e instanceof Error ? e.message : String(e)}`);
