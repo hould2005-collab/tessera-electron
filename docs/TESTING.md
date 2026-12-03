@@ -1040,10 +1040,10 @@ What the prototype found, and where it stands:
 | Found in step 4 | Now | Checked by |
 |---|---|---|
 | A program that exits while no app is attached takes its output and status with it | Fixed: an ended pane stays until a driver has seen it | `TestExitWhileAway` (listed as ended with its status; replayed to an observer, then a driver; gone only after the driver's `k`), `TestExit` |
-| A connection that died without closing still counts as attached | Fixed: pings every 10 s; dropped 20 s after a ping was written with no frame back, or after 20 s of taking nothing | `TestKeepalive` (at 500 ms: the client that reads but never answers is dropped and its pane has no driver; the one that answers stays), `TestKeepaliveSlowReplay` (1.5 MB replayed at 400 KB/s with 300 ms pings: not dropped) |
+| A connection that died without closing still counts as attached | Fixed: pings every 10 s; dropped 20 s after a ping was written with no frame back, or after 20 s of taking nothing. **Left:** what sits beyond hold's socket (ssh, TCP) has to arrive within the 20 s, so on a link of tens of KB/s a live client can still be dropped (reasoned, not measured) | `TestKeepalive` (at 500 ms: the client that reads but never answers is dropped and its pane has no driver; the one that answers stays), `TestKeepaliveSlowReplay` (1.5 MB replayed at 400 KB/s with 300 ms pings: not dropped) |
 | Input written from the connection's reader | Fixed: a queue and a writer per pane; refused when full | `TestStalledProgram` (a program in raw mode that never reads: 4 MB of input is refused as full, and the same connection still sets the layout, opens a pane and types in it) |
 | The forced redraw's 30 ms | Fixed: the size goes back when the program has drawn, no sooner than 50 ms and no later than 500 ms. **Left:** a program that prints all the time gets its size back at 50 ms whether or not it has handled the first SIGWINCH; it gets both signals, but one that redraws only when the size it reads has changed may not redraw | `TestForcedRedraw` (also with a program that takes 0.15 s to answer a resize: it sees both sizes), `TestForcedRedrawWhilePrinting` (a program printing every 20 ms sees the first size: in one of three tries, since a busy machine can make the trap slower than 50 ms) |
-| A cut replay leaves out soft reset, insert mode, C1 controls and character sets | Fixed. A cut also never lands inside a character that ended an escape sequence, nor inside a sequence longer than the budget | `TestParser`, `TestCutReplayModes` (a cut inside a C1 OSC; the prefix after a soft reset), `TestSequenceLongerThanBudget` |
+| A cut replay leaves out soft reset, insert mode, C1 controls and character sets | Fixed. A cut also never lands inside a character that ended an escape sequence, nor inside a sequence longer than the budget | `TestParser`, `TestCutReplayModes` (a cut inside a C1 OSC; the prefix after a soft reset), `TestSequenceLongerThanBudget`, `TestAttachInsideLongSequence` (a client attaching while such a sequence arrives gets nothing of it) |
 | No answer while nobody is attached, but for DA1 and DSR 5 | The colours too (OSC 10, 11, 12), once a driver has given them. DSR 6 still not: BACKLOG.md | `TestQueries` (a colour that isn't one is not taken; with a driver attached hold stays silent) |
 | Past the budget, the main screen under a full-screen program is lost | As it was: a budget, not a screen | |
 | Emoji width | The app's, with the unicode11 addon (commit 4) | |
@@ -1053,7 +1053,8 @@ New in step 5, each with its test: panes opened and closed, with their ids in th
 (`TestDrivers`), and what an observer is refused (`TestObserver`); the layout's revisions
 (`TestLayout`); `hold list`, which removes a stale socket and nothing else (`TestList`);
 `hold link` with two sessions on two channels, detaching, a session that isn't there and one
-that ends (`TestLink`); kill (`TestKill`); a second `new` under a live name, and on a dead
+that ends (`TestLink`); kill (`TestKill`), and a pane asked for while a kill runs
+(`TestKillWhileOpening`); a second `new` under a live name, and on a dead
 server's socket (`TestNewOnALiveSocket`). The prototype's own cases are kept
 (`TestDetachAndReplay`, `TestTrim`, `TestResize`).
 
@@ -1376,7 +1377,8 @@ pointer rests on with ⌥ held.
 From M7 step 5, hold: nothing here is by hand yet, since the app doesn't use hold until
 commits 3 and 4. Not run: the Linux amd64 and macOS amd64 binaries (built only); hold over
 ssh, and a connection that hangs rather than closes (the keepalive is checked with a client
-that stops answering, not a network that drops); the real agents; a second Mac on one session
+that stops answering, not a network that drops); the keepalive over a slow link; a sockets
+folder on NFS, where the start runs unlocked; the real agents; a second Mac on one session
 (two clients in the tests). The step 4 spike's hold half, which compared a replay with a
 terminal attached all along in xterm.js, went with the prototype; the app's own e2e takes that
 over in commit 4.

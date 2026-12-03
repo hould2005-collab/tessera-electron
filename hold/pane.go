@@ -58,7 +58,8 @@ type pane struct {
 	trim                 *parser // has read the dropped output
 	cur                  *parser // has read all output
 	clients              map[*client]bool
-	driver               *client // the one client whose terminal answers the program's queries
+	midSeq               map[*client]bool // attached inside a sequence longer than the budget: sent nothing of it
+	driver               *client          // the one client whose terminal answers the program's queries
 	answered             int
 	drew                 chan struct{} // closed at the next output, for a forced redraw
 
@@ -140,7 +141,7 @@ func (s *server) start(spec paneSpec, id uint32) (*pane, error) {
 	p := &pane{
 		s: s, id: id, cmd: cmd, dir: spec.Dir, pty: master, tty: slave, budget: spec.Budget,
 		cols: spec.Cols, rows: spec.Rows, startCols: spec.Cols, startRows: spec.Rows,
-		trim: newParser(), cur: newParser(), clients: map[*client]bool{},
+		trim: newParser(), cur: newParser(), clients: map[*client]bool{}, midSeq: map[*client]bool{},
 		input: make(chan []byte, 1024), dead: make(chan struct{}), over: make(chan struct{}), readDone: make(chan struct{}),
 	}
 	p.cur.query = p.answer
@@ -185,7 +186,7 @@ func (p *pane) read() {
 				p.kept += n
 				p.cost += n + recordCost
 				p.trimHistory()
-				p.broadcast(paneFrame('o', p.id, data))
+				p.send(data)
 			}
 			p.s.mu.Unlock()
 		}
@@ -261,6 +262,32 @@ func (p *pane) wait() {
 	}
 	s.mu.Unlock()
 	p.pty.Close()
+}
+
+// send hands a read of output to the clients. One that attached inside a
+// sequence longer than the budget had an empty replay: it gets nothing until
+// the sequence ends, and then only what follows it. The history is empty
+// until then, and then holds just that (trimHistory). A tail longer than the
+// budget is cut by the same trim, so that client gets what a fresh attach
+// would, less the modes set in what was cut: only with a budget below a read.
+func (p *pane) send(data []byte) {
+	if len(p.midSeq) == 0 {
+		p.broadcast(paneFrame('o', p.id, data))
+		return
+	}
+	var tail []byte
+	if len(p.hist) > 0 {
+		tail = p.hist[len(p.hist)-1].data
+	}
+	for c := range p.clients {
+		switch {
+		case !p.midSeq[c]:
+			c.send(paneFrame('o', p.id, data))
+		case len(p.hist) > 0:
+			delete(p.midSeq, c)
+			c.send(paneFrame('o', p.id, tail))
+		}
+	}
 }
 
 func (p *pane) broadcast(f []byte) {
@@ -390,6 +417,9 @@ func (p *pane) attach(c *client, body []byte) {
 		"redraw": redraw, "driver": p.driver == c, "ended": p.ended,
 	})))
 	p.clients[c] = true
+	if !p.trim.ground() {
+		p.midSeq[c] = true
+	}
 	if p.ended {
 		c.send(paneFrame('x', p.id, []byte(fmt.Sprint(p.status))))
 	}

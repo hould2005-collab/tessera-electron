@@ -1058,6 +1058,48 @@ printf '` + x + `'; sleep 0.2; printf '` + strings.Repeat("T", 300) + `\007\344\
 	}
 }
 
+func TestAttachInsideLongSequence(t *testing.T) {
+	// A client that attaches while a string longer than the budget is still
+	// arriving gets none of it: an empty replay, then only what follows it.
+	// The string starts only once the first client has typed, so that one is
+	// attached before it.
+	x := strings.Repeat("T", 2000)
+	script := `read go; printf '\033]52;c;` + x + `'; sleep 0.2; printf '` + x + `'; sleep 1.5
+printf '` + x + `\007\344\270\255AFTER'; exec sleep 60`
+	name := start(t, []string{"-b", "1024"}, "/bin/sh", "-c", script)
+	first := attach(t, name, true)
+	first.replay(1, at80x24)
+	first.sendPane('i', 1, []byte("go\n"))
+	first.until(1, strings.Repeat("T", 4000))
+	c := attach(t, name, false)
+	frames, end := c.replay(1, `{}`)
+	if got := output(frames); got != "" || end["keptBytes"] != 0.0 {
+		t.Errorf("replayed %q, l %v", got[:min(len(got), 60)], end)
+	}
+	if got := c.until(1, "AFTER"); got != "\xe4\xb8\xadAFTER" {
+		t.Errorf("then %q", got[:min(len(got), 60)])
+	}
+}
+
+func TestKillWhileOpening(t *testing.T) {
+	// The first pane takes two seconds to die; a pane asked for meanwhile
+	// must not keep the session.
+	name := start(t, nil, "/bin/sh", "-c", `trap "" HUP; while :; do sleep 1; done`)
+	server := int(info(t, name)["pid"].(float64))
+	c := attach(t, name, true)
+	c.replay(1, at80x24)
+	kill := exec.Command(bin, "kill", "-d", dir, "-n", name)
+	if err := kill.Start(); err != nil {
+		t.Fatal(err)
+	}
+	time.Sleep(300 * time.Millisecond)
+	c.send('N', []byte(`{"cmd":["/bin/sh","-c","exec sleep 60"],"cols":80,"rows":24}`))
+	if err := kill.Wait(); err != nil {
+		t.Errorf("hold kill: %v", err)
+	}
+	sessionGone(t, name, server)
+}
+
 func TestStalledProgram(t *testing.T) {
 	// The program never reads, and its terminal doesn't throw input away.
 	name := start(t, nil, "/bin/sh", "-c", "stty raw -echo; echo READY; exec sleep 60")

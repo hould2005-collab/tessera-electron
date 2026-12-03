@@ -206,6 +206,12 @@ func lockDir() (func(), error) {
 	}
 	if err := syscall.Flock(int(d.Fd()), syscall.LOCK_EX); err != nil {
 		d.Close()
+		// Some file systems (NFS on Linux) lock a folder only through a
+		// descriptor open for writing, which a folder can't have. Unlocked,
+		// two starts of one name at once over a stale socket could both win.
+		if errors.Is(err, syscall.EBADF) || errors.Is(err, syscall.ENOLCK) || errors.Is(err, syscall.EOPNOTSUPP) || errors.Is(err, syscall.ENOTSUP) || errors.Is(err, syscall.EINVAL) {
+			return func() {}, nil
+		}
 		return nil, err
 	}
 	return func() { d.Close() }, nil
@@ -421,6 +427,7 @@ func (s *server) serve(conn net.Conn) {
 	delete(s.clients, c)
 	for _, pn := range s.panes {
 		delete(pn.clients, c)
+		delete(pn.midSeq, c)
 		if pn.driver == c {
 			pn.driver = nil // the server answers queries until a driver attaches or takes it
 		}
@@ -474,6 +481,10 @@ func (s *server) handle(c *client, t byte, p []byte) {
 				refuse("not JSON")
 				break
 			}
+			if s.killed {
+				refuse("ending")
+				break
+			}
 			// Started without the lock and off this reader: a folder that
 			// hangs must not stall the session or this connection. The id
 			// is taken now, and isn't used again if the start fails.
@@ -491,6 +502,12 @@ func (s *server) handle(c *client, t byte, p []byte) {
 					i := pn.info()
 					i.Tag = spec.Tag
 					s.all(paneFrame('n', pn.id, jsonOf(i)))
+					if s.killed {
+						// Killed while it started: announced, so its end and
+						// going are of a pane the clients know, and it goes as
+						// the others went.
+						pn.hangup()
+					}
 				}
 			}(s.last)
 		}

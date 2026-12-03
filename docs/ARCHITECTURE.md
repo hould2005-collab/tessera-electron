@@ -410,7 +410,9 @@ emulator. The protocol's own text is at the top of `hold/main.go` and `hold/link
     macOS. A second `new` with a live session's name is refused; a socket nobody listens on
     is replaced. The check, the remove and the bind are one step under `flock` on the folder
     itself (no lock file), and `hold list`'s cleanup takes the same lock, so of several `new`
-    for one name at once exactly one starts. A server never removes its socket by path after
+    for one name at once exactly one starts. Where a folder can't be locked (NFS on Linux
+    locks only through a descriptor open for writing), they run unlocked.
+    A kill refuses new panes, and ends one that was starting when it came. A server never removes its socket by path after
     it has stopped listening.
   - **A pane** is a program on its own PTY, with an id (from 1, never used again; an open
     that fails uses one), its size (1 to 65535 each way; anything else is not taken), and its
@@ -446,6 +448,9 @@ emulator. The protocol's own text is at the top of `hold/main.go` and `hold/link
   frame within 20 s of its ping being written, so a connection that died without closing
   stops being a pane's driver. A ping waiting behind a long replay on a slow link doesn't
   count against a client that is still taking bytes; one that takes nothing for 20 s goes.
+  The 20 s run from when the ping enters the socket, so what sits beyond it (ssh, TCP) has to
+  arrive within them: on a link of tens of KB/s a live client can still be dropped. Commit 4's
+  acknowledgements from the page bound that.
 - **Nothing a client or a program does can stall the server.** Output goes to each client
   through a queue with its own writer; one a whole queue behind (16 MB and the budgets of its
   panes) is cut off and can attach again. Input goes to each pane through a queue (1 MB) with
@@ -468,12 +473,14 @@ emulator. The protocol's own text is at the top of `hold/main.go` and `hold/link
   client attaches a session to a channel of its choosing (`+` on channel 0, with the name)
   and detaches it (`-`); from then on that channel's frames are the session's, both ways. The
   link says when a channel is attached (`+`) and when it is free again and why (`-`:
-  detached, no session, ended). It reads nothing of a session's frames but their length: the
+  detached, no session, ended, or not attached for a `-` it had no session for). A client's
+  `-` that crosses the link's "ended" gets a second `-`, "not attached", which may arrive
+  after the client has used the channel again: the client passes over "not attached". It reads nothing of a session's frames but their length: the
   app answers the pings, so a link whose app has gone silent doesn't keep it looking attached.
 - **`hold version`** and the link's first frame give the build id and the protocol version.
   The build id is a hash of hold's sources, the Go version and the build's flags and
   settings (`-trimpath -buildvcs=false`, `-s -w -buildid=`, `GOAMD64=v1`, `GOARM64=v8.0`, no
-  cgo); `out/hold/manifest.json` has it with each binary's size and sha256. The same id means
+  cgo, `GOEXPERIMENT`); `out/hold/manifest.json` has it with each binary's size and sha256. The same id means
   the same bytes, from any checkout. `out/hold` is replaced whole, and only by a build in
   which every target succeeded.
 

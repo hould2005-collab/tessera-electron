@@ -48,12 +48,13 @@ sha() {
 out=../out/hold
 mkdir -p ../out
 new=$(mktemp -d ../out/hold.new.XXXXXX)
+chmod 755 "$new" # mktemp makes it 0700; the app and the packager read it
 trap 'rm -rf "$new"' EXIT
 
 go_version=$(go env GOVERSION)
 # The sources by name and content, without the tests: they aren't in the binary.
 {
-  printf '%s\n' "$go_version" "$flags" "$ldflags" "GOAMD64=$GOAMD64" "GOARM64=$GOARM64" "CGO_ENABLED=$CGO_ENABLED"
+  printf '%s\n' "$go_version" "$flags" "$ldflags" "GOAMD64=$GOAMD64" "GOARM64=$GOARM64" "CGO_ENABLED=$CGO_ENABLED" "GOEXPERIMENT=$(go env GOEXPERIMENT)"
   for f in go.mod *.go; do
     case "$f" in (*_test.go) continue ;; esac
     printf '%s\n' "$f"
