@@ -4,7 +4,7 @@
 import { describe, expect, test } from 'vitest';
 import { FrameReader, frame, paneFrame, type HoldColours } from '../../src/core/hold-frames';
 import type { ChannelEnd } from '../../src/core/hold-link';
-import { PaneFeed, type PaneEvent } from '../../src/core/pane-feed';
+import { behindLimit, PaneFeed, typedLimit, type PaneEvent } from '../../src/core/pane-feed';
 import { utf8Decode, utf8Encode } from '../../src/core/utf8';
 import { json, said } from '../support/fake-hold';
 
@@ -290,5 +290,163 @@ describe('losing the link, or the channel', () => {
     expect(f.state.opens).toBe(4);
     f.closed('refused');
     expect([f.state.opens, f.events.at(-1)]).toEqual([4, 'gone']);
+  });
+});
+
+describe('typed during a replay', () => {
+  test('kept in order and sent when the replay ends; nothing is kept with no channel, or after the end', () => {
+    const f = fed();
+    f.feed.type(utf8Encode('lost'));
+    f.feed.ready(80, 24);
+    f.feed.type(utf8Encode('a'));
+    f.session([{ id: 1 }]);
+    f.feed.type(utf8Encode('b\r'));
+    f.take();
+    f.live(1);
+    expect(f.take().sent).toEqual(['i 1 a', 'i 1 <62 0d>']);
+    f.feed.type(utf8Encode('c'));
+    expect(f.take().sent).toEqual(['i 1 c']);
+    f.pane('x', 1, '0');
+    f.feed.type(utf8Encode('d'));
+    expect(f.take().sent).toEqual([]);
+  });
+
+  test('what was typed into a channel that closed is not typed into the next', () => {
+    const f = fed();
+    f.feed.ready(80, 24);
+    f.session([{ id: 1 }]);
+    f.feed.type(utf8Encode('rm -rf x\r'));
+    f.closed('ended');
+    f.session([{ id: 1 }]);
+    f.take();
+    f.live(1);
+    expect(f.take().sent).toEqual([]);
+  });
+
+  test('no more than the limit is kept: the first keys stay', () => {
+    const f = fed();
+    f.feed.ready(80, 24);
+    f.session([{ id: 1 }]);
+    f.feed.type(new Uint8Array(typedLimit - 1).fill(0x61));
+    f.feed.type(utf8Encode('bb'));
+    f.feed.type(utf8Encode('c'));
+    f.take();
+    f.live(1);
+    const sent = f.take().sent;
+    expect(sent.at(-1)).toBe('i 1 c');
+    expect(sent.some((s) => s.includes('bb'))).toBe(false);
+  });
+});
+
+describe('a terminal that falls behind', () => {
+  /** Half a megabyte: a megabyte and its header is more than the test's reader takes. */
+  const half = new Uint8Array(1 << 19).fill(0x2e);
+  const mb = (f: ReturnType<typeof fed>, n: number) => { for (let i = 0; i < 2 * n; i++) f.pane('o', 1, half); };
+  /** Live, with `n` MB of output sent since. */
+  const printed = (n: number) => {
+    const f = attached();
+    mb(f, n);
+    f.take();
+    return f;
+  };
+
+  test('within the limit nothing changes, and what it draws is counted', () => {
+    const f = printed(4);
+    expect([f.feed.behind, f.state.closes]).toEqual([behindLimit, 0]);
+    f.feed.drawn(1 << 20);
+    mb(f, 1);
+    expect([f.feed.behind, f.state.closes]).toEqual([behindLimit, 0]);
+    // It can't have drawn more than it was sent.
+    f.feed.drawn(1 << 30);
+    expect(f.feed.behind).toBe(0);
+  });
+
+  test('past the limit: its channel is let go, a new one takes the pane so keys still reach it, and nothing more is sent to draw', () => {
+    const f = printed(4);
+    f.pane('o', 1, utf8Encode('x'));
+    expect(f.take()).toEqual({ sent: [`C ${JSON.stringify(night)}`, 'd 1'], events: ['output x'] });
+    expect([f.state.closes, f.state.opens, f.feed.writable]).toEqual([1, 2, true]);
+    // The new channel's session: not attached yet.
+    f.session([{ id: 1 }]);
+    expect(f.take()).toEqual({ sent: [], events: [] });
+    // ^C: the pane is taken with it until hold says this channel has it.
+    f.feed.type(Uint8Array.of(3));
+    expect(f.take().sent).toEqual(['d 1', 'i 1 <03>']);
+    f.pane('d', 1, Uint8Array.of(1));
+    f.take();
+    f.feed.type(Uint8Array.of(3));
+    expect(f.take().sent).toEqual(['i 1 <03>']);
+  });
+
+  test('caught up: the pane is attached again and replayed, at the size the terminal has now', () => {
+    const f = printed(4);
+    f.pane('o', 1, utf8Encode('x'));
+    f.session([{ id: 1 }]);
+    f.feed.resize(100, 30);
+    f.take();
+    f.feed.drawn(behindLimit);
+    expect(f.take()).toEqual({ sent: [], events: [] });
+    f.feed.drawn(1);
+    expect(f.take()).toEqual({ sent: ['a 1 {"cols":100,"rows":30,"redraw":"auto"}'], events: ['replay'] });
+    // The replay is one history: however long, it isn't "behind".
+    f.pane('z', 1, Uint8Array.of(0, 80, 0, 24));
+    mb(f, 6);
+    f.live(1, { cols: 100, rows: 30 });
+    expect([f.state.closes, f.feed.behind]).toEqual([1, 6 << 20]);
+    // Live output on top of it counts from where the replay ended.
+    mb(f, 4);
+    expect(f.state.closes).toBe(1);
+    f.pane('o', 1, utf8Encode('y'));
+    expect(f.state.closes).toBe(2);
+  });
+
+  test('a replay alone, however long, pauses nothing', () => {
+    const f = fed();
+    f.feed.ready(80, 24);
+    f.session([{ id: 1 }]);
+    mb(f, 8);
+    expect(f.state.closes).toBe(0);
+    f.live(1);
+    expect(f.state.closes).toBe(0);
+  });
+
+  test('the pane ended while the terminal caught up: the replay brings its end', () => {
+    const f = printed(4);
+    f.pane('o', 1, utf8Encode('x'));
+    f.session([{ id: 1, ended: true }]);
+    f.feed.drawn(behindLimit + 1);
+    f.take();
+    f.live(1, { ended: true });
+    f.pane('x', 1, '0');
+    expect(f.take().events).toEqual(['live 80x24 driver', 'ended 0']);
+  });
+
+  test('the pane went meanwhile: gone', () => {
+    const f = printed(4);
+    f.pane('o', 1, utf8Encode('x'));
+    f.take();
+    f.session([{ id: 2 }]);
+    expect(f.take().events).toEqual(['gone']);
+  });
+
+  test('no link for the new channel: the terminal waits, and the link coming back replays', () => {
+    const f = printed(4);
+    f.state.up = false;
+    f.pane('o', 1, utf8Encode('x'));
+    expect(f.take().events).toEqual(['output x', 'waiting: Connecting to hold on box.']);
+    expect(f.feed.writable).toBe(false);
+    f.state.up = true;
+    f.feed.linkUp();
+    f.session([{ id: 1 }]);
+    expect(f.take().events).toEqual(['replay']);
+  });
+
+  test('the link lost while it caught up: nothing is attached on the dead channel', () => {
+    const f = printed(4);
+    f.pane('o', 1, utf8Encode('x'));
+    f.closed('link');
+    f.take();
+    f.feed.drawn(behindLimit + 1);
+    expect(f.take()).toEqual({ sent: [], events: [] });
   });
 });

@@ -75,7 +75,7 @@ describe('hold on This Mac, switched on', () => {
 
   test("what later steps bring says so, and nothing throws", async () => {
     const h = kit.host;
-    expect(h.view(name)).toBeNull();
+    expect(h.view(name)).toEqual({ kind: 'panes' });
     expect(await h.screen(name, 1, { full: false, ansi: false })).toEqual({ ok: false, message: notYet("Reading a pane's screen") });
     expect(h.watch(name, 1, false, () => undefined)).toEqual({ ok: false, message: notYet("Watching a pane's screen") });
     expect(h.agents.get(name)).toBeUndefined();

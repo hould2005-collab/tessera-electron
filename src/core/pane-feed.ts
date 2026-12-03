@@ -6,6 +6,11 @@
 // A feed has a channel of its own on the link, so its pane can be let go and attached again
 // without a word about the session's other panes, and a replay is told from live output by the
 // channel it came on.
+//
+// The terminal says what it has drawn (`drawn`). One that falls more than `behindLimit` behind
+// the live output is sent no more: its channel is let go, so hold keeps nothing for it, and
+// when it has drawn what it was sent the pane is attached again and replayed, which brings it
+// to now at the cost of one history, however much was printed meanwhile.
 
 import { exitStatus, paneOf, refusal, replayEnd, sessionInfo, sizeOf, toHold, type Frame, type HoldColours } from './hold-frames';
 import type { ChannelEnd } from './hold-link';
@@ -38,8 +43,10 @@ export type PaneEvent =
 export interface PaneHandle {
   /** The terminal is there, at this size: the feed starts. */
   ready(cols: number, rows: number): void;
-  /** What was typed, or the terminal's answer to the program. */
+  /** What was typed, or the terminal's answer to the program. Kept through a replay, and sent when it ends. */
   input(bytes: Uint8Array): void;
+  /** The terminal has drawn this many more bytes of the output it was sent. */
+  drawn(bytes: number): void;
   resize(cols: number, rows: number): void;
   /** The pane's end has been shown to the person. */
   seen(): void;
@@ -71,6 +78,15 @@ export interface FeedOptions {
 /** A channel that closes this many times in a row without a replay ending isn't tried again. */
 const tries = 3;
 
+/**
+ * How far behind the live output a terminal may be, in bytes sent and not yet drawn. A replay
+ * doesn't count: it is one history, which hold has bounded already.
+ */
+export const behindLimit = 4 << 20;
+
+/** The most kept of what is typed during a replay; past it, the oldest keys stay and the rest go. */
+export const typedLimit = 256 << 10;
+
 export class PaneFeed {
   /** The pane fed, once the session has said which it has. */
   pane: number | null;
@@ -84,6 +100,15 @@ export class PaneFeed {
   private ended: number | null = null;
   private gone = false;
   private failed = 0;
+  /** Typed during a replay, in order. */
+  private typed: Uint8Array[] = [];
+  /** Output bytes given to the terminal, and those it says it has drawn. */
+  private sent = 0;
+  private shown = 0;
+  /** `sent` when the last replay ended: what came before isn't counted as behind. */
+  private liveFrom = 0;
+  /** The terminal fell behind: its channel has the pane but isn't attached, until it has caught up. */
+  private paused = false;
 
   constructor(private readonly out: FeedOut, private readonly o: FeedOptions) {
     this.pane = o.pane ?? null;
@@ -91,6 +116,9 @@ export class PaneFeed {
 
   /** Input can go to the pane now. */
   get writable(): boolean { return this.live && this.ended === null; }
+
+  /** How far the terminal is behind what it was sent, for the tests. */
+  get behind(): number { return this.sent - this.shown; }
 
   // MARK: From the terminal
 
@@ -109,6 +137,22 @@ export class PaneFeed {
     if (!this.writable || this.pane === null || bytes.length === 0) return false;
     this.out.send([...(this.driver ? [] : [toHold.take(this.pane)]), ...toHold.input(this.pane, bytes)]);
     return true;
+  }
+
+  /**
+   * The terminal's own input: what the person typed, or its answer to the program. During a
+   * replay it is kept and sent when the replay ends, so keys pressed while a screen comes back
+   * aren't lost; with no channel, or after the end, it goes nowhere.
+   */
+  type(bytes: Uint8Array): void {
+    if (this.input(bytes) || !this.channel || this.live || this.ended !== null || this.gone) return;
+    if (this.typed.reduce((n, t) => n + t.length, bytes.length) <= typedLimit) this.typed.push(bytes);
+  }
+
+  /** The terminal has drawn this many more bytes. One that has caught up is attached again. */
+  drawn(bytes: number): void {
+    this.shown = Math.min(this.sent, this.shown + Math.max(0, bytes));
+    if (this.paused && this.shown >= this.sent) this.attach();
   }
 
   /** The terminal's size changed. Only the pane's driver sets the pane's size. */
@@ -160,14 +204,20 @@ export class PaneFeed {
         if (s !== null) this.out.event({ kind: 'size', ...s });
         break;
       }
-      case 'o': this.out.event({ kind: 'output', bytes: p.body }); break;
+      case 'o':
+        this.sent += p.body.length;
+        this.out.event({ kind: 'output', bytes: p.body });
+        if (this.live && this.sent - Math.max(this.shown, this.liveFrom) > behindLimit) this.pause();
+        break;
       case 'l': {
         const r = replayEnd(p.body);
         if (r === null) break;
         this.live = true;
         this.driver = r.driver;
         this.failed = 0;
+        this.liveFrom = this.sent;
         this.out.event({ kind: 'live', cols: r.cols, rows: r.rows, driver: r.driver, redraw: r.redraw, trimmed: r.trimmed });
+        for (const t of this.typed.splice(0)) this.input(t);
         // The terminal changed size while the replay ran.
         if (r.driver && !r.ended && this.size !== null && (this.size.cols !== r.cols || this.size.rows !== r.rows)) {
           this.out.send([toHold.resize(p.pane, this.size.cols, this.size.rows)]);
@@ -199,6 +249,8 @@ export class PaneFeed {
     if (!this.channel) return;
     this.channel = false;
     this.live = false;
+    this.paused = false;
+    this.typed = [];
     if (this.gone) return;
     if (why === 'link') { this.out.event({ kind: 'waiting', text: this.o.waiting() }); return; }
     // An ended pane's session goes once its end is seen: that is how it was meant to close.
@@ -215,7 +267,40 @@ export class PaneFeed {
     if (!this.out.open()) { this.out.event({ kind: 'waiting', text: this.o.waiting() }); return; }
     this.channel = true;
     this.live = false;
+    this.paused = false;
+    this.typed = [];
     this.out.send([toHold.colours(this.o.colours())]);
+  }
+
+  /**
+   * The terminal is too far behind. A new channel takes the pane at once, so what is typed (^C
+   * at a program that prints without end) still reaches it, and attaches only when the
+   * terminal has drawn what it has.
+   */
+  private pause(): void {
+    const pane = this.pane;
+    if (pane === null) return;
+    this.out.close();
+    this.channel = false;
+    if (!this.out.open()) {
+      this.live = false;
+      this.out.event({ kind: 'waiting', text: this.o.waiting() });
+      return;
+    }
+    this.channel = true;
+    this.paused = true;
+    this.driver = false;
+    this.out.send([toHold.colours(this.o.colours()), toHold.take(pane)]);
+  }
+
+  /** Attaches the pane on the channel, at the terminal's size: a replay follows. */
+  private attach(): void {
+    if (this.pane === null || this.size === null) return;
+    this.paused = false;
+    this.live = false;
+    this.ended = null;
+    this.out.event({ kind: 'replay' });
+    this.out.send([toHold.attach(this.pane, this.size.cols, this.size.rows)]);
   }
 
   /** The session's own word, after the hello: which panes it has. */
@@ -226,9 +311,8 @@ export class PaneFeed {
     const pane = wanted === null ? info.panes.find((p) => !p.ended) ?? info.panes[0] : info.panes.find((p) => p.id === wanted);
     if (pane === undefined) { this.end(); return; }
     this.pane = pane.id;
-    this.ended = null;
-    this.out.event({ kind: 'replay' });
-    this.out.send([toHold.attach(pane.id, this.size.cols, this.size.rows)]);
+    // Behind: the pane is attached when the terminal has caught up (`drawn`).
+    if (!this.paused) this.attach();
   }
 
   private end(): void {

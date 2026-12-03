@@ -1,0 +1,12 @@
+/* The app's own terminal page: one pane fills the view. The colours are set from terminalLook
+   by the page, for Day or Night. */
+html, body { height: 100%; margin: 0; overflow: hidden; }
+body { display: flex; flex-direction: column; }
+/* A pane another terminal sizes may be larger than the view: it is cut, not drawn over the line below. */
+#terminal { flex: 1 1 0; min-height: 0; overflow: hidden; }
+/* The margin is the terminal's own padding, which the fit takes off; its box's would not be. */
+#terminal .xterm { padding: 4px 0 0 6px; }
+#strip {
+  flex: none; padding: 5px 10px; font: 12px -apple-system, system-ui, sans-serif;
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis; user-select: none;
+}

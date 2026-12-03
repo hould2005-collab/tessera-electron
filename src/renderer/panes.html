@@ -1,0 +1,15 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <!-- A program's output is drawn here: nothing but the page's own scripts. xterm.js writes its
+         styles into <style> elements of its own, so those are let in. -->
+    <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self' data:; base-uri 'none'; form-action 'none'" />
+    <title>Terminal</title>
+  </head>
+  <body>
+    <div id="terminal"></div>
+    <div id="strip" hidden></div>
+    <script type="module" src="./panes.ts"></script>
+  </body>
+</html>

@@ -117,14 +117,18 @@ export function hostKit(o: KitOptions): Kit {
 export const isState = (h: Host, kind: HostState['kind']): boolean => h.state.kind === kind;
 
 /** A terminal's end of a pane: what it was told, and the output since the last replay began. */
-export function terminal(kit: Kit, session: string) {
+export function terminal(kit: Kit, session: string, o: { draws: boolean } = { draws: true }) {
   const events: PaneEvent['kind'][] = [];
-  let text = '', live = false, waits = 0;
+  let text = '', live = false, waits = 0, sent = 0, drawn = 0;
   const handle = kit.host.panes(session, (e) => {
     events.push(e.kind);
     if (e.kind === 'replay') { text = ''; live = false; }
-    else if (e.kind === 'output') text += utf8Decode(e.bytes);
-    else if (e.kind === 'live') live = true;
+    else if (e.kind === 'output') {
+      text += utf8Decode(e.bytes);
+      sent += e.bytes.length;
+      // As a page does once it has drawn them; `draws: false` is a page that has stalled.
+      if (o.draws) { drawn += e.bytes.length; h.drawn(e.bytes.length); }
+    } else if (e.kind === 'live') live = true;
     else if (e.kind === 'waiting') { live = false; waits += 1; }
   });
   if (handle === null) throw new Error(`${session} isn't hold's`);
@@ -134,6 +138,10 @@ export function terminal(kit: Kit, session: string) {
     get text() { return text; },
     get live() { return live; },
     get waits() { return waits; },
+    /** The bytes of output it was sent, over every replay. */
+    get sent() { return sent; },
     type: (s: string) => { h.input(utf8Encode(s)); },
+    /** A stalled page draws what it has. */
+    drawAll: () => { h.drawn(sent - drawn); drawn = sent; },
   };
 }

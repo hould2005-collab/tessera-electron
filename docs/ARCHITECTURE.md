@@ -14,7 +14,7 @@ How Tessera 1.0 is built. 0.2's behaviour, which 1.0 matches, is in
 | M4 | Switch: the standard profile, install and rollback, checks by hand | on `feat/m4` ([M4-PLAN.md](M4-PLAN.md)): settings in UserDefaults (step 1); the standard profile in a packaged build (step 2); the build, install and rollback, and the packaged e2e (step 3); the owner's notes for the switch, [SWITCH.md](SWITCH.md) (step 4) |
 | M5 | Codex and agy GUI | on `feat/m5` ([M5-PLAN.md](M5-PLAN.md)): the checks it rests on, with the real Codex and a stand-in model (step 0); the conversation and Codex's events, in `src/core` (step 1); the Codex connection: JSON-RPC, the client, starting `codex app-server` on a host (step 2); one link a host, reconnecting (step 3); the tabs in the store, and attention (step 4); the conversation's view, page and preload (step 5); the tabs in the sidebar, menus and palette (step 6); the `tessera` verbs for conversations (step 7); agy over ACP: its events, client and stand-in, one link for both agents (step 8); the docs (step 9). Left: the checks by hand ([TESTING.md](TESTING.md)), and the merges into `main` |
 | M6 | The conversations beside the agents' own apps | on `feat/m6` ([M6-PLAN.md](M6-PLAN.md)), from `feat/m5`: all seven steps built, 1 (the queue), 2 (Start Again), 3 (the plan in view), 4 (a turn's changes), 5 (the sidebar line), 6 (⌘Return on the approval bar) and 7 (reads and searches together); `check`, `e2e`, `test:host`, `e2e:packaged` and `check:hosts` (Docker through OrbStack) pass here |
-| M7 | The terminal's tabs, panes and keys become Tessera's | on `feat/m7` ([M7-PLAN.md](M7-PLAN.md)), from `feat/m6`: ⌘ keys for zellij's tabs and panes (step 1); ⌃Space and one key, as in tmux (step 2); the holder interface, with zellij behind it (step 3); a prototype of two holders, tmux's control mode and `hold`, and `hold` chosen (step 4); `Host` split into the connection and a `ZellijHolder` (step 5, commit 1); `hold` built at `hold/` (commit 2); `hold` shipped in the app, written on hosts on connect, and its sessions listed, started and ended, behind `TESSERA_HOLDER=hold` in the dev and test profiles (commit 3: nothing shows them yet); the app's end of `hold link`, one a host, and writing to a hold pane (commit 4a); Day and Night, asked for beside them |
+| M7 | The terminal's tabs, panes and keys become Tessera's | on `feat/m7` ([M7-PLAN.md](M7-PLAN.md)), from `feat/m6`: ⌘ keys for zellij's tabs and panes (step 1); ⌃Space and one key, as in tmux (step 2); the holder interface, with zellij behind it (step 3); a prototype of two holders, tmux's control mode and `hold`, and `hold` chosen (step 4); `Host` split into the connection and a `ZellijHolder` (step 5, commit 1); `hold` built at `hold/` (commit 2); `hold` shipped in the app, written on hosts on connect, and its sessions listed, started and ended, behind `TESSERA_HOLDER=hold` in the dev and test profiles (commit 3: nothing shows them yet); the app's end of `hold link`, one a host, and writing to a hold pane (commit 4a); a hold session shown in the app's own terminal page, xterm.js 6.0 (commit 4b); Day and Night, asked for beside them |
 
 Parts below marked *(planned)* aren't built yet.
 
@@ -254,6 +254,16 @@ first), 98 for `web_server_bus`. Test roots are under `/tmp/zmT.*` for this reas
       connected, hold not checked yet, the link's own reason). When the link is back the
       feed attaches again and a new replay follows. A channel its server closed is opened
       again, three times without a replay ending before the feed gives up (`gone`).
+      - **A terminal that falls behind.** The terminal says how many bytes it has drawn
+        (`drawn`). Once more than 4 MB of live output is sent and not drawn (`behindLimit`;
+        a replay doesn't count, being one history hold has bounded), the feed lets its
+        channel go, so main forwards nothing more and hold keeps nothing for it. A new
+        channel takes the pane at once without attaching, so ^C still reaches a program
+        that prints without end. When the terminal has drawn what it was sent, the pane is
+        attached on that channel and replayed: the terminal comes to now for the cost of
+        one history, whatever was printed meanwhile.
+      - What is typed during a replay is kept (up to 256 KB) and sent when it ends; what was
+        typed into a channel that closed is not typed into the next.
       - Input goes only once the replay has ended. A terminal that isn't the pane's driver
         (another took it) takes the pane back with its next input, and the pane then takes
         its size: the plan's "on a key".
@@ -279,9 +289,11 @@ first), 98 for `web_server_bus`. Test roots are under `/tmp/zmT.*` for this reas
         folder, at that pane's size, and types the tab's line into it. Nothing shows it
         until step 6.
       - Day and Night (`setTheme`) gives every channel's server the colours again.
+    - `view` is `{ kind: 'panes' }`, never null: the app's own page ("The app's own terminal
+      page") needs nothing from the host to load, and says itself when there is no link.
     - What later commits and steps bring answers that it isn't there yet (`notYet`) and
-      never throws: `view` is null (commit 4b), `screen` and `watch` refuse, the agents are
-      empty, and the moves say so. `clientCount` is the connections hold lists for the
+      never throws: `screen` and `watch` refuse, the agents are empty, and the moves say
+      so. `clientCount` is the connections hold lists for the
       session; there is nothing to share.
   - **hold on a host** (`src/host/hold-install.ts`, decisions in `src/core/hold.ts`, scripts in
     `hold-scripts.ts`): the probe's `uname -sm` picks the binary (`holdTarget`:
@@ -541,7 +553,7 @@ first), 98 for `web_server_bus`. Test roots are under `/tmp/zmT.*` for this reas
   that began before the switch, or while it waits for the terminal, isn't taken for that
   session. 0.2 kept this in HostRuntime.
 
-## hold *(M7 step 5: the binary and its protocol; the app ships it, writes it on hosts, starts sessions in it and writes to their panes over one link a host where `TESSERA_HOLDER=hold` switches it on, and shows none yet)*
+## hold *(M7 step 5: the binary and its protocol; the app ships it, writes it on hosts, starts sessions in it, writes to their panes over one link a host and shows them in its own page where `TESSERA_HOLDER=hold` switches it on)*
 
 `hold/` is a Go module of its own, standard library only (the PTYs through `syscall`), built
 by `scripts/hold.sh` into one static binary per platform (about 3 MB). It keeps a host's
@@ -637,6 +649,82 @@ emulator. The protocol's own text is at the top of `hold/main.go` and `hold/link
   "Hosts". Signing the app signs the two macOS binaries again, so their bytes differ from
   the manifest's size and sha256 (the Linux ones keep them); what the app checks on a host
   is the length of the file it sends and the build id the binary says.
+
+## The app's own terminal page *(M7 step 5, commit 4b: one hold pane in xterm.js 6.0)*
+
+A hold session has no web server to draw it. Its view loads `panes.html`, a page of the app's
+own (`src/renderer/panes.ts`, with `src/preload/panes.ts`), holding one xterm.js 6.0 with the
+fit, webgl and unicode11 addons. One pane fills the view; step 6 brings tabs and splits. The
+page's decisions are `src/core/pane-page.ts`, so they are checked with no xterm.js.
+
+- **The same view** (`src/main/terminals.ts`). `TerminalView` is `page` (zellij's) or `panes`;
+  which one is decided when the view is made, since the preload is the view's for good. Kept
+  from zellij's view: one `WebContentsView` per open session in the host's partition, hidden
+  views live, the bounds and the smallest size a page is loaded at, focus, the resize hold,
+  View ▸ Bigger and Smaller, Day and Night, ⌘V and files dropped from Finder (the same
+  preload code, `file-drops.ts`), and links to the browser or the viewer.
+  - Not used: `src/shims`, the cookie, the port, and zellij's navigation rules. The page
+    loads only when the app loads it and never leaves (`panesNavigation`, and `will-navigate`
+    is always refused). A host connecting again reloads nothing: the feed attaches again.
+    A page whose process died is loaded again with a new feed, and the replay brings the
+    screen back.
+  - Its policy is `default-src 'none'` with its own scripts, and inline styles let in, since
+    xterm.js writes its styles into `<style>` elements.
+- **From main to the page:** `PaneEvent`s, in order (`panes:event`). **From the page:**
+  `PageSaid` (`panes:say`): `ready` and `resize` with the size the view holds, `typed`,
+  `drawn`, `modes`, `endShown`, `close`. Main checks each (`pageSaid`), and takes a sender only
+  from its own view.
+- **The page is the pane's driver, in the order the output is parsed.** xterm.js parses a
+  write later, so every event but output is applied from the callback of an empty write
+  (`term.write('', …)`) and lands between the same bytes it came between (`PaneView.apply`):
+  - `replay`: the terminal is reset, and the line under it cleared.
+  - `size`: during a replay, and while another terminal has the pane, the terminal takes
+    hold's size. Live and the pane's own, it keeps the size its view holds and passes over
+    hold's echo of it, which may be older than a resize made since.
+  - `live`: the replay is over; the pane's own terminal takes its view's size, which the feed
+    sends hold if the pane's differs. `redraw` is only noted: hold makes the program draw
+    again by itself, and what it draws is live output like any other.
+  - **What a program asks is answered only live, and only by the pane's own terminal**
+    (`PaneView.answers`). Parser hooks stop xterm.js's answer otherwise: device attributes,
+    status and cursor reports, mode requests, the window reports, the colours (OSC 4, 10, 11,
+    12 with `?`), DECRQSS and XTVERSION. A replay holds every question the program ever
+    asked; answered again they would be typed into it.
+  - **What goes to the program** is told apart at its source. Keys and pastes pass through
+    xterm.js inside a call the page makes, so they are the person's and go on even during a
+    replay (the feed keeps them until it ends). What xterm.js sends by itself (an answer, a
+    mouse or focus report) is dropped during a replay.
+- **The page says what it has drawn:** the bytes of each write, from its callback, added up
+  and sent every 64 KB or 30 ms. The feed does the rest ("A terminal that falls behind").
+- **Keys.** The preload's key input is zellij's page's (`installKeyInput`): text from
+  EditContext, every other key from its keydown. For this page it sends the key press, not
+  its bytes, and the page writes them (`paneKeyBytes`) for what the program asked:
+  - zellij's page sent every key in kitty's form and zellij wrote each program its own. Now a
+    program that asked for nothing gets what terminals have always written (Shift+Return is
+    Return, Ctrl+C is 0x03, Esc is ESC), and arrows follow the cursor-key mode.
+  - xterm.js 6.0 keeps no kitty keyboard flags, so the page does (`KittyKeys`: `CSI > u`,
+    `< u`, `= u`, `? u`, a stack for each screen). Only the first level, "disambiguate", is
+    taken and reported; with it a key goes as `keyBytes` has it (`CSI 13;2u` for
+    Shift+Return), which is what Claude Code and neovim ask for.
+  - ⌥ is Meta and ⌘←, ⌘→, ⌘⌫ are the line edits, as before. The ⌘ keys are the window's.
+- **Looks:** `terminalLook`'s font, size and colours, Night's or Day's as
+  `prefers-color-scheme` says, followed live; Unicode 11 widths; 50,000 lines kept above the
+  screen. WebGL draws; when its context is lost the addon is let go and xterm.js draws with
+  the DOM. ⌘C copies the selection. OSC 8 links open as zellij's page's do.
+- **Size.** The page measures only once it is laid out (after `load`), and never says a size
+  under 10 columns or 3 rows: a pane attached at a page's first, unlaid-out measure (2×1)
+  has its shell redraw for it. The margin is the terminal's own padding, which the fit
+  takes off.
+- **A pane that ends.** Its last output stays, and a line under the terminal says "Ended." or
+  "Ended with status 3.", and that Return closes it. The terminal shrinks to leave the line
+  room rather than be covered. Once that is on screen in the view being shown, main tells
+  hold it was seen (`k`): hold lets the pane go, the session ends with its last pane, and the
+  row becomes a folder to start in again. The view stays until Return, which drops it
+  (`Store.terminalEnded`). This is also what Resume does for a hold session that ended while
+  the app was away: it opens the view, which shows the end and lets it go. Quit and Delete
+  work as before.
+- **No link.** While the host isn't connected, hold isn't checked yet or isn't answering, or
+  the link is down, the line says why (`holdWaiting`), over whatever the terminal last
+  showed. When the link is back the pane is replayed.
 
 ## The app's state *(M2: the rules are in `src/core`, the store in `src/app`)*
 
@@ -829,7 +917,9 @@ tests:
   done, takes the palette away (a sheet's action takes its sheet away). Main answers only its own pages, by `event.sender`: a terminal or
   viewer page has no preload that reaches these channels, and is never answered on them.
 - **`terminals.ts`:** 0.2's TerminalPool. One `WebContentsView` per open session, in its host's
-  partition, with the terminal preload; hidden views stay live and keep receiving.
+  partition, with the terminal preload; hidden views stay live and keep receiving. A hold
+  session's view is the same with the app's own page in it ("The app's own terminal page");
+  what follows is zellij's.
   - The view is made when the detail first shows that session's terminal. It loads only at a
     real size (`usableTerminal`) and only while its host is ready with a tunnel port, and is
     shown once its page has finished loading. A load that fails (no web server) stays hidden

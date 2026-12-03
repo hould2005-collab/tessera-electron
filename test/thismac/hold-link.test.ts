@@ -10,6 +10,7 @@ import { holdFolder, holdPath } from '../../src/core/hold-scripts';
 import { asObject, asString, parseJSON } from '../../src/core/json';
 import { nameForDisplayPath } from '../../src/core/session-name';
 import { utf8Encode } from '../../src/core/utf8';
+import { behindLimit } from '../../src/core/pane-feed';
 import { hostKit, isState, terminal, type Kit } from '../support/host-kit';
 import { thisMac, type ThisMac } from './harness';
 
@@ -112,6 +113,35 @@ describe("hold's link on This Mac", () => {
     expect([t.waits, t.events.filter((e) => e === 'replay').length]).toEqual([0, 1]);
     t.handle.stop();
     expect(await kit.host.killSession(quick)).toBeNull();
+  });
+
+  test('a terminal that draws nothing is sent little more than the limit, and is replayed once it has drawn', async () => {
+    const slow = terminal(kit, name, { draws: false });
+    slow.handle.ready(80, 24);
+    await kit.until(() => slow.live, 10_000);
+    const replayed = slow.sent;
+    const t = terminal(kit, name);
+    t.handle.ready(80, 24);
+    await kit.until(() => t.live, 10_000);
+    // Twelve megabytes and then a word: far more than a terminal may be behind.
+    t.type("head -c 12000000 /dev/zero | tr '\\0' x; echo; echo flood$((1+1))\r");
+    await kit.until(() => t.text.includes('flood2'), 60_000);
+    // The one that draws got it all. The other was cut off soon after the limit, and has no
+    // replay yet: one comes when it has drawn what it was sent.
+    await new Promise((r) => setTimeout(r, 300));
+    expect(slow.sent - replayed).toBeGreaterThan(behindLimit);
+    expect(slow.sent - replayed).toBeLessThan(behindLimit + (4 << 20));
+    expect(slow.events.filter((e) => e === 'replay').length).toBe(1);
+    expect(slow.text).not.toContain('flood2');
+    slow.drawAll();
+    await kit.until(() => slow.events.filter((e) => e === 'replay').length === 2 && slow.live, 20_000);
+    expect(slow.text).toContain('flood2');
+    // It can type again, and takes the pane with the key.
+    slow.drawAll();
+    slow.type('echo back$((2+2))\r');
+    await kit.until(() => slow.text.includes('back4') && t.text.includes('back4'), 10_000);
+    slow.handle.stop();
+    t.handle.stop();
   });
 
   test('the program ends: the terminal is told its status, and once seen the session has gone', async () => {

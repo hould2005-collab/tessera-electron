@@ -7,18 +7,27 @@
 // and what an input method commits as text, whatever the keys did; every other key comes from
 // its keydown and goes through `keyBytes`. A key an input method has (keyCode 229, or one
 // pressed while composing) is left to it.
+//
+// The app's own terminal page (src/renderer/panes.ts) uses the same layer and is sent each key
+// press as it was (`presses`), not its bytes: with no zellij between, the bytes depend on what
+// the program asked of the keyboard, which only the page's terminal knows.
 
-import { keyBytes } from '../core/keys';
+import { keyBytes, type KeyPress } from '../core/keys';
 import { keyInputNames as names } from '../core/terminal-page';
 
-type Sent = { data: string } | { paste: string };
+type Sent = { data: string } | { paste: string } | { key: KeyPress };
+
+export interface KeyInputOptions {
+  /** What a key that isn't text is sent as: its bytes for zellij, or the press itself. */
+  keys: 'bytes' | 'presses';
+}
 
 function send(m: Sent): void {
   // Only a string crosses to the page's world as an event's detail.
   document.dispatchEvent(new CustomEvent(names.event, { detail: JSON.stringify(m) }));
 }
 
-function start(): void {
+function start(o: KeyInputOptions): void {
   const el = document.createElement('div');
   el.id = names.element;
   // The page's half moves it onto the cursor and gives it the terminal's font and colours.
@@ -82,11 +91,13 @@ function start(): void {
   el.addEventListener('keydown', (ev) => {
     // eslint-disable-next-line @typescript-eslint/no-deprecated -- 229 is how Chromium marks a key an input method has
     if (ev.isComposing || composing || ev.keyCode === 229) return;
-    const bytes = keyBytes({ key: ev.key, code: ev.code, shift: ev.shiftKey, ctrl: ev.ctrlKey, alt: ev.altKey, meta: ev.metaKey });
+    const key: KeyPress = { key: ev.key, code: ev.code, shift: ev.shiftKey, ctrl: ev.ctrlKey, alt: ev.altKey, meta: ev.metaKey };
+    // Which keys are the terminal's is the same either way: those `keyBytes` has bytes for.
+    const bytes = keyBytes(key);
     if (bytes === null) return;
     ev.preventDefault();
     ev.stopPropagation();
-    send({ data: bytes });
+    send(o.keys === 'presses' ? { key } : { data: bytes });
   });
   el.addEventListener('paste', (ev) => {
     const text = ev.clipboardData?.getData('text/plain') ?? '';
@@ -101,7 +112,7 @@ function start(): void {
 }
 
 /** Takes the page's keys once it has a body. */
-export function installKeyInput(): void {
-  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', start, { once: true });
-  else start();
+export function installKeyInput(o: KeyInputOptions = { keys: 'bytes' }): void {
+  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', () => { start(o); }, { once: true });
+  else start(o);
 }

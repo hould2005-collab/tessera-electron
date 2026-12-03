@@ -38,9 +38,11 @@ export interface PaneWatch {
 
 /**
  * How the app shows a session's terminal. zellij draws it in its web client's page, at a port
- * on this Mac (the tunnel's, on an ssh host).
+ * on this Mac (the tunnel's, on an ssh host). A hold session is drawn by the app's own page
+ * (`panes`), fed through `Host.panes`: there is nothing to load from the host, so it can be
+ * shown whatever the connection's state, and says so itself while there is none.
  */
-export interface TerminalView { kind: 'page'; port: number; url: string }
+export type TerminalView = { kind: 'page'; port: number; url: string } | { kind: 'panes' };
 
 /** A new tab whose shell is given a line to run (an agent, an editor). */
 export interface NewTab {

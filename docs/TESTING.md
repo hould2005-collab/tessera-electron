@@ -1155,6 +1155,34 @@ compile it failed and left the last build in `out/hold`. shellcheck passes on it
     (`sessionsInUse('holder')`), a write and a round trip go through it, and with the link
     killed on the host the app starts another and the pane is replayed, the connection
     standing throughout. Its script parses under each host's `sh`, and shellcheck has it.
+- **The view (commit 4b).**
+  - Vitest: `pane-page.test.ts` (each event's effect at its place: a replay resets, sizes are
+    hold's during it and the view's own when live and the driver, answers only then, typing
+    passing through a replay and the terminal's own reports not; an end, a session gone, no
+    link; every message of the page's checked, with sizes too small or too big refused; the
+    view never leaving its page; kitty's flags pushed, popped, set and reset, each screen its
+    own; a key's bytes with nothing asked, with kitty's form asked, and under application
+    cursor keys); `pane-feed.test.ts` (typed during a replay kept and sent, and not sent into
+    the next channel; within the limit nothing changes; past it the channel is let go, a new
+    one takes the pane and ^C goes; caught up, attached and replayed at the size it has now; a
+    replay alone, however long, pauses nothing; the pane ending or going, and the link lost,
+    meanwhile).
+  - This Mac (`hold-link.test.ts`, the real binary): of two terminals on a pane printing
+    12 MB, the one that says what it draws gets it all, and the one that says nothing is sent
+    4 to 8 MB and no more; when it says it has drawn them it is replayed, with the end of the
+    output in it, and can type.
+  - e2e (`test/e2e/hold-view.spec.ts`, the test profile with `TESSERA_HOLDER=hold`): a new
+    session is hold's, and one view with `panes.html` sits at the terminal's place, with
+    nothing of zellij's in it, the pane at the page's size and one prompt on screen; a
+    stand-in program's cleared screen, colours and cursor are drawn, and a typed line reaches
+    it; its question about the cursor is answered live; Shift+Return is Return until the
+    program asks for kitty's form, then `CSI 13;2u`; the app quits and starts again, and the
+    screen is the same, row by row, in text, colours and styles, with the same cursor and
+    size, and no answer to the replay's question is typed into the program; the window made
+    smaller gives the program the terminal's new size (`stty size`); and `exit 3` shows
+    "Ended with status 3." under the last output, with the terminal above the line, hold
+    lists nothing, the row is closed, the view stays until Return and then goes, leaving
+    Start. WebGL drew here (`renderer` was `webgl`).
 - **The packaged app** (`test/packaged`): the four binaries and the manifest are in
   `Contents/Resources/hold`, the Linux ones byte for byte as built, the macOS ones signed
   again and each passing `codesign --verify --strict`; this Mac's runs from there and says
@@ -1289,11 +1317,41 @@ From M7 step 5, commit 3 (hold shipped and installed): everything above ran on t
 - **A session through a host's restart or the Mac's sleep**, and one left running for days.
 - **With the dev app:** `TESSERA_HOLDER=hold npm run dev` was never run (the brief for this
   commit forbids running the dev app): the switch is checked through `chooseProfile`, the
-  hosts through `Host`, and the whole path once, in the packaged test build. In the window a
-  hold session has a row and no terminal (`view` is null until commit 4), which nobody has
-  looked at.
+  hosts through `Host`, and the whole path once, in the packaged test build.
 - **0.2 beside it:** a folder that 0.2 opens in zellij while hold has its session is checked
   with a zellij session started by hand in the test profile, not with 0.2.
+
+From M7 step 5, commit 4 (the link and the app's own terminal page): checked by the suites
+on this Mac and the Docker hosts, with stand-in programs. Nobody has used it. Not tried:
+- **How it looks:** the font and its fallbacks, the Nerd Font icons' widths, the colours for
+  Day and Night against zellij's page side by side, the margin, the cursor, the line under an
+  ended pane, and a switch of Day and Night with a pane open (the e2e ran in Day only).
+- **Scrolling:** xterm.js 6.0's new viewport and scroll bar with a trackpad, a long history
+  (50,000 lines), scrolling while output arrives, and the scroll bar's look in both
+  appearances.
+- **Keys by hand:** ⌥ with letters and punctuation (Meta), dead keys, ⌥← and ⌥→, the ⌘ line
+  edits, F keys, and Ctrl with the keys the tables have. Only Return, Shift+Return and
+  letters were typed in the e2e, through Playwright.
+- **Input methods:** Squirrel and the system's Chinese and Japanese input in this page (the
+  key input is the one zellij's page has, but the place of the candidates is this page's).
+- **Real programs:** Claude Code (synchronized output, Shift+Return through kitty's flags, a
+  long session replayed), Codex, neovim (kitty's flags pushed and popped on the alternate
+  screen, the mouse), `less`, `htop`, a full-screen program whose start was cut from the
+  history (hold's forced redraw, seen in the page).
+- **The mouse:** selection and ⌘C, a program's mouse reports, the wheel in a full-screen
+  program, OSC 8 links.
+- **Falling behind, on screen:** `yes` or a large `cat` in the real page, how long the pause
+  and the replay take, and ^C during it. Checked only with a terminal that says nothing.
+- **WebGL's context lost** and the DOM renderer after it; many panes open at once.
+- **Over ssh to a real host:** the page fed through the link on a slow connection, the
+  connection dropped and back with a pane open (the line under it, then the replay), and a
+  host at its MaxSessions.
+- **A second Mac on the same session:** the pane taken on a key, its size following, and
+  the first Mac's terminal showing the other's size.
+- **Files dropped on a hold pane, and ⌘V with files:** where they go (hold has no focused
+  pane's folder until step 6).
+- **With the dev app:** `TESSERA_HOLDER=hold npm run dev`, which loads the page from Vite's
+  server under the dev policy plugin; never run.
 
 From the review of commit 3 (the fixes after it): what a host does when it isn't reached is
 checked only against a stand-in host (`test/host/hold-holder.test.ts`) and in the decisions

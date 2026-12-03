@@ -351,6 +351,29 @@ Commits:
        the link killed and the pane replayed, a server pinging every 300 ms kept for 2.5 s,
        an end seen); `check:hosts` (the link as one ssh session on Debian and Alpine, a
        write and a round trip through it, the link killed on the host and started again).
+   - **4b, the view:**
+     - `TerminalView` is `page` or `panes`; `HoldHolder.view()` is `panes`, never null. The
+       pool makes the same view with `src/preload/panes.ts` and loads `panes.html`
+       (`src/renderer/panes.ts`); the decisions are `src/core/pane-page.ts`.
+       ARCHITECTURE.md, "The app's own terminal page".
+     - **Flow control is the feed's** (`PaneFeed`, `behindLimit` 4 MB of live output not
+       drawn): the channel is let go, a new one takes the pane without attaching so keys
+       still go, and the pane is attached and replayed when the page has drawn what it had.
+     - **Keys are not as zellij's page had them.** That page sent kitty's form and zellij
+       translated. Here the page writes legacy bytes, and kitty's first level for a program
+       that asked, keeping the flags itself since xterm.js 6.0 has none. Not in the plan.
+     - **The ended session's way on** (left by commit 3): its view shows the last output and
+       the status; shown, it is seen (`k`) and hold lets it go; Return closes the view, and
+       the row is a folder to start in again. Resume on one that ended while the app was
+       away does the same. Nothing is started in its place.
+     - **`redraw`** is passed to the page and noted only: hold's forced redraw is output.
+     - Found while building it: a page measured before it is laid out says 2×1, and a pane
+       attached at that has its shell redraw for it, into the history (zellij's page had the
+       same at zero size). The page now measures after `load` and says no size under 10×3.
+     - Not carried over from zellij's page, for step 6 or later (BACKLOG.md): hover previews
+       and clickable paths, Open File's list, plain URLs as links, and the folder a dropped file goes to (`focusedPane` is step 6's).
+     - Checked: `check`, `test:host`, `check:hosts`, `e2e` and `e2e:packaged` (TESTING.md,
+       "hold").
 5. **Headless terminals.** `@xterm/headless` and the serialize addon come in.
    - A pane not shown keeps a headless terminal, for `screen`, `watch` and answering queries.
    - Exactly one terminal answers for a pane: the page's while it shows it.

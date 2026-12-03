@@ -314,7 +314,8 @@ export class HoldHolder implements SessionHolder {
     this.feeds.add(entry);
     return {
       ready: (cols, rows) => { feed.ready(cols, rows); },
-      input: (bytes) => { feed.input(bytes); },
+      input: (bytes) => { feed.type(bytes); },
+      drawn: (bytes) => { feed.drawn(bytes); },
       resize: (cols, rows) => { feed.resize(cols, rows); },
       seen: () => { feed.seen(); },
       modes: (m) => { feed.bracketed = m.bracketed; },
@@ -453,8 +454,8 @@ export class HoldHolder implements SessionHolder {
   moveBusy(): boolean { return false; }
   screen(): Promise<Result<string>> { return Promise.resolve({ ok: false, message: notYet("Reading a pane's screen") }); }
   watch(): Result<PaneWatch> { return { ok: false, message: notYet("Watching a pane's screen") }; }
-  /** Commit 4b brings the view: until then the session runs with nothing to show it. */
-  view(): TerminalView | null { return null; }
+  /** The app's own page, fed by `panes`. Never null: the page says itself when there is no link. */
+  view(): TerminalView | null { return { kind: 'panes' }; }
   /** A line that says so, since it is typed into a terminal. */
   attachCommand(): string { return `echo ${shq(notYet('Opening it in a terminal'))}`; }
 

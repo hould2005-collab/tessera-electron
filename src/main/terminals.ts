@@ -2,8 +2,13 @@
 // partition, kept alive while you switch, so switching is instant and every open session stays
 // connected. Whatever a page sends is tied to the view that sent it (`event.sender`) and that
 // view's host, never to what the message says.
+//
+// A view is zellij's page from the host's web server, or, for a hold session, the app's own
+// page (`panes`), fed from the host's link (M7 step 5). The second has no cookie, no port and
+// no reload of its own; the rest is the same view: its place, its looks, keys, paste and drops.
 
 import { join } from 'node:path';
+import { pathToFileURL } from 'node:url';
 import { ipcMain, session, WebContentsView, type IpcMainEvent, type IpcMainInvokeEvent, type WebContents } from 'electron';
 import type { Terminals } from '../app/platform';
 import { pasteItems, pasteText } from '../app/pasteboard';
@@ -12,6 +17,8 @@ import type { Snapshot } from '../core/api';
 import { detailState } from '../core/detail';
 import type { Layout, Rect } from '../core/layout';
 import { previewRequest } from '../core/hover-preview';
+import type { PaneHandle } from '../core/pane-feed';
+import { binaryBytes, pageSaid, paneChannels, panesNavigation } from '../core/pane-page';
 import { modeScript } from '../core/path-preview';
 import type { ScreenRow } from '../core/paths-on-screen';
 import {
@@ -19,6 +26,7 @@ import {
   terminalChannels as channel, terminalGrid, terminalMessage, usableTerminal, type PageHit, type TerminalValues,
 } from '../core/terminal-page';
 import type { PasteMode } from '../core/transfer-list';
+import { utf8Encode } from '../core/utf8';
 import type { PasteItem } from '../host/transfers';
 import type { MainPlatform } from './platform';
 import type { AppWindow } from './window';
@@ -44,12 +52,30 @@ interface View {
   /** Its last load failed (no web server, no tunnel): Chromium's error page isn't shown. */
   failed: boolean;
   bounds: string;
+  /** The app's own page, for a hold session; null for zellij's. */
+  panes: PanesSide | null;
+}
+
+interface PanesSide {
+  /** The pane's feed, once the page has said its size. */
+  handle: PaneHandle | null;
+  /** The pane has ended, or gone: Return lets the view go. */
+  over: boolean;
+  /** The page has the end on screen, and hold has been told it was seen. */
+  endShown: boolean;
+  seen: boolean;
 }
 
 const viewKey = (host: string, name: string): string => `${host}\n${name}`;
 const sameRect = (r: Rect): string => `${String(r.x)},${String(r.y)},${String(r.width)},${String(r.height)}`;
 
 export const terminalPreload = (): string => join(import.meta.dirname, '../preload/terminal.cjs');
+export const panesPreload = (): string => join(import.meta.dirname, '../preload/panes.cjs');
+/** The panes page: from Vite's server in `npm run dev`, else the app's own file. */
+const panesPage = (): string => {
+  const dev = process.env.ELECTRON_RENDERER_URL;
+  return dev !== undefined ? `${dev.replace(/\/+$/, '')}/panes.html` : pathToFileURL(join(import.meta.dirname, '../renderer/panes.html')).href;
+};
 
 export interface PoolDeps {
   platform(): MainPlatform;
@@ -86,6 +112,7 @@ export class TerminalPool implements Terminals {
     ipcMain.handle(channel.paths, (e, body: unknown) => this.paths(e, body));
     ipcMain.handle(channel.preview, (e, body: unknown) => this.preview(e, body));
     ipcMain.on(channel.drop, (e, body: unknown) => { this.dropped(e, body); });
+    ipcMain.on(paneChannels.say, (e, body: unknown) => { this.said(e, body); });
   }
 
   attach(store: Store, win: AppWindow): void {
@@ -121,6 +148,7 @@ export class TerminalPool implements Terminals {
     if (changed && want !== null) {
       const v = this.views.get(want);
       if (v?.loaded === true) this.win?.focusView(v.wc);
+      if (v !== undefined) this.seen(v);
     }
   }
 
@@ -137,21 +165,30 @@ export class TerminalPool implements Terminals {
    * joins, and at zero size it joins as 1×2, leaving every shell's prompt redrawn at that width.
    */
   private load(v: View): void {
-    const h = this.store?.host(v.host);
-    const view = h?.view(v.name) ?? null;
-    if (view?.kind !== 'page' || this.rect === null || !usableTerminal(this.rect)) return;
-    v.port = view.port;
+    if (this.rect === null || !usableTerminal(this.rect)) return;
     v.appLoad = true;
     v.loaded = false;
+    if (v.panes !== null) {
+      // No port: any number but 0 says it has been loaded. The page measures itself as it
+      // starts, and that size is the pane's, so it too waits for a real one.
+      v.port = -1;
+      v.wc.loadURL(panesPage()).catch((e: unknown) => { this.webLog(v, `load failed: ${String(e)}`); });
+      return;
+    }
+    const view = this.store?.host(v.host)?.view(v.name) ?? null;
+    if (view?.kind !== 'page') { v.appLoad = false; return; }
+    v.port = view.port;
     v.wc.loadURL(view.url).catch((e: unknown) => { this.webLog(v, `load failed: ${String(e)}`); });
   }
 
   private make(host: string, name: string): View {
     const partition = hostPartition(host);
     this.guard(partition);
+    // Which page it is can't change: the preload is the view's for good.
+    const panes = this.store?.host(host)?.view(name)?.kind === 'panes';
     const view = new WebContentsView({
       webPreferences: {
-        partition, preload: terminalPreload(), sandbox: true, contextIsolation: true,
+        partition, preload: panes ? panesPreload() : terminalPreload(), sandbox: true, contextIsolation: true,
         // Hidden views keep receiving, so a session switched to is up to date at once.
         backgroundThrottling: false, spellcheck: false,
       },
@@ -159,7 +196,10 @@ export class TerminalPool implements Terminals {
     view.setBackgroundColor(background());
     view.setVisible(false);
     const wc = view.webContents;
-    const v: View = { key: viewKey(host, name), host, name, view, wc, port: 0, appLoad: false, loaded: false, failed: false, bounds: '' };
+    const v: View = {
+      key: viewKey(host, name), host, name, view, wc, port: 0, appLoad: false, loaded: false, failed: false, bounds: '',
+      panes: panes ? { handle: null, over: false, endShown: false, seen: false } : null,
+    };
     this.views.set(v.key, v);
     this.byContents.set(wc.id, v);
     wc.on('did-start-navigation', (d) => { if (d.isMainFrame && !d.isSameDocument) v.failed = false; });
@@ -182,12 +222,18 @@ export class TerminalPool implements Terminals {
     wc.on('render-process-gone', (_e, details) => {
       if (this.byContents.get(wc.id) !== v || details.reason === 'clean-exit') return;
       this.webLog(v, `page gone (${details.reason}): loading it again`);
-      wc.reload();
+      if (v.panes === null) { wc.reload(); return; }
+      // The app's own load: a new page, a new feed, and a replay brings the screen back.
+      this.stopFeed(v);
+      v.port = 0;
+      this.load(v);
     });
     // Links and `window.open` go to the browser or the viewer, never a window of the app's.
     wc.setWindowOpenHandler(({ url }) => { this.openLink(v, url, 'new window'); return { action: 'deny' }; });
     // The web client's session picker navigates to another session: this view stays.
     wc.on('will-navigate', (e) => {
+      // The app's page goes nowhere, whatever a program prints into it.
+      if (v.panes !== null) { e.preventDefault(); return; }
       const n = navigation(e.url, { port: v.port, name: v.name, appLoad: false });
       switch (n.kind) {
         case 'switch': e.preventDefault(); this.store?.terminalSwitched(v.host, v.name, n.to, false); break;
@@ -218,6 +264,13 @@ export class TerminalPool implements Terminals {
       const v = details.webContentsId === undefined ? undefined : this.byContents.get(details.webContentsId);
       // A view the pool has let go of: nothing it loads goes anywhere.
       if (v === undefined) { callback({ cancel: true }); return; }
+      if (v.panes !== null) {
+        const ok = panesNavigation(details.url, { page: panesPage(), appLoad: v.appLoad }) === 'allow';
+        if (ok) v.appLoad = false;
+        else this.webLog(v, `not opened: ${details.url.slice(0, 200)}`);
+        callback({ cancel: !ok });
+        return;
+      }
       const n = navigation(details.url, { port: v.port, name: v.name, appLoad: v.appLoad });
       switch (n.kind) {
         case 'allow': v.appLoad = false; callback({}); return;
@@ -245,6 +298,7 @@ export class TerminalPool implements Terminals {
    * app. Done once its page is destroyed, which `close` only starts; at most `retireMs`.
    */
   private retire(v: View): Promise<void> {
+    this.stopFeed(v);
     if (this.views.get(v.key) === v) this.views.delete(v.key);
     this.byContents.delete(v.wc.id);
     if (this.target === v.key) this.target = null;
@@ -286,6 +340,60 @@ export class TerminalPool implements Terminals {
       }
       case 'cell': this.cell = { width: m.width, height: m.height }; break;
     }
+  }
+
+  // MARK: The app's own page (a hold pane)
+
+  private said(e: IpcMainEvent, body: unknown): void {
+    const v = this.sender(e);
+    const m = pageSaid(body);
+    const p = v?.panes ?? null;
+    if (v === undefined || p === null || m === null) return;
+    switch (m.kind) {
+      case 'ready': this.feed(v, p, m.cols, m.rows); break;
+      case 'resize': p.handle?.resize(m.cols, m.rows); break;
+      case 'typed': p.handle?.input(m.binary ? binaryBytes(m.data) : utf8Encode(m.data)); break;
+      case 'drawn': p.handle?.drawn(m.bytes); break;
+      case 'modes': p.handle?.modes({ bracketed: m.bracketed }); break;
+      case 'endShown': p.endShown = true; this.seen(v); break;
+      // Only a pane that is over: a page can't close a running session's view.
+      case 'close': if (p.over) this.store?.terminalEnded(v.host, v.name); break;
+    }
+  }
+
+  /** The page is there, with its size: its pane's feed starts (again, when the page loaded again). */
+  private feed(v: View, p: PanesSide, cols: number, rows: number): void {
+    this.stopFeed(v);
+    const handle = this.store?.host(v.host)?.panes(v.name, (e) => {
+      if (p.handle !== handle || v.wc.isDestroyed()) return;
+      if (e.kind === 'replay') p.over = p.endShown = p.seen = false;
+      else if (e.kind === 'ended' || e.kind === 'gone') p.over = true;
+      v.wc.send(paneChannels.event, e);
+    }) ?? null;
+    p.handle = handle;
+    if (handle === null) { this.webLog(v, 'no pane to show: the session is not one of hold\'s'); return; }
+    handle.ready(cols, rows);
+  }
+
+  private stopFeed(v: View): void {
+    const p = v.panes;
+    if (p === null) return;
+    const handle = p.handle;
+    p.handle = null;
+    p.over = p.endShown = p.seen = false;
+    handle?.stop();
+  }
+
+  /**
+   * An ended pane's last output and status are on screen in the view the person is looking at:
+   * hold is told, and lets the pane go, and the session with its last. The page keeps showing
+   * them until Return.
+   */
+  private seen(v: View): void {
+    const p = v.panes;
+    if (p === null || !p.endShown || p.seen || this.target !== v.key || !v.loaded) return;
+    p.seen = true;
+    p.handle?.seen();
   }
 
   /** zellij moved this client to another session: the view now shows that one. */
@@ -419,8 +527,9 @@ export class TerminalPool implements Terminals {
 
   reload(host: string): void {
     for (const v of this.views.values()) {
-      // A view still waiting to load does so by itself.
-      if (v.host !== host || v.port === 0) continue;
+      // A view still waiting to load does so by itself. The app's own page has nothing to load
+      // from the host: its feed attaches again when the link is back.
+      if (v.host !== host || v.port === 0 || v.panes !== null) continue;
       v.port = 0;
       v.loaded = false;
       v.view.setVisible(false);

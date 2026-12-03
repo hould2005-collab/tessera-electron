@@ -7,6 +7,29 @@ Known problems and work not started, most useful first. Take an item off when it
 
 ## Found in 1.0
 
+- **A hold pane's page lacks what zellij's page has from `terminal-extras`** (M7 step 5,
+  commit 4). No hover previews or clickable paths, an empty list for Open File, and no links
+  for plain URLs (OSC 8 links work). A file dropped on it,
+  or pasted, goes where `focusedPane` says, which is nowhere until step 6. Step 6 or 7 should
+  bring them, written for the app's own page rather than as shims.
+
+- **A cut replay forgets what the program asked of the keyboard** (M7 step 5, commit 4).
+  The page keeps kitty's keyboard flags from the sequences it sees; hold's replay puts back
+  the modes it tracks, and these aren't among them. After a replay whose start was cut, a
+  program that had asked for kitty's form gets Shift+Return as Return until it asks again.
+  hold's parser could keep the flags and send them with the other modes. Only the first
+  level is kept at all: a program that asks for more is told it has one.
+
+- **An ended pane is seen when its view is shown, whether or not anyone is looking** (M7
+  step 5, commit 4). The app tells hold as soon as the end is on screen in the session being
+  shown, even with the window behind others; the output then lives only in that page, and is
+  gone if the app quits before it is read. It could wait for the window to be in front.
+
+- **A terminal that falls behind is replayed, and loses what scrolled past** (M7 step 5,
+  commit 4). More than 4 MB of output not yet drawn lets the page's channel go, and it comes
+  back with hold's history, which is the last 4 MB: lines printed before that and not yet
+  drawn are never shown. That is the price of ^C working at once; nothing says it happened.
+
 - **A program that asks where the cursor is while the app is away gets no answer** (M7 step 5).
   hold keeps no screen, so with no driver attached it answers DA1, DSR 5 and the colours the
   app last gave, but not DSR 6. The program waits out its own timeout (2 s for the Codex-style
@@ -71,10 +94,10 @@ Known problems and work not started, most useful first. Take an item off when it
   The file's cases now have 20 s. If it fails again at 20 s it is a hang, not load: look at
   the second agent's start.
 
-- **While hold isn't answering, nothing in the window says so** (M7 step 5, commit 3). The
-  rows of its sessions stay and a start is refused with the reason, but a host whose hold
-  stays unknown looks like any other; web.log has one line. The host's panel should say it
-  (step 8).
+- **While hold isn't answering, only an open hold session says so** (M7 step 5, commits 3
+  and 4). The line under a hold session's terminal gives the reason while there is no link.
+  A host with no hold session open still looks like any other: its rows stay, a start is
+  refused with the reason, and web.log has one line. The host's panel should say it (step 8).
 
 - **The packaged app's macOS hold binaries aren't the manifest's bytes** (M7 step 5, commit 3).
   Signing the app signs them again, so the manifest's size and sha256 hold only for the
