@@ -21,7 +21,7 @@ env:
 
 jobs:
   check:
-    name: Typecheck, lint, Vitest
+    name: Typecheck, lint, Vitest, hold
     runs-on: macos-15
     timeout-minutes: 20
     steps:
@@ -30,6 +30,11 @@ jobs:
         with:
           node-version: 24
           cache: npm
+      # hold (hold/) is Go, standard library only: `npm run check` vets and tests it.
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: hold/go.mod
+          cache: false
       - run: npm ci
       - run: npm run check
 

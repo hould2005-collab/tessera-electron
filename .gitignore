@@ -9,3 +9,6 @@ playwright-report/
 .env
 test/hosts/.cache/
 test/spikes/m7/.results/
+# `go test -c` in hold/
+hold/*.test
+.claude/worktrees/

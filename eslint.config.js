@@ -26,7 +26,7 @@ function boundary(folder, { allow, modules = [], types = [] }) {
 }
 
 export default defineConfig(
-  { ignores: ['.claude/', 'out/', 'dist/', 'node_modules/', 'test-results/', 'playwright-report/', 'coverage/'] },
+  { ignores: ['.claude/', 'out/', 'dist/', 'hold/', 'node_modules/', 'test-results/', 'playwright-report/', 'coverage/'] },
   js.configs.recommended,
   tseslint.configs.strictTypeChecked,
   tseslint.configs.stylisticTypeChecked,

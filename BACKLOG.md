@@ -7,6 +7,12 @@ Known problems and work not started, most useful first. Take an item off when it
 
 ## Found in 1.0
 
+- **A program that asks where the cursor is while the app is away gets no answer** (M7 step 5).
+  hold keeps no screen, so with no driver attached it answers DA1, DSR 5 and the colours the
+  app last gave, but not DSR 6. The program waits out its own timeout (2 s for the Codex-style
+  stand-in) and places itself blind. Answering would take a headless terminal on the host, or
+  a count of rows and columns kept by hold's parser.
+
 - **Emoji may take one column in the terminal page, where programs give them two** (M7 step 4,
   seen in the spike, not yet looked at in the app). zellij's web client loads xterm.js 5.5
   without the unicode11 addon, so xterm.js counts 🙂 as one column by Unicode 6. tmux and the
