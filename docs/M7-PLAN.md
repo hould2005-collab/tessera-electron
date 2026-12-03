@@ -457,9 +457,154 @@ Asked of the owner:
   Ctrl, and the spike's replays were checked on 5.5, so commit 4's tests check them on 6.0.
   zellij's page keeps its own 5.5 until step 9.
 
-### 6. Tessera's tabs and panes for the new kind of session (drawn up before it starts)
+### 6. Tessera's tabs and panes for the new kind of session
 The same keys as step 1 and the prefix of step 2; selection, copy, search, links, file drops
 and previews as the terminal page has them now.
+
+Drawn up on 2026-12-04 from step 5, and changed after its review the same day. As in step 5,
+nothing a user sees changes until step 8: hold is still only in the dev and test profiles.
+
+What the code sets:
+- hold keeps one layout per session: an opaque blob of at most 64 KB with a revision. A
+  driver sets it by naming the revision it read (`L`); a stale one is refused and sent the
+  new one, and every client of the session hears each change.
+- hold's panes are a flat list with ids. A pane opens with `N`, ends with `x`, and goes with
+  `g` once seen (`k`). The tag of the `N` that opened it is said once, in the `n` every
+  client hears, and not kept. hold knows each pane's command, start folder, pid and size, not
+  its current folder or what runs in it now. A frame it doesn't know is dropped unanswered.
+- An attach as a driver takes the pane and sets its size; a pane goes back to a page only on
+  a key typed into it (`PaneFeed.type`). A page that isn't the driver draws at hold's size.
+- The page holds one xterm.js for one pane, which fills it (`PaneView` in the page, one
+  `PaneHandle` from `Host.panes` in main, for the session's first running pane). Main's
+  calls into the page assume that one terminal: the paste, the cursor's place for an input
+  method, the resize hold, and focus on its textarea. It refuses a size under 10×3
+  (`usablePane`). WebGL contexts are limited to about 16 a page.
+- What the app asks of a holder for tabs and panes is `shownTabs`, `willShow`, `paneSpots`,
+  `focusedPane`, `focus`, `focusPane`, `terminalMove` and `moveBusy` (step 3). `markSeen`
+  and the agents are step 7's. zellij's `paneSpots` are in its one page's cells, which paths
+  on screen test a word's row and column against; it caches them 3 s.
+- Keys reach the page in two ways (`src/preload/key-input.ts`): a key press for what
+  `keyBytes` writes (Enter, the arrows, Ctrl and the like), and text from the EditContext,
+  after any input method, for what is typed (letters, digits, punctuation). The element
+  sits on the cursor, for the input method's candidates.
+- zellij's page had, beside the terminal: ⌘C and Copy as Plain Text, links (OSC 8 and plain
+  URLs), paths on screen (underline, click, right-click menu, hover previews, Open File's
+  list, each from one list of targets a row), files dropped or pasted into the focused pane,
+  and zellij's scroll mode behind the prefix, with its search, `e` (the scrollback in an
+  editor) and `c` (the last command's output copied). Which words of a row are targets is
+  decided in the shim (`src/shims/terminal-extras.ts`), which can import nothing: shims are
+  sent to zellij's page as their own source. Which of them are files on the host, tried in
+  the panes' folders, is `src/core/paths-on-screen.ts`.
+
+The model:
+- **The layout is the session's; focus is each app's.** The layout has a version, and lists
+  tabs (an id, a name, a tree of splits whose leaves are hold's pane ids, each split's
+  shares, a zoomed pane) and the last focus as a hint. Which tab and pane a window shows is
+  the app's own, as zellij kept a focus per client: two Macs can be on different tabs. The
+  hint is written with a change to the layout, and read when a page first opens a session.
+  A layout of a version the app doesn't know is shown flat, a tab a pane, and never written.
+- **Main owns it.** One channel a session in main (a driver hello, never attached to a pane)
+  reads the layout and hears panes open, end and go; it makes a pane's headless terminal on
+  its `n`, so a new pane is answered at once. The page shows what main sends and sends
+  intents back. Each intent is a pure function on the layout in `src/core`
+  (`pane-layout.ts`). A write refused as stale is made again on the new layout from the same
+  intent. Opening a pane (`N`) is not part of what is retried: it is sent once, and the
+  intent that places it is the one retried.
+- **Where a new pane goes is kept by hold.** `N` carries its tag and its place (a tab of its
+  own, or a split of a named pane, right or down), and hold keeps both in the pane's info.
+  `reconcile` takes the layout and hold's panes: a pane the layout names and hold doesn't
+  have goes from the tree (a split left with one part collapses, a tab left with none
+  goes); a pane hold has and the layout doesn't is placed where its info says, else in a tab
+  of its own. Every Mac places it the same way, so one that hears `n` before the layout that
+  places it shows what the other will write. Reconciling is local; its result is written
+  only with an intent's write. A session with no layout yet is a tab a pane.
+- **Who sizes a pane.** The window that last had a key, a click or a paste in a session
+  drives every pane of the tab it shows, and takes them together, sized to its rects. Hidden
+  tabs' panes keep their size until shown. A window that doesn't drive a pane draws it at
+  hold's size from its top left, clipped to its rect, as the page does now.
+- **The page keeps every pane of the session attached,** shown tab or not, so a tab switch is
+  instant and the panes' questions are answered while it is open. It attaches the shown
+  tab's panes first and the rest once those are live, since each attach replays up to the
+  pane's 4 MB. Only the shown tab's panes have WebGL.
+- **New panes** run the session's first pane's command (its shell) in the session's folder,
+  as step 1's moves start them in zellij. A split or a resize that would leave a pane under
+  10×3 is refused.
+- **An ended pane** in a layout stays in its place with its status, and is seen (`k`) when
+  Return is pressed in it, not when it is shown, so it doesn't go from under someone reading
+  it. Whether a program that ended with 0 closes its pane by itself is asked below.
+- **Geometry.** Focus by direction and the neighbour a resize moves come from the tree and its
+  shares, decided in `src/core` with no DOM. Paths on screen go by pane: the page's request
+  for a row's paths names its pane, and they are tried in that pane's folder first. For hold,
+  `paneSpots` is each pane's folder with the pane's own rect from its origin, and the pane
+  folders are asked of hold at most every 3 s, as zellij's are.
+- **Drags and resizes write once.** A line dragged between two panes, or `r` and the arrows,
+  resize locally until release or Esc, then write the layout once and resize the programs
+  once: every `L` goes to every client of the session on every Mac.
+
+Commits:
+1. **The layout, in `src/core`.** Types with a version, parse and write (at most 64 KB,
+   checked, since another Mac's may be anything), the intents (new tab, split right or down,
+   close, focus by direction, next pane, move a pane back or on, break a pane into its own
+   tab, zoom, resize by a cell, rename, a tab by its place, next and previous tab, each with
+   the smallest pane), `reconcile` with pane places, and the geometry. Vitest only; nothing
+   calls it yet.
+2. **hold: protocol 3.** `N`'s place, kept with its tag in the pane's info; `F`, answered
+   with each pane's foreground process group (`TIOCGPGRP` on the PTY), its command and its
+   current folder (Linux from `/proc`; macOS from `proc_pidinfo` through `syscall`, as hold
+   makes its ioctls now, or `lsof` if that proves not to work), asked when wanted and not
+   kept; and an unknown frame refused with `E` rather than dropped. A session that an older
+   hold started is one the app keeps no terminal for (`holdSpeaks`). Go tests on This Mac
+   and the Docker hosts. Step 7's agents use the command too.
+3. **The holder keeps the layout.** The session channel; the layout read, reconciled and
+   written with its revision, a stale write remade; new panes through `N` with their place;
+   `newTab` (the agents' and `tessera`'s) placing its pane as a tab; a pane's headless
+   terminal made on `n`. Main's side of a session becomes a session handle in place of one
+   `PaneHandle`: the layout and the app's focus, each pane's events by id, the page's
+   intents and its size in cells, tested against the stand-in hold, which gains `G`, `L`,
+   the revision, places and `F`. `shownTabs`, `willShow`, `focus`, `focusPane`, `paneSpots`
+   and `focusedPane` from the layout, the focus and `F`. `terminalMove` stays `notYet` for
+   hold until commit 4 shows what it makes. `test:host` on a real hold.
+4. **The page shows tabs and splits.** A tab bar of one line at the top (the tabs' names, the
+   shown one marked, the prefix's state while it waits), the shown tab's panes in their
+   rects with a one-pixel line between them and the focused pane's marked, each terminal
+   sized to its rect. The page's calls become the focused pane's: the paste, the cursor for
+   the input method, the resize hold, focus. A click focuses a pane; dragging a line
+   resizes. `terminalMove` for hold. e2e: splits, tabs, sizes, focus, a pane ending, two
+   windows' sizes (as the e2e can make them), the app quit and started again with the same
+   tabs.
+5. **The keys.** Step 1's ⌘ moves through `terminalMove`, as for zellij. The prefix moves
+   into the page with step 2's keys and rules, in a state machine in `src/core` that takes
+   key presses, text and pastes, since most of its keys come as text: ⌃Space, then one key
+   (c, n, p, 1–9, %, ", the arrows and hjkl, o, z, {, }, !, ",", [ and r), back by itself;
+   ⌃Space twice writes NUL to the program; anything else, an input method's text included,
+   leaves and is not written; no key closes anything. "," renames the tab in the bar, the
+   key element moving there while it does. "[" is scroll mode: the arrows, the page keys, g
+   and G move the focused pane's view, Esc, q or Enter leave, and `e` and `c` as asked
+   below. "r" resizes the focused pane with the arrows until Esc or Enter. e2e for each.
+6. **Beside the terminal.** Plain URLs and paths on screen with xterm.js's link provider
+   (underline, click, right-click menu, hover previews, Open File's list). The rules for a
+   row's targets are written again in `src/core` for the page, and a Vitest case in
+   `test/shims` runs the shim's and these on the same rows, until step 9 takes the shim. The
+   path request names its pane. Files dropped or pasted go to the focused pane, as
+   `focusedPane` says. Search in scroll mode ("/", then n and N), with the package the owner
+   chooses. Copy as Plain Text reads the selection. e2e.
+
+Each commit has one adversarial review of its diff before it lands, as in step 5.
+
+To ask the owner before commit 4:
+- **Where the tabs are.** A bar of one line at the top of the page (recommended: as zellij's
+  bar was, and the sidebar keeps sessions only), or as rows under the session in the sidebar.
+- **Search.** `@xterm/addon-search` 0.16.0 (npm's `latest`, 839 KB unpacked, made for
+  xterm.js 6.0), a download to add for commit 6 (recommended); or a search of our own over
+  xterm.js's buffer, which marks a match by selecting it. Plain URLs need no package:
+  xterm.js's link provider takes them.
+- **A program that ended with 0.** Its pane closes by itself, as a shell's `exit` does in
+  zellij and tmux (recommended); or every ended pane stays with its status until Return.
+- **Scroll mode's `e` and `c`.** zellij's scroll mode opened the scrollback in an editor
+  (`e`) and copied the last command's output (`c`, which needs the shell to mark its
+  prompts). Keep `e` (recommended: the headless terminal has the scrollback, and the app can
+  open it in a new pane's editor), keep both, or drop both.
+
 ### 7. `tessera` and the agents on the new kind (drawn up before it starts)
 ### 8. New sessions of either kind, side by side; e2e and Docker host checks (drawn up before it starts)
 ### 9. zellij goes when nothing needs it (after the switch from 0.2)
