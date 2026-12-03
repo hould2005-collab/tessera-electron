@@ -3,6 +3,7 @@
 // agent's client (codex-client.ts, acp-client.ts) speaks its own protocol over it.
 
 import { agentMissing, agentMissingMessage, agentPrograms, agentReady } from '../core/agent-launch';
+import { lastWords } from '../core/agent-link';
 import type { Result } from '../core/cli';
 import type { AgentKind } from '../core/conversation';
 import { JsonRpcConnection, rpcCodes } from './json-rpc';
@@ -42,6 +43,7 @@ export class AgentProcess {
 
   private stderr = '';
   private stderrAt = 0;
+  private words: string | null = null;
   private exit: Exit | null = null;
   /** The launch script found no program. */
   private missing = false;
@@ -89,6 +91,9 @@ export class AgentProcess {
     }
   }
 
+  /** The last lines it wrote on stderr as it exited (`lastWords`), when it did: null till then. */
+  get lastWords(): string | null { return this.words; }
+
   /** Ends the process. */
   close(): void {
     this.rpc.close('closed');
@@ -116,6 +121,7 @@ export class AgentProcess {
     if (this.missing) return agentMissingMessage(this.kind, this.deps.place);
     // Only what it said as it went: a line from long before says nothing of why.
     const recent = Date.now() - this.stderrAt < lastWordsMs;
+    this.words = recent ? lastWords(this.stderr) : null;
     const last = recent ? this.stderr.trim().split('\n').at(-1) ?? '' : '';
     const how = e.signal !== null ? `was ended (${e.signal})` : `exited${e.code === null ? '' : ` with ${String(e.code)}`}`;
     return last === '' ? `${this.command} ${how}` : `${this.command} ${how}: ${last}`;

@@ -72,7 +72,7 @@ cases, reviewed before it lands.
   ARCHITECTURE): the queue is shown, and kept through a drop. It replaces the composer's held
   line (`composerHeld`).
 
-### 2. A way back when an agent is stuck
+### 2. A way back when an agent is stuck (done)
 - Where it isn't started again on its own, the tab's note offers Start Again: an agy that never
   answered a stop, a load that timed out, an agent installed since the host's last check.
   Start Again starts that host's program again and reloads its tabs.
@@ -83,6 +83,10 @@ cases, reviewed before it lands.
 - A failed turn offers Send Again, as a cut-off one does.
 - Takes three BACKLOG items off: the agy that never answers a stopped prompt, the conversation
   agy was slow to open, and agy installed by hand showing only after the host connects again.
+- As built: Start Again isn't offered for an agy that can't load sessions (it would end them,
+  not free them), so that agy's held conversation stays in BACKLOG; there is nothing to ask
+  for an agent that wasn't found, as none runs; and agy installed by hand shows in the menus
+  once a start finds it, while a host with no agy tab still waits for its next check.
 
 ### 3. The plan in view
 - The last turn's newest plan is a line above the composer, "Plan · 2 of 5 · Fix it", which

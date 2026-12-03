@@ -16,7 +16,7 @@ import { cp, open, realpath } from 'node:fs/promises';
 import { createSession, deleteSession, ensureWebServer, freshToken, hostZellijEnvironment, killSession, listFolders, listSessions, probe, resolveFolder, revokeToken, shareSession, waitForClient } from '../core/host-scripts';
 import { agentPoll, agentPollSupported, agentsDue, attachCommand, clientCount, hiddenClientCommand, zellijAttach } from '../core/host-sessions';
 import { agentInstalled, zellijOutdated } from '../core/installs';
-import { agentLaunch, agentTools, parseAgentTools } from '../core/agent-launch';
+import { agentLaunch, agentPrograms, agentTools, parseAgentTools } from '../core/agent-launch';
 import type { AgentKind } from '../core/conversation';
 import { installAgent, prepareSocket, socketPath, zellijTarget, zellijVersion, type Agent, type ToolState } from '../core/host-setup';
 import { installEntry } from '../core/logs';
@@ -1002,6 +1002,17 @@ export class Host {
       this.events.changed(this);
     }
     return found;
+  }
+
+  /**
+   * What starting an agent's program found: there or not. The menus follow it at once, rather
+   * than at the host's next check (an agent installed by hand since).
+   */
+  agentFound(kind: AgentKind, found: boolean): void {
+    const command = agentPrograms[kind].command;
+    if (this.launches[command] === found) return;
+    this.launches = { ...this.launches, [command]: found };
+    this.events.changed(this);
   }
 
   /** Looks again which agents the host's shell finds. */

@@ -33,6 +33,12 @@ Versions before 1.0 were built in Swift. Their changes are in that repository's 
   what Codex is doing, or stops Antigravity and sends it. A turn that is stopped, fails or is cut
   off holds the queue until you send it or clear it. A turn with more queued isn't news; the
   last one's end is. `tessera send` queues the same way; `tessera send --now` doesn't wait.
+- Start Again, for a conversation whose agent won't go on by itself: an Antigravity that never
+  said it stopped, a conversation it didn't open in time, or an agent that wasn't installed
+  when the tab last tried. It starts that host's agent again and reopens its conversations,
+  asking first when others are open there (their running turns are cut off). When an agent
+  stops, its tab shows the last lines it wrote. A failed turn offers Send Again, as a cut-off
+  one does. An agent installed by hand shows in the menus once a start finds it.
 - `tessera` reaches the conversations too. `agents` lists them (ids like `gpu:~/x@codex-1`),
   `read` prints one as Markdown or `--json`, `send`, `wait`, `go` and `seen` take them,
   `approve` and `deny` answer a question by its key (from a host only with Full Access for

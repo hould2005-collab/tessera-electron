@@ -1,6 +1,6 @@
 // Stand-ins for Electron's pieces (src/app/platform.ts) that record what the store asks of them.
 import type { AgentLink } from '../../src/app/conversations';
-import type { LinkState } from '../../src/core/agent-link';
+import type { LinkState, Stuck } from '../../src/core/agent-link';
 import type { Result } from '../../src/core/cli';
 import { applyEvents, emptyConversation, type Conversation, type ConversationEvent, type Turn } from '../../src/core/conversation';
 import type { Notice } from '../../src/core/attention';
@@ -125,6 +125,10 @@ export class FakeLink implements AgentLink {
   interrupt(threadId: string): Promise<Result<null>> { this.calls.push(`interrupt ${threadId}`); return Promise.resolve({ ok: true, value: null }); }
   answer(threadId: string, key: string, approve: boolean): boolean { this.calls.push(`answer ${threadId} ${key} ${String(approve)}`); return this.answers; }
   hostUp(): void { this.calls.push('hostUp'); }
+  /** Threads stuck, with why (`Stuck`). */
+  readonly stuckThreads = new Map<string, Stuck>();
+  stuck(threadId: string): Stuck | null { return this.stuckThreads.get(threadId) ?? null; }
+  restart(): void { this.calls.push('restart'); this.stuckThreads.clear(); }
   close(): void { this.calls.push('closeAll'); }
 
   /** The thread's conversation after `events`, told as the link tells it. */

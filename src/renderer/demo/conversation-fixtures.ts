@@ -19,6 +19,7 @@ declare global {
 
 export const demoHead: ConversationHead = {
   tab: 'demo-host\n~∕code∕api\n1', kind: 'codex', title: 'Fix the failing test', host: 'This Mac', folder: '~/code/api', link: null,
+  words: null, startAgain: null,
 };
 
 export const demoMarkdown = [

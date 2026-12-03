@@ -112,7 +112,8 @@ function Shown({ head, conv, queue, bridge, stick }: {
         <div className="c-title">{head.title === '' ? `New ${agent} conversation` : head.title}</div>
         <div className="c-where">{`${agent} · ${head.folder} · ${head.host}`}</div>
       </header>
-      {head.link === null ? null : <div className="c-link" role="status">{head.link}</div>}
+      {/* A new offer, or none, starts unasked. */}
+      <LinkNote key={JSON.stringify(head.startAgain)} head={head} startAgain={() => { bridge.ask({ kind: 'startAgain', tab }); }} />
       <div className="c-scroll" ref={scroller} onClick={clicked} onAuxClick={clicked}>
         <div className="c-turns">
           {conv.dropped > 0 ? <div className="c-dropped">{`${String(conv.dropped)} earlier ${conv.dropped === 1 ? 'item' : 'items'} left out`}</div> : null}
@@ -134,6 +135,36 @@ function Shown({ head, conv, queue, bridge, stick }: {
       )}
       {/* Between turns, with one of the queue on its way, a prompt is queued too. */}
       <Composer key={tab} tab={tab} kind={head.kind} working={working} queues={working || queue.sending} send={send} interrupt={interrupt} />
+    </div>
+  );
+}
+
+/**
+ * Where the tab's agent stands, when that isn't simply running: starting, or why it stopped,
+ * with what it last wrote; and, where it won't go on by itself, Start Again, which asks first
+ * when other tabs share its program.
+ */
+function LinkNote({ head, startAgain }: { head: ConversationHead; startAgain: () => void }): React.JSX.Element | null {
+  const [asking, setAsking] = useState(false);
+  const offer = head.startAgain;
+  const note = offer?.note ?? head.link;
+  if (note === null) return null;
+  return (
+    <div className="c-link" role="status">
+      <div className="c-link-line">
+        <span>{note}</span>
+        {offer === null || asking ? null : (
+          <button type="button" className="c-again-start" onClick={() => { if (offer.ask === null) startAgain(); else setAsking(true); }}>Start Again</button>
+        )}
+      </div>
+      {head.words === null ? null : <pre className="c-words">{head.words}</pre>}
+      {offer === null || !asking || offer.ask === null ? null : (
+        <div className="c-link-ask">
+          <span>{offer.ask}</span>
+          <button type="button" onClick={() => { setAsking(false); }}>Cancel</button>
+          <button type="button" className="primary" onClick={() => { setAsking(false); startAgain(); }}>Start Again</button>
+        </div>
+      )}
     </div>
   );
 }
@@ -217,10 +248,9 @@ const TurnView = memo(function TurnView({ turn, send }: { turn: Turn; send: (tex
       {turn.items.map((i) => <ItemView key={i.id} item={i} />)}
       {turn.state === 'running' ? <div className="c-working"><span className="mini-spinner" />Working…</div> : null}
       {turn.state === 'interrupted' ? <div className="c-end">Stopped.</div> : null}
-      {turn.state === 'failed' ? <div className="c-end error">{turn.error ?? 'It failed.'}</div> : null}
-      {turn.state === 'cutOff' ? (
+      {turn.state === 'failed' || turn.state === 'cutOff' ? (
         <div className="c-end error">
-          Cut off: the connection went.
+          {turn.state === 'cutOff' ? 'Cut off: the connection went.' : turn.error ?? 'It failed.'}
           {/* Not a prompt cut short to fit: that isn't what was sent. */}
           {prompt?.kind === 'user' && prompt.cut === 0 && prompt.text.trim() !== ''
             ? <button type="button" className="c-again" onClick={() => { send(prompt.text); }}>Send Again</button> : null}

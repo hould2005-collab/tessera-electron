@@ -2,6 +2,7 @@
 // conversations started and opened again, prompts, stops, and answers to what it asks.
 // CodexClient speaks app-server's protocol, AcpClient the Agent Client Protocol (agy).
 
+import type { Stuck } from '../core/agent-link';
 import type { Result } from '../core/cli';
 import type { AgentKind, Conversation, ConversationEvent, Turn } from '../core/conversation';
 import { AcpClient } from './acp-client';
@@ -41,6 +42,8 @@ export interface AgentClient {
   readonly closed: boolean;
   /** Why it ended, once it has. */
   readonly why: string | null;
+  /** What it last wrote on stderr as it exited, once it has (`lastWords`). */
+  readonly lastWords: string | null;
   /**
    * How a thread's record comes back from `resumeThread`. False: with the agent's own turn ids,
    * to merge with what the app saw (Codex). True: replayed, with ids the client made, to take
@@ -62,11 +65,16 @@ export interface AgentClient {
   answer(key: string, result: unknown): boolean;
   /** The thread's tab closed: nothing of it is kept here, and what it waits on is let go. */
   closeThread(threadId: string): void;
+  /** Why the thread won't go on on this program, where another would help (`Stuck`), or null. */
+  stuck(threadId: string): Exclude<Stuck, 'missing'> | null;
   /** Ends the process; the threads stay with the agent. */
   close(): void;
 }
 
+/** A client started, or why not, with what the program last wrote on stderr if it went. */
+export type ConnectResult<T> = { ok: true; value: T } | { ok: false; message: string; lastWords?: string | null };
+
 /** Starts the agent's client on `child` (the launch script, `agentLaunch`) and says hello. */
-export function connectAgent(kind: AgentKind, child: PipedChild, deps: ClientDeps): Promise<Result<AgentClient>> {
+export function connectAgent(kind: AgentKind, child: PipedChild, deps: ClientDeps): Promise<ConnectResult<AgentClient>> {
   return kind === 'agy' ? AcpClient.connect(child, deps) : CodexClient.connect(child, deps);
 }

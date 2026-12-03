@@ -94,6 +94,9 @@ test("the sidebar's summary changes with the title, state and last line, but not
   const done = applyEvents(more, [{ kind: 'turnEnded', turnId: 'u', state: 'done', error: null }]);
   expect(A.tabSummary(t, done)).not.toBe(A.tabSummary(t, more));
   expect(A.tabSummary({ ...t, title: 'Fix it' }, done)).not.toBe(A.tabSummary(t, done));
+  // Stuck, or no longer: its row changes (Start Again).
+  expect(A.tabSummary(t, done, false, 'held')).not.toBe(A.tabSummary(t, done));
+  expect(A.tabSummary(t, done, false, 'held')).not.toBe(A.tabSummary(t, done, false, 'slow'));
 });
 
 test("a host's agents with its tabs among them; on screen only while shown in its selected session", () => {

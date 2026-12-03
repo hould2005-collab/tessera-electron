@@ -13,7 +13,7 @@ How Tessera 1.0 is built. 0.2's behaviour, which 1.0 matches, is in
 | M3 | The Electron app at parity, and the features asked for since | on `feat/m3`: step 0's checks are in TESTING.md; the window's decisions are in `src/core` (step 1); main's shell, the app's pages and the demo (step 2); the terminal views, keys, paste and drop (step 3); the sidebar, the detail's panels and the menus (step 4); the palette, the sheets, the questions and the transfer panel (step 5); the viewer, hover previews and the Mac's side of files (step 6); attention on screen (step 7); the Host menu (step 8); favourites and order, Copy as Plain Text, Open in Editor and LazyVim (step 9); the e2e filled out, with pictures of the real window (step 10). Left: the checks by hand, and the merge into `main` ([HANDOFF.md](HANDOFF.md)) |
 | M4 | Switch: the standard profile, install and rollback, checks by hand | on `feat/m4` ([M4-PLAN.md](M4-PLAN.md)): settings in UserDefaults (step 1); the standard profile in a packaged build (step 2); the build, install and rollback, and the packaged e2e (step 3); the owner's notes for the switch, [SWITCH.md](SWITCH.md) (step 4) |
 | M5 | Codex and agy GUI | on `feat/m5` ([M5-PLAN.md](M5-PLAN.md)): the checks it rests on, with the real Codex and a stand-in model (step 0); the conversation and Codex's events, in `src/core` (step 1); the Codex connection: JSON-RPC, the client, starting `codex app-server` on a host (step 2); one link a host, reconnecting (step 3); the tabs in the store, and attention (step 4); the conversation's view, page and preload (step 5); the tabs in the sidebar, menus and palette (step 6); the `tessera` verbs for conversations (step 7); agy over ACP: its events, client and stand-in, one link for both agents (step 8); the docs (step 9). Left: the checks by hand ([TESTING.md](TESTING.md)), and the merges into `main` |
-| M6 | The conversations beside the agents' own apps | on `feat/m6` ([M6-PLAN.md](M6-PLAN.md)), from `feat/m5`: step 1 (the queue) built |
+| M6 | The conversations beside the agents' own apps | on `feat/m6` ([M6-PLAN.md](M6-PLAN.md)), from `feat/m5`: steps 1 (the queue) and 2 (Start Again) built |
 
 Parts below marked *(planned)* aren't built yet.
 
@@ -925,13 +925,15 @@ session's panes ([M5-PLAN.md](M5-PLAN.md)).
     didn't say so, and the session is held (`AcpSession.held`): the agent may still be at
     the old prompt, and ACP has no turn ids to tell its work from a next turn's. Until that
     prompt's answer comes, prompts are refused in plain words (and wait in the queue), updates are dropped and
-    permissions cancelled; then the session is free.
+    permissions cancelled; then the session is free, and its tab is told (no longer stuck).
+    Meanwhile the tab offers Start Again (`stuck`: 'held').
   - While a session loads, its updates are gathered into the turns `session/load` returns, not
     passed on as news. A load that times out (120 s) leaves the connection be, for the other
     tabs on it; that session is abandoned for the rest of the connection (updates dropped,
     permissions cancelled, never loaded on it again, so a slow replay can't mix with a second
     load's). Its tab says it didn't open in time and takes no prompt; the link starts no
-    program for it, and loads it again when the program next starts.
+    program for it, and loads it again when the program next starts, or on Start Again
+    (`stuck`: 'slow').
   - A new session whose id is one the client or the link already has, or isn't an id the app
     can keep, is refused: two tabs would share one conversation.
   - A tab closed drops its session's state (`closeThread`): its turn is cancelled and what it
@@ -962,6 +964,23 @@ session's panes ([M5-PLAN.md](M5-PLAN.md)).
     refused with the same words, and the program isn't kept, or started again, for such tabs
     alone. The link knows from the program that went (`AgentClient.lost`), so its tabs are
     over at once, and none is started only to learn it. A new conversation starts it as usual.
+  - Start Again (M6, `restart`): where the program isn't started again on its own and another
+    would help (`stuck`): it wasn't installed when last started, or, on agy, a session is
+    held for a stopped prompt or its load timed out. The tab's note says why
+    (`stuckNote`) and offers it. It ends the program, each running turn cut off as when it
+    goes, and starts a new one that opens every tab again. Not for an agy that can't load
+    sessions (a new program would end them, not free them), nor while a start is under way.
+    With other tabs on that program (not ones that are over) the page asks first, saying how
+    many and that their running turns are cut off (`startAgainOffer`); not for a program that
+    wasn't found, as none runs. The ask is the page's: main restarts only for the tab it shows,
+    and only while that tab is stuck. A start the restart overtakes tells what waited on it
+    that the agent was started again. Each open that fails tells its tab, even when its note
+    is there already, so a second load that times out shows Start Again again.
+  - A start tells the host whether it found the program (`agentFound`), so its menus offer an
+    agent installed by hand without waiting for the host's next check.
+  - What the program last wrote on stderr, if within 5 s of its end (`lastWords`: the last 8
+    lines that say something, at most 2,000 characters), is in the link's down state and shown
+    under the tab's note as host text, its hidden marks shown (`visibleControls`).
 - **As text** (`conversation-text.ts`): Markdown for `tessera read`, and JSON for `--json`.
   - The Markdown says who said what, each command with its exit and the last 200 lines of its
     output, diffs, how each turn ended, and what waits: all of it (a command in full), with how
@@ -1011,8 +1030,8 @@ session's panes ([M5-PLAN.md](M5-PLAN.md)).
   needs the host, not the session running). Unlike a terminal it has no smallest size.
   - The page is the app's own but has no privileges: a partition of its own with every
     permission refused, no navigating away, no new windows, and a preload that passes only the
-    conversation and its queue in and five asks out (send, interrupt, answer, a queued
-    prompt's Edit, Remove or Send Now, follow a link). Main checks
+    conversation and its queue in and six asks out (send, interrupt, answer, a queued
+    prompt's Edit, Remove or Send Now, follow a link, Start Again). Main checks
     each ask (`parseFromPage`) and acts only for the tab it shows (`askAllowed`): one page
     draws every host's agents in turn, so one agent's text can't prompt or approve on another
     host's tab. A prompt sent as the tab changed goes back to its composer. Its policy is

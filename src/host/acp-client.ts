@@ -19,7 +19,7 @@ import {
 } from '../core/acp-events';
 import type { Result } from '../core/cli';
 import { agentTitles, applyEvents, emptyConversation, type Conversation, type ConversationEvent, type Turn } from '../core/conversation';
-import type { AgentClient, ClientDeps, ResumeResult, SendResult } from './agent-client';
+import type { AgentClient, ClientDeps, ConnectResult, ResumeResult, SendResult } from './agent-client';
 import { AgentProcess, answerMs } from './agent-process';
 import { rpcCodes, type JsonRpcConnection, type RpcAnswer } from './json-rpc';
 import type { PipedChild } from './process';
@@ -79,10 +79,10 @@ export class AcpClient implements AgentClient {
    * Starts it on `child` (the launch script, `agentLaunch`) and says hello. Fails with the
    * reason when agy isn't there, doesn't answer, exits, or speaks another version.
    */
-  static async connect(child: PipedChild, deps: ClientDeps): Promise<Result<AcpClient>> {
+  static async connect(child: PipedChild, deps: ClientDeps): Promise<ConnectResult<AcpClient>> {
     const c = new AcpClient(child, deps);
     const hello = await c.process.hello(acpInitialize(deps.appVersion));
-    if (!hello.ok) return hello;
+    if (!hello.ok) return { ...hello, lastWords: c.process.lastWords };
     const said = acpHello(hello.value);
     if (!said.ok) { c.close(); return said; }
     c.canLoad = said.loadSession;
@@ -94,8 +94,20 @@ export class AcpClient implements AgentClient {
   get path(): string { return this.process.path; }
   get closed(): boolean { return this.rpc.closed; }
   get why(): string | null { return this.rpc.why; }
+  get lastWords(): string | null { return this.process.lastWords; }
   /** Without `loadSession`, its sessions go with it. */
   get lost(): string | null { return this.canLoad ? null : acpEnded; }
+
+  /**
+   * A session another program would free: one held for a stopped prompt agy hasn't answered,
+   * or one whose load timed out here. Not when agy can't load sessions: a new program would
+   * end it, not free it.
+   */
+  stuck(threadId: string): 'held' | 'slow' | null {
+    if (!this.canLoad) return null;
+    if (this.abandoned.has(threadId)) return 'slow';
+    return (this.sessions.get(threadId)?.held ?? null) !== null ? 'held' : null;
+  }
 
   /** A new session in `cwd`, with the agent's own settings and MCP servers. */
   async startThread(cwd: string): Promise<Result<{ threadId: string; turns: Turn[] }>> {
@@ -222,6 +234,8 @@ export class AcpClient implements AgentClient {
       for (const key of step.session.asked.keys()) this.keys.set(key, sessionId);
     }
     this.reply(step.replies);
+    // A session freed of a stopped prompt says nothing, but its tab no longer offers Start Again.
+    if (step.events.length === 0 && was.held !== step.session.held && !this.loading.has(sessionId)) this.onEvents(sessionId, []);
     if (step.events.length === 0) return;
     const replayed = this.loading.get(sessionId);
     if (replayed !== undefined) this.loading.set(sessionId, applyEvents(replayed, step.events));

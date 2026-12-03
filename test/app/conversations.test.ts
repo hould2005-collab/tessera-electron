@@ -217,6 +217,34 @@ test("Codex and agy on one host: a link each, a session's numbers shared between
   expect([links.get('h1 codex')?.calls.at(-1), agy.calls.at(-1), c.tabs]).toEqual(['closeAll', 'closeAll', []]);
 });
 
+test('Start Again: only from a stuck tab, starting its host’s program for its agent again; the ask counts the other tabs on that program', async () => {
+  const { c, links, told } = make({ file: agentTabsText({ tabs: [
+    tab({ kind: 'agy', threadId: 's1' }), tab({ kind: 'agy', number: 2, threadId: 's2' }), tab({ number: 3 }),
+    tab({ kind: 'agy', host: 'h2', threadId: 's4' }),
+  ], next: {} }) });
+  await c.load(['h1', 'h2']);
+  const agy = links.get('h1 agy');
+  const [one, two] = c.tabs;
+  if (agy === undefined || one === undefined || two === undefined) throw new Error('no tab');
+  // Its own agent's tabs on its host only: not Codex's, nor another host's.
+  expect(c.sharing(one)).toEqual({ others: 1, running: 0 });
+  agy.apply('s2', { kind: 'turnStarted', turnId: 'u1' });
+  expect(c.sharing(one)).toEqual({ others: 1, running: 1 });
+  // One that is over isn't opened again, so isn't counted.
+  agy.over.set('s2', 'Over.');
+  expect(c.sharing(one)).toEqual({ others: 0, running: 0 });
+  agy.over.delete('s2');
+  const ref1 = { host: 'h1', session: '~∕a', number: 1 };
+  // Not stuck: nothing is done.
+  expect([c.startAgain(ref1), c.stuck(one), agy.calls.includes('restart')]).toEqual([null, null, false]);
+  agy.stuckThreads.set('s1', 'held');
+  expect(c.stuck(one)).toBe('held');
+  expect(c.startAgain(ref1)).toBeNull();
+  expect([agy.calls.at(-1), links.get('h1 codex')?.calls.includes('restart'), links.get('h2 agy')?.calls.includes('restart')]).toEqual(['restart', false, false]);
+  expect(told.logged.at(-1)).toBe('Antigravity on h1 started again from tab @agy-1 of ~∕a');
+  expect(c.startAgain({ ...ref1, number: 9 })).toBe('That tab is closed.');
+});
+
 // MARK: The queue
 
 const started = (turnId: string): ConversationEvent => ({ kind: 'turnStarted', turnId });
@@ -415,7 +443,7 @@ test("a program that goes: a turn it never told of isn't waited for", async () =
   expect(await c.send(ref, 'hi')).toBeNull();
   await settle();
   expect([state(), c.queueView(t).sending]).toEqual(['working', true]);
-  l.state = { kind: 'down', message: 'Codex stopped.', retrying: true };
+  l.state = { kind: 'down', message: 'Codex stopped.', retrying: true, words: null };
   l.onState();
   expect([state(), c.queueView(t)]).toEqual(['idle', noQueue]);
 });

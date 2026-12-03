@@ -1,7 +1,7 @@
 // The conversation's page (M5): its own view, page and preload, with no privileges. What main
 // sends it (the tab shown, the conversation and then its changes, its queue) and what it may
-// ask (send, interrupt, answer, act on a queued prompt, follow a link): every message from it
-// is checked here, since the page draws an agent's text.
+// ask (send, interrupt, answer, act on a queued prompt, start a stuck agent again, follow a
+// link): every message from it is checked here, since the page draws an agent's text.
 
 import type { AgentKind, Ask, Conversation } from './conversation';
 import type { ConversationPatch } from './conversation-patch';
@@ -23,6 +23,10 @@ export interface ConversationHead {
   folder: string;
   /** Its agent's program, when that isn't simply running: starting, or why it stopped. */
   link: string | null;
+  /** What the program last wrote on stderr as it went, as host text. */
+  words: string | null;
+  /** Start Again offered: what the tab says, and what to ask first (other tabs share the program). */
+  startAgain: { note: string; ask: string | null } | null;
 }
 
 export type ToPage =
@@ -45,6 +49,8 @@ export type FromPage =
   | { kind: 'answer'; tab: string; key: string; approve: boolean }
   /** Edit (back into the composer), Remove or Send Now on a queued prompt, by its id. */
   | { kind: 'queued'; tab: string; id: number; act: QueueAct }
+  /** Start Again on a stuck tab (main does nothing for one that isn't). */
+  | { kind: 'startAgain'; tab: string }
   /** A link in the agent's text was clicked. */
   | { kind: 'link'; tab: string; href: string };
 
@@ -72,6 +78,7 @@ export function parseFromPage(x: unknown): FromPage | null {
     case 'ready': return { kind: 'ready' };
     case 'send': return str(m.tab) && str(m.text, maxPrompt) ? { kind: 'send', tab: m.tab, text: m.text } : null;
     case 'interrupt': return str(m.tab) ? { kind: 'interrupt', tab: m.tab } : null;
+    case 'startAgain': return str(m.tab) ? { kind: 'startAgain', tab: m.tab } : null;
     case 'answer':
       return str(m.tab) && str(m.key) && typeof m.approve === 'boolean' ? { kind: 'answer', tab: m.tab, key: m.key, approve: m.approve } : null;
     case 'queued':

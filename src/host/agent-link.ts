@@ -16,9 +16,13 @@
 //
 // A start can be overtaken: the last tab closed, or the host removed, while it ran. Each stop
 // moves `generation` on, and a start from before keeps nothing it made and says nothing.
+//
+// Where it isn't started again on its own and another program would help (`Stuck`: no program
+// before, an agy still at a stopped prompt, a load that timed out), a tab offers Start Again
+// (`restart`).
 
 import { agentMissingMessage, agentPrograms } from '../core/agent-launch';
-import { retryAfter, type LinkFailure, type LinkState, type SendOutcome } from '../core/agent-link';
+import { retryAfter, type LinkFailure, type LinkState, type SendOutcome, type Stuck } from '../core/agent-link';
 import type { Result } from '../core/cli';
 import { agentTitles, applyEvent, applyEvents, emptyConversation, runningTurn, type AgentKind, type Conversation, type ConversationEvent } from '../core/conversation';
 import { connectAgent, type AgentClient } from './agent-client';
@@ -31,6 +35,8 @@ export interface LinkHost {
   /** Connected: always for This Mac. */
   readonly up: boolean;
   startAgent(kind: AgentKind): Promise<Result<PipedChild>>;
+  /** What a start found: the program there (true), or not (false), for the host's menus. */
+  agentFound?(kind: AgentKind, found: boolean): void;
 }
 
 export interface LinkDeps {
@@ -88,10 +94,13 @@ export class HostAgentLink {
   /** As the person names the agent ("Codex", "agy"), and as its program is typed. */
   private readonly title: string;
   private readonly command: string;
+  /** What a start overtaken by Start Again says to what waited on it. */
+  private readonly restarted: string;
 
   constructor(private readonly host: LinkHost, private readonly kind: AgentKind, private readonly deps: LinkDeps) {
     this.title = agentTitles[kind];
     this.command = agentPrograms[kind].command;
+    this.restarted = `${this.title} was started again. Try again.`;
   }
 
   get state(): LinkState { return this.current; }
@@ -213,6 +222,47 @@ export class HostAgentLink {
     this.stop();
   }
 
+  /** Why the thread won't go on by itself where another program would help, or null (`Stuck`). */
+  stuck(threadId: string): Stuck | null {
+    if (!this.threads.has(threadId) || this.over.has(threadId)) return null;
+    if (this.current.kind === 'down' && this.downWhy === 'missing') return 'missing';
+    return this.client?.stuck(threadId) ?? null;
+  }
+
+  /**
+   * Start Again: the program ended and started afresh, every thread opened again on it. What
+   * ran on it is cut off and what waited lost, as when it goes; an agy that can't load
+   * sessions leaves them over.
+   */
+  restart(): void {
+    // A start under way is already a new program; overtaken, its waiters would hear the tab closed.
+    if (this.ended || !this.wanted || (this.client === null && this.connecting !== null)) return;
+    const c = this.client;
+    // A retry's start, or a load under way on `c`, is overtaken, and what it made ended.
+    this.generation += 1;
+    this.cancelRetry?.();
+    this.cancelRetry = null;
+    this.client = null;
+    this.connecting = null;
+    this.on.clear();
+    this.resuming.clear();
+    this.failures = 0;
+    this.downWhy = null;
+    if (c !== null) {
+      this.deps.log(`${this.command} on ${this.host.name}: started again by the person`);
+      c.close();
+      if (c.lost !== null) for (const id of this.threadIds) this.over.set(id, c.lost);
+      for (const id of this.threadIds) {
+        this.apply(id, [{ kind: 'dropped' }]);
+        const over = this.over.get(id);
+        if (over !== undefined) this.say(id, over);
+      }
+    }
+    this.kick();
+    // Every thread over (an agy that can't load them): nothing to start.
+    this.stopIfUnused();
+  }
+
   /** Whether a tab's thread still needs the program: not one that is over. */
   private get wanted(): boolean { return this.threads.size > this.over.size; }
 
@@ -253,7 +303,9 @@ export class HostAgentLink {
     if (client.closed) return fail(`${this.title} stopped before the conversation was open. Try again.`);
     if (!r.ok) {
       if (r.ended === true) this.over.set(threadId, r.message);
-      this.say(threadId, r.message);
+      // Told even when the note is already there (a second load that timed out): the tab may
+      // be stuck again (`stuck`), with nothing else to say so.
+      if (!this.say(threadId, r.message)) this.changed(threadId);
       // The last thread it was kept for may just have ended.
       if (r.ended === true) this.stopIfUnused();
       return fail(r.message);
@@ -265,10 +317,12 @@ export class HostAgentLink {
     return { ok: true, value: null };
   }
 
-  /** A note of trouble at the thread's end, once: not again on every reconnect and prompt. */
-  private say(threadId: string, message: string): void {
+  /** A note of trouble at the thread's end, once: not again on every reconnect and prompt. False: it was there. */
+  private say(threadId: string, message: string): boolean {
     const last = this.threads.get(threadId)?.turns.at(-1)?.items.at(-1);
-    if (!(last?.kind === 'note' && last.text === message)) this.apply(threadId, [{ kind: 'note', turnId: null, text: message, error: true }]);
+    if (last?.kind === 'note' && last.text === message) return false;
+    this.apply(threadId, [{ kind: 'note', turnId: null, text: message, error: true }]);
+    return true;
   }
 
   private connect(): Promise<Result<AgentClient>> {
@@ -308,9 +362,11 @@ export class HostAgentLink {
       }
       if (!r.ok) {
         const missing = r.message === agentMissingMessage(this.kind, this.host.name);
-        return this.failed(missing ? 'missing' : up() ? 'failed' : 'hostDown', r.message);
+        if (missing) this.host.agentFound?.(this.kind, false);
+        return this.failed(missing ? 'missing' : up() ? 'failed' : 'hostDown', r.message, missing ? null : r.lastWords ?? null);
       }
       client = r.value;
+      this.host.agentFound?.(this.kind, true);
     } catch (e) {
       if (stale()) return fail(closedTab);
       return this.failed('failed', `${this.title} couldn't start: ${e instanceof Error ? e.message : String(e)}`);
@@ -328,8 +384,8 @@ export class HostAgentLink {
     this.setState({ kind: 'on', version: client.version });
     // Every open thread is resumed on the new connection, so its turns are there for the tab.
     await Promise.all(this.threadIds.map((id) => this.ready(id)));
-    // It may have gone while they were.
-    if (client !== this.client) return fail(this.current.kind === 'down' ? this.current.message : closedTab);
+    // It may have gone while they were, or been started again (`restart`).
+    if (client !== this.client) return fail(this.current.kind === 'down' ? this.current.message : this.wanted ? this.restarted : closedTab);
     return { ok: true, value: client };
   }
 
@@ -365,7 +421,7 @@ export class HostAgentLink {
     // only to learn that. One starting still gets its retry.
     if (client.lost !== null) for (const id of this.threadIds) this.over.set(id, client.lost);
     // The state first, so a tab told of its cut-off turn already shows why.
-    this.failed(this.host.up ? 'failed' : 'hostDown', `${this.title} stopped: ${why}`);
+    this.failed(this.host.up ? 'failed' : 'hostDown', `${this.title} stopped: ${why}`, client.lastWords);
     for (const id of this.threadIds) {
       this.apply(id, [{ kind: 'dropped' }]);
       const over = this.over.get(id);
@@ -374,14 +430,14 @@ export class HostAgentLink {
     this.stopIfUnused();
   }
 
-  private failed(why: LinkFailure, message: string): { ok: false; message: string } {
+  private failed(why: LinkFailure, message: string, words: string | null = null): { ok: false; message: string } {
     if (why === 'failed') this.failures += 1;
     this.downWhy = why;
     // A thread starting counts: it is resumed on the next program.
     const ms = (!this.wanted && this.starts === 0) || this.ended ? null : retryAfter(why, this.failures);
     this.cancelRetry?.();
     this.cancelRetry = null;
-    this.setState({ kind: 'down', message, retrying: ms !== null });
+    this.setState({ kind: 'down', message, retrying: ms !== null, words });
     if (ms !== null) this.cancelRetry = this.deps.later(ms, () => { this.cancelRetry = null; this.kick(); });
     return fail(message);
   }

@@ -46,6 +46,10 @@ export interface AgentTabRow {
   message: string;
   /** Its agent's program, when that isn't simply running: starting, or why it stopped. */
   link: string | null;
+  /** What the program last wrote on stderr as it went, as host text (`visibleControls`). */
+  words: string | null;
+  /** Start Again is offered (`Stuck`): what the tab says, and what to ask first when other tabs share the program. */
+  startAgain: { note: string; ask: string | null } | null;
 }
 
 export interface SessionRow {
@@ -201,6 +205,8 @@ export type Intent =
   | { kind: 'agentInterrupt'; tab: TabRef }
   /** Approve (once) or Deny the question with `key`. */
   | { kind: 'agentAnswer'; tab: TabRef; key: string; approve: boolean }
+  /** Start Again on a stuck tab: its host's program for its agent, ended and started afresh. */
+  | { kind: 'agentStartAgain'; tab: TabRef }
   | { kind: 'closeAgentTab'; tab: TabRef }
   | { kind: 'addHost'; name: string; kindOf: 'local' | 'ssh'; target: string | null }
   | { kind: 'removeHost'; host: string }

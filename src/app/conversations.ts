@@ -6,7 +6,7 @@
 
 import { mkdir, readFile, rename, writeFile } from 'node:fs/promises';
 import { isoSeconds } from '../core/logs';
-import type { LinkState, SendOutcome } from '../core/agent-link';
+import type { LinkState, SendOutcome, Stuck } from '../core/agent-link';
 import * as A from '../core/agent-tabs';
 import type { Result } from '../core/cli';
 import type { AgentPane } from '../core/agents';
@@ -30,6 +30,10 @@ export interface AgentLink {
   send(threadId: string, text: string): Promise<SendOutcome>;
   interrupt(threadId: string): Promise<Result<null>>;
   answer(threadId: string, key: string, approve: boolean): boolean;
+  /** Why the thread won't go on by itself where starting the program again would help, or null. */
+  stuck(threadId: string): Stuck | null;
+  /** Start Again: the program ended and started afresh, its threads opened again. */
+  restart(): void;
   hostUp(): void;
   close(): void;
 }
@@ -145,6 +149,35 @@ export class Conversations {
 
   linkState(tab: A.AgentTab): LinkState {
     return this.links.get(linkKey(tab.host, tab.kind))?.state ?? { kind: 'off' };
+  }
+
+  /** Why the tab's agent won't go on by itself, where Start Again would help, or null. */
+  stuck(tab: A.AgentTab): Stuck | null {
+    return this.links.get(linkKey(tab.host, tab.kind))?.stuck(tab.threadId) ?? null;
+  }
+
+  /**
+   * The other tabs a new program for the tab would open again (its host's, of its agent, not
+   * over), and how many of them are working.
+   */
+  sharing(tab: A.AgentTab): { others: number; running: number } {
+    const link = this.links.get(linkKey(tab.host, tab.kind));
+    const others = this.all.tabs.filter((t) => t.host === tab.host && t.kind === tab.kind && !A.sameTab(t, tab) && link?.overWhy(t.threadId) == null);
+    return { others: others.length, running: others.filter((t) => runningTurn(this.conversation(t)) !== undefined).length };
+  }
+
+  /**
+   * Start Again, from a stuck tab: its host's program for its agent ends and starts afresh,
+   * every tab on it reloaded. Nothing for a tab that isn't stuck.
+   */
+  startAgain(ref: A.TabRef): string | null {
+    const tab = this.find(ref);
+    if (tab === undefined) return closedTab;
+    const link = this.links.get(linkKey(tab.host, tab.kind));
+    if (link === undefined || link.stuck(tab.threadId) === null) return null;
+    this.d.log(`${agentTitles[tab.kind]} on ${tab.host} started again from tab ${A.tabSuffix(tab.kind, tab.number)} of ${tab.session}`);
+    link.restart();
+    return null;
   }
 
   /**
@@ -369,7 +402,7 @@ export class Conversations {
     if (q !== undefined) this.queueOn(tab, q, c);
     this.d.conversationChanged(tab);
     const going = this.going(tab);
-    const summary = A.tabSummary(tab, c, going);
+    const summary = A.tabSummary(tab, c, going, this.stuck(tab));
     if (this.summaries.get(k) !== summary) { this.summaries.set(k, summary); this.d.changed(); }
     const state = Q.queuedState(c, going);
     const joined = this.inAttention(tab) && !this.attending.has(k);

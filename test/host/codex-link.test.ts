@@ -163,7 +163,7 @@ test('the host down: no start on its own until it is back, then the thread is re
   host.up = false;
   kill();
   await until(() => l.state.kind === 'down');
-  expect(l.state).toEqual({ kind: 'down', message: 'Codex stopped: codex was ended (SIGKILL)', retrying: false });
+  expect(l.state).toEqual({ kind: 'down', message: 'Codex stopped: codex was ended (SIGKILL)', retrying: false, words: null });
   await new Promise((r) => setTimeout(r, 300));
   expect(started).toHaveLength(1);
   host.up = true;

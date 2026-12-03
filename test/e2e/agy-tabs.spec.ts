@@ -5,7 +5,7 @@
 // stopped; the app quit and started again with the session loaded.
 
 import { randomUUID } from 'node:crypto';
-import { chmodSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { chmodSync, existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { expect, test, type Page } from '@playwright/test';
 import type { Store } from '../../src/app/store';
@@ -181,5 +181,35 @@ test('the app quit and started again: the tab is back, its session loaded, and i
   await box.pressSequentially('again');
   await box.press('Enter');
   await expect(page.locator('.c-turn')).toHaveCount(7);
+  await expect(page.locator('.c-md').last()).toHaveText('Hello from the fake.');
+});
+
+test('agy gone when the app starts: the tab says so and offers Start Again, which finds it once it is back', async () => {
+  test.setTimeout(150_000);
+  const was = a();
+  await was.quit();
+  t = undefined;
+  const agy = join(was.home, 'fakebin/agy');
+  renameSync(agy, `${agy}.off`);
+  t = await launchApp({ again: was });
+  await ready();
+  await dispatch({ kind: 'select', ref });
+  await a().page.getByRole('button', { name: 'Antigravity conversation · hello' }).click();
+  await until('the conversation shown', async () => (await row()).shownTab === 1 && await viewShown());
+  const page = await conversationPage();
+  const note = page.locator('.c-link');
+  await expect(note).toContainText('isn\'t installed on This Mac');
+  const launches = () => a().app.evaluate(() => (globalThis as unknown as { tesseraTest: TesseraTest }).tesseraTest.store.hosts[0]?.launches.agy);
+  expect(await launches()).toBe(false);
+  renameSync(`${agy}.off`, agy);
+  // Its only tab: nothing else to ask about.
+  await note.getByRole('button', { name: 'Start Again' }).click();
+  await expect(note).toHaveCount(0);
+  await expect(page.locator('.c-turn')).toHaveCount(7);
+  expect(await launches()).toBe(true);
+  const box = page.locator('.c-input');
+  await box.pressSequentially('hello');
+  await box.press('Enter');
+  await expect(page.locator('.c-turn')).toHaveCount(8);
   await expect(page.locator('.c-md').last()).toHaveText('Hello from the fake.');
 });

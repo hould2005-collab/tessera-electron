@@ -150,11 +150,14 @@ export function tabFolder(session: string, home: string): string | null {
   return expand(displayPathForName(session) ?? '~', home);
 }
 
-/** What the sidebar shows of a tab, apart from attention's state: it changes when this does. `going`: a queued prompt is on its way. */
-export function tabSummary(tab: AgentTab, c: Conversation, going = false): string {
+/**
+ * What the sidebar shows of a tab, apart from attention's state: it changes when this does.
+ * `going`: a queued prompt is on its way; `stuck`: why Start Again is offered.
+ */
+export function tabSummary(tab: AgentTab, c: Conversation, going = false, stuck: string | null = null): string {
   const state = queuedState(c, going);
   // Not what it says while it works: that changes with every word.
-  return JSON.stringify([tab.title, state, state === 'working' ? '' : lastLine(c)]);
+  return JSON.stringify([tab.title, state, state === 'working' ? '' : lastLine(c), stuck]);
 }
 
 /** The most characters of a first prompt a title keeps. */

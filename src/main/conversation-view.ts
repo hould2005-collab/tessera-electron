@@ -163,6 +163,7 @@ export class ConversationView {
     const head: ConversationHead = {
       tab: tabKey(ref), kind: d.tab.kind, title: d.tab.title, host: d.host.name,
       folder: displayPathForName(d.session.item.name) ?? d.session.item.name, link: d.tab.link,
+      words: d.tab.words, startAgain: d.tab.startAgain,
     };
     const was = this.shown;
     this.shown = { ref, key: head.tab, head };
@@ -241,6 +242,7 @@ export class ConversationView {
         this.d.store.pagePrompt(tab, m.tab, m.text).then((back) => { if (back !== null) this.send(back); }, fail);
         break;
       case 'interrupt': this.d.store.dispatch({ kind: 'agentInterrupt', tab }).catch(fail); break;
+      case 'startAgain': this.d.store.dispatch({ kind: 'agentStartAgain', tab }).catch(fail); break;
       case 'answer': this.d.store.dispatch({ kind: 'agentAnswer', tab, key: m.key, approve: m.approve }).catch(fail); break;
       case 'queued': this.d.store.pageQueued(tab, m.tab, m.id, m.act).then((back) => { if (back !== null) this.send(back); }, fail); break;
       case 'link': {

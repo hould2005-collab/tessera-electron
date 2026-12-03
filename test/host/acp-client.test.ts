@@ -253,6 +253,17 @@ describe('the ACP client, against the fake agent', () => {
     expect(sent(p.env, 'session/load')).toEqual([]);
   });
 
+  test("an agy that can't load: a session held for a stop isn't stuck, as a new program would end it, not free it", async () => {
+    const p = place();
+    const { client, until } = await connect({ ...p.env, FAKE_ACP_NO_LOAD: '1' }, { stopMs: 100 });
+    const id = await session(client);
+    const turn = await client.send(id, 'stuck', null);
+    await until(id, (c) => c.turns[0]?.items.some((i) => i.kind === 'agent') === true);
+    await client.interrupt(id, turn.ok ? turn.value : '');
+    await until(id, ended);
+    expect([await client.send(id, 'hello', null), client.stuck(id)]).toEqual([{ ok: false, message: acpHeld, refused: true, busy: true }, null]);
+  });
+
   test('an answer meant for another connection reaches nothing', async () => {
     const p = place();
     const one = await connect(p.env);
@@ -350,16 +361,23 @@ describe('the ACP client, against the fake agent', () => {
   test('what a stopped prompt still does after the app gave up on it reaches no later turn: dropped, its permission cancelled, until it is answered', async () => {
     const p = place();
     const { client, until, conversations } = await connect(p.env, { stopMs: 100 });
+    // Told with nothing new, as the session is freed: its tab no longer offers Start Again.
+    const freed: string[] = [];
+    const told = client.onEvents;
+    client.onEvents = (t, e) => { if (e.length === 0) freed.push(`${t} ${String(client.stuck(t))}`); told(t, e); };
     const id = await session(client);
     const turn = await client.send(id, 'linger', null);
     await until(id, (c) => c.turns[0]?.items.some((i) => i.kind === 'agent') === true);
+    expect(client.stuck(id)).toBeNull();
     await client.interrupt(id, turn.ok ? turn.value : '');
     await until(id, ended);
+    expect(client.stuck(id)).toBe('held');
     expect(await client.send(id, 'hello', null)).toMatchObject({ ok: false, message: acpHeld, busy: true });
     // The fake goes on: a chunk, then a permission, which is cancelled; then it answers, and the session is free.
     let next = await client.send(id, 'hello', null);
     for (let i = 0; i < 80 && !next.ok; i++) { await new Promise((r) => setTimeout(r, 25)); next = await client.send(id, 'hello', null); }
     expect(next.ok).toBe(true);
+    expect(freed).toEqual([`${id} null`]);
     const c = await until(id, (x) => x.turns.length === 2 && ended(x));
     expect(shape(c)).toEqual([
       ['interrupted', ['user:done:linger', 'agent:failed:Lingering. ', 'note:done:Antigravity didn’t say it stopped. It takes no prompt here until it does.']],
@@ -372,6 +390,7 @@ describe('the ACP client, against the fake agent', () => {
     const p = place();
     const { client, until } = await connect({ ...p.env, FAKE_ACP_SILENT: 'session/load' }, { loadMs: 150 });
     expect(await client.resumeThread('s1', '/p')).toEqual({ ok: false, message: acpSlow });
+    expect(client.stuck('s1')).toBe('slow');
     // Not asked again here: its replay may still be coming.
     expect(await client.resumeThread('s1', '/p')).toEqual({ ok: false, message: acpSlow });
     expect([sent(p.env, 'session/load').length, client.closed]).toEqual([1, false]);
@@ -418,11 +437,11 @@ describe('the ACP client, against the fake agent', () => {
 
   test('an agy that fails as it starts: its exit and last words', async () => {
     const child = launch(place(true, 'echo "env: node: No such file or directory" >&2; exit 127').env);
-    expect(await AcpClient.connect(child, deps)).toEqual({ ok: false, message: 'agy exited with 127: env: node: No such file or directory' });
+    expect(await AcpClient.connect(child, deps)).toEqual({ ok: false, message: 'agy exited with 127: env: node: No such file or directory', lastWords: 'env: node: No such file or directory' });
   });
 
   test("agy not found: it says so, and doesn't start", async () => {
-    expect(await AcpClient.connect(launch(place(false).env), deps)).toEqual({ ok: false, message: "Antigravity (agy) isn't installed on This Mac. Install it from the Host menu, then try again." });
+    expect(await AcpClient.connect(launch(place(false).env), deps)).toEqual({ ok: false, message: "Antigravity (agy) isn't installed on This Mac. Install it from the Host menu, then try again.", lastWords: null });
   });
 });
 

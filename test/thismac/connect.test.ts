@@ -38,6 +38,22 @@ test('connects: probe, web server, sign-in, then the sessions', async () => {
   expect(h.attachCommand('x')).toContain(`ZELLIJ_SOCKET_DIR='\\''${mac.profile.zellijSocketDir ?? ''}'\\''`);
 });
 
+test('an agent a program start found, or didn’t, is what the menus offer from then on', () => {
+  const h = k.host;
+  const was = h.launches;
+  const before = was.agy === true;
+  h.agentFound('agy', !before);
+  expect(h.launches.agy).toBe(!before);
+  // Nothing new: the same record.
+  const same = h.launches;
+  h.agentFound('agy', !before);
+  expect(h.launches).toBe(same);
+  h.agentFound('agy', before);
+  expect(h.launches.agy).toBe(before);
+  // As the host's own check left it, for the tests after.
+  h.launches = was;
+});
+
 test('a session started elsewhere is listed by the poll', async () => {
   expect(mac.zellij('attach', '--create-background', 'zm-poll').ok).toBe(true);
   await k.until(() => k.host.live.some((s) => s.name === 'zm-poll' && !s.exited), 5000);

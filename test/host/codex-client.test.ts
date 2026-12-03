@@ -200,18 +200,18 @@ describe('the Codex client, against the fake app-server', () => {
 
   test('a codex that fails as it starts: its exit and last words, not that its output closed', async () => {
     const child = start('/bin/sh', ['-c', agentLaunch(side, 'codex', { places: [] })], place(true, 'echo "env: node: No such file or directory" >&2; exit 127').env);
-    expect(await CodexClient.connect(child, deps)).toEqual({ ok: false, message: 'codex exited with 127: env: node: No such file or directory' });
+    expect(await CodexClient.connect(child, deps)).toEqual({ ok: false, message: 'codex exited with 127: env: node: No such file or directory', lastWords: 'env: node: No such file or directory' });
   });
 
   test("codex not found: it says so, and doesn't start", async () => {
     const child = start('/bin/sh', ['-c', agentLaunch(side, 'codex', { places: [] })], place(false).env);
-    expect(await CodexClient.connect(child, deps)).toEqual({ ok: false, message: "Codex (codex) isn't installed on This Mac. Install it from the Host menu, then try again." });
+    expect(await CodexClient.connect(child, deps)).toEqual({ ok: false, message: "Codex (codex) isn't installed on This Mac. Install it from the Host menu, then try again.", lastWords: null });
   });
 
   test("a launch that never gets as far as codex is given up on, and ended", async () => {
     const child = start('/bin/sh', ['-c', 'sleep 30'], place().env);
     const exited = new Promise<unknown>((resolve) => { child.once('exit', (code, signal) => { resolve(signal ?? code); }); });
-    expect(await CodexClient.connect(child, { ...deps, startMs: 300 })).toEqual({ ok: false, message: "codex didn't start in 0.3 s" });
+    expect(await CodexClient.connect(child, { ...deps, startMs: 300 })).toEqual({ ok: false, message: "codex didn't start in 0.3 s", lastWords: null });
     expect(await exited).toBe('SIGTERM');
   });
 });

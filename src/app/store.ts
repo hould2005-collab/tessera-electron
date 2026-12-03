@@ -6,10 +6,10 @@ import { randomUUID } from 'node:crypto';
 import { chmod, mkdir, readFile, rename, writeFile } from 'node:fs/promises';
 import type { AgentPane, AgentState } from '../core/agents';
 import { agentTitle } from '../core/agents';
-import { linkNote } from '../core/agent-link';
+import { linkNote, startAgainOffer } from '../core/agent-link';
 import * as AT from '../core/agent-tabs';
 import { agentTitles, type AgentKind, type Conversation } from '../core/conversation';
-import { conversationLink, type ToPage } from '../core/conversation-page';
+import { conversationLink, visibleControls, type ToPage } from '../core/conversation-page';
 import { noQueue, type QueueView } from '../core/prompt-queue';
 import { cannotType, editorFolder, editorSession, isAFolder, noSessionForEditor } from '../core/editor-tab';
 import type { PreviewCard } from '../core/hover-preview';
@@ -181,6 +181,7 @@ export class Store {
       name: h.name,
       get up() { return local || isReady(h.state); },
       startAgent: (k) => h.startAgent(k),
+      agentFound: (k, found) => { h.agentFound(k, found); },
     }, kind, {
       appVersion: this.o.appVersion ?? '1.0.0',
       log: (l) => { this.webLog(l); },
@@ -331,9 +332,13 @@ export class Store {
   private tabRow(h: Host, t: AT.AgentTab): AgentTabRow {
     const pane = this.conversations.pane(t);
     const state = this.attention.shownState(h.id, pane);
+    const link = this.conversations.linkState(t);
+    const stuck = this.conversations.stuck(t);
     return {
       number: t.number, kind: t.kind, title: t.title, state, waiting: this.attention.isWaiting(h.id, pane),
-      message: state === 'working' ? '' : pane.message, link: linkNote(this.conversations.linkState(t), agentTitles[t.kind]),
+      message: state === 'working' ? '' : pane.message, link: linkNote(link, agentTitles[t.kind]),
+      words: link.kind === 'down' && link.words !== null ? visibleControls(link.words) : null,
+      startAgain: stuck === null ? null : startAgainOffer(stuck, t.kind, h.name, link, this.conversations.sharing(t)),
     };
   }
 
@@ -374,6 +379,7 @@ export class Store {
       case 'agentSend': await this.sendPrompt(i.tab, i.text); break;
       case 'agentInterrupt': this.say(await this.conversations.interrupt(i.tab)); break;
       case 'agentAnswer': this.say(this.conversations.answer(i.tab, i.key, i.approve)); break;
+      case 'agentStartAgain': this.say(this.conversations.startAgain(i.tab)); break;
       case 'closeAgentTab': this.closeTab(i.tab); break;
       case 'addHost': this.addHost({ id: randomUUID().toUpperCase(), name: i.name, kind: i.kindOf, target: i.target, tokenName: null, fullAccess: false }); break;
       case 'removeHost': await this.removeHost(i.host); break;

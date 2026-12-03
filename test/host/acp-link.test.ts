@@ -3,10 +3,10 @@
 // in place of what the app had; an agy that can't load; no agy; one that keeps crashing; and
 // starts overtaken by tabs closing.
 
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, unlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { afterEach, expect, test } from 'vitest';
+import { afterEach, describe, expect, test } from 'vitest';
 import { acpBusy, acpEnded, acpSlow } from '../../src/core/acp-events';
 import { agentLaunch, agentMissingMessage } from '../../src/core/agent-launch';
 import type { LinkState } from '../../src/core/agent-link';
@@ -24,6 +24,12 @@ afterEach(() => {
   for (const d of dirs.splice(0)) rmSync(d, { recursive: true, force: true });
 });
 
+/** Puts the fake in a HOME as `agy`. */
+function install(home: string): void {
+  writeFileSync(join(home, 'bin/agy'), `#!/bin/sh\nexec node ${JSON.stringify(fake)} "$@"\n`);
+  chmodSync(join(home, 'bin/agy'), 0o755);
+}
+
 /** A HOME with the fake as `agy` (or none), keeping its sessions in one file. */
 function env(withAgy = true): Record<string, string> {
   const home = mkdtempSync(join(tmpdir(), 'tessera-acplink-'));
@@ -31,10 +37,7 @@ function env(withAgy = true): Record<string, string> {
   writeFileSync(join(home, '.zshrc'), '');
   mkdirSync(join(home, 'bin'));
   symlinkSync(process.execPath, join(home, 'bin/node'));
-  if (withAgy) {
-    writeFileSync(join(home, 'bin/agy'), `#!/bin/sh\nexec node ${JSON.stringify(fake)} "$@"\n`);
-    chmodSync(join(home, 'bin/agy'), 0o755);
-  }
+  if (withAgy) install(home);
   return {
     HOME: home, LANG: 'en_US.UTF-8', PATH: `${join(home, 'bin')}:/usr/bin:/bin`,
     FAKE_ACP_STATE: join(home, 'sessions.json'), FAKE_ACP_LOG: join(home, 'agy.log'),
@@ -46,9 +49,11 @@ const realLater: Later = (ms, f) => { const t = setTimeout(f, ms); return () => 
 const launch = (e: Record<string, string>) => start('/bin/sh', ['-c', agentLaunch(side, 'agy', { places: [] })], e);
 
 /** This Mac as a link's host, keeping what it started; `up` can be turned off. */
-function link(e: Record<string, string>, later: Later = realLater, more: { loadMs?: number } = {}) {
+function link(e: Record<string, string>, later: Later = realLater, more: { loadMs?: number; stopMs?: number } = {}) {
   const started: PipedChild[] = [];
   const kinds: string[] = [];
+  /** What each start found: agy there or not. */
+  const found: boolean[] = [];
   const host = {
     name: 'This Mac', up: true,
     startAgent: (kind: string) => {
@@ -57,6 +62,7 @@ function link(e: Record<string, string>, later: Later = realLater, more: { loadM
       started.push(c);
       return Promise.resolve({ ok: true as const, value: c });
     },
+    agentFound: (_kind: string, f: boolean) => { found.push(f); },
   };
   const l = new HostAgentLink(host, 'agy', { appVersion: '1.0.0', log: () => undefined, later, now: () => Date.now(), ...more });
   links.push(l);
@@ -72,7 +78,7 @@ function link(e: Record<string, string>, later: Later = realLater, more: { loadM
     w();
   });
   const kill = () => { const pid = started.at(-1)?.pid; if (pid !== undefined && pid > 1) process.kill(-pid, 'SIGKILL'); };
-  return { l, host, started, kinds, states, until, kill };
+  return { l, host, started, kinds, found, states, until, kill };
 }
 
 /** Sessions made in the fake's state by a program of their own, which then ends. */
@@ -146,7 +152,7 @@ test('killed mid-turn: the turn is cut off, the program starts again, and the se
   host.up = false;
   kill();
   await until(() => conv(l, id).turns[1]?.state === 'cutOff');
-  expect(l.state).toEqual({ kind: 'down', message: 'Antigravity stopped: agy was ended (SIGKILL)', retrying: false });
+  expect(l.state).toEqual({ kind: 'down', message: 'Antigravity stopped: agy was ended (SIGKILL)', retrying: false, words: null });
   host.up = true;
   l.hostUp();
   await until(() => l.state.kind === 'on' && started.length === 2 && conv(l, id).turns[0]?.id === 'r1');
@@ -266,7 +272,7 @@ test("a tab kept from before, with an agy that can't load: it says the conversat
 test("no agy: the tab says so, and it doesn't try again on its own, nor when its host lists", async () => {
   const { l, started } = link(env(false));
   expect(await l.openThread('s1', '/p')).toEqual({ ok: false, message: agentMissingMessage('agy', 'This Mac') });
-  expect(l.state).toEqual({ kind: 'down', message: "Antigravity (agy) isn't installed on This Mac. Install it from the Host menu, then try again.", retrying: false });
+  expect(l.state).toEqual({ kind: 'down', message: "Antigravity (agy) isn't installed on This Mac. Install it from the Host menu, then try again.", retrying: false, words: null });
   l.hostUp();
   await new Promise((r) => setTimeout(r, 300));
   expect(started).toHaveLength(1);
@@ -360,4 +366,106 @@ test("a tab kept from before: its session loaded in its folder on a new program,
   expect(conv(two.l, 'no-such-session').turns[0]?.items[0]).toMatchObject({ kind: 'note', error: true });
   // One it couldn't open isn't over: the next prompt tries again.
   expect(await two.l.send('no-such-session', 'hello')).toMatchObject({ ok: false, message: "Antigravity couldn't open the conversation again: no session no-such-session" });
+});
+
+describe('Start Again', () => {
+  test('an agy that never answers a stop: the tab is stuck; Start Again ends that program, and the conversation goes on on a new one', async () => {
+    const e = env();
+    const { l, until, started } = link(e, realLater, { stopMs: 150 });
+    const id = await thread(l);
+    const other = await thread(l);
+    await l.send(id, 'stuck');
+    await until(() => ticking(conv(l, id)) || conv(l, id).turns.length > 0);
+    expect(l.stuck(id)).toBeNull();
+    await l.interrupt(id);
+    await until(() => idle(conv(l, id)));
+    expect([l.stuck(id), l.stuck(other), l.stuck('no-such')]).toEqual(['held', null, null]);
+    expect(await l.send(id, 'hello')).toMatchObject({ ok: false, busy: true });
+    const gone = exited(started[0]);
+    l.restart();
+    await gone;
+    // Both loaded on the new program (`loaded` stays: their record was in before).
+    await until(() => l.state.kind === 'on' && started.length === 2 && asked(e, 'session/load') === 2);
+    expect(l.stuck(id)).toBeNull();
+    expect((await l.send(id, 'hello')).ok).toBe(true);
+    await until(() => idle(conv(l, id)) && conv(l, id).turns.at(-1)?.items.some((i) => i.kind === 'agent') === true);
+  });
+
+  test('a load that timed out: stuck, and Start Again loads it again; timed out again, the tab is told it is stuck again', async () => {
+    const e = env();
+    const [slow = ''] = await sessions(e, 1);
+    const silent: Record<string, string> = { ...e, FAKE_ACP_SILENT: 'session/load' };
+    const { l, until, started } = link(silent, realLater, { loadMs: 200 });
+    let told = 0;
+    const tell = l.onChanged;
+    l.onChanged = (id) => { if (id === slow) told += 1; tell(id); };
+    expect(await l.openThread(slow, '/p')).toEqual({ ok: false, message: acpSlow });
+    expect(l.stuck(slow)).toBe('slow');
+    l.restart();
+    expect(l.stuck(slow)).toBeNull();
+    // The same note is there already: the tab is told all the same.
+    const before = told;
+    await until(() => l.stuck(slow) === 'slow' && started.length === 2);
+    expect(told).toBeGreaterThan(before);
+    expect(conv(l, slow).turns.flatMap((t) => t.items).filter((i) => i.kind === 'note' && i.text === acpSlow)).toHaveLength(1);
+    // agy answers loads again; another program is needed to ask.
+    delete silent.FAKE_ACP_SILENT;
+    l.restart();
+    await until(() => started.length === 3 && asked(e, 'session/load') === 3 && l.state.kind === 'on' && l.stuck(slow) === null);
+  });
+
+  test('Start Again while a program starts does nothing more: that start is the new program', async () => {
+    const e = env();
+    const [id = ''] = await sessions(e, 1);
+    unlinkSync(join(e.HOME ?? '', 'bin/agy'));
+    const { l, started } = link(e);
+    expect((await l.openThread(id, '/p')).ok).toBe(false);
+    install(e.HOME ?? '');
+    // A prompt tries again, and finds it: while that starts, Start Again leaves it be.
+    const send = l.send(id, 'hello');
+    expect(l.state.kind).toBe('starting');
+    l.restart();
+    expect([await send, started.length, l.stuck(id)]).toMatchObject([{ ok: true }, 2, null]);
+  });
+
+  test('no agy, then agy installed: the tab is stuck till Start Again finds it, and the host is told each time', async () => {
+    const e = env(false);
+    const { l, until, found, started } = link(e);
+    expect((await l.openThread('s1', '/p')).ok).toBe(false);
+    expect([l.stuck('s1'), found]).toEqual(['missing', [false]]);
+    install(e.HOME ?? '');
+    l.restart();
+    await until(() => l.state.kind === 'on');
+    expect([l.stuck('s1'), found, started.length]).toEqual([null, [false, true], 2]);
+  });
+
+  test('a turn running in another tab is cut off, then loaded as agy has it; with no tab left, nothing is started', async () => {
+    const e = env();
+    const { l, until, started } = link(e);
+    const a = await thread(l);
+    const b = await thread(l);
+    await l.send(b, 'slow');
+    await until(() => ticking(conv(l, b)));
+    l.restart();
+    expect([conv(l, b).turns.at(-1)?.state, conv(l, a).turns.at(-1)?.state]).toEqual(['cutOff', undefined]);
+    await until(() => l.state.kind === 'on' && started.length === 2 && asked(e, 'session/load') === 2);
+    // agy's record of it is loaded in place of what the app had.
+    await until(() => idle(conv(l, b)));
+    l.closeThread(a);
+    l.closeThread(b);
+    expect(l.state).toEqual({ kind: 'off' });
+    l.restart();
+    expect([l.state, started.length]).toEqual([{ kind: 'off' }, 2]);
+  });
+
+  test("on an agy that can't load sessions, starting again ends its conversations, and nothing is started for them", async () => {
+    const e = { ...env(), FAKE_ACP_NO_LOAD: '1' };
+    const { l, started } = link(e);
+    const id = await thread(l);
+    const gone = exited(started[0]);
+    l.restart();
+    await gone;
+    expect([l.overWhy(id), l.state, started.length]).toEqual([acpEnded, { kind: 'off' }, 1]);
+    expect(conv(l, id).turns.at(-1)?.items.at(-1)).toMatchObject({ kind: 'note', text: acpEnded });
+  });
 });

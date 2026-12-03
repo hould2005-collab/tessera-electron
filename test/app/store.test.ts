@@ -479,7 +479,7 @@ describe('agent tabs (M5)', () => {
 
   test('a tab from before: shown under its session and opened on its host; a gone host’s dropped', async () => {
     const { s, links, profile } = await store({ state: twoHosts, tabs: [tab(), tab({ host: 'gone', threadId: 't9' })] });
-    expect(row(s)?.agentTabs).toEqual([{ number: 1, kind: 'codex', title: 'Fix it', state: 'idle', waiting: false, message: '', link: null }]);
+    expect(row(s)?.agentTabs).toEqual([{ number: 1, kind: 'codex', title: 'Fix it', state: 'idle', waiting: false, message: '', link: null, words: null, startAgain: null }]);
     expect(row(s)?.shownTab).toBeNull();
     expect(links.get(H1)?.calls).toEqual(['open t1 /home/a']);
     await s.conversations.flushed();
@@ -487,9 +487,35 @@ describe('agent tabs (M5)', () => {
     // Its program's state shows on the row.
     const l = links.get(H1);
     if (l === undefined) throw new Error('no link');
-    l.state = { kind: 'down', message: "Codex (codex) isn't installed on gpu.", retrying: false };
+    l.state = { kind: 'down', message: "Codex (codex) isn't installed on gpu.", retrying: false, words: null };
     l.onState();
     expect(row(s)?.agentTabs[0]?.link).toBe("Codex (codex) isn't installed on gpu.");
+  });
+
+  test('a stuck tab: why, Start Again and its ask on the row, the program’s last words as host text; Start Again asked of its link', async () => {
+    const { s, links } = await store({ state: twoHosts, tabs: [tab(), tab({ number: 2, threadId: 't2' })] });
+    const l = links.get(H1);
+    if (l === undefined) throw new Error('no link');
+    l.state = { kind: 'down', message: "Codex (codex) isn't installed on gpu.", retrying: false, words: null };
+    l.stuckThreads.set('t1', 'missing');
+    l.onState();
+    // Not found: nothing runs, so nothing to ask.
+    expect(row(s)?.agentTabs[0]).toMatchObject({ words: null, startAgain: { note: "Codex (codex) isn't installed on gpu.", ask: null } });
+    l.state = { kind: 'on', version: null };
+    l.stuckThreads.set('t1', 'held');
+    l.apply('t2', { kind: 'turnStarted', turnId: 'u2' });
+    expect(row(s)?.agentTabs.map((t) => t.startAgain)).toEqual([
+      { note: 'Codex hasn’t said it stopped the last prompt, so this conversation takes no prompt.', ask: 'Starting Codex again on gpu reloads its 1 other conversation, and cuts off its running turn.' },
+      null,
+    ]);
+    l.state = { kind: 'down', message: 'Codex stopped: codex exited with 1', retrying: true, words: 'panic\u202e at\nmain' };
+    l.onState();
+    expect(row(s)?.agentTabs[0]?.words).toBe('panic⟨U+202E⟩ at\nmain');
+    await s.dispatch({ kind: 'agentStartAgain', tab: ref });
+    expect([l.calls.at(-1), s.snapshot().alert]).toEqual(['restart', null]);
+    // Not stuck any more: nothing.
+    await s.dispatch({ kind: 'agentStartAgain', tab: ref });
+    expect(l.calls.filter((c) => c === 'restart')).toHaveLength(1);
   });
 
   test('a tab asking: the badge, the waiting list and a notification; looked at, done is no news', async () => {

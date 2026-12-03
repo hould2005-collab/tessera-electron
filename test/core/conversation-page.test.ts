@@ -16,12 +16,13 @@ describe('what the page may ask', () => {
     expect(parseFromPage({ kind: 'link', tab: 't', href: 'x.ts' })).toEqual({ kind: 'link', tab: 't', href: 'x.ts' });
     expect(parseFromPage({ kind: 'interrupt', tab: 't' })).toEqual({ kind: 'interrupt', tab: 't' });
     for (const act of ['edit', 'remove', 'now']) expect(parseFromPage({ kind: 'queued', tab: 't', id: 3, act })).toEqual({ kind: 'queued', tab: 't', id: 3, act });
+    expect(parseFromPage({ kind: 'startAgain', tab: 't', host: 'h' })).toEqual({ kind: 'startAgain', tab: 't' });
   });
   test('anything else is turned away', () => {
     for (const x of [null, 'ready', {}, { kind: 'send', tab: 't' }, { kind: 'answer', tab: 't', key: 'k', approve: 'yes' },
       { kind: 'send', tab: 't', text: 'x'.repeat(maxPrompt + 1) }, { kind: 'agentAnswer', tab: 't' }, { kind: 'link', tab: 1, href: 'x' },
       { kind: 'queued', tab: 't', id: 1, act: 'send' }, { kind: 'queued', tab: 't', id: '1', act: 'edit' }, { kind: 'queued', tab: 't', id: 1.5, act: 'now' },
-      { kind: 'queued', tab: 't', id: 0, act: 'now' }, { kind: 'queued', tab: 't', id: 2 ** 60, act: 'remove' }]) {
+      { kind: 'queued', tab: 't', id: 0, act: 'now' }, { kind: 'queued', tab: 't', id: 2 ** 60, act: 'remove' }, { kind: 'startAgain' }, { kind: 'startAgain', tab: 2 }]) {
       expect(parseFromPage(x)).toBeNull();
     }
   });

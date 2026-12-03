@@ -11,7 +11,7 @@ import type { Result } from '../core/cli';
 import { codexInitialize, codexInput, codexNotification, codexRequest, codexTurns, requestKey, unansweredNote } from '../core/codex-events';
 import type { ConversationEvent, Turn } from '../core/conversation';
 import { asObject, asString } from '../core/json';
-import type { AgentClient, ClientDeps, ResumeResult, SendResult } from './agent-client';
+import type { AgentClient, ClientDeps, ConnectResult, ResumeResult, SendResult } from './agent-client';
 import { AgentProcess, answerMs } from './agent-process';
 import { rpcCodes, type JsonRpcConnection, type RpcAnswer } from './json-rpc';
 import type { PipedChild } from './process';
@@ -55,10 +55,10 @@ export class CodexClient implements AgentClient {
    * Starts it on `child` (the launch script, `agentLaunch`) and says hello. Fails with the
    * reason when codex isn't there, doesn't answer, or exits.
    */
-  static async connect(child: PipedChild, deps: CodexDeps): Promise<Result<CodexClient>> {
+  static async connect(child: PipedChild, deps: CodexDeps): Promise<ConnectResult<CodexClient>> {
     const c = new CodexClient(child, deps);
     const hello = await c.process.hello(codexInitialize(deps.appVersion));
-    if (!hello.ok) return hello;
+    if (!hello.ok) return { ...hello, lastWords: c.process.lastWords };
     c.version = codexVersionOf(asString(asObject(hello.value)?.userAgent) ?? '');
     c.rpc.notify('initialized');
     return { ok: true, value: c };
@@ -69,6 +69,9 @@ export class CodexClient implements AgentClient {
   get closed(): boolean { return this.rpc.closed; }
   /** Why it ended, once it has. */
   get why(): string | null { return this.rpc.why; }
+  get lastWords(): string | null { return this.process.lastWords; }
+  /** Nothing holds a Codex thread on one program that another would free. */
+  stuck(): null { return null; }
 
   /** A new thread in `cwd`, with Codex's own settings for it (the user's config.toml). */
   async startThread(cwd: string): Promise<Result<{ threadId: string; turns: Turn[] }>> {

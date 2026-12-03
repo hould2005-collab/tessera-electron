@@ -65,7 +65,8 @@ ported, their checks move here.
     again later each time, and one that ran a minute started again at once; starts overtaken by
     tabs closing; a thread Codex won't start; a tab closed while its turn runs, with another
     open or starting; a prompt for a closed tab starting nothing. `retryAfter` in
-    `test/core/agent-link.test.ts`.
+    `test/core/agent-link.test.ts`, with what a stuck tab says, Start Again's ask, and the
+    program's last lines as a tab shows them (M6 step 2).
   - **agy over ACP (M5 step 8)**, against the protocol's text and the fake agent
     (`test/support/fake-acp.mjs`, run as `agy`), never a real agy:
     - `test/core/acp-events.test.ts`: `initialize` and its answer (another protocol version
@@ -102,7 +103,15 @@ ported, their checks move here.
       before): the tab says it is over, prompts refused, no program kept; one that loads but
       replays nothing, the tab keeping what the app saw; one that doesn't open in time,
       the others untouched and the next program trying again; one id given twice; no agy; one that crashes on every load; starts overtaken; a tab
-      closed mid-turn; a tab from before loaded in its folder.
+      closed mid-turn; a tab from before loaded in its folder. Start Again (M6 step 2): an agy
+      that never answers a stop held, then a new program loading both tabs and taking a
+      prompt; a load that timed out, timing out again on the next program (the tab told,
+      the note not said twice), then loaded; no agy, then installed, the host told each
+      time; Start Again while a start is under way leaving it be; a turn in another tab cut
+      off, then loaded as agy has it; an agy that can't load, its conversations over and
+      nothing started; nothing started once every tab has closed. In `acp-client.test.ts`,
+      what is stuck: a held session, until it is freed (and told so), a load that timed
+      out, and not a held session on an agy that can't load.
     - The store, the tabs and `tessera` with agy (`store.test.ts`, `conversations.test.ts`,
       `cli-conversations.test.ts`, with stand-in links): a link for each agent on a host, the
       session's numbers shared, `@agy-N` ids, `new --agent agy`, agy's refusal as `send`'s
@@ -121,7 +130,11 @@ ported, their checks move here.
     and looked at, done with no news on screen, news off it, and ⌘J's jump showing it; a failed
     turn in Codex's record no news; a session with no row left out of attention, and its tabs
     gone when its host lists; a new tab shown only if the person stayed; a forgotten folder and
-    a removed host taking their tabs.
+    a removed host taking their tabs; Start Again only from a stuck tab, on its own host's
+    program for its agent, the other tabs there counted for its ask, not ones that are over
+    (M6 step 2). In `store.test.ts`, a stuck tab's row: why, and the ask, with none for a
+    program not found; the program's last words with their hidden marks shown; and the
+    intent restarting only while the tab is stuck.
   - **The conversation's page, in core (M5)** (`test/core/conversation-patch.test.ts`,
     `conversation-page.test.ts`): patches round-tripped through plain data (a word streamed
     sent as what was added, a command's output and its exit, a text past the limit whole,
@@ -439,8 +452,10 @@ the one check that needs macOS's tar (sending files into a folder) is skipped; a
   what has settled as the same nodes, as one block and then another ends; questions one at a
   time, the next at its top with its buttons waiting again; commands folded until opened; a
   cut-off turn's Send Again; patches added, one out of order asking for the whole, the head
-  changed, and none, and no head drawn after it. Last, a picture of the demo conversation in
-  `test-results/pictures/conversation-demo.png`, for a person to look at.
+  changed, and none, and no head drawn after it; Start Again, at once or after its ask (Cancel
+  asking nothing), the program's last words as text, and a failed turn's Send Again (M6 step
+  2), with a picture of the ask in `conversation-stuck.png`. Last, a picture of the demo
+  conversation in `test-results/pictures/conversation-demo.png`, for a person to look at.
 - **The packaged app** (`test/packaged/packaged.spec.ts`, `npm run e2e:packaged`): built by
   `scripts/build.sh` with the test bundle id `local.zellij-manager.test` in `dist/test`, never
   with 0.2's, and launched as the e2e's app is, with its settings in its UserDefaults
@@ -515,7 +530,9 @@ the one check that needs macOS's tar (sending files into a folder) is skipped; a
     (the fake's log has the app's `initialize` and `session/new` in the folder); a prompt
     answered; a permission approved in the bar with `allow_once`; during a turn, Return not
     sending, the text staying, the composer saying why and no alert; Esc cancelling the turn; the app quit and started again,
-    the fake gone with it, the session loaded with its command, and a new prompt answered.
+    the fake gone with it, the session loaded with its command, and a new prompt answered;
+    then started with no agy, the tab saying so with Start Again, which, once agy is back,
+    loads the session, shows agy in the host's menus and takes a prompt (M6 step 2).
     In a session on screen zellij counts a new pane as seen, so its notification never comes;
     the tests use background sessions for that reason.
   - `host-menu.spec.ts`, with This Mac, the Host menu's items clicked as macOS clicks them
@@ -990,6 +1007,12 @@ prompt), and whether a real agy takes a prompt mid-turn at all (Google's ACP pag
 steers); a queue held through an ssh drop and sent after; and the 30 s hold on a real clock
 with a prompt queued. Attention through a queue (no finished news between its turns) is
 checked in the store's tests, not with real notifications.
+
+From M6 step 2, Start Again against the fakes only: a real agy that never answers a stop, or
+is slow to load, started again; a real program's last words on stderr as it crashes (what
+codex and agy write there, and whether 8 lines say why); Start Again on an ssh host; and the
+host's menus after agy is installed by hand there. The stuck note's picture is of the demo
+page, not the app's window.
 
 From M5 step 3: the link against the fake only. Whether a real Codex asks its approvals for a
 sub-agent's work (`collabAgentToolCall`) under the sub-agent's own thread: if so, the link

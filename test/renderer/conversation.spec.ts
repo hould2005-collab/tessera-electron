@@ -251,6 +251,44 @@ test('a patch adds to what is shown; one it can’t place asks for the whole aga
   await expect(page.locator('.c-page')).toHaveCount(0);
 });
 
+test('a stuck tab offers Start Again, asking first when other tabs share the program; the program’s last words are shown as text; a failed turn offers its prompt again', async () => {
+  await open();
+  const head = (h: Partial<typeof demoHead>) => page.evaluate((x) => { window.__convDemo?.show({ kind: 'head', head: x }); }, { ...demoHead, ...h });
+  const note = page.locator('.c-link');
+  await head({ link: 'Antigravity stopped: agy exited with 3', startAgain: { note: 'Antigravity didn’t open this conversation in time.', ask: null }, words: 'panic: <b>boom</b>\n  at main' });
+  await expect(note.locator('.c-link-line > span')).toHaveText('Antigravity didn’t open this conversation in time.');
+  await expect(note.locator('.c-words')).toHaveText('panic: <b>boom</b>\n  at main');
+  await expect(note.locator('b')).toHaveCount(0);
+  const starts = async () => (await asked()).filter((m) => m.kind === 'startAgain').length;
+  await note.getByRole('button', { name: 'Start Again' }).click();
+  expect([await starts(), (await asked()).at(-1)]).toEqual([1, { kind: 'startAgain', tab }]);
+  // With other tabs on the program: what it does to them, first.
+  const ask = 'Starting Antigravity again on This Mac reloads its 1 other conversation, and cuts off its running turn.';
+  await head({ link: null, startAgain: { note: 'Antigravity hasn’t said it stopped the last prompt, so this conversation takes no prompt.', ask }, words: null });
+  await note.getByRole('button', { name: 'Start Again' }).click();
+  await expect(note.locator('.c-link-ask')).toContainText(ask);
+  await page.screenshot({ path: join(repo, 'test-results/pictures/conversation-stuck.png') });
+  await note.getByRole('button', { name: 'Cancel' }).click();
+  await expect(note.locator('.c-link-ask')).toHaveCount(0);
+  expect(await starts()).toBe(1);
+  await note.getByRole('button', { name: 'Start Again' }).click();
+  await note.locator('.c-link-ask').getByRole('button', { name: 'Start Again' }).click();
+  expect(await starts()).toBe(2);
+  // No longer stuck: just the note, or nothing.
+  await head({ link: 'Starting Antigravity…', startAgain: null, words: null });
+  await expect(note).toHaveText('Starting Antigravity…');
+  await head({ link: null, startAgain: null, words: null });
+  await expect(note).toHaveCount(0);
+  // A failed turn, as a cut-off one, offers its prompt again.
+  const seq = await page.evaluate(() => window.__convDemo?.seq ?? 0);
+  const patch: ConversationPatch = { turns: ['t1', 't2', { id: 't3', state: 'failed', error: 'Codex failed: rate limited', ids: ['u3', 'c3'], items: [] }], waiting: [], dropped: 0, droppedTurn: null, made: 1 };
+  await page.evaluate(([n, p]) => { window.__convDemo?.show({ kind: 'patch', seq: n + 1, patch: p }); }, [seq, patch] as const);
+  const failed = page.locator('.c-turn').last().locator('.c-end');
+  await expect(failed).toContainText('Codex failed: rate limited');
+  await failed.getByRole('button', { name: 'Send Again' }).click();
+  expect((await asked()).filter((m) => m.kind === 'send').at(-1)).toEqual({ kind: 'send', tab, text: 'Now run them again' });
+});
+
 test('a picture of the demo conversation, for a person to look at (test-results/pictures)', async () => {
   await open();
   await page.locator('.c-turn').first().waitFor();

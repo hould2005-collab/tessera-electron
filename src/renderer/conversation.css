@@ -7,6 +7,16 @@
 .c-title { font-size: 14px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .c-where { font-size: 11px; color: var(--comment); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .c-link { padding: 6px 20px; font-size: 12px; color: var(--orange); background: color-mix(in srgb, var(--orange) 10%, transparent); }
+.c-link-line, .c-link-ask { display: flex; gap: 10px; align-items: center; }
+.c-link-line > span, .c-link-ask > span { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.c-link-ask { margin-top: 6px; color: var(--text); }
+.c-link button { flex: none; height: 24px; padding: 0 10px; font-size: 12px; }
+/* What the program last wrote: host text, a few lines at most, kept apart from the app's words. */
+.c-words {
+  margin: 6px 0 0; padding: 4px 8px; border-radius: 4px; background: var(--sidebar); color: var(--comment);
+  font: 11px/1.4 var(--mono); white-space: pre-wrap; overflow-wrap: anywhere; max-height: 10em; overflow-y: auto;
+  user-select: text; -webkit-user-select: text;
+}
 
 .c-scroll { flex: 1; overflow-y: auto; }
 .c-turns { max-width: 860px; margin: 0 auto; padding: 12px 20px 24px; user-select: text; -webkit-user-select: text; }

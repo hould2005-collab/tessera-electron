@@ -30,7 +30,7 @@ describe('what the detail shows', () => {
     expect(detailState({ ...s('ready'), selection: ref(MAC, '~/b') }).kind).toBe('refused');
   });
   test('an agent tab shown in place of the terminal: it needs the host, not the session running', () => {
-    const tab = { number: 2, kind: 'codex' as const, title: 'Fix it', state: 'idle' as const, waiting: false, message: '', link: null };
+    const tab = { number: 2, kind: 'codex' as const, title: 'Fix it', state: 'idle' as const, waiting: false, message: '', link: null, words: null, startAgain: null };
     const s = (o: { shownTab: number | null; status?: 'running' | 'exited'; ending?: string; ready?: boolean }) => snapshot({
       hosts: [host(MAC, 'This Mac', [session(MAC, '~/a', o.status ?? 'running', { agentTabs: [tab], shownTab: o.shownTab, ending: o.ending ?? null })],
         { state: o.ready === false ? { kind: 'connecting', step: 'Connecting…' } : { kind: 'ready' } })],
