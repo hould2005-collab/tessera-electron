@@ -76,6 +76,29 @@ screen and scrollback (previews, `tessera read`, attention); resize; new tab and
 end. zellij behind it, with no change in behaviour. Types and decisions in `src/core`, the
 zellij side in `src/host`.
 
+As built (the design read every call the app makes to zellij):
+- `SessionHolder` in `src/core/holder.ts`, with `view(session)` as the one place main learns how
+  a session's terminal is shown (`{ kind: 'page', port, url }` for zellij's web client; step 5
+  adds the other kind). Sessions keep Tessera's names, panes and tabs the holder's numbers.
+- Resize and close have no caller today (zellij's page resizes; no app code closes a pane), and
+  the app reads three views of `list-panes` (agents, pane rectangles, the focused pane), not a
+  tree: these wait for step 4's choice. So do holder-neutral notions of zellij's web client
+  (tokens, refusals, sharing, themes), which stay zellij's.
+- Built with no change in behaviour: the interface; its decisions out of `Host`
+  (`sessionStatus`, `agentsAfterPoll`, `sameAgents`); the two places the store and main reached
+  into zellij closed (the focused pane for a paste, the page's port), with a lint rule for
+  `zellijPath`, `runZellij` and `localPort` in `src/app` and `src/main`; one argument order
+  (session, then pane); and `Host implements SessionHolder`.
+- Left for step 5: splitting `Host` into the connection and a `ZellijHolder`. zellij runs
+  through the connect flow (the probe looks for it; the web server, the tunnel to its port and
+  the sign-in are its), so the split means an interface for what a holder needs of the
+  connection, which is better drawn from two holders than from one. The design for it: a
+  `ZellijHolder` takes zellij's state (path, version, web server, token, pages, port, list,
+  agents, shown tabs, the moves' and themes' chains, both polls) and its verbs; a `HolderHost`
+  gives it `run` and `runDirect`, a stream for watches, a hidden client, the tunnel, the token's
+  name, ready and reconnect, and the host's events; `Host` stays the facade the store calls, and
+  routes by session.
+
 ### 4. A pane drawn by Tessera (prototype)
 In `test/spikes`, not the app: xterm.js in a view of its own, fed by
 - (a) tmux's control mode (`tmux -CC`), on This Mac and over ssh to a Docker host;

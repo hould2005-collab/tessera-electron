@@ -75,7 +75,7 @@ export function sessionsSuite(label: string, open: () => Promise<Place>, o: { sh
       const a = agent();
       if (a === undefined) return;
       // zellij takes the pane back to idle; its `seen` stays false.
-      await h.markSeen(a);
+      await h.markSeen(a.session, a.paneID);
       await until(() => agent()?.state === 'idle', 10_000);
     });
 

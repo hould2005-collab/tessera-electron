@@ -9,14 +9,13 @@ import type { Terminals } from '../app/platform';
 import { pasteItems, pasteText } from '../app/pasteboard';
 import type { Store } from '../app/store';
 import type { Snapshot } from '../core/api';
-import { isReady } from '../core/connection';
 import { detailState } from '../core/detail';
 import type { Layout, Rect } from '../core/layout';
 import { previewRequest } from '../core/hover-preview';
 import { modeScript } from '../core/path-preview';
 import type { ScreenRow } from '../core/paths-on-screen';
 import {
-  cellFromLog, defaultTerminalValues, hostPartition, linkTarget, navigation, pageCalls, pathRequest, screenRows, sessionURL,
+  cellFromLog, defaultTerminalValues, hostPartition, linkTarget, navigation, pageCalls, pathRequest, screenRows,
   terminalChannels as channel, terminalGrid, terminalMessage, usableTerminal, type PageHit, type TerminalValues,
 } from '../core/terminal-page';
 import type { PasteMode } from '../core/transfer-list';
@@ -139,11 +138,12 @@ export class TerminalPool implements Terminals {
    */
   private load(v: View): void {
     const h = this.store?.host(v.host);
-    if (h === undefined || !isReady(h.state) || h.localPort === 0 || this.rect === null || !usableTerminal(this.rect)) return;
-    v.port = h.localPort;
+    const view = h?.view(v.name) ?? null;
+    if (view?.kind !== 'page' || this.rect === null || !usableTerminal(this.rect)) return;
+    v.port = view.port;
     v.appLoad = true;
     v.loaded = false;
-    v.wc.loadURL(sessionURL(v.port, v.name)).catch((e: unknown) => { this.webLog(v, `load failed: ${String(e)}`); });
+    v.wc.loadURL(view.url).catch((e: unknown) => { this.webLog(v, `load failed: ${String(e)}`); });
   }
 
   private make(host: string, name: string): View {

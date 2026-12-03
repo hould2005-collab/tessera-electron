@@ -14,7 +14,7 @@ How Tessera 1.0 is built. 0.2's behaviour, which 1.0 matches, is in
 | M4 | Switch: the standard profile, install and rollback, checks by hand | on `feat/m4` ([M4-PLAN.md](M4-PLAN.md)): settings in UserDefaults (step 1); the standard profile in a packaged build (step 2); the build, install and rollback, and the packaged e2e (step 3); the owner's notes for the switch, [SWITCH.md](SWITCH.md) (step 4) |
 | M5 | Codex and agy GUI | on `feat/m5` ([M5-PLAN.md](M5-PLAN.md)): the checks it rests on, with the real Codex and a stand-in model (step 0); the conversation and Codex's events, in `src/core` (step 1); the Codex connection: JSON-RPC, the client, starting `codex app-server` on a host (step 2); one link a host, reconnecting (step 3); the tabs in the store, and attention (step 4); the conversation's view, page and preload (step 5); the tabs in the sidebar, menus and palette (step 6); the `tessera` verbs for conversations (step 7); agy over ACP: its events, client and stand-in, one link for both agents (step 8); the docs (step 9). Left: the checks by hand ([TESTING.md](TESTING.md)), and the merges into `main` |
 | M6 | The conversations beside the agents' own apps | on `feat/m6` ([M6-PLAN.md](M6-PLAN.md)), from `feat/m5`: all seven steps built, 1 (the queue), 2 (Start Again), 3 (the plan in view), 4 (a turn's changes), 5 (the sidebar line), 6 (⌘Return on the approval bar) and 7 (reads and searches together); `check`, `e2e`, `test:host`, `e2e:packaged` and `check:hosts` (Docker through OrbStack) pass here |
-| M7 | The terminal's tabs, panes and keys become Tessera's | on `feat/m7` ([M7-PLAN.md](M7-PLAN.md)), from `feat/m6`: ⌘ keys for zellij's tabs and panes (step 1); ⌃Space and one key, as in tmux (step 2); Day and Night, asked for beside them |
+| M7 | The terminal's tabs, panes and keys become Tessera's | on `feat/m7` ([M7-PLAN.md](M7-PLAN.md)), from `feat/m6`: ⌘ keys for zellij's tabs and panes (step 1); ⌃Space and one key, as in tmux (step 2); the holder interface, with zellij behind it (step 3); Day and Night, asked for beside them |
 
 Parts below marked *(planned)* aren't built yet.
 
@@ -155,6 +155,20 @@ first), 98 for `web_server_bus`. Test roots are under `/tmp/zmT.*` for this reas
 
 ## Hosts *(M2: the decisions are in `src/core`; processes, channels, the master, the connect flow, sessions, agents, files, transfers and installs in `src/host`)*
 
+- **The holder of sessions** (M7 step 3, `src/core/holder.ts`): what the app asks of whatever
+  keeps a host's sessions running, read off what it asked of zellij. `SessionHolder` lists
+  sessions and their state, starts, kills and deletes one, gives the agents in their panes
+  and the tabs the terminals show, focuses a tab or pane, runs the terminal's moves, opens a
+  tab running a line, writes to a pane (a paste, keys, text, bytes), reads its screen or
+  watches it, and says how a session's terminal is shown (`view`: for zellij, its web
+  client's page at a port on this Mac). Sessions go by Tessera's name, panes and tabs by the
+  holder's numbers. Not in it: the connection, files and transfers, installs, and what
+  zellij's page needs of the app (the web server, tokens and cookies, refusals, sharing,
+  clients, Day and Night), which stay zellij's. `Host` implements it, zellij behind it, and
+  builds a few verbs of its own on it (an agent's or an editor's tab on `newTab`, the paths on
+  screen on `paneSpots`). The store, `tessera` and main ask a host for sessions through these;
+  a lint rule keeps reads of `zellijPath`, `runZellij` and `localPort` out of `src/app` and
+  `src/main` (it doesn't stop a zellij script handed to `run`).
 - **A host's connection** is a state machine (`src/core/connection.ts`): idle, connecting (with
   its step), ready, failed (with why).
   - Each connect flow has a generation number, and only the newest may change the state. In 0.2

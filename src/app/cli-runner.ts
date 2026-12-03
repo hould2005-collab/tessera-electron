@@ -19,7 +19,8 @@ import { callerFor, checkScope, mayReach, pathFor, refusal, removedHost, resolve
 import { displayPathForName, nameForDisplayPath } from '../core/session-name';
 import type { SessionItem, SessionRef } from '../core/store-rules';
 import { isStream, type Answer, type Asked, type CLIStream } from '../host/command-server';
-import type { Host, WatchEnd } from '../host/host';
+import type { WatchEnd } from '../core/holder';
+import type { Host } from '../host/host';
 import type { Store } from './store';
 
 export async function runCLI(store: Store, a: Asked): Promise<Answer> {
@@ -252,7 +253,7 @@ async function run(inv: C.CLIInvocation, c: Context): Promise<Answer> {
         m.focus(a, h);
       } else {
         m.showTerminal(ref);
-        if (pane !== null) await h.focusPane(pane, ref.name);
+        if (pane !== null) await h.focusPane(ref.name, pane);
       }
       return C.replyOK();
     }
@@ -313,7 +314,7 @@ async function run(inv: C.CLIInvocation, c: Context): Promise<Answer> {
       }
       if (cmd.now) return C.replyUsage("tessera send: --now is for a conversation's prompt.");
       const { ref, h, pane } = c.pane(cmd.target);
-      const problem = await h.send(c.text(cmd.text), pane, ref.name, cmd.enter);
+      const problem = await h.send(ref.name, pane, c.text(cmd.text), cmd.enter);
       return problem === null ? C.replyOK() : C.replyFailed(problem);
     }
 
@@ -326,7 +327,7 @@ async function run(inv: C.CLIInvocation, c: Context): Promise<Answer> {
       }
       if (json) return C.replyUsage('tessera read: --json is for conversations.');
       const { ref, h, pane } = c.pane(cmd.target);
-      const r = await h.screen(pane, ref.name, cmd.full, cmd.ansi);
+      const r = await h.screen(ref.name, pane, { full: cmd.full, ansi: cmd.ansi });
       return r.ok ? C.replyOK(C.screen(r.value, cmd.lines)) : C.replyFailed(r.message);
     }
 
@@ -344,20 +345,20 @@ async function run(inv: C.CLIInvocation, c: Context): Promise<Answer> {
 
     case 'keys': {
       const { ref, h, pane } = c.pane(cmd.target);
-      const problem = await h.keys(pane, ref.name, cmd.keys);
+      const problem = await h.keys(ref.name, pane, cmd.keys);
       return problem === null ? C.replyOK() : C.replyFailed(problem);
     }
 
     case 'type': {
       const { ref, h, pane } = c.pane(cmd.target);
-      const problem = await h.typeText(pane, ref.name, c.text(cmd.text));
+      const problem = await h.typeText(ref.name, pane, c.text(cmd.text));
       return problem === null ? C.replyOK() : C.replyFailed(problem);
     }
 
     case 'write': {
       const { ref, h, pane } = c.pane(cmd.target);
       const bytes = cmd.data === '-' ? (c.request.stdinBytes ?? utf8Encode(c.request.stdin ?? '')) : utf8Encode(cmd.data);
-      const problem = await h.writeBytes(pane, ref.name, bytes);
+      const problem = await h.writeBytes(ref.name, pane, bytes);
       return problem === null ? C.replyOK() : C.replyFailed(problem);
     }
 

@@ -6,7 +6,7 @@
 // signing in; then the sessions are listed and polled. Every wait in it is followed by a check
 // that the flow is still the newest (`Connection`), so a flow that was replaced stops there.
 
-import { listPanesScript, focusScript, markSeenScript, newShellPane, newTabOutput, newTabScript, parsePanes, splitSessions, typeScript, type AgentPane } from '../core/agents';
+import { listPanesScript, focusScript, markSeenScript, newShellPane, newTabOutput, newTabScript, splitSessions, typeScript, type AgentPane } from '../core/agents';
 import { paneFocus, paneRead, paneSend, startLine, via, type Result } from '../core/cli';
 import { commandResult, mayHaveRunMessage, sendAgain, sessionWasRefused, succeeded, summary, transportFailed, type CommandResult } from '../core/command-result';
 import { editorFolder, editorFrom, editorLine, editorName, editorProbe, editorTabName } from '../core/editor-tab';
@@ -33,9 +33,12 @@ import { forwardRefused, forwardRefusedMessage, SessionBudget, sessionLimits, ss
 import { fillSetupPrompt } from '../core/setup-prompt';
 import { shq } from '../core/shell';
 import { catScript, channelLoop, placeScript, sizeInBytes, sizeScript, tarScript, type Place } from '../core/transfer';
-import { editScript, existScript, isWithin, listScript, parsePaneSpots, parseList, parseStat, readScript, readWithinScript, statScript, type FileInfo, type PaneSpot } from '../core/viewer';
+import { existScript, isWithin, listScript, parsePaneSpots, parseList, parseStat, readScript, readWithinScript, statScript, type FileInfo, type PaneSpot } from '../core/viewer';
 import { parseWebProcess, webChanged, webChangedStatus, webCheck, webEnvironment, webPrelude, webProblem, type WebProcess } from '../core/web-process';
 import { fetchProblem, pagesNeedReload, type WebCookie } from '../core/web-sign-in';
+import { agentsAfterPoll, sameAgents, sessionStatus, type NewTab, type Outcome, type PaneWatch, type SessionHolder, type SessionStatus, type TerminalView, type WatchEnd } from '../core/holder';
+import { sessionURL } from '../core/terminal-page';
+import { focusedPaneScript, parseFocusedPane, type FocusedPane } from '../core/transfer';
 import { ShellChannel } from './channel';
 import { HiddenClient } from './hidden-client';
 import { installZellij, runOnce } from './installs';
@@ -88,14 +91,6 @@ export interface HostDeps {
   note?: (line: string) => void;
 }
 
-/** How a watch on a pane ended. */
-export type WatchEnd = 'paneGone' | 'sessionGone' | 'stopped' | 'lost';
-
-export interface PaneWatch {
-  stop(): void;
-  readonly done: Promise<WatchEnd>;
-}
-
 /** What a host tells the store. */
 export interface HostEvents {
   /** Its state changed, or what the probe found. */
@@ -125,7 +120,12 @@ export interface HostRunOptions {
 /** How many more times `untilEnded` lists the sessions, 200 ms apart, before giving up. */
 const endedChecks = 25;
 
-export class Host {
+/**
+ * A host: the connection to it (ssh, channels, the web server) and, for now, the zellij that
+ * holds its sessions (`SessionHolder`).
+ */
+export class Host implements SessionHolder {
+  readonly holder = 'zellij';
   readonly id: string;
   home = '';
   zellijPath = '';
@@ -559,10 +559,7 @@ export class Host {
     }
   }
 
-  status(name: string): 'running' | 'exited' | 'closed' {
-    const s = this.live.find((l) => l.name === name);
-    return s === undefined ? 'closed' : s.exited ? 'exited' : 'running';
-  }
+  status(name: string): SessionStatus { return sessionStatus(this.live, name); }
 
   // MARK: Agents
 
@@ -584,13 +581,7 @@ export class Host {
         const r = await this.runZellij(listPanesScript(this.zellijPath, due), { timeoutMs: 15_000, rerun: true });
         if (!live()) return;
         const parts = splitSessions(r.stdout);
-        const next = new Map([...this.agents].filter(([s]) => running.includes(s)));
-        for (const part of parts) {
-          const panes = parsePanes(part.session, part.json);
-          if (panes === null) continue;
-          if (panes.length === 0) next.delete(part.session);
-          else next.set(part.session, panes);
-        }
+        const next = agentsAfterPoll(this.agents, running, parts);
         this.shown.polled(asked, running, parts);
         if (sameAgents(next, this.agents)) {
           this.events.agentsPolled(this);
@@ -609,11 +600,13 @@ export class Host {
   /** The app is about to show `tab` in the session's terminal (attention counts it at once). */
   willShow(session: string, tab: number): void { this.shown.willShow(session, tab, this.deps.now()); }
 
+  shownTabs(session: string): ReadonlySet<number> | undefined { return this.shown.tabs(session); }
+
   /** Shows the agent's tab and pane in its session (once a terminal is attached) and marks it seen. */
-  async focus(a: AgentPane): Promise<void> {
-    this.shown.switchBegan(a.session);
-    await this.runZellij(focusScript(this.zellijPath, a.session, a.tabID, a.paneID), { timeoutMs: 20_000 });
-    this.shown.switchEnded(a.session, this.deps.now());
+  async focus(session: string, tab: number, pane: number): Promise<void> {
+    this.shown.switchBegan(session);
+    await this.runZellij(focusScript(this.zellijPath, session, tab, pane), { timeoutMs: 20_000 });
+    this.shown.switchEnded(session, this.deps.now());
   }
 
   /**
@@ -670,8 +663,8 @@ export class Host {
     return run.catch(() => false);
   }
 
-  async markSeen(a: Pick<AgentPane, 'session' | 'paneID'>): Promise<void> {
-    await this.runZellij(markSeenScript(this.zellijPath, a.session, a.paneID), { timeoutMs: 10_000 });
+  async markSeen(session: string, pane: number): Promise<void> {
+    await this.runZellij(markSeenScript(this.zellijPath, session, pane), { timeoutMs: 10_000 });
   }
 
   /**
@@ -681,7 +674,7 @@ export class Host {
   async newAgentTab(session: string, command: string, prompt: string | null = null, shown = false): Promise<Result<number>> {
     const display = displayPathForName(session);
     const folder = display === null ? null : expand(display, this.home);
-    return this.tabRunning(session, command, folder, startLine(command, prompt), command, shown);
+    return this.newTab(session, { name: command, folder, line: startLine(command, prompt), what: command, shown });
   }
 
   /**
@@ -690,11 +683,11 @@ export class Host {
    */
   async newEditorTab(session: string, path: string, line: number | null): Promise<Result<number>> {
     const editor = this.editor ?? await this.refreshEditor();
-    return this.tabRunning(session, editorTabName(path), editorFolder(path), editorLine(editor, path, line), editorName(editor), true);
+    return this.newTab(session, { name: editorTabName(path), folder: editorFolder(path), line: editorLine(editor, path, line), what: editorName(editor), shown: true });
   }
 
   /** A new tab called `name`, in `folder`, whose shell is given `line`. */
-  private async tabRunning(session: string, name: string, folder: string | null, line: string, what: string, shown: boolean): Promise<Result<number>> {
+  async newTab(session: string, { name, folder, line, what, shown }: NewTab): Promise<Result<number>> {
     // A tab opened by the stand-in client isn't the one the terminal shows once it attaches: it
     // shows the first. So a session being shown is given time for its terminal to attach.
     if (shown) await this.runZellij(`${waitForClient(this.zellijPath, session)}true`, { timeoutMs: 15_000 });
@@ -717,31 +710,31 @@ export class Host {
   // MARK: Panes, for the tessera command
 
   /** Types `text` into a pane: pasted, then Return unless `enter` is false. */
-  async send(text: string, pane: number, session: string, enter: boolean): Promise<string | null> {
+  async send(session: string, pane: number, text: string, enter: boolean): Promise<Outcome> {
     const r = await this.runZellij(paneSend(this.zellijPath, session, pane, text, enter), { timeoutMs: 15_000 });
     return succeeded(r) ? null : `Couldn't type into pane ${String(pane)} of ${session}: ${summary(r)}`;
   }
 
   /** What a pane shows, with its scrollback when `full`, its colours and styles when `ansi`. */
-  async screen(pane: number, session: string, full: boolean, ansi = false): Promise<Result<string>> {
+  async screen(session: string, pane: number, { full, ansi }: { full: boolean; ansi: boolean }): Promise<Result<string>> {
     const r = await this.runZellij(paneRead(this.zellijPath, session, pane, full, ansi), { timeoutMs: 20_000, rerun: true, direct: true });
     return succeeded(r) ? { ok: true, value: r.stdout } : { ok: false, message: `Couldn't read pane ${String(pane)} of ${session}: ${summary(r)}` };
   }
 
   /** Presses keys (zellij's names, from `zellijKey`) in a pane. */
-  async keys(pane: number, session: string, keys: readonly string[]): Promise<string | null> {
+  async keys(session: string, pane: number, keys: readonly string[]): Promise<Outcome> {
     const r = await this.runZellij(keysScript(this.zellijPath, session, pane, keys), { timeoutMs: 15_000 });
     return succeeded(r) ? null : `Couldn't press keys in pane ${String(pane)} of ${session}: ${summary(r)}`;
   }
 
   /** Types text into a pane, character by character, with no Return. */
-  async typeText(pane: number, session: string, text: string): Promise<string | null> {
+  async typeText(session: string, pane: number, text: string): Promise<Outcome> {
     const r = await this.runZellij(typeScript(this.zellijPath, session, pane, text), { timeoutMs: 15_000 });
     return succeeded(r) ? null : `Couldn't type into pane ${String(pane)} of ${session}: ${summary(r)}`;
   }
 
   /** Writes bytes to a pane as they are. */
-  async writeBytes(pane: number, session: string, bytes: Uint8Array): Promise<string | null> {
+  async writeBytes(session: string, pane: number, bytes: Uint8Array): Promise<Outcome> {
     const r = await this.runZellij(writeScript(this.zellijPath, session, pane, bytes), { timeoutMs: 30_000, direct: true });
     return succeeded(r) ? null : `Couldn't write to pane ${String(pane)} of ${session}: ${summary(r)}`;
   }
@@ -828,7 +821,7 @@ export class Host {
     return child;
   }
 
-  async focusPane(pane: number, session: string): Promise<void> {
+  async focusPane(session: string, pane: number): Promise<void> {
     await this.runZellij(paneFocus(this.zellijPath, session, pane), { timeoutMs: 20_000 });
   }
 
@@ -955,10 +948,15 @@ export class Host {
     return pathHits(r.stdout, t, rows, this.home);
   }
 
-  /** Opens a file in the user's editor in a floating pane of a session. */
-  async edit(path: string, line: number | null, session: string): Promise<string | null> {
-    const r = await this.runZellij(editScript(this.zellijPath, session, path, line), { timeoutMs: 10_000 });
-    return succeeded(r) ? null : `Could not open an editor in ${session}: ${summary(r)}`;
+  async focusedPane(session: string, cursor: { x: number; y: number } | null): Promise<FocusedPane | null> {
+    const r = await this.run(focusedPaneScript(this.zellijPath, session), { timeoutMs: 10_000 });
+    return parseFocusedPane(r.stdout, session, cursor);
+  }
+
+  /** zellij's page for the session, through the web server's port on this Mac. */
+  view(session: string): TerminalView | null {
+    if (!isReady(this.state) || this.localPort === 0) return null;
+    return { kind: 'page', port: this.localPort, url: sessionURL(this.localPort, session) };
   }
 
   // MARK: Transfers
@@ -1263,16 +1261,6 @@ export class Host {
   private sleep(ms: number): Promise<void> {
     return new Promise((r) => { this.later(ms, r); });
   }
-}
-
-function sameAgents(a: ReadonlyMap<string, readonly AgentPane[]>, b: ReadonlyMap<string, readonly AgentPane[]>): boolean {
-  if (a.size !== b.size) return false;
-  for (const [s, panes] of a) {
-    const other = b.get(s);
-    if (other?.length !== panes.length) return false;
-    if (panes.some((p, i) => JSON.stringify(p) !== JSON.stringify(other[i]))) return false;
-  }
-  return true;
 }
 
 /** The first `limit` bytes of a file of this Mac, or null. */

@@ -31,7 +31,7 @@ import { emptyState, parseState, stateText, type SavedState } from '../core/stat
 import * as R from '../core/store-rules';
 import * as T from '../core/transfer-list';
 import { TransferList } from '../core/transfer-list';
-import { focusedPaneScript, parseFocusedPane, typedPaths, type FocusedPane } from '../core/transfer';
+import { typedPaths, type FocusedPane } from '../core/transfer';
 import { attachProblems } from '../core/host-sessions';
 import * as F from '../core/folder-completion';
 import { isoSeconds, logFile, noteLine, webLogLine } from '../core/logs';
@@ -324,7 +324,7 @@ export class Store {
   private agentRow(h: Host, a: AgentPane, shownTab: number | null): AgentRow {
     return {
       paneID: a.paneID, tabID: a.tabID, agent: a.agent, title: agentTitle(a.agent), label: a.label, message: a.message,
-      topic: a.topic, tabName: a.tabName, shown: tabShown(h.shown.tabs(a.session), a, shownTab !== null),
+      topic: a.topic, tabName: a.tabName, shown: tabShown(h.shownTabs(a.session), a, shownTab !== null),
       state: this.attention.shownState(h.id, a), since: this.attention.since(h.id, a), waiting: this.attention.isWaiting(h.id, a),
     };
   }
@@ -1003,8 +1003,7 @@ export class Store {
     if (!isReady(h.state)) { this.say(T.pasteNotConnected(h.name)); return; }
     let pane: FocusedPane | null = null;
     if (o.mode !== 'asPaths') {
-      const r = await h.run(focusedPaneScript(h.zellijPath, o.session), { timeoutMs: 10_000 });
-      pane = parseFocusedPane(r.stdout, o.session, o.cursor);
+      pane = await h.focusedPane(o.session, o.cursor);
     }
     const place = T.pastePlace(o.mode, pane);
     if ('problem' in place) { this.say(place.problem); return; }
@@ -1101,7 +1100,7 @@ export class Store {
     const shownTab = this.shownTab(ref);
     if (AT.isTabPane(a.paneID)) return AT.tabOnScreen({ ...f, selected, shownTab }, a);
     // An agent tab shown in its place hides the terminal, and the panes in it.
-    return shownTab === null && onScreen({ ...f, selected, tabs: this.host(host)?.shown.tabs(a.session) }, a);
+    return shownTab === null && onScreen({ ...f, selected, tabs: this.host(host)?.shownTabs(a.session) }, a);
   };
 
   private hostAgents(): HostAgents[] { return this.hostList.map((h) => ({ id: h.id, name: h.name, agents: this.agentsOf(h) })); }
@@ -1133,7 +1132,7 @@ export class Store {
     for (const n of out.post) this.p.notifications.post(n);
     if (out.withdraw.length > 0) this.p.notifications.withdraw(out.withdraw);
     // A tab isn't zellij's: only panes are marked there.
-    for (const m of out.markSeen) if (!AT.isTabPane(m.paneID)) void this.host(m.host)?.markSeen(m);
+    for (const m of out.markSeen) if (!AT.isTabPane(m.paneID)) void this.host(m.host)?.markSeen(m.session, m.paneID);
     this.p.notifications.badge(this.attention.badge(this.hostAgents()));
     this.changed();
   }
@@ -1167,7 +1166,7 @@ export class Store {
           this.apply(out.withdraw.includes(k) ? out : merge(out, { post: [], withdraw: [k], markSeen: [] }));
           break;
         }
-        case 'focus': void h.focus(a); break;
+        case 'focus': void h.focus(a.session, a.tabID, a.paneID); break;
       }
     }
   }

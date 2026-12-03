@@ -59,6 +59,18 @@ export default defineConfig(
     languageOptions: { sourceType: 'script', globals: { document: 'readonly', window: 'readonly' } },
   },
   { files: ['src/renderer/**/*.tsx', 'src/renderer/**/*.ts'], extends: [reactHooks.configs.flat.recommended] },
+  {
+    // zellij's workings stay behind the holder (src/core/holder.ts): the store and main ask a
+    // host what a SessionHolder answers, not for zellij's path, its commands or its port. It
+    // catches `x.zellijPath` and the like, not every way round (`h.run` takes any script).
+    files: ['src/app/**/*.ts', 'src/main/**/*.ts'],
+    rules: {
+      'no-restricted-syntax': ['error', ...['zellijPath', 'runZellij', 'localPort'].map((name) => ({
+        selector: `MemberExpression[property.name='${name}']`,
+        message: `${name} is zellij's: ask the host what a SessionHolder answers (src/core/holder.ts).`,
+      }))],
+    },
+  },
   boundary('core', { allow: [], modules: ['node:*', 'electron', 'react', 'react-dom', 'react-dom/*'] }),
   boundary('host', { allow: ['core'], modules: ['electron', 'react', 'react-dom'] }),
   boundary('app', { allow: ['core', 'host'], modules: ['electron', 'react', 'react-dom'] }),
