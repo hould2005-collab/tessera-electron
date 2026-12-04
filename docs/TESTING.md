@@ -1563,6 +1563,22 @@ tab (the first tab's screens kept while hidden, with no WebGL). Not tried:
 - **By hand:** a font step while a tab is hidden, then the tab shown (measured then); a tab
   of more than 16 panes.
 
+From M7 step 6, commit 6c (search in scroll mode on the hold page): checked in the app on
+This Mac with Playwright (`test/e2e/hold-view.spec.ts`: the key element in the bar while
+the query is typed; a query with a capital finding nothing; the newest of three matches
+selected, every one marked, n up and N down, the bar saying where; a search typed after `n`
+starting from the bottom; Day or Night, through Chromium's emulated colour scheme, marking
+the same match again; Esc keeping the search; q taking the marks and the selection), and
+the keys and the bar's label in Vitest (`test/core/page-keys.test.ts`). Not tried:
+- **By hand:** how the marks, the outlined match and the bar's label look in Day and Night,
+  and a real switch between them; an input method's candidates while the query is typed.
+- **Output while searching:** the addon finds the matches again 200 ms after output stops,
+  keeping the one shown (and a selection made with the mouse becomes its match); not tried,
+  nor a scrollback that drops lines under a search ("· 3 matches"), nor more than 1000
+  matches ("1000+"). Nor the session ending during a search.
+- **A long scrollback** (10,000 lines of matches): how long a search takes on the page.
+- **A full-screen program** (vim, less): scroll mode searches its screen, as it scrolls it.
+
 From M7 step 7 (the agents in hold sessions): checked with stand-ins, never with the real
 agents. A stand-in in `sh` asks `OSC 7501 ; ?`, reads the answer, reports as Codex does and
 rings the bell: on a real hold with the app's headless terminal answering

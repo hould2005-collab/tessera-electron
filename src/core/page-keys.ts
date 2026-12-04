@@ -1,7 +1,7 @@
 // The keys of the app's own terminal page that aren't the program's (M7 step 6, commit 5):
 // step 2's prefix, moved from zellij's `config.kdl` into the page. ⌃Space, then one key, and
-// back by itself; and the modes some of those keys lead to (rename, scroll, resize). Pure: the
-// page (src/renderer/panes.ts) gives it each key press, text and paste, and does what it says.
+// back by itself; and the modes some of those keys lead to (rename, scroll and its search,
+// resize; the search came in commit 6c). Pure: the page (src/renderer/panes.ts) gives it each key press, text and paste, and does what it says.
 //
 // Most of the keys after the prefix come as text (the key input sends what was typed: '%' is
 // ⇧5 on one keyboard and another key on the next), the arrows and Esc as presses.
@@ -22,8 +22,10 @@ export type PageMode =
   | { kind: 'prefix' }
   /** The shown tab's new name, as typed so far. */
   | { kind: 'rename'; tab: number; draft: string }
-  /** The focused pane's view moves; nothing is typed. */
-  | { kind: 'scroll'; pane: number }
+  /** The focused pane's view moves; nothing is typed. `query`: the last search, which n and N go on with. */
+  | { kind: 'scroll'; pane: number; query?: string }
+  /** Scroll mode's search, as typed so far; `query`, the one before, kept if this one is left. */
+  | { kind: 'search'; pane: number; draft: string; query?: string }
   /** The focused pane's borders move on the page, and are written once when it ends. */
   | { kind: 'resize'; pane: number; steps: ResizeStep[] };
 
@@ -42,7 +44,14 @@ export type PageKeyDo =
   | { do: 'scroll'; pages: number }
   | { do: 'scroll'; to: 'top' | 'bottom' }
   /** Scroll mode's `e` and `c`: the focused pane's scrollback in an editor, its last command's output copied. */
-  | { do: 'scrollback'; ask: ScrollbackAsk };
+  | { do: 'scrollback'; ask: ScrollbackAsk }
+  /**
+   * The focused pane's next match of `query`: up (older) when `back`, else down, from the match
+   * shown; from the bottom when `fresh` (a search just typed). Marks every match.
+   */
+  | { do: 'find'; query: string; back: boolean; fresh: boolean }
+  /** The matches' marks go. */
+  | { do: 'unfind' };
 
 /** The longest draft of a tab's name, in UTF-16 units: the layout keeps 64 characters of it. */
 const maxDraft = 256;
@@ -116,15 +125,36 @@ export function previewResize(l: Layout, f: Focus | null, steps: readonly Resize
   return { layout: at, steps: kept };
 }
 
-/** The mode, in the bar, while it isn't typing. */
-export function modeLabel(m: PageMode): string | null {
+/** How many matches a search marks, and counts. */
+export const findLimit = 1000;
+
+/**
+ * Where a search is: the match shown, from 0, or -1 when it isn't among those counted (past
+ * the limit, or the scrollback has moved since they were); and how many there are.
+ */
+export interface Found { index: number; count: number }
+
+/** The mode, in the bar, while it isn't typing: a search's query and where it is, or the one being typed. */
+export function modeLabel(m: PageMode, found: Found | null = null): string | null {
   switch (m.kind) {
     case 'typing': return null;
     case 'prefix': return '⌃Space';
     case 'rename': return 'Rename';
-    case 'scroll': return 'Scroll';
+    case 'scroll': {
+      if (m.query === undefined) return 'Scroll';
+      if (found === null) return `Scroll /${m.query}`;
+      const n = String(found.count) + (found.count >= findLimit ? '+' : '');
+      const where = found.count === 0 ? ' · no match' : found.index < 0 ? ` · ${n} ${found.count === 1 ? 'match' : 'matches'}` : ` · ${String(found.index + 1)} of ${n}`;
+      return `Scroll /${m.query}${where}`;
+    }
+    case 'search': return `/${m.draft}`;
     case 'resize': return 'Resize';
   }
+}
+
+/** How a query is looked for: as it is written, its case counting only when it has a capital (vim's smartcase). */
+export function findOptions(query: string): { regex: false; wholeWord: false; caseSensitive: boolean } {
+  return { regex: false, wholeWord: false, caseSensitive: query !== query.toLowerCase() };
 }
 
 export interface PageKeysContext {
@@ -155,7 +185,7 @@ export class PageKeys {
    */
   follow(f: Focus | null): PageMode | null {
     const m = this.mode;
-    const stays = m.kind === 'rename' ? f?.tab === m.tab : m.kind === 'scroll' || m.kind === 'resize' ? f?.pane === m.pane : true;
+    const stays = m.kind === 'rename' ? f?.tab === m.tab : m.kind === 'scroll' || m.kind === 'search' || m.kind === 'resize' ? f?.pane === m.pane : true;
     if (stays) return null;
     this.mode = { kind: 'typing' };
     return m;
@@ -171,7 +201,8 @@ export class PageKeys {
         return [{ do: 'pass' }];
       case 'prefix': return this.prefix(i, ctx.focus);
       case 'rename': return this.rename(m, i);
-      case 'scroll': return this.scroll(i);
+      case 'scroll': return this.scroll(m, i);
+      case 'search': return this.search(m, i);
       case 'resize': return this.resize(m, i, ctx);
     }
   }
@@ -220,8 +251,8 @@ export class PageKeys {
     return [];
   }
 
-  private scroll(i: PageInput): PageKeyDo[] {
-    const leave = (): PageKeyDo[] => { this.mode = { kind: 'typing' }; return [{ do: 'scroll', to: 'bottom' }]; };
+  private scroll(m: { pane: number; query?: string }, i: PageInput): PageKeyDo[] {
+    const leave = (): PageKeyDo[] => this.leaveScroll(m.query);
     if (i.kind === 'paste') return [];
     if (i.kind === 'key') {
       const k = i.key;
@@ -247,8 +278,46 @@ export class PageKeys {
       case 'j': return [{ do: 'scroll', lines: 1 }];
       case 'g': return [{ do: 'scroll', to: 'top' }];
       case 'G': return [{ do: 'scroll', to: 'bottom' }];
+      case '/': this.mode = { kind: 'search', pane: m.pane, draft: '', ...(m.query === undefined ? {} : { query: m.query }) }; return [];
+      // As after vim's ?: n goes on up, N back down.
+      case 'n': return m.query === undefined ? [] : [{ do: 'find', query: m.query, back: true, fresh: false }];
+      case 'N': return m.query === undefined ? [] : [{ do: 'find', query: m.query, back: false, fresh: false }];
       default: return [];
     }
+  }
+
+  /** Back to typing, at the bottom, with a search's marks gone. */
+  private leaveScroll(query: string | undefined): PageKeyDo[] {
+    this.mode = { kind: 'typing' };
+    return [{ do: 'scroll', to: 'bottom' }, ...(query === undefined ? [] : [{ do: 'unfind' } as const])];
+  }
+
+  /**
+   * A search typed in the bar: Return looks up from the bottom of the scrollback; Esc, or
+   * Backspace with nothing typed (as vim's), goes back to scroll mode as it was.
+   */
+  private search(m: { pane: number; draft: string; query?: string }, i: PageInput): PageKeyDo[] {
+    const scroll = (query: string | undefined) => { this.mode = { kind: 'scroll', pane: m.pane, ...(query === undefined ? {} : { query }) }; };
+    if (i.kind === 'key') {
+      const k = i.key;
+      if (k.ctrl && !k.alt && !k.meta && !k.shift && k.key.toLowerCase() === 'c') return this.leaveScroll(m.query);
+      if (!plainKey(k)) return [];
+      switch (k.key) {
+        case 'Escape': scroll(m.query); return [];
+        case 'Enter':
+          if (m.draft === '') { scroll(m.query); return []; }
+          scroll(m.draft);
+          return [{ do: 'find', query: m.draft, back: true, fresh: true }];
+        case 'Backspace':
+          if (m.draft === '') scroll(m.query); else this.mode = { ...m, kind: 'search', draft: backspace(m.draft) };
+          return [];
+        default: return [];
+      }
+    }
+    // A paste's lines are one query.
+    const text = i.kind === 'paste' ? i.text.replace(/[\r\n]+/g, ' ') : i.text;
+    this.mode = { ...m, kind: 'search', draft: cut(m.draft + text, maxDraft) };
+    return [];
   }
 
   private resize(m: { pane: number; steps: ResizeStep[] }, i: PageInput, ctx: PageKeysContext): PageKeyDo[] {

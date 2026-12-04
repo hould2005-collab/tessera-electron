@@ -799,6 +799,23 @@ Commits:
        first; `show` sends a take before its resize, in case another's take is on its way;
        e2e, a tab made hidden as the page opened is measured and drawn when shown. Left: a
        take sent at a show still lands after a quick switch back, as an attach did before.
+   - **As built, 6c:** `@xterm/addon-search` 0.16.0 in `package.json` (checked against
+     npm's integrity; no scripts, no dependencies). `src/core/page-keys.ts`: the search mode
+     (`/` in scroll mode, its draft, Esc, Return, ⌃C), `n` and `N`, the `find` and `unfind`
+     it asks for, `findOptions` (the case counts with a capital), and `modeLabel` with where
+     the search is. `src/renderer/panes.ts`: an addon per box, loaded at its first search,
+     whose results the bar shows for the focused pane; the marks go when scroll mode ends.
+     It searches the page's terminal, not main's headless one, so it finds what the pane has
+     drawn since it was attached. Tests: five cases in `test/core/page-keys.test.ts`, one in
+     `test/e2e/hold-view.spec.ts` (no match with a capital, the newest of three, n and N,
+     Esc keeping it, q taking the marks).
+     - After the review: a search typed starts from the bottom, not from a selection; the
+       bar's "+" only at the marks' limit, and only how many when the match shown isn't
+       among those counted (output having moved the scrollback); the addon is let go when
+       the search ends, so its search after output can't come back; the session going
+       takes the marks too; Day or Night makes the search again, in its colours, on the
+       same match; Backspace with nothing typed goes back, as vim's does. The e2e checks a
+       search typed after `n`, and Day or Night.
 
 Each commit has one adversarial review of its diff before it lands, as in step 5.
 

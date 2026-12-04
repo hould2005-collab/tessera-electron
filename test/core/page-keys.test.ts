@@ -1,7 +1,7 @@
 // The page's keys (src/core/page-keys.ts): step 2's prefix and its modes, as the page takes them.
 import { describe, expect, test } from 'vitest';
 import type { KeyPress } from '../../src/core/keys';
-import { isPrefix, mergedSteps, modeLabel, PageKeys, previewResize, type PageInput, type ResizeStep } from '../../src/core/page-keys';
+import { findLimit, findOptions, isPrefix, mergedSteps, modeLabel, PageKeys, previewResize, type PageInput, type ResizeStep } from '../../src/core/page-keys';
 import type * as L from '../../src/core/pane-layout';
 import { pageSaid } from '../../src/core/pane-page';
 import { intentDo, layoutNotOurs, refusedIntent } from '../../src/core/session-layout';
@@ -151,6 +151,79 @@ describe('scroll mode', () => {
     after(text('['), k);
     expect(k.follow({ tab: 1, pane: 2 })).toBeNull();
     expect([k.follow({ tab: 1, pane: 3 }), k.mode.kind]).toEqual([{ kind: 'scroll', pane: 2 }, 'typing']);
+  });
+});
+
+describe("scroll mode's search", () => {
+  /** In scroll mode on pane 2. */
+  const scrolling = () => { const k = new PageKeys(); after(text('['), k); return k; };
+  const typed = (k: PageKeys, t: string) => { for (const c of Array.from(t)) k.take(text(c), all); };
+
+  test("'/' types a query in the bar; Return looks up for it from the bottom, and n and N go on up and back down", () => {
+    const k = scrolling();
+    // No query yet: n and N do nothing.
+    expect([k.take(text('n'), all), k.take(text('N'), all)]).toEqual([[], []]);
+    k.take(text('/'), all);
+    typed(k, 'needle');
+    expect([k.mode, modeLabel(k.mode)]).toEqual([{ kind: 'search', pane: 2, draft: 'needle' }, '/needle']);
+    // Typed, not the scroll keys': j and G are the query's.
+    k.take(key('Backspace'), all);
+    typed(k, 'G');
+    expect(modeLabel(k.mode)).toBe('/needlG');
+    k.take(key('Backspace'), all);
+    typed(k, 'e');
+    // A search typed starts from the bottom; n and N from the match shown.
+    expect(k.take(key('Enter'), all)).toEqual([{ do: 'find', query: 'needle', back: true, fresh: true }]);
+    expect(k.mode).toEqual({ kind: 'scroll', pane: 2, query: 'needle' });
+    expect([k.take(text('n'), all), k.take(text('N'), all), k.take(text('k'), all)]).toEqual([
+      [{ do: 'find', query: 'needle', back: true, fresh: false }], [{ do: 'find', query: 'needle', back: false, fresh: false }], [{ do: 'scroll', lines: -1 }],
+    ]);
+  });
+
+  test('the bar: the query and where it is among the matches', () => {
+    const m = { kind: 'scroll' as const, pane: 2, query: 'x' };
+    expect([modeLabel(m), modeLabel(m, { index: 1, count: 3 }), modeLabel(m, { index: -1, count: 0 })]).toEqual(['Scroll /x', 'Scroll /x · 2 of 3', 'Scroll /x · no match']);
+    // The marks' limit: past it, more than that; under it, the match shown not among those
+    // counted (the scrollback moved since), only how many.
+    expect([modeLabel(m, { index: -1, count: findLimit }), modeLabel(m, { index: 4, count: findLimit }), modeLabel(m, { index: -1, count: 3 }), modeLabel(m, { index: -1, count: 1 })]).toEqual([
+      'Scroll /x · 1000+ matches', 'Scroll /x · 5 of 1000+', 'Scroll /x · 3 matches', 'Scroll /x · 1 match',
+    ]);
+  });
+
+  test('Esc, Return with nothing typed, or Backspace with nothing left, goes back to scroll mode with the search before; ⌃C leaves, and the marks go', () => {
+    const k = scrolling();
+    k.take(text('/'), all);
+    expect([k.take(key('Enter'), all), k.mode]).toEqual([[], { kind: 'scroll', pane: 2 }]);
+    k.take(text('/'), all);
+    typed(k, 'one');
+    k.take(key('Enter'), all);
+    k.take(text('/'), all);
+    typed(k, 'two');
+    expect([k.take(key('Escape'), all), k.mode]).toEqual([[], { kind: 'scroll', pane: 2, query: 'one' }]);
+    k.take(text('/'), all);
+    typed(k, 't');
+    k.take(key('Backspace'), all);
+    expect(k.mode.kind).toBe('search');
+    expect([k.take(key('Backspace'), all), k.mode]).toEqual([[], { kind: 'scroll', pane: 2, query: 'one' }]);
+    k.take(text('/'), all);
+    expect([k.take(key('c', { ctrl: true }), all), k.mode.kind]).toEqual([[{ do: 'scroll', to: 'bottom' }, { do: 'unfind' }], 'typing']);
+  });
+
+  test.each([[text('q')], [key('Escape')], [key('Enter')], [key('c', { ctrl: true })]])('%j after a search leaves at the bottom, and the marks go', (i) => {
+    const k = scrolling();
+    k.take(text('/'), all);
+    typed(k, 'x');
+    k.take(key('Enter'), all);
+    expect([k.take(i, all), k.mode.kind]).toEqual([[{ do: 'scroll', to: 'bottom' }, { do: 'unfind' }], 'typing']);
+  });
+
+  test("a paste is the query's, on one line; another pane focused ends the search; the case counts only with a capital", () => {
+    const k = scrolling();
+    k.take(text('/'), all);
+    k.take({ kind: 'paste', text: 'a\nb' }, all);
+    expect(modeLabel(k.mode)).toBe('/a b');
+    expect([k.follow({ tab: 1, pane: 3 }), k.mode.kind]).toEqual([{ kind: 'search', pane: 2, draft: 'a b' }, 'typing']);
+    expect([findOptions('needle').caseSensitive, findOptions('Needle').caseSensitive, findOptions('日本').caseSensitive]).toEqual([false, true, false]);
   });
 });
 

@@ -716,6 +716,74 @@ test('scroll: ⌃Space [ then the page keys, g and G move the view, and nothing 
   expect(await text()).not.toContain('xecho');
 });
 
+test("scroll mode's search: / and a query in the bar; Return finds the newest match, n goes on up and N down; Esc keeps the search; Day or Night marks it again; q clears the marks", async () => {
+  /** Where the shown marks are: the one shown has a second mark of its own over it. */
+  const marks = () => page.evaluate(() => new Set([...document.querySelectorAll<HTMLElement>('.xterm-find-result-decoration')]
+    .filter((e) => e.style.display !== 'none').map((e) => `${e.style.top} ${e.style.left}`)).size);
+  const picked = () => page.evaluate(() => (window as unknown as PanesWindow).term?.getSelection() ?? null);
+  const row = () => page.evaluate(() => {
+    const t = (window as unknown as PanesWindow).term;
+    const at = t?.getSelectionPosition();
+    return t === undefined || at === undefined ? null : t.buffer.active.getLine(at.start.y)?.translateToString(true) ?? null;
+  });
+  // The command line itself holds no match.
+  await type('for i in 1 2 3; do echo nee""dle-$i; done');
+  await until('printed', async () => /^needle-3$/m.test(await text()), 20_000);
+  await after('[');
+  await until('scrolling', async () => (await mode()) === 'Scroll', 10_000);
+  await page.keyboard.type('/');
+  await until('searching', async () => (await mode()) === '/', 10_000);
+  // The key element sits in the bar, at the end of the query.
+  const keyBox = await page.locator('#zm-input').boundingBox();
+  const barBox = await page.locator('#bar').boundingBox();
+  expect(keyBox !== null && barBox !== null && keyBox.y >= barBox.y - 1 && keyBox.y < barBox.y + barBox.height).toBe(true);
+  // A capital: its case counts.
+  await page.keyboard.type('Needle');
+  await until('the query shown', async () => (await mode()) === '/Needle', 10_000);
+  await page.keyboard.press('Enter');
+  await until('none', async () => (await mode()) === 'Scroll /Needle · no match', 10_000);
+  await page.keyboard.type('/needle');
+  await page.keyboard.press('Enter');
+  await until('the newest', async () => (await mode()) === 'Scroll /needle · 3 of 3', 10_000);
+  expect([await picked(), await row()]).toEqual(['needle', 'needle-3']);
+  // Every match marked, once the terminal has drawn.
+  await until('marked', async () => (await marks()) === 3, 10_000);
+  await page.keyboard.type('n');
+  await until('one up', async () => (await mode()) === 'Scroll /needle · 2 of 3', 10_000);
+  expect(await row()).toBe('needle-2');
+  await page.keyboard.type('N');
+  await until('back down', async () => (await mode()) === 'Scroll /needle · 3 of 3', 10_000);
+  // A search typed starts from the bottom, not from the match shown.
+  await page.keyboard.type('n');
+  await until('up again', async () => (await mode()) === 'Scroll /needle · 2 of 3', 10_000);
+  await page.keyboard.type('/needle');
+  await page.keyboard.press('Enter');
+  await until('the newest again', async () => (await mode()) === 'Scroll /needle · 3 of 3' && (await row()) === 'needle-3', 10_000);
+  // Day or Night: marked again in its colours, on the same match.
+  const outline = () => page.evaluate(() => [...document.querySelectorAll<HTMLElement>('.xterm-find-result-decoration')].map((e) => e.style.outline).find((o) => o !== '') ?? null);
+  await until('outlined', async () => (await outline()) !== null, 10_000);
+  const before = await outline();
+  const light = await page.evaluate(() => window.matchMedia('(prefers-color-scheme: light)').matches);
+  await page.emulateMedia({ colorScheme: light ? 'dark' : 'light' });
+  try {
+    await until('marked in the other colours', async () => { const o = await outline(); return o !== null && o !== before && (await marks()) === 3; }, 10_000);
+    expect([await mode(), await row()]).toEqual(['Scroll /needle · 3 of 3', 'needle-3']);
+  } finally {
+    await page.emulateMedia({ colorScheme: null });
+  }
+  await until('marked as before', async () => (await outline()) === before, 10_000);
+  await page.keyboard.type('/zzz');
+  await page.keyboard.press('Escape');
+  await until('the search kept', async () => (await mode()) === 'Scroll /needle · 3 of 3', 10_000);
+  expect(await marks()).toBe(3);
+  await page.keyboard.type('q');
+  await until('scroll left', async () => (await mode()) === null, 10_000);
+  await until('the marks gone', async () => (await marks()) === 0 && (await picked()) === '', 10_000);
+  await type('echo $((6*7))');
+  await until('42', async () => /^42$/m.test(await text()), 20_000);
+  expect(await text()).not.toContain('qecho');
+});
+
 test('resize: ⌃Space r then the arrows move the border on the page; Return writes it, once, to hold', async () => {
   const before = await sized(2);
   const top = before.find((p) => p.y === 0);

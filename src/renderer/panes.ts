@@ -8,6 +8,7 @@
 // the same output it came between, and whether the terminal answers a program is the state at
 // that place in the output.
 
+import { SearchAddon } from '@xterm/addon-search';
 import { Unicode11Addon } from '@xterm/addon-unicode11';
 import { WebglAddon } from '@xterm/addon-webgl';
 import { Terminal } from '@xterm/xterm';
@@ -20,7 +21,7 @@ import { refusedText, type PaneEvent } from '../core/pane-feed';
 import { statusQueryAnswer } from '../core/pane-mirror';
 import { drawnEvery, drawnEveryMs, KittyKeys, noteMs, pageLine, paneKeyBytes, paneScrollback, PaneView, usablePane, type PageDo, type PanesBridge } from '../core/pane-page';
 import { dragCells, lineDrag, lineRange, pageView, termSize, type PageLine, type PageView } from '../core/page-panes';
-import { modeLabel, PageKeys, previewResize, type PageInput, type PageKeyDo } from '../core/page-keys';
+import { findLimit, findOptions, modeLabel, PageKeys, previewResize, type Found, type PageInput, type PageKeyDo, type PageMode } from '../core/page-keys';
 import { allPanes, type Area, type Focus, type Layout } from '../core/pane-layout';
 import { fontSizes, terminalLook } from '../core/terminal-look';
 import { keyInputNames } from '../core/terminal-page';
@@ -86,6 +87,9 @@ interface Box {
   gl: WebglAddon | null;
   /** In a tab not shown: kept, and fed, so the tab is drawn at once when shown, but not drawn. */
   hidden: boolean;
+  /** Scroll mode's search while there is one (commit 6c), and where it is among the matches. */
+  search: SearchAddon | null;
+  found: Found | null;
 }
 
 /** The cell xterm.js draws in, in CSS pixels: what its fit addon reads too. */
@@ -212,7 +216,7 @@ function start(bridge: PanesBridge, { bar, area: areaEl, stage, lines: linesEl, 
     const b: Box = {
       pane, el, strip, term, view: new PaneView(), kitty: new KittyKeys(), renderer: 'dom',
       rect: { x: 0, y: 0, cols: term.cols, rows: term.rows }, size: { cols: term.cols, rows: term.rows }, paste: () => undefined, drawn: 0, drawnTimer: null, noteTimer: null, bracketed: false, appCursor: false, dropped: false, gl: null,
-      hidden,
+      hidden, search: null, found: null,
     };
     for (const d of b.view.setHidden(hidden)) act(b, d);
     if (!hidden) glOn(b);
@@ -328,10 +332,16 @@ function start(bridge: PanesBridge, { bar, area: areaEl, stage, lines: linesEl, 
       el.addEventListener('click', () => { bridge.say({ kind: 'intent', intent: { kind: 'tab', place: t.place } }); });
       return el;
     });
-    const label = modeLabel(m);
+    const label = modeLabel(m, focused()?.found ?? null);
     const mode = document.createElement('div');
     mode.className = 'mode';
-    mode.textContent = label ?? '';
+    if (m.kind === 'search') {
+      // The query being typed: the key element sits at its end, as on a tab's name.
+      const draft = document.createElement('span');
+      draft.className = 'draft';
+      draft.textContent = label ?? '';
+      mode.append(draft);
+    } else mode.textContent = label ?? '';
     mode.hidden = label === null;
     bar.replaceChildren(...tabs, mode);
     bar.hidden = layout === null;
@@ -560,6 +570,8 @@ function start(bridge: PanesBridge, { bar, area: areaEl, stage, lines: linesEl, 
         bridge.say({ kind: 'intent', intent: d.intent });
         break;
       case 'scrollback': if (b !== null) bridge.say({ kind: 'scrollback', pane: b.pane, ask: d.ask }); break;
+      case 'find': if (b !== null) find(b, d.query, d.back, d.fresh); break;
+      case 'unfind': if (b !== null) unfind(b); break;
       case 'scroll':
         if (b === null) break;
         if ('lines' in d) b.term.scrollLines(d.lines);
@@ -569,6 +581,54 @@ function start(bridge: PanesBridge, { bar, area: areaEl, stage, lines: linesEl, 
         break;
     }
   };
+  /**
+   * Scroll mode's search on a box: every match marked, the next one up or down selected and
+   * scrolled to, and the bar told where it is. The addon goes on from the selection, so a
+   * search just typed drops it first, and starts from the bottom. The addon is loaded for a
+   * search and let go after it, which also stops the search it does again after output.
+   */
+  const find = (b: Box, query: string, back: boolean, fresh: boolean) => {
+    if (b.search === null) {
+      const s = new SearchAddon({ highlightLimit: findLimit });
+      b.term.loadAddon(s);
+      s.onDidChangeResults((r) => {
+        b.found = { index: r.resultIndex, count: r.resultCount };
+        if (b === focused()) drawBar();
+      });
+      b.search = s;
+    }
+    if (fresh) b.term.clearSelection();
+    const p = palette();
+    const decorations = { matchBackground: p.raised, matchOverviewRuler: p.comment, activeMatchBackground: p.raised, activeMatchBorder: p.orange, activeMatchColorOverviewRuler: p.orange };
+    const o = { ...findOptions(query), decorations };
+    if (back) b.search.findPrevious(query, o); else b.search.findNext(query, o);
+  };
+  /** The addon let go, with its marks; the selection, its match, stays. */
+  const dropSearch = (b: Box) => {
+    b.search?.dispose();
+    b.search = null;
+    b.found = null;
+  };
+  const unfind = (b: Box) => {
+    dropSearch(b);
+    b.term.clearSelection();
+    drawBar();
+  };
+  /** The box a mode's search is on, and its query, if it has one. */
+  const searched = (m: PageMode): { b: Box; query: string } | null => {
+    if ((m.kind !== 'scroll' && m.kind !== 'search') || m.query === undefined) return null;
+    const b = boxes.get(m.pane);
+    return b === undefined || b.search === null ? null : { b, query: m.query };
+  };
+  // Day or Night: the addon marks again only for another query, so the search is made again
+  // where it is, in the new colours (its first try is the match selected).
+  day.addEventListener('change', () => {
+    const s = searched(keys.mode);
+    if (s === null) return;
+    dropSearch(s.b);
+    find(s.b, s.query, true, false);
+  });
+
   /** The bar says the mode; resize mode's steps move the boxes; the key element follows a rename. */
   const modeChanged = () => {
     if (cell !== null && area !== null) place(); else drawBar();
@@ -608,7 +668,7 @@ function start(bridge: PanesBridge, { bar, area: areaEl, stage, lines: linesEl, 
   /** The input element on the focused pane's cursor, in the terminal's font: an input method's candidates come up there. */
   const placeInput = () => {
     // Renaming: on the end of the name being typed, in the bar's font.
-    const draft = keys.mode.kind === 'rename' ? bar.querySelector('.tab.renaming .draft') : null;
+    const draft = keys.mode.kind === 'rename' ? bar.querySelector('.tab.renaming .draft') : keys.mode.kind === 'search' ? bar.querySelector('.mode .draft') : null;
     const key = input();
     if (draft !== null && key !== null) {
       const r = draft.getBoundingClientRect(), s = key.style, cs = getComputedStyle(bar);
@@ -775,7 +835,10 @@ function start(bridge: PanesBridge, { bar, area: areaEl, stage, lines: linesEl, 
         {
           // A mode whose tab or pane is no longer the focus ends; a pane scrolled goes back down.
           const left = keys.follow(focus);
-          if (left?.kind === 'scroll') boxes.get(left.pane)?.term.scrollToBottom();
+          if (left?.kind === 'scroll' || left?.kind === 'search') boxes.get(left.pane)?.term.scrollToBottom();
+          // Only a search's: a selection made in plain scroll mode stays, as it would anywhere.
+          const s = left === null ? null : searched(left);
+          if (s !== null) unfind(s.b);
         }
         // The page's one pane, measured with but never fed, becomes the focused one's. One fed
         // already (as the session's first pane, with no session's channel) keeps its pane.
@@ -798,8 +861,13 @@ function start(bridge: PanesBridge, { bar, area: areaEl, stage, lines: linesEl, 
         over = true;
         for (const b of all()) paneEvent(b, { kind: 'gone' });
         stripPage();
-        // Nothing is left for a mode to act on.
-        if (keys.mode.kind !== 'typing') { keys.reset(); modeChanged(); }
+        // Nothing is left for a mode to act on, nor a search's marks.
+        if (keys.mode.kind !== 'typing') {
+          const s = searched(keys.mode);
+          if (s !== null) unfind(s.b);
+          keys.reset();
+          modeChanged();
+        }
         return;
       case 'waiting':
         waiting = e.text;
@@ -830,7 +898,7 @@ function start(bridge: PanesBridge, { bar, area: areaEl, stage, lines: linesEl, 
     area: () => area,
     cell: () => cell,
     sizes: () => [...sizes],
-    mode: () => modeLabel(keys.mode),
+    mode: () => modeLabel(keys.mode, focused()?.found ?? null),
     text: (pane) => {
       const t = boxes.get(pane)?.term;
       if (t === undefined) return null;
