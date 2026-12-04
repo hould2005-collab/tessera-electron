@@ -26,8 +26,8 @@ describe('encoding', () => {
   });
   test('what the app sends', () => {
     const body = (f: Uint8Array, skip = 5) => text(f.subarray(skip));
-    expect(body(F.toHold.hello(true))).toBe('{"v":2,"driver":true}');
-    expect(body(F.toHold.hello(false))).toBe('{"v":2,"driver":false}');
+    expect(body(F.toHold.hello(true))).toBe('{"v":3,"driver":true}');
+    expect(body(F.toHold.hello(false))).toBe('{"v":3,"driver":false}');
     expect(body(F.toHold.attach(2, 120, 40), 9)).toBe('{"cols":120,"rows":40,"redraw":"auto"}');
     expect([...F.toHold.attach(2, 1, 1).subarray(0, 9)]).toEqual([0x61, 0, 0, 0, 39, 0, 0, 0, 2]);
     expect([...F.toHold.resize(3, 300, 50)]).toEqual([0x72, 0, 0, 0, 8, 0, 0, 0, 3, 1, 44, 0, 50]);
@@ -36,6 +36,9 @@ describe('encoding', () => {
     expect([...F.toHold.close(1)][0]).toBe(0x63);
     expect([...F.toHold.layout()]).toEqual([0x47, 0, 0, 0, 0]);
     expect(JSON.parse(body(F.toHold.open({ tag: 't1', cmd: ['/bin/zsh'], dir: '/x y', cols: 80, rows: 24 })))).toEqual({ tag: 't1', cmd: ['/bin/zsh'], dir: '/x y', cols: 80, rows: 24 });
+    expect(JSON.parse(body(F.toHold.open({ tag: 't2', place: { of: 3, dir: 'down' }, cmd: ['sh'], dir: '', cols: 80, rows: 24 })))).toMatchObject({ tag: 't2', place: { of: 3, dir: 'down' } });
+    expect(JSON.parse(body(F.toHold.open({ tag: 't3', place: { tab: true }, cmd: ['sh'], dir: '', cols: 80, rows: 24 })))).toMatchObject({ place: { tab: true } });
+    expect([...F.toHold.foreground()]).toEqual([0x46, 0, 0, 0, 0]);
     expect(body(F.toHold.colours({ fg: 'rgb:f8f8/f8f8/f2f2', bg: 'rgb:2828/2a2a/3636', cursor: 'rgb:f8f8/f8f8/f2f2' }))).toBe('{"fg":"rgb:f8f8/f8f8/f2f2","bg":"rgb:2828/2a2a/3636","cursor":"rgb:f8f8/f8f8/f2f2"}');
     // The link's own channel: the channel it is about, then the session's name.
     expect([...F.toLink.attach(5, 'né')]).toEqual([0, 0, 0, 0, 0x2b, 0, 0, 0, 7, 0, 0, 0, 5, 0x6e, 0xc3, 0xa9]);
@@ -125,13 +128,22 @@ describe('what comes back', () => {
       { id: 1, command: ['/bin/zsh', '-l'], folder: '/p', cols: 80, rows: 24, ended: false, status: null }, { command: [] },
     ] }));
     expect(s).toEqual({ name: 'proj', folder: '/p', panes: [
-      { id: 1, command: ['/bin/zsh', '-l'], folder: '/p', cols: 80, rows: 24, ended: false, status: null, tag: '' },
-      { id: 3, command: ['/bin/zsh'], folder: '/p/x', cols: 90, rows: 30, ended: true, status: 2, tag: '' },
+      { id: 1, command: ['/bin/zsh', '-l'], folder: '/p', cols: 80, rows: 24, ended: false, status: null, tag: '', place: null },
+      { id: 3, command: ['/bin/zsh'], folder: '/p/x', cols: 90, rows: 30, ended: true, status: 2, tag: '', place: null },
     ] });
     expect([F.sessionInfo(j({ name: 'x' })), F.sessionInfo(utf8Encode('['))]).toEqual([null, null]);
-    expect(F.openedPane(j({ id: 4, command: ['sh'], tag: 'tab-1' }))).toMatchObject({ id: 4, tag: 'tab-1', command: ['sh'] });
+    expect(F.openedPane(j({ id: 4, command: ['sh'], tag: 'tab-1' }))).toMatchObject({ id: 4, tag: 'tab-1', command: ['sh'], place: null });
+    // Its place as its opener gave it, kept by hold; one the layout can't use is none.
+    expect(F.openedPane(j({ id: 5, tag: 'p', place: { of: 4, dir: 'right' } }))?.place).toEqual({ of: 4, dir: 'right' });
+    expect([{ tab: true }, { of: 0, dir: 'right' }, { of: 4, dir: 'up' }, 'right', null].map((place) => F.openedPane(j({ id: 5, place }))?.place)).toEqual([{ tab: true }, null, null, null, null]);
     expect(F.refusal(j({ what: 'input', why: 'full' }))).toEqual({ what: 'input', why: 'full', tag: '' });
     expect(F.refusal(utf8Encode('?'))).toEqual({ what: '', why: '', tag: '' });
+  });
+  test("'F': what each running pane has in front; one without an id or group is passed over", () => {
+    expect(F.foregrounds(j([{ id: 1, pgid: 700, name: 'vim', folder: '/p/x y' }, { id: 2, pgid: 9 }, { pgid: 3 }, { id: 4 }]))).toEqual([
+      { id: 1, pgid: 700, name: 'vim', folder: '/p/x y' }, { id: 2, pgid: 9, name: '', folder: '' },
+    ]);
+    expect([F.foregrounds(j([])), F.foregrounds(j({ id: 1 })), F.foregrounds(utf8Encode('['))]).toEqual([[], null, null]);
   });
   test("the link's own notes", () => {
     const about = (t: string, ch: number, why = '') => ({ type: t, payload: cat([bytes(0, 0, 0, ch), utf8Encode(why)]) });

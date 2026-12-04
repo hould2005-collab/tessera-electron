@@ -14,7 +14,7 @@ How Tessera 1.0 is built. 0.2's behaviour, which 1.0 matches, is in
 | M4 | Switch: the standard profile, install and rollback, checks by hand | on `feat/m4` ([M4-PLAN.md](M4-PLAN.md)): settings in UserDefaults (step 1); the standard profile in a packaged build (step 2); the build, install and rollback, and the packaged e2e (step 3); the owner's notes for the switch, [SWITCH.md](SWITCH.md) (step 4) |
 | M5 | Codex and agy GUI | on `feat/m5` ([M5-PLAN.md](M5-PLAN.md)): the checks it rests on, with the real Codex and a stand-in model (step 0); the conversation and Codex's events, in `src/core` (step 1); the Codex connection: JSON-RPC, the client, starting `codex app-server` on a host (step 2); one link a host, reconnecting (step 3); the tabs in the store, and attention (step 4); the conversation's view, page and preload (step 5); the tabs in the sidebar, menus and palette (step 6); the `tessera` verbs for conversations (step 7); agy over ACP: its events, client and stand-in, one link for both agents (step 8); the docs (step 9). Left: the checks by hand ([TESTING.md](TESTING.md)), and the merges into `main` |
 | M6 | The conversations beside the agents' own apps | on `feat/m6` ([M6-PLAN.md](M6-PLAN.md)), from `feat/m5`: all seven steps built, 1 (the queue), 2 (Start Again), 3 (the plan in view), 4 (a turn's changes), 5 (the sidebar line), 6 (⌘Return on the approval bar) and 7 (reads and searches together); `check`, `e2e`, `test:host`, `e2e:packaged` and `check:hosts` (Docker through OrbStack) pass here |
-| M7 | The terminal's tabs, panes and keys become Tessera's | on `feat/m7` ([M7-PLAN.md](M7-PLAN.md)), from `feat/m6`: ⌘ keys for zellij's tabs and panes (step 1); ⌃Space and one key, as in tmux (step 2); the holder interface, with zellij behind it (step 3); a prototype of two holders, tmux's control mode and `hold`, and `hold` chosen (step 4); `Host` split into the connection and a `ZellijHolder` (step 5, commit 1); `hold` built at `hold/` (commit 2); `hold` shipped in the app, written on hosts on connect, and its sessions listed, started and ended, behind `TESSERA_HOLDER=hold` in the dev and test profiles (commit 3: nothing shows them yet); the app's end of `hold link`, one a host, and writing to a hold pane (commit 4a); a hold session shown in the app's own terminal page, xterm.js 6.0 (commit 4b); a headless terminal in the app for every hold pane, with hold's standby attach and protocol 2 (commit 5); Day and Night, asked for beside them. Step 6, tabs and splits for hold sessions, is drawn up |
+| M7 | The terminal's tabs, panes and keys become Tessera's | on `feat/m7` ([M7-PLAN.md](M7-PLAN.md)), from `feat/m6`: ⌘ keys for zellij's tabs and panes (step 1); ⌃Space and one key, as in tmux (step 2); the holder interface, with zellij behind it (step 3); a prototype of two holders, tmux's control mode and `hold`, and `hold` chosen (step 4); `Host` split into the connection and a `ZellijHolder` (step 5, commit 1); `hold` built at `hold/` (commit 2); `hold` shipped in the app, written on hosts on connect, and its sessions listed, started and ended, behind `TESSERA_HOLDER=hold` in the dev and test profiles (commit 3: nothing shows them yet); the app's end of `hold link`, one a host, and writing to a hold pane (commit 4a); a hold session shown in the app's own terminal page, xterm.js 6.0 (commit 4b); a headless terminal in the app for every hold pane, with hold's standby attach and protocol 2 (commit 5); Day and Night, asked for beside them. Step 6, tabs and splits for hold sessions: the layout in `src/core` (commit 1); hold's protocol 3, with a pane's place, `F` and unknown frames refused (commit 2) |
 
 Parts below marked *(planned)* aren't built yet.
 
@@ -656,8 +656,20 @@ emulator. The protocol's own text is at the top of `hold/main.go` and `hold/link
     sizes (`z`). The replay and the place among the live clients are taken under one lock, so
     nothing is lost or comes twice.
   - A driver opens panes (`N` → `n` to every client), closes them (`c`), writes input (`i`),
-    resizes (`r`), sets the layout and gives the colours (`C`).
-  - What is refused is said: `E` for the session, `e` for a pane, with what and why.
+    resizes (`r`), sets the layout and gives the colours (`C`). `N` carries a tag and a place,
+    which the pane keeps in its JSON (in `S`, `n` and the list) and hold never reads: the
+    place says where the opener put the pane, for a Mac that hears of the pane before the
+    layout that has it.
+  - Any client may ask what each running pane has in front (`F`): its terminal's foreground
+    process group (`TIOCGPGRP` on the PTY), and that group's leader's name and current folder
+    (Linux: `/proc`; macOS: `proc_pidinfo`). Asked when wanted and never kept, since a program
+    changes folder without telling hold; a group whose leader has gone has neither, and a
+    pane whose program has exited isn't in it. The groups are read under the session's lock;
+    the names and folders by one goroutine after it, in the order asked, since on macOS a
+    folder's path may be asked of a file system that hangs (64 waiting: refused, busy).
+  - What is refused is said: `E` for the session, `e` for a pane, with what and why. A frame
+    hold doesn't know is refused ("unknown"), not dropped, so a client that speaks past it
+    hears so.
 - **One driver per pane.** The newest driver to attach is the pane's driver: only its input
   and resizes are taken, and its terminal answers the program's queries. The one before is
   told (`d`), and can take the pane back. While a pane has no driver, hold answers DA1, DSR 5
@@ -690,7 +702,8 @@ emulator. The protocol's own text is at the top of `hold/main.go` and `hold/link
   when output may be from before the first) or after 500 ms.
 - **`hold list -d DIR`** prints one JSON line per session: `name`, `folder`, `created`,
   `protocol`, `build`, `pid`, `socket`, `layoutRev`, `clients`, and `panes` (each `id`,
-  `command`, `folder`, `pid`, `cols`, `rows`, `ended`, `status`, and counters). It asks every
+  `command`, `folder`, `pid`, `cols`, `rows`, `ended`, `status`, `tag` and `place` where its
+  `N` gave them, and counters). It asks every
   server at once, each with 5 s to answer, so one that is stuck costs 5 s, not 5 s each. A
   socket whose server is there but didn't answer is a line too: `{"socket":…,"answering":false}`,
   so the app can tell slow from gone. It removes only sockets nobody listens on.
@@ -816,8 +829,10 @@ keeps bytes, not screens, so the app keeps a terminal for every hold pane itself
   next connection's list makes it again. Its feed is a `PaneFeed` with `standby`: flow
   control and replays as a page's. One whose feed gave up while the list still has its pane
   (a server that kept dropping it) isn't made again by the list until the next connect.
-- **hold's protocol 2.** A server of protocol 1 would take the standby attach for a driver's
-  and take the pane from the page, so the attach's new meaning is a new protocol. A session
+- **hold's protocol 2,** now 3. A server of protocol 1 would take the standby attach for a driver's
+  and take the pane from the page, so the attach's new meaning is a new protocol. Protocol 3
+  (step 6, commit 2) keeps `N`'s place, answers `F` and refuses a frame it doesn't know,
+  where 2 dropped it. A session
   an older `bin/hold` started keeps its server, which says its protocol in the list: the app
   keeps no terminal for it (`holdSpeaks`), and reading it or writing to it says it was
   started by another version of hold. Its page is refused at the hello (BACKLOG.md).
@@ -856,7 +871,7 @@ keeps bytes, not screens, so the app keeps a terminal for every hold pane itself
   moves, not lines. It stays for step 6, where a page could start from a headless
   terminal's screen.
 
-## A hold session's tabs and panes *(M7 step 6: commit 1, the layout, called by nothing yet)*
+## A hold session's tabs and panes *(M7 step 6: commit 1, the layout, and commit 2, hold's places and `F`; called by nothing yet)*
 
 hold keeps a layout blob for each session; the app writes it (`src/core/pane-layout.ts`).
 - **The layout is the session's; focus is each app's.** It has a version and lists tabs, each
@@ -893,6 +908,11 @@ hold keeps a layout blob for each session; the app writes it (`src/core/pane-lay
   place that would nest too deep is a tab of its own. `reconcile` doesn't check sizes: on a
   page too small for a layout, `rects` gives panes under 10×3, even of no cells, and the page
   decides what to draw (commit 4).
+- **A pane's place travels with it.** The app's `N` carries the place (`toHold.open`), hold
+  keeps it in the pane's JSON, and `HoldPane.place` reads it back (`readPlace`; null for one
+  it can't use), so `reconcile` has it whether the pane arrives in `n` or a later list.
+- **What a pane has in front** comes from `F` (`toHold.foreground`, read by `foregrounds`):
+  for a new pane's folder and a tab's name (commits 3 and 4), and step 7's agents.
 
 ## The app's state *(M2: the rules are in `src/core`, the store in `src/app`)*
 

@@ -912,13 +912,20 @@ func TestPanes(t *testing.T) {
 	if r := o.refused('E', 0); r["what"] != "open" || r["why"] != "observer" {
 		t.Errorf("an observer's 'N': %v", r)
 	}
-	c.send('N', []byte(`{"tag":"t1","cmd":["/bin/sh"],"dir":"/","cols":60,"rows":10,"env":["PS1=two$ ","HOLD_T=second"]}`))
+	c.send('N', []byte(`{"tag":"t1","place":{"of": 1, "dir":"right"},"cmd":["/bin/sh"],"dir":"/","cols":60,"rows":10,"env":["PS1=two$ ","HOLD_T=second"]}`))
 	for _, cl := range []*tclient{c, o} {
 		var n map[string]any
 		json.Unmarshal(cl.next("n", 2).p, &n)
 		if n["id"] != 2.0 || n["tag"] != "t1" || n["folder"] != "/" || n["cols"] != 60.0 || n["ended"] != false {
 			t.Errorf("n said %v", n)
 		}
+	}
+	// The tag and place stay with the pane, for a client that comes later; hold reads neither.
+	if p := paneOf(t, name, 2); p["tag"] != "t1" || fmt.Sprint(p["place"]) != "map[dir:right of:1]" {
+		t.Errorf("pane 2 kept %v, %v", p["tag"], p["place"])
+	}
+	if p := paneOf(t, name, 1); p["tag"] != nil || p["place"] != nil {
+		t.Errorf("pane 1 has %v, %v", p["tag"], p["place"])
 	}
 	// Each pane has its own program, size and history, and its frames say which it is.
 	c.replay(2, `{"cols":60,"rows":10}`)
@@ -959,11 +966,17 @@ func TestPanes(t *testing.T) {
 		"budget ":   `"cmd":["/bin/sh"],"cols":80,"rows":24,"budget":100`,
 		"budget  ":  `"cmd":["/bin/sh"],"cols":80,"rows":24,"budget":-1`,
 		"a command": `"cols":80,"rows":24`,
+		"place":     `"cmd":["/bin/sh"],"cols":80,"rows":24,"place":"` + strings.Repeat("p", 511) + `"`,
 	} {
 		c.send('N', []byte(`{"tag":"`+tag+`",`+spec+`}`))
 		if r := c.refused('E', 0); r["what"] != "open" || r["tag"] != tag || !strings.Contains(r["why"].(string), strings.TrimSpace(tag)) {
 			t.Errorf("%s: %v", tag, r)
 		}
+	}
+	long := strings.Repeat("t", 257)
+	c.send('N', []byte(`{"tag":"`+long+`","cmd":["/bin/sh"],"cols":80,"rows":24}`))
+	if r := c.refused('E', 0); r["tag"] != long || !strings.Contains(r["why"].(string), "tag") {
+		t.Errorf("a long tag: %v", r)
 	}
 	// A new pane's id isn't one used before; the session ends with its last pane.
 	c.send('N', []byte(`{"cmd":["/bin/sh","-c","exit 0"],"cols":80,"rows":24,"budget":1024}`))
@@ -1570,4 +1583,91 @@ func TestStandby(t *testing.T) {
 	if size() != "90x20" {
 		t.Errorf("attached plainly: size %s", size())
 	}
+}
+
+func TestForeground(t *testing.T) {
+	folder, _ := filepath.EvalSymlinks(t.TempDir()) // /var is /private/var on macOS, as the kernel says it
+	sub := filepath.Join(folder, "a b")
+	os.Mkdir(sub, 0o700)
+	name := start(t, []string{"-e", "PS1=$ ", "-c", folder}, "/bin/sh")
+	shell := int(paneOf(t, name, 1)["pid"].(float64))
+	c, o := attach(t, name, true), attach(t, name, false)
+	c.replay(1, at80x24)
+	foreground := func(cl *tclient) map[string]any {
+		t.Helper()
+		cl.send('F', nil)
+		var all []map[string]any
+		json.Unmarshal(cl.next("F", 0).p, &all)
+		if len(all) != 1 || all[0]["id"] != 1.0 {
+			t.Fatalf("F said %v", all)
+		}
+		return all[0]
+	}
+	if f := foreground(o); f["pgid"] != float64(shell) || f["folder"] != folder || f["name"] == "" {
+		t.Errorf("the shell, to an observer: %v", f)
+	}
+	// With job control, what the shell runs has the terminal: F tells of it, not the pane's program.
+	c.sendPane('i', 1, []byte("set -m; cd 'a b' && sleep 30\n"))
+	var f map[string]any
+	for i := 0; i < 200; i++ {
+		if f = foreground(c); f["name"] == "sleep" {
+			break
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+	if f["name"] != "sleep" || f["folder"] != sub || f["pgid"] == float64(shell) {
+		t.Errorf("sleep: %v", f)
+	}
+	c.sendPane('i', 1, []byte{3})
+	for i := 0; i < 200; i++ {
+		if f = foreground(c); f["pgid"] == float64(shell) {
+			break
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+	if f["pgid"] != float64(shell) || f["folder"] != sub {
+		t.Errorf("the shell, after: %v", f)
+	}
+	// An ended pane isn't asked of.
+	c.sendPane('i', 1, []byte("exit\n"))
+	c.next("x", 1)
+	c.send('F', nil)
+	if got := string(c.next("F", 0).p); got != "[]" {
+		t.Errorf("F after the end: %s", got)
+	}
+}
+
+func TestUnknownFrames(t *testing.T) {
+	name := start(t, []string{"-e", "PS1=$ "}, "/bin/sh")
+	c, o := attach(t, name, true), attach(t, name, false)
+	c.replay(1, at80x24)
+	for _, cl := range []*tclient{c, o} {
+		cl.send('Q', []byte("?"))
+		if r := cl.refused('E', 0); r["what"] != "'Q'" || r["why"] != "unknown" {
+			t.Errorf("'Q': %v", r)
+		}
+		cl.send('H', jsonOf(map[string]any{"v": protocol}))
+		if r := cl.refused('E', 0); r["what"] != "'H'" || r["why"] != "unknown" {
+			t.Errorf("a second hello: %v", r)
+		}
+		cl.send('a', []byte{0, 0})
+		if r := cl.refused('E', 0); r["what"] != "attach" || r["why"] != "no pane id" {
+			t.Errorf("'a' without a pane: %v", r)
+		}
+		cl.sendPane('q', 1, nil)
+		if r := cl.refused('e', 1); r["what"] != "'q'" || r["why"] != "unknown" {
+			t.Errorf("'q': %v", r)
+		}
+		cl.sendPane('o', 9, []byte("x"))
+		if r := cl.refused('e', 9); r["what"] != "'o'" || r["why"] != "unknown" {
+			t.Errorf("'o', which only a server sends: %v", r)
+		}
+	}
+	c.sendPane('r', 1, []byte{0, 80})
+	if r := c.refused('e', 1); r["what"] != "resize" || r["why"] != "not a size" {
+		t.Errorf("a short resize: %v", r)
+	}
+	// Still served.
+	c.sendPane('i', 1, []byte("echo still-$((1+1))\n"))
+	c.until(1, "still-2")
 }

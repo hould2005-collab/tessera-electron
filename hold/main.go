@@ -30,7 +30,11 @@
 //	  'C'  colours: JSON {fg, bg, cursor}, as OSC 10, 11 and 12 report them (driver)
 //	  'G'  asks for the layout, answered with 'L'
 //	  'L'  sets the layout: uint32 the revision read, then the blob (driver)
-//	  'N'  opens a pane: JSON {tag, cmd, dir, cols, rows, env, budget} (driver)
+//	  'N'  opens a pane: JSON {tag, place, cmd, dir, cols, rows, env, budget} (driver). The tag
+//	       (at most 256 bytes) and the place (any JSON, at most 512 bytes) are kept in the pane's
+//	       JSON: hold reads neither.
+//	  'F'  asks what each running pane has in front, answered with 'F' in the order asked
+//	       (or refused, busy, while 64 wait)
 //	  'a'  attaches to a pane: JSON {cols, rows, redraw, standby}. A driver becomes the pane's
 //	       driver. With standby it drives only a pane nobody drives, never sets its size, and
 //	       gets the pane again, the oldest first, whenever its driver goes.
@@ -44,7 +48,9 @@
 //	  'L'  the layout: uint32 revision, then the blob. After 'S', on 'G', and to all when set.
 //	  'P'  ping, to be answered
 //	  'E'  refused: JSON {what, why, tag}
-//	  'n'  a pane opened: its JSON, with the tag of the 'N' that asked
+//	  'n'  a pane opened: its JSON
+//	  'F'  JSON [{id, pgid, name, folder}]: each running pane's terminal's foreground process
+//	       group, and its leader's name and current folder where they can be read ("" where not)
 //	  'z'  size, as 'r'
 //	  'o'  output
 //	  'l'  the replay ends here: JSON {cols, rows, trimmed, keptBytes, redraw, driver, ended}
@@ -52,6 +58,8 @@
 //	  'x'  the pane's program ended: its status as text. The pane stays until seen.
 //	  'g'  the pane has gone
 //	  'e'  refused: JSON {what, why}
+//
+// A frame the server doesn't know is refused ('E' or 'e', "unknown"), not dropped.
 //
 // 'n', 'x' and 'g' go to every client of the session; 'z' and 'o' to those
 // attached to the pane.
@@ -77,8 +85,9 @@ import (
 )
 
 // protocol changes when a frame's meaning does (2: an attach may be a standby, which a server
-// of 1 would take as a driver's). build is set by scripts/hold.sh.
-const protocol = 2
+// of 1 would take as a driver's; 3: a pane keeps its tag and place, 'F', and a frame not known
+// is refused, where 2 dropped it). build is set by scripts/hold.sh.
+const protocol = 3
 
 var build = "dev"
 

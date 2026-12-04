@@ -33,9 +33,11 @@ type server struct {
 	layout  []byte // the app's: tabs and splits. Opaque here.
 	rev     uint32
 	colours map[string]string // by OSC number: "10", "11", "12"
-	killed  bool
-	done    bool
-	over    chan struct{} // closed when the session ends
+	// foregrounds carries the 'F's asked to the one goroutine that answers them.
+	foregrounds chan foregroundAsk
+	killed      bool
+	done        bool
+	over        chan struct{} // closed when the session ends
 }
 
 type client struct {
@@ -60,8 +62,16 @@ type refusal struct {
 }
 
 var frameNames = map[byte]string{
-	'C': "colours", 'L': "layout", 'N': "open",
+	'C': "colours", 'L': "layout", 'N': "open", 'F': "foreground",
 	'a': "attach", 'd': "drive", 'i': "input", 'r': "resize", 'c': "close", 'k': "seen",
+}
+
+// frameName is what a refusal calls a frame: one not known by its letter.
+func frameName(t byte) string {
+	if n, ok := frameNames[t]; ok {
+		return n
+	}
+	return fmt.Sprintf("%q", t)
 }
 
 func newClient(conn net.Conn, limit int) *client {
@@ -152,8 +162,9 @@ func startServer(o *options) (*server, error) {
 		name: o.name, folder: absolute(o.folder), sock: sockName(o.name),
 		created: time.Now().Unix(), ping: time.Duration(o.ping) * time.Millisecond,
 		panes: map[uint32]*pane{}, clients: map[*client]bool{}, colours: map[string]string{},
-		over: make(chan struct{}),
+		foregrounds: make(chan foregroundAsk, 64), over: make(chan struct{}),
 	}
+	go s.answerForegrounds()
 	first := paneSpec{Cmd: o.cmd, Dir: absolute(o.paneDir), Cols: o.cols, Rows: o.rows, Env: o.env, Budget: o.budget}
 	if s.folder == "" {
 		s.folder, _ = os.Getwd()
@@ -447,16 +458,20 @@ func (s *server) handle(c *client, t byte, p []byte) {
 	case t == 'P':
 	case t == 'G':
 		c.send(s.layoutFrame())
-	case t >= 'a' && t <= 'z':
-		if len(p) >= 4 {
-			s.handlePane(c, t, binary.BigEndian.Uint32(p), p[4:])
-		}
+	case t == 'F':
+		s.askForegrounds(c)
+	case t >= 'a' && t <= 'z' && len(p) >= 4:
+		s.handlePane(c, t, binary.BigEndian.Uint32(p), p[4:])
 	default:
 		var spec paneSpec
 		refuse := func(why string) {
-			c.send(frame('E', jsonOf(refusal{What: frameNames[t], Why: why, Tag: spec.Tag})))
+			c.send(frame('E', jsonOf(refusal{What: frameName(t), Why: why, Tag: spec.Tag})))
 		}
 		switch {
+		case t >= 'a' && t <= 'z':
+			refuse("no pane id")
+		case t != 'C' && t != 'L' && t != 'N':
+			refuse("unknown")
 		case !c.driver:
 			refuse("observer")
 		case t == 'C':
@@ -502,9 +517,7 @@ func (s *server) handle(c *client, t byte, p []byte) {
 				case s.done: // the program is hung up as the server exits
 				default:
 					s.add(pn)
-					i := pn.info()
-					i.Tag = spec.Tag
-					s.all(paneFrame('n', pn.id, jsonOf(i)))
+					s.all(paneFrame('n', pn.id, jsonOf(pn.info())))
 					if s.killed {
 						// Killed while it started: announced, so its end and
 						// going are of a pane the clients know, and it goes as
@@ -520,9 +533,11 @@ func (s *server) handle(c *client, t byte, p []byte) {
 func (s *server) handlePane(c *client, t byte, id uint32, body []byte) {
 	pn := s.panes[id]
 	refuse := func(why string) {
-		c.send(paneFrame('e', id, jsonOf(refusal{What: frameNames[t], Why: why})))
+		c.send(paneFrame('e', id, jsonOf(refusal{What: frameName(t), Why: why})))
 	}
 	switch {
+	case !strings.ContainsRune("adirck", rune(t)):
+		refuse("unknown")
 	case pn == nil:
 		refuse("no pane")
 	case t == 'a':
@@ -558,6 +573,8 @@ func (s *server) handlePane(c *client, t byte, id uint32, body []byte) {
 		pn.resize(int(binary.BigEndian.Uint16(body)), int(binary.BigEndian.Uint16(body[2:])))
 		// Sent even when nothing changed, so the client that asked hears back.
 		pn.broadcast(paneFrame('z', id, sizeBytes(pn.cols, pn.rows)))
+	case t == 'r':
+		refuse("not a size")
 	}
 }
 

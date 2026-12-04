@@ -564,6 +564,27 @@ Commits:
    kept; and an unknown frame refused with `E` rather than dropped. A session that an older
    hold started is one the app keeps no terminal for (`holdSpeaks`). Go tests on This Mac
    and the Docker hosts. Step 7's agents use the command too.
+   - **As built:** `hold/main.go` (protocol 3 and its text), `hold/pane.go` (the tag, at most
+     256 bytes, and the place, any JSON of at most 512, kept in the pane's JSON; hold reads
+     neither), `hold/server.go` (`F` from any client; a frame not known refused "unknown",
+     a lowercase one with no pane id "no pane id", a short resize "not a size"),
+     `hold/foreground.go` with `foreground_linux.go` (`/proc/<pgid>/comm` and `cwd`; a
+     deleted folder is none) and `foreground_darwin.go` (`proc_pidinfo` through
+     `syscall.Syscall6`: `PROC_PIDTBSDINFO`'s name, `PROC_PIDVNODEPATHINFO`'s folder).
+     `TIOCGPGRP` on the master works on both; a failed one falls back on the pane's own
+     program. `F` gives the group leader's name, not its whole command line: enough for a
+     tab's name, and both systems give it without parsing argument blocks.
+     `src/core/hold-frames.ts`: `holdProtocol` 3, `PaneSpec.place`, `HoldPane.place`
+     (`readPlace`), `toHold.foreground`, `foregrounds`. Go: `TestForeground` (the shell,
+     then `sleep` in a folder with a space under `set -m`, then the shell again; none for an
+     ended pane), `TestUnknownFrames`, `TestPanes` (the place kept, long tags and places
+     refused). `test/hosts/hold-go.test.ts` runs hold's Go tests as a Linux binary in the
+     Alpine and Debian images in `check:hosts`, so CI's Linux job runs them too. The
+     stand-in hold gains `F` and places in commit 3, which first sends them.
+     - After the review: `F`'s names and folders are read off the session's lock by one
+       goroutine, in the order asked (macOS may ask a hung file system for a path); a pane
+       whose program has exited is left out (its pid may be another's by then); the Docker
+       test removes its container whatever happens, and runs with `--init`.
 3. **The holder keeps the layout.** The session channel; the layout read, reconciled and
    written with its revision, a stale write remade; new panes through `N` with their place;
    `newTab` (the agents' and `tessera`'s) placing its pane as a tab; a pane's headless

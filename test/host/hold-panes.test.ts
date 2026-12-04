@@ -166,8 +166,8 @@ describe('the link', () => {
     w.sim.add('proj');
     w.sim.protocol = 1;
     w.holder.ready(() => true);
-    await until(() => w.log.some((l) => l.includes('protocol 1, not 2')));
-    expect([w.holder.linkUp, await w.holder.writeBytes('proj', 1, utf8Encode('x'))]).toEqual([false, "hold's link speaks protocol 1, not 2"]);
+    await until(() => w.log.some((l) => l.includes('protocol 1, not 3')));
+    expect([w.holder.linkUp, await w.holder.writeBytes('proj', 1, utf8Encode('x'))]).toEqual([false, "hold's link speaks protocol 1, not 3"]);
   });
 
   test("while hold hasn't answered on the host, a terminal says so, and attaches once it has", async () => {

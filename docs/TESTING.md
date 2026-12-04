@@ -1033,7 +1033,9 @@ may be. Run on 2026-12-03 with Go 1.26.3: on This Mac; as a Linux arm64 test bin
 (`GOOS=linux GOARCH=arm64 go test -c`, with a `hold` built beside it) in the
 `tessera-test-alpine:0.46.1` and `tessera-test-debian:0.46.1` images with `docker run --rm`
 (busybox's sh and dash); and once on This Mac against a hold built with the race detector,
-which reported nothing.
+which reported nothing. Since step 6, commit 2, that Linux run is a test of `check:hosts`
+(`test/hosts/hold-go.test.ts`: built for the machine's own architecture, read-only in the
+container), so CI's Linux job runs it; it is where `F`'s `/proc` side is checked.
 
 What the prototype found, and where it stands:
 
@@ -1398,6 +1400,16 @@ the headless terminal with no page, and again after the page let go). Not tried:
 - **Memory:** many panes with long histories, and main's size with them.
 - **A second Mac on the same session:** each Mac's headless terminal as a standby, the pane
   handed to the one attached first when a page goes, and which one answers.
+
+From M7 step 6, commit 2 (hold's protocol 3): `F`, the kept place and the refused frames are
+checked by hold's Go tests on This Mac (arm64, `proc_pidinfo`) and as a Linux arm64 binary in
+the Alpine and Debian images (`/proc`). Not tried:
+- **`F` on macOS amd64 and Linux amd64:** built and vetted, never run. `proc_pidinfo`'s
+  structs are the same there by their headers, not by a run.
+- **`F` over ssh from the app:** nothing in the app sends it until commit 3.
+- **`F` with real programs:** a pipeline whose first command has ended (its group has no
+  leader: no name or folder), a program run under `sudo` or another user (its folder not
+  readable: none), and a shell without job control, where `F` gives the shell.
 
 From the review of commit 3 (the fixes after it): what a host does when it isn't reached is
 checked only against a stand-in host (`test/host/hold-holder.test.ts`) and in the decisions

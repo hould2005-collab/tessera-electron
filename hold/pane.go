@@ -46,6 +46,8 @@ type pane struct {
 	id       uint32
 	cmd      *exec.Cmd
 	dir      string
+	tag      string
+	place    json.RawMessage
 	pty, tty *os.File // the master, and the slave kept open (see wait)
 	budget   int
 
@@ -76,32 +78,39 @@ type pane struct {
 }
 
 type paneSpec struct {
-	Tag    string   `json:"tag"`
-	Cmd    []string `json:"cmd"`
-	Dir    string   `json:"dir"`
-	Cols   int      `json:"cols"`
-	Rows   int      `json:"rows"`
-	Env    []string `json:"env"`
-	Budget int      `json:"budget"`
+	Tag    string          `json:"tag"`
+	Place  json.RawMessage `json:"place"`
+	Cmd    []string        `json:"cmd"`
+	Dir    string          `json:"dir"`
+	Cols   int             `json:"cols"`
+	Rows   int             `json:"rows"`
+	Env    []string        `json:"env"`
+	Budget int             `json:"budget"`
 }
 
 type paneInfo struct {
-	ID        uint32   `json:"id"`
-	Command   []string `json:"command"`
-	Folder    string   `json:"folder"`
-	Pid       int      `json:"pid"`
-	Cols      int      `json:"cols"`
-	Rows      int      `json:"rows"`
-	Ended     bool     `json:"ended"`
-	Status    *int     `json:"status"` // null while it runs
-	Clients   int      `json:"clients"`
-	Driven    bool     `json:"driven"`
-	Alt       bool     `json:"alt"`
-	KeptBytes int      `json:"keptBytes"`
-	Trimmed   bool     `json:"trimmed"`
-	Answered  int      `json:"answered"`
-	Tag       string   `json:"tag,omitempty"`
+	ID        uint32          `json:"id"`
+	Command   []string        `json:"command"`
+	Folder    string          `json:"folder"`
+	Pid       int             `json:"pid"`
+	Cols      int             `json:"cols"`
+	Rows      int             `json:"rows"`
+	Ended     bool            `json:"ended"`
+	Status    *int            `json:"status"` // null while it runs
+	Clients   int             `json:"clients"`
+	Driven    bool            `json:"driven"`
+	Alt       bool            `json:"alt"`
+	KeptBytes int             `json:"keptBytes"`
+	Trimmed   bool            `json:"trimmed"`
+	Answered  int             `json:"answered"`
+	Tag       string          `json:"tag,omitempty"`
+	Place     json.RawMessage `json:"place,omitempty"`
 }
+
+const (
+	maxTag   = 256
+	maxPlace = 512
+)
 
 // start runs a pane's program. It takes no lock, so a folder that hangs
 // stalls only this; the pane isn't the session's until add.
@@ -114,6 +123,11 @@ func (s *server) start(spec paneSpec, id uint32) (*pane, error) {
 		return nil, errors.New("a pane needs a command and a size of 1 to 65535")
 	case spec.Budget < minBudget || spec.Budget > maxBudget:
 		return nil, errors.New("a pane's budget is 1 KB to 64 MB")
+	case len(spec.Tag) > maxTag || len(spec.Place) > maxPlace:
+		return nil, errors.New("a pane's tag is at most 256 bytes, and its place 512")
+	}
+	if string(spec.Place) == "null" {
+		spec.Place = nil
 	}
 	if spec.Dir == "" {
 		spec.Dir = s.folder
@@ -140,7 +154,7 @@ func (s *server) start(spec paneSpec, id uint32) (*pane, error) {
 		return nil, err
 	}
 	p := &pane{
-		s: s, id: id, cmd: cmd, dir: spec.Dir, pty: master, tty: slave, budget: spec.Budget,
+		s: s, id: id, cmd: cmd, dir: spec.Dir, tag: spec.Tag, place: spec.Place, pty: master, tty: slave, budget: spec.Budget,
 		cols: spec.Cols, rows: spec.Rows, startCols: spec.Cols, startRows: spec.Rows,
 		trim: newParser(), cur: newParser(), clients: map[*client]bool{}, midSeq: map[*client]bool{},
 		input: make(chan []byte, 1024), dead: make(chan struct{}), over: make(chan struct{}), readDone: make(chan struct{}),
@@ -162,6 +176,7 @@ func (p *pane) info() paneInfo {
 		ID: p.id, Command: p.cmd.Args, Folder: p.dir, Pid: p.cmd.Process.Pid, Cols: p.cols, Rows: p.rows,
 		Ended: p.ended, Clients: len(p.clients), Driven: p.driver != nil,
 		Alt: p.cur.alt, KeptBytes: p.kept, Trimmed: p.dropped > 0, Answered: p.answered,
+		Tag: p.tag, Place: p.place,
 	}
 	if p.ended {
 		i.Status = &p.status

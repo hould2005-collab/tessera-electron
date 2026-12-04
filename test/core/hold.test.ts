@@ -129,8 +129,8 @@ describe('hold list', () => {
     expect([exited([pane(true)]), exited([pane(true), pane(false)]), exited([pane(false)]), exited([pane(true), pane(true)])]).toEqual([true, false, false, true]);
   });
   test("the protocol its server speaks: the app keeps terminals only for its own", () => {
-    const [s] = sessions(line({ protocol: 2 }));
-    expect([s?.protocol, s !== undefined && hold.holdSpeaks(s), hold.holdSpeaks({ protocol: 1 }), sessions(line({ protocol: undefined }))[0]?.protocol]).toEqual([2, true, false, 0]);
+    const [s] = sessions(line({ protocol: 3 }));
+    expect([s?.protocol, s !== undefined && hold.holdSpeaks(s), hold.holdSpeaks({ protocol: 2 }), sessions(line({ protocol: undefined }))[0]?.protocol]).toEqual([3, true, false, 0]);
   });
   test("its panes' ids, for the app's terminal kept for each; one with no id is passed over", () => {
     expect(sessions(line({ panes: [{ id: 1 }, { id: 4, ended: true }, { command: [] }, { id: 0 }] }))[0]?.panes).toEqual([1, 4]);

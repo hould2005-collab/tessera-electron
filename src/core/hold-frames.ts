@@ -7,10 +7,11 @@
 // link every frame has its channel (uint32) before it; channel 0 is the link's own.
 
 import { asBool, asInt, asObject, asObjects, asString, parseJSON } from './json';
+import { readPlace, type PanePlace } from './pane-layout';
 import { utf8Decode, utf8Encode } from './utf8';
 
 /** The protocol the app speaks: `protocol` in hold/main.go. */
-export const holdProtocol = 2;
+export const holdProtocol = 3;
 /** The longest frame hold reads from a client (`maxClientFrame`). */
 export const maxClientFrame = 1 << 20;
 /** The longest frame the link relays from a server. */
@@ -89,8 +90,10 @@ export function holdColours(theme: Readonly<Record<string, string>>): HoldColour
 
 /** What a new pane runs, and where. */
 export interface PaneSpec {
-  /** Comes back with the pane ('n') or the refusal ('E'), to tell this open from others. */
+  /** Comes back with the pane ('n') or the refusal ('E'), to tell this open from others. At most 256 bytes. */
   tag: string;
+  /** Where the pane goes in the layout. hold keeps it with the pane, for a Mac that hears of the pane before the layout that has it. */
+  place?: PanePlace;
   cmd: readonly string[];
   /** "" for the session's folder. */
   dir: string;
@@ -106,7 +109,9 @@ export const toHold = {
   colours: (c: HoldColours): Uint8Array => frame('C', json(c)),
   /** Asks for the layout. Answered in turn, so it also marks that what was sent before it has been read. */
   layout: (): Uint8Array => frame('G'),
-  open: (s: PaneSpec): Uint8Array => frame('N', json({ tag: s.tag, cmd: s.cmd, dir: s.dir, cols: s.cols, rows: s.rows })),
+  open: (s: PaneSpec): Uint8Array => frame('N', json({ tag: s.tag, place: s.place, cmd: s.cmd, dir: s.dir, cols: s.cols, rows: s.rows })),
+  /** Asks what each running pane has in front: answered with 'F' (`foregrounds`). */
+  foreground: (): Uint8Array => frame('F'),
   /** Attaches to a pane at a size: its replay follows. `redraw`: whether a cut full-screen program is made to draw again. */
   attach: (pane: number, cols: number, rows: number, redraw: 'auto' | 'always' | 'never' = 'auto'): Uint8Array => paneFrame('a', pane, json({ cols, rows, redraw })),
   /**
@@ -233,8 +238,10 @@ export interface HoldPane {
   ended: boolean;
   /** Its exit status; null while it runs. */
   status: number | null;
-  /** The 'N' that opened it, on its 'n'. */
+  /** The tag of the 'N' that opened it; "" for the session's first pane. */
   tag: string;
+  /** Where the 'N' that opened it said it goes: null for the first pane, or one hold of protocol 3 didn't open. */
+  place: PanePlace | null;
 }
 
 function paneInfo(o: Record<string, unknown>): HoldPane | null {
@@ -243,7 +250,7 @@ function paneInfo(o: Record<string, unknown>): HoldPane | null {
   return {
     id, command: Array.isArray(o.command) ? (o.command as unknown[]).filter((c): c is string => typeof c === 'string') : [],
     folder: asString(o.folder) ?? '', cols: asInt(o.cols) ?? 0, rows: asInt(o.rows) ?? 0,
-    ended: asBool(o.ended) ?? false, status: asInt(o.status), tag: asString(o.tag) ?? '',
+    ended: asBool(o.ended) ?? false, status: asInt(o.status), tag: asString(o.tag) ?? '', place: readPlace(o.place),
   };
 }
 
@@ -259,6 +266,19 @@ export function sessionInfo(payload: Uint8Array): { name: string; folder: string
 export function openedPane(body: Uint8Array): HoldPane | null {
   const o = asObject(parseJSON(utf8Decode(body)));
   return o === null ? null : paneInfo(o);
+}
+
+/** What a pane has in front, as 'F' says: its terminal's foreground process group, and that group's leader's name and current folder ("" where they couldn't be read). */
+export interface PaneForeground { id: number; pgid: number; name: string; folder: string }
+
+/** 'F': each running pane's foreground, by id. Null for a payload that isn't one. */
+export function foregrounds(payload: Uint8Array): PaneForeground[] | null {
+  const all = asObjects(parseJSON(utf8Decode(payload)));
+  if (all === null) return null;
+  return all.flatMap((o) => {
+    const id = asInt(o.id), pgid = asInt(o.pgid);
+    return id === null || pgid === null ? [] : [{ id, pgid, name: asString(o.name) ?? '', folder: asString(o.folder) ?? '' }];
+  });
 }
 
 /** 'E' and 'e': what was refused, and why. */
