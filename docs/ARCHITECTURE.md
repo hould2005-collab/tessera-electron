@@ -14,7 +14,7 @@ How Tessera 1.0 is built. 0.2's behaviour, which 1.0 matches, is in
 | M4 | Switch: the standard profile, install and rollback, checks by hand | on `feat/m4` ([M4-PLAN.md](M4-PLAN.md)): settings in UserDefaults (step 1); the standard profile in a packaged build (step 2); the build, install and rollback, and the packaged e2e (step 3); the owner's notes for the switch, [SWITCH.md](SWITCH.md) (step 4) |
 | M5 | Codex and agy GUI | on `feat/m5` ([M5-PLAN.md](M5-PLAN.md)): the checks it rests on, with the real Codex and a stand-in model (step 0); the conversation and Codex's events, in `src/core` (step 1); the Codex connection: JSON-RPC, the client, starting `codex app-server` on a host (step 2); one link a host, reconnecting (step 3); the tabs in the store, and attention (step 4); the conversation's view, page and preload (step 5); the tabs in the sidebar, menus and palette (step 6); the `tessera` verbs for conversations (step 7); agy over ACP: its events, client and stand-in, one link for both agents (step 8); the docs (step 9). Left: the checks by hand ([TESTING.md](TESTING.md)), and the merges into `main` |
 | M6 | The conversations beside the agents' own apps | on `feat/m6` ([M6-PLAN.md](M6-PLAN.md)), from `feat/m5`: all seven steps built, 1 (the queue), 2 (Start Again), 3 (the plan in view), 4 (a turn's changes), 5 (the sidebar line), 6 (⌘Return on the approval bar) and 7 (reads and searches together); `check`, `e2e`, `test:host`, `e2e:packaged` and `check:hosts` (Docker through OrbStack) pass here |
-| M7 | The terminal's tabs, panes and keys become Tessera's | on `feat/m7` ([M7-PLAN.md](M7-PLAN.md)), from `feat/m6`: ⌘ keys for zellij's tabs and panes (step 1); ⌃Space and one key, as in tmux (step 2); the holder interface, with zellij behind it (step 3); a prototype of two holders, tmux's control mode and `hold`, and `hold` chosen (step 4); `Host` split into the connection and a `ZellijHolder` (step 5, commit 1); `hold` built at `hold/` (commit 2); `hold` shipped in the app, written on hosts on connect, and its sessions listed, started and ended, behind `TESSERA_HOLDER=hold` in the dev and test profiles (commit 3: nothing shows them yet); the app's end of `hold link`, one a host, and writing to a hold pane (commit 4a); a hold session shown in the app's own terminal page, xterm.js 6.0 (commit 4b); a headless terminal in the app for every hold pane, with hold's standby attach and protocol 2 (commit 5); Day and Night, asked for beside them. Step 6, tabs and splits for hold sessions: the layout in `src/core` (commit 1); hold's protocol 3, with a pane's place, `F` and unknown frames refused (commit 2) |
+| M7 | The terminal's tabs, panes and keys become Tessera's | on `feat/m7` ([M7-PLAN.md](M7-PLAN.md)), from `feat/m6`: ⌘ keys for zellij's tabs and panes (step 1); ⌃Space and one key, as in tmux (step 2); the holder interface, with zellij behind it (step 3); a prototype of two holders, tmux's control mode and `hold`, and `hold` chosen (step 4); `Host` split into the connection and a `ZellijHolder` (step 5, commit 1); `hold` built at `hold/` (commit 2); `hold` shipped in the app, written on hosts on connect, and its sessions listed, started and ended, behind `TESSERA_HOLDER=hold` in the dev and test profiles (commit 3: nothing shows them yet); the app's end of `hold link`, one a host, and writing to a hold pane (commit 4a); a hold session shown in the app's own terminal page, xterm.js 6.0 (commit 4b); a headless terminal in the app for every hold pane, with hold's standby attach and protocol 2 (commit 5); Day and Night, asked for beside them. Step 6, tabs and splits for hold sessions: the layout in `src/core` (commit 1); hold's protocol 3, with a pane's place, `F` and unknown frames refused (commit 2); the holder keeps each session's layout on a channel of its own, and a page is fed the focused pane (commit 3) |
 
 Parts below marked *(planned)* aren't built yet.
 
@@ -259,16 +259,32 @@ first), 98 for `web_server_bus`. Test roots are under `/tmp/zmT.*` for this reas
         back to the budget as the link is stopped.
       - A link that hasn't said its version 15 s after it started is ended and started
         again; one whose start failed isn't waited for.
-    - **A terminal's pane** (`Host.panes(session, event)` → `PaneHandle`; the decisions are
-      `PaneFeed` in `src/core/pane-feed.ts`). The terminal says it is ready with its size;
-      the feed opens a channel, gives hold the colours, attaches the session's first running
-      pane (step 6 brings the others), and tells the terminal, in order: `replay` (start
+    - **A terminal's session** (`Host.holdSession(session, event)` → `SessionHandle`, a
+      `PageSession` in `src/host/hold-sessions.ts`; each pane's decisions are `PaneFeed` in
+      `src/core/pane-feed.ts`). The terminal says it is ready with its size in cells. It is
+      told the session's layout and the app's focus (step 6, commit 3: "A hold session's
+      tabs and panes"), and fed the focused pane, on a feed of its own, once the session's
+      channel has said the layout (`pageStep`): until then the page is told why it waits, and
+      a pane already fed is left at its size, since one fed before the layout is known could
+      be the wrong pane at the wrong size. With no session's channel to be had (tried three
+      times), it is fed the session's first running pane at the page's size, as in step 5.
+      The pages are looked at again after each list, when the link comes up, and a second
+      after a session's channel ends, so one waiting makes the channel it needs. The feed opens a
+      channel, gives hold the colours, attaches the pane, and tells the terminal, in order: `replay` (start
       from nothing), `size`, `output`, `live` (the replay ended; whether this terminal is the
       pane's driver, and whether hold makes the program draw again), then `driver`, `ended`
       with the status, `gone`, `refused`, and `waiting` with why there is no link (not
       connected, hold not checked yet, the link's own reason). When the link is back the
       feed attaches again and a new replay follows. A channel its server closed is opened
-      again, three times without a replay ending before the feed gives up (`gone`).
+      again, three times without a replay ending before the feed gives up (`gone`); an ended
+      pane's too, until its end has been seen.
+      When the focus moves, the old feed lets its channel go and the page is fed the other
+      pane from its replay. A fed pane that goes (`paneGoneStep`) hands on to the pane the
+      layout then focuses, once the session's channel has heard it go, the link come back
+      included; the session has gone when its channel says so, or when the feed gave up
+      (`gone` with `gaveUp`), as in step 5. Main's view (`PanesSide`) sends the page the
+      shown pane's events, and Return after a pane's end closes the view only when it was
+      the session's only pane.
       - **A terminal that falls behind.** The terminal says how many bytes it has drawn
         (`drawn`). Once more than 4 MB of live output is sent and not drawn (`behindLimit`;
         a replay doesn't count, being one history hold has bounded), the feed lets its
@@ -345,8 +361,9 @@ first), 98 for `web_server_bus`. Test roots are under `/tmp/zmT.*` for this reas
         pane for them, with any end mark in the text taken out. No text is no paste, and
         outside the marks a line end at the end of the text is the Return, not a second one.
       - `newTab` opens a pane running what the session's first pane runs, in the tab's
-        folder, at that pane's size, and types the tab's line into it. Nothing shows it
-        until step 6. Its tag names this run of the app (`tab-<random>-N`), since every
+        folder, at that pane's size, and types the tab's line into it. Its place is a tab of
+        its own, and the session's channel writes it into the layout so (`placed`), focused
+        when it is to be shown. Its tag names this run of the app (`tab-<random>-N`), since every
         client of the session hears of a new pane. A pane that opens after its job gave up
         is closed (`c`): the channel is kept a minute to hear of it.
       - Day and Night (`setTheme`) gives every channel's server the colours again.
@@ -732,7 +749,7 @@ emulator. The protocol's own text is at the top of `hold/main.go` and `hold/link
 
 A hold session has no web server to draw it. Its view loads `panes.html`, a page of the app's
 own (`src/renderer/panes.ts`, with `src/preload/panes.ts`), holding one xterm.js 6.0 with the
-fit, webgl and unicode11 addons. One pane fills the view; step 6 brings tabs and splits. The
+fit, webgl and unicode11 addons. The focused pane fills the view; step 6, commit 4, brings tabs and splits. The
 page's decisions are `src/core/pane-page.ts`, so they are checked with no xterm.js.
 
 - **The same view** (`src/main/terminals.ts`). `TerminalView` is `page` (zellij's) or `panes`;
@@ -871,7 +888,7 @@ keeps bytes, not screens, so the app keeps a terminal for every hold pane itself
   moves, not lines. It stays for step 6, where a page could start from a headless
   terminal's screen.
 
-## A hold session's tabs and panes *(M7 step 6: commit 1, the layout, and commit 2, hold's places and `F`; called by nothing yet)*
+## A hold session's tabs and panes *(M7 step 6: commit 1, the layout; commit 2, hold's places and `F`; commit 3, the holder keeps them)*
 
 hold keeps a layout blob for each session; the app writes it (`src/core/pane-layout.ts`).
 - **The layout is the session's; focus is each app's.** It has a version and lists tabs, each
@@ -913,6 +930,45 @@ hold keeps a layout blob for each session; the app writes it (`src/core/pane-lay
   it can't use), so `reconcile` has it whether the pane arrives in `n` or a later list.
 - **What a pane has in front** comes from `F` (`toHold.foreground`, read by `foregrounds`):
   for a new pane's folder and a tab's name (commits 3 and 4), and step 7's agents.
+- **A channel of the app's own for each session** (`SessionChannel`, `src/host/hold-sessions.ts`),
+  made as the list finds the session (or a page, or `newTab` on a session just started) and
+  opened again with each link: a driver that attaches no pane. It hears the panes (`S`, `n`,
+  `x`, `g`) and the layout (`L`) into a `SessionLayout` (`src/core/session-layout.ts`), which
+  reconciles them and keeps the app's focus: its own once set, else the layout's hint, else
+  the first tab. The focus outlives the channel (`KeptFocus`): the connection made again, or
+  a channel hold let go, starts the next one from it, so nobody is moved to another tab.
+  One closed before hold said the session is tried three times in a row
+  (`sessionChannelTries`), then not again until the next connect; one closed with
+  'no session' tells the pages the session has gone.
+- **Writes are a compare-and-swap on the revision.** Every change to the layout is an
+  intent (`LayoutIntent`, a pure function of the layout), so a write hold refuses as stale
+  is made again on the layout that comes after the refusal; one that no longer applies is
+  dropped and logged. Reconciling alone writes nothing: a layout no app wrote stays unwritten
+  until someone changes it. A pane this app opened is written where its place put it
+  (`placed`) when the session's channel hears of it, so a Mac reading the layout later finds
+  it there. A layout in a newer form than this app's (`layoutNotOurs`) is shown and never
+  written.
+- **A pane whose program ended with 0** is closed at once (`k`) by the session's channel,
+  as zellij and tmux close a shell's pane on `exit`; also one that ended so while no app was
+  looking, found as the app connects, the session's last included: its session ends, as
+  tmux's does with its last shell. One that ended otherwise stays with its status until its
+  end has been on screen, as in step 5; commit 4, which shows every pane of a tab, keeps it
+  until Return where the session has other panes.
+- **The page's intents** (`PageIntent`: the layout's intents, a split, close) are applied by
+  the holder to the layout and focus the page shows (`intentDo`). A split opens a pane
+  through `N` with its place beside the focused one, running the session's first pane's
+  program in the folder `F` says the focused pane's program is in now, at the page's size,
+  then writes it and focuses it. A split too small is refused and logged (commit 4 shows it).
+  On a newer app's layout nothing is written, but a pane this app opened is still focused.
+- **The verbs on a session's tabs** come from the session's channel: `shownTabs`,
+  `willShow`, `focus` and `focusPane` from the app's focus; `paneSpots` (the focused pane at
+  0,0, the page's size, until commit 4 places the others) and `focusedPane` (what runs in
+  front, `focusedFromForeground`) from `F` (`ForegroundAsks`, `src/core/foreground-asks.ts`).
+  What `F` said is used for 3 s (`frontKeptMs`) by the spots, while it has the pane asked
+  about and no pane has opened, ended or gone since; a split's folder and `focusedPane` (a
+  file dropped) ask again each time, since the person may have changed folder a moment ago.
+  An answer is waited for 2 s; answers, and hold's refusals while 64 wait ("busy"), are
+  taken in the order asked. `terminalMove` is not there yet for hold.
 
 ## The app's state *(M2: the rules are in `src/core`, the store in `src/app`)*
 

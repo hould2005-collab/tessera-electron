@@ -39,7 +39,7 @@ import { catScript, channelLoop, placeScript, sizeInBytes, sizeScript, tarScript
 import { existScript, isWithin, listScript, parseList, parseStat, readScript, readWithinScript, statScript, type FileInfo, type PaneSpot } from '../core/viewer';
 import { fetchProblem } from '../core/web-sign-in';
 import { holderFor, mergeAgents, MergedSessions, sameAgents, sessionStatus, startProblem, type HolderKind, type HostSessions, type NewTab, type Outcome, type PaneWatch, type SessionHolder, type SessionStatus, type TerminalView } from '../core/holder';
-import type { PaneEvent, PaneHandle } from '../core/pane-feed';
+import type { SessionEvent, SessionHandle } from '../core/session-layout';
 import { ShellChannel } from './channel';
 import { HiddenClient } from './hidden-client';
 import { HoldHolder, type HoldState } from './hold-holder';
@@ -591,11 +591,11 @@ export class Host implements HostSessions {
   paneSpots(session: string): Promise<PaneSpot[]> { return this.of(session).paneSpots(session); }
   focusedPane(session: string, cursor: { x: number; y: number } | null): Promise<FocusedPane | null> { return this.of(session).focusedPane(session, cursor); }
   /**
-   * A terminal's pane of a hold session (`HoldHolder.panes`); null for a session that isn't
+   * A page's view of a hold session (`HoldHolder.session`); null for a session that isn't
    * hold's, whose terminal is its holder's own page.
    */
-  panes(session: string, event: (e: PaneEvent) => void): PaneHandle | null {
-    return this.hold !== null && this.of(session) === this.hold ? this.hold.panes(session, event) : null;
+  holdSession(session: string, event: (e: SessionEvent) => void): SessionHandle | null {
+    return this.hold !== null && this.of(session) === this.hold ? this.hold.session(session, event) : null;
   }
   /** How the session's terminal is shown; null while it can't be. */
   view(session: string): TerminalView | null { return this.of(session).view(session); }

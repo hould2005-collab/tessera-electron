@@ -23,8 +23,12 @@
 // standby: hold makes it the pane's driver while no page drives the pane, so it answers the
 // program then, and it gives `screen`, `watch` and the verbs' modes.
 //
-// What later steps bring answers plainly that it isn't there yet, and never throws: tabs,
-// focus and the moves (step 6), the agents (step 7).
+// Every session listed has a channel of the app's own (step 6, commit 3, `SessionChannel`),
+// which keeps its layout and hears its panes open, end and go; a pane that opens gets its
+// headless terminal at once. A page's session (`session`) is fed the focused pane.
+//
+// What later steps bring answers plainly that it isn't there yet, and never throws: the
+// terminal's moves (step 6, commit 4), the agents (step 7).
 
 import { randomBytes } from 'node:crypto';
 import type { AgentPane } from '../core/agents';
@@ -37,10 +41,14 @@ import {
   type HoldSession, type HoldVersion,
 } from '../core/hold';
 import { holdColours, isSync, maxWrite, openedPane, paneOf, refusal, sessionInfo, toHold, type Frame, type HoldColours, type HoldPane } from '../core/hold-frames';
+import { paneIn, tabOf, type Area, type PanePlace } from '../core/pane-layout';
+import {
+  focusedFromForeground, intentDo, pageSpots, placed, sessionChannelTries, triesAfter, type KeptFocus, type PageIntent, type SessionEvent, type SessionHandle,
+} from '../core/session-layout';
 import { holdKill, holdLink, holdList, holdNew } from '../core/hold-scripts';
 import { sessionStatus, type NewTab, type Outcome, type PaneWatch, type SessionHolder, type SessionStatus, type TerminalView, type WatchEnd } from '../core/holder';
 import { namedKeyBytes, pasteBytes } from '../core/pane-bytes';
-import { otherPane, PaneFeed, type FeedWrite, type PaneEvent, type PaneHandle } from '../core/pane-feed';
+import { otherPane, PaneFeed, type FeedWrite, type PaneEvent } from '../core/pane-feed';
 import { goneEnd, watchEveryMs } from '../core/pane-mirror';
 import { expand, nameForDisplayPath } from '../core/session-name';
 import { shq } from '../core/shell';
@@ -50,6 +58,7 @@ import { utf8Encode } from '../core/utf8';
 import type { PaneSpot } from '../core/viewer';
 import { ensureHold } from './hold-install';
 import { HoldLink } from './hold-link';
+import { PageSession, SessionChannel } from './hold-sessions';
 import type { HolderHost } from './holder-host';
 import { PaneMirror } from './pane-mirror';
 
@@ -64,7 +73,8 @@ export interface HoldOptions {
   jobMs?: number;
   /**
    * False: a headless terminal only for a pane read or watched, not for every pane listed or
-   * opened, so a test can look at the verbs' own channels alone.
+   * opened, and a session's channel only for a page that shows it, so a test can look at the
+   * verbs' own channels alone.
    */
   mirrorAll?: boolean;
 }
@@ -75,6 +85,8 @@ export type HoldState = 'unknown' | 'ready' | 'unusable';
 const jobMs = 10_000;
 /** How soon a link that ended is started again: a second, then twice as long each time it ends without having come up, to half a minute. */
 const linkAgainMs = 1000, linkAgainMaxMs = 30_000;
+/** How long an open of this app's waits for its pane to be heard of. */
+const opensKeptMs = 60_000;
 
 /** One job on a channel of its own: frames sent, then a mark that says hold has read them. */
 interface Job<T> {
@@ -126,6 +138,8 @@ export class HoldHolder implements SessionHolder {
   /** The check's and the list's timeouts in a row on this connection. */
   private timeouts = 0;
   private pollTimer: NodeJS.Timeout | null = null;
+  /** The pages updated again after a session's channel ended (`sessionChannel`). */
+  private pagesTimer: NodeJS.Timeout | null = null;
   /** The relay to the host's sessions. */
   private readonly link: HoldLink;
   /** Why the link isn't up, when hold itself is ready. */
@@ -135,6 +149,23 @@ export class HoldHolder implements SessionHolder {
   private readonly feeds = new Set<{ session: string; feed: PaneFeed }>();
   /** A headless terminal for every pane listed, shown or not (`mirror`). */
   private readonly mirrors = new Map<string, Kept>();
+  /** A channel of the app's own to every session listed, with its layout (`sessionChannel`). */
+  private readonly sessions = new Map<string, SessionChannel>();
+  /** The pages' sessions (`session`). */
+  private readonly pages = new Set<{ session: string; page: PageSession }>();
+  /**
+   * Sessions whose channel closed this many times in a row before hold said the session: no
+   * other is made until the next connect once it is `sessionChannelTries`, as for a headless
+   * terminal.
+   */
+  private readonly sessionTries = new Map<string, number>();
+  /** The app's focus in each session, from its last channel: the next one starts from it. */
+  private readonly focuses = new Map<string, KeptFocus>();
+  /**
+   * This app's opens, by tag, waiting for their pane: placed in the layout when the session's
+   * channel hears of it. Let go after `opensKeptMs`, as a job's channel is kept a minute.
+   */
+  private readonly opens = new Map<string, { session: string; at: number; then: (p: HoldPane) => void }>();
   /**
    * Panes whose headless terminal gave up on its channel (a server that kept refusing it or
    * dropping it): the list doesn't make them again until the next connect.
@@ -153,7 +184,9 @@ export class HoldHolder implements SessionHolder {
       up: () => {
         this.linkProblem = null;
         this.linkWait = linkAgainMs;
+        for (const s of this.sessions.values()) s.open();
         for (const f of this.allFeeds()) f.linkUp();
+        this.updatePages();
       },
       down: (why) => {
         if (this.linkProblem !== why) host.log(`${host.name}: ${why}`);
@@ -207,6 +240,8 @@ export class HoldHolder implements SessionHolder {
   away(): void {
     if (this.pollTimer !== null) clearTimeout(this.pollTimer);
     this.pollTimer = null;
+    if (this.pagesTimer !== null) clearTimeout(this.pagesTimer);
+    this.pagesTimer = null;
     this.state = 'unknown';
     this.problem = null;
     this.timeouts = 0;
@@ -218,7 +253,15 @@ export class HoldHolder implements SessionHolder {
     // The headless ones are made again from the next connection's list; watches end with this one.
     for (const k of [...this.mirrors.values()]) this.letGo(k, 'lost');
     this.gaveUp.clear();
+    // So are the sessions' channels; the pages wait for them, and the focus waits for the next.
+    for (const s of this.sessions.values()) { this.focuses.set(s.session, s.model.kept()); s.stop(); }
+    this.sessions.clear();
+    this.sessionTries.clear();
+    this.opens.clear();
+    this.updatePages();
   }
+
+  private updatePages(): void { for (const p of this.pages) p.page.update(); }
 
   /**
    * No screen will come while the link is down: a watch would say nothing, and `wait --quiet`
@@ -305,13 +348,18 @@ export class HoldHolder implements SessionHolder {
     this.timeouts = 0;
     // The connection may have dropped while it ran: the list is still the host's word.
     this.live = holdListAfter(this.live, parseHoldList(r.stdout, Math.floor(this.host.now() / 1000)));
-    // Terminals only on a connection that is, and for servers that speak the app's protocol.
+    // Terminals and channels only on a connection that is, and for servers that speak the app's protocol.
     if (this.o.mirrorAll !== false && this.connected()) {
+      // The focus of a session that has gone isn't kept.
+      for (const name of this.focuses.keys()) if (!this.live.some((s) => s.name === name)) this.focuses.delete(name);
       for (const s of this.live) {
         if (!holdSpeaks(s)) continue;
+        this.sessionChannel(s.name);
         for (const pane of s.panes) if (!this.gaveUp.has(mirrorKey(s.name, pane))) this.mirror(s.name, pane);
       }
     }
+    // A page waiting for a channel the list didn't make (no other page, or none made for all) makes it now.
+    this.updatePages();
     this.host.events.listed();
     return true;
   }
@@ -359,27 +407,86 @@ export class HoldHolder implements SessionHolder {
   private colours(): HoldColours { return holdColours(this.dark ? terminalLook.theme : terminalLook.light); }
 
   /**
-   * A terminal's pane of a session: what it shows comes as `event`s once the terminal is
-   * `ready`, and again as a replay each time the link comes back. The session's first pane
-   * that runs; step 6 brings the others.
+   * A page's view of a session: the layout and the app's focus, and the focused pane fed to it
+   * once it is `ready`, again as a replay each time the link comes back, and another pane's
+   * when the focus moves.
    */
-  panes(session: string, event: (e: PaneEvent) => void): PaneHandle {
-    const feed = this.channelFeed(session, {}, (e) => {
-      event(e);
-      // Its session may have ended with it: the list says so now, not at the next poll.
-      if (e.kind === 'gone') void this.refreshSessions();
-    });
-    const entry = { session, feed };
-    this.feeds.add(entry);
-    return {
-      ready: (cols, rows) => { feed.ready(cols, rows); },
-      input: (bytes, answer) => { feed.type(bytes, answer); },
-      drawn: (bytes) => { feed.drawn(bytes); },
-      resize: (cols, rows) => { feed.resize(cols, rows); },
-      seen: (gen) => { feed.seen(gen); },
-      modes: (m) => { feed.bracketed = m.bracketed; feed.appCursor = m.appCursor; },
-      stop: () => { feed.stop(); this.feeds.delete(entry); },
+  session(session: string, event: (e: SessionEvent) => void): SessionHandle {
+    const entry: { session: string; page: PageSession } = {
+      session,
+      page: new PageSession({
+        channel: () => this.sessionChannel(session),
+        noChannel: () => this.noSessionChannel(session),
+        waiting: () => this.waiting(),
+        feed: (pane, ev) => {
+          const feed = this.channelFeed(session, pane === null ? {} : { pane }, ev);
+          const fed = { session, feed };
+          this.feeds.add(fed);
+          return { feed, stop: () => { feed.stop(); this.feeds.delete(fed); } };
+        },
+        intent: (i, area) => { this.pageIntent(session, i, area); },
+        // Its session may have ended with it: the list says so now, not at the next poll.
+        gone: () => { void this.refreshSessions(); },
+        stopped: () => { this.pages.delete(entry); },
+      }, event),
     };
+    this.pages.add(entry);
+    return entry.page;
+  }
+
+  /**
+   * The session's channel, made and attached if it has none, while the connection is ready;
+   * null while it isn't.
+   */
+  private sessionChannel(session: string): SessionChannel | null {
+    const had = this.sessions.get(session);
+    if (had !== undefined) return had;
+    if (!this.connected() || this.state !== 'ready' || this.noSessionChannel(session)) return null;
+    const ch: SessionChannel = new SessionChannel(session, {
+      attach: (name, ends) => this.link.attach(name, ends),
+      send: (channel, frames) => { this.link.send(channel, frames); },
+      detach: (channel) => { this.link.detach(channel); },
+      now: () => this.host.now(),
+      changed: () => { for (const p of this.pages) if (p.session === session) p.page.update(); },
+      opened: (p) => {
+        // Answered by the app's terminal from its first question, not by hold's few answers.
+        if (this.o.mirrorAll !== false && !p.ended) this.mirror(session, p.id);
+        const open = this.opens.get(p.tag);
+        if (open?.session === session) { this.opens.delete(p.tag); open.then(p); }
+        this.forgetOpens();
+      },
+      refused: (what, why, tag) => {
+        if (this.opens.get(tag)?.session === session) this.opens.delete(tag);
+        this.host.log(`${this.host.name}: ${session}: hold refused ${what}: ${why}`);
+      },
+      ended: (why, said) => {
+        if (this.sessions.get(session) === ch) this.sessions.delete(session);
+        for (const [tag, o] of this.opens) if (o.session === session) this.opens.delete(tag);
+        this.sessionTries.set(session, triesAfter(said, this.sessionTries.get(session) ?? 0));
+        if (why === 'no session') {
+          this.focuses.delete(session);
+          for (const p of this.pages) if (p.session === session) p.page.sessionGone();
+        } else {
+          this.focuses.set(session, ch.model.kept());
+          // Its pages make another, while it may be tried: a moment later, so a server that
+          // says the session and closes isn't asked again as fast as the link goes.
+          this.pagesTimer ??= setTimeout(() => { this.pagesTimer = null; this.updatePages(); }, linkAgainMs);
+        }
+        void this.refreshSessions();
+      },
+    }, this.focuses.get(session));
+    this.sessions.set(session, ch);
+    ch.open();
+    return ch;
+  }
+
+  /** The session's channel was tried as often as it may be, until the next connect. */
+  private noSessionChannel(session: string): boolean { return (this.sessionTries.get(session) ?? 0) >= sessionChannelTries; }
+
+  /** Opens whose pane never came (its 'N' lost with the link, or heard by no session's channel). */
+  private forgetOpens(): void {
+    const now = this.host.now();
+    for (const [tag, o] of this.opens) if (now - o.at > opensKeptMs) this.opens.delete(tag);
   }
 
   /** A feed on a channel of its own to `session`, opened when its terminal is ready and again with each link. */
@@ -641,10 +748,19 @@ export class HoldHolder implements SessionHolder {
 
   /**
    * A new pane running what the session's first pane runs (its shell), in the tab's folder,
-   * with the tab's line typed into it. Nothing shows it yet: the app's own tabs are step 6's.
+   * with the tab's line typed into it: a tab of its own, shown when `tab.shown` (the page of
+   * commit 3 shows the focused pane).
    */
   async newTab(session: string, tab: NewTab): Promise<Result<number>> {
     const tag = this.tabTag(++this.tags);
+    // The session's channel writes it into the layout when it hears of it, whichever channel hears first.
+    // The session's channel writes it into the layout when it hears of it: in 'n', or in 'S' for
+    // a channel made now, for a session just started that the list hasn't had yet.
+    if (this.o.mirrorAll !== false) this.sessionChannel(session);
+    if (this.sessions.has(session)) {
+      this.forgetOpens();
+      this.opens.set(tag, { session, at: this.host.now(), then: (p) => { this.sessions.get(session)?.model.intent(placed(p.id, tab.shown), true); } });
+    }
     const r = await this.job<number>(session, 0, (j, panes) => {
       const first = panes[0];
       if (first === undefined || first.command.length === 0) { j.fail(`${session} has no pane to take its shell from.`); return; }
@@ -671,25 +787,127 @@ export class HoldHolder implements SessionHolder {
         if (opened !== null) j.send([toHold.close(opened.id)]);
         return opened !== null || (f.type === 'E' && refusal(f.payload).tag === tag);
       };
-      j.send([toHold.open({ tag, cmd: first.command, dir: tab.folder ?? '', cols: first.cols, rows: first.rows })]);
+      j.send([toHold.open({ tag, place: { tab: true }, cmd: first.command, dir: tab.folder ?? '', cols: first.cols, rows: first.rows })]);
     });
-    if (!r.ok) return { ok: false, message: `Could not start ${tab.what}: ${r.message}` };
+    if (!r.ok) {
+      if (this.opens.get(tag)?.session === session) this.opens.delete(tag);
+      return { ok: false, message: `Could not start ${tab.what}: ${r.message}` };
+    }
     // Its program's first questions are answered by the app's terminal, not hold's few answers.
     if (this.o.mirrorAll !== false) this.mirror(session, r.value);
     return r;
   }
 
+  // MARK: Tabs and focus
+
+  /**
+   * The tab the app shows of a session: its focus's, while a page shows the session (focus is
+   * the app's, not each window's); none while none does; undefined until hold has said the layout.
+   */
+  shownTabs(session: string): ReadonlySet<number> | undefined {
+    const m = this.sessions.get(session)?.model;
+    if (m?.ready !== true) return undefined;
+    const f = m.focus;
+    return new Set(f !== null && [...this.pages].some((p) => p.session === session) ? [f.tab] : []);
+  }
+
+  willShow(session: string, tab: number): void {
+    this.sessionChannel(session)?.want((l) => {
+      const t = l.tabs.find((x) => x.id === tab);
+      return t === undefined ? null : { tab, pane: paneIn(t, this.sessions.get(session)?.model.lastIn(tab)) };
+    });
+  }
+
+  focus(session: string, tab: number, pane: number): Promise<void> {
+    this.sessionChannel(session)?.want(() => ({ tab, pane }));
+    return Promise.resolve();
+  }
+
+  focusPane(session: string, pane: number): Promise<void> {
+    this.sessionChannel(session)?.want((l) => {
+      const t = tabOf(l, pane);
+      return t === undefined ? null : { tab: t.id, pane };
+    });
+    return Promise.resolve();
+  }
+
+  /** Where the page's panes are, in its cells, with the folders their programs are in (`F`, kept 3 s). */
+  async paneSpots(session: string): Promise<PaneSpot[]> {
+    const ch = this.sessions.get(session);
+    const m = ch?.model;
+    const area = [...this.pages].find((p) => p.session === session)?.page.area ?? null;
+    if (ch === undefined || m?.ready !== true || area === null) return [];
+    // A pane whose program has ended isn't in what 'F' says: asked of hold only for a running one.
+    const focused = m.focus === null ? undefined : m.panes.get(m.focus.pane);
+    const front = await ch.foregrounds(focused?.ended === false ? { pane: focused.id } : {});
+    return pageSpots(m.layout, m.focus, area, (pane) => {
+      const f = front?.find((x) => x.id === pane)?.folder ?? '';
+      return f !== '' ? f : (m.panes.get(pane)?.folder ?? null);
+    });
+  }
+
+  /** The pane the app's page shows, with what runs in front in it (`F`). The focus is the app's own: no cursor is needed to tell it. */
+  async focusedPane(session: string, _cursor?: { x: number; y: number } | null): Promise<FocusedPane | null> {
+    const ch = this.sessions.get(session);
+    const m = ch?.model;
+    const f = m?.ready === true ? m.focus : null;
+    const pane = f === null ? undefined : m?.panes.get(f.pane);
+    if (ch === undefined || pane === undefined) return null;
+    // Asked now: a file dropped goes where the program is, not where it was a moment ago.
+    const front = await ch.foregrounds({ fresh: true });
+    return focusedFromForeground(pane, front?.find((x) => x.id === pane.id));
+  }
+
   // MARK: Not there yet
 
-  shownTabs(): ReadonlySet<number> | undefined { return undefined; }
-  willShow(): void { /* step 6: the app's own tabs */ }
-  paneSpots(): Promise<PaneSpot[]> { return Promise.resolve([]); }
-  focusedPane(): Promise<FocusedPane | null> { return Promise.resolve(null); }
-  focus(): Promise<void> { return Promise.resolve(); }
-  focusPane(): Promise<void> { return Promise.resolve(); }
   markSeen(): Promise<void> { return Promise.resolve(); }
   terminalMove(): Promise<Outcome> { return Promise.resolve(notYet("The terminal's tabs and panes")); }
   moveBusy(): boolean { return false; }
+
+  // MARK: The page's intents
+
+  /** Something the person asked of the session's tabs and panes, on the layout the app shows. */
+  private pageIntent(session: string, i: PageIntent, area: Area): void {
+    const ch = this.sessions.get(session);
+    const m = ch?.model;
+    if (ch === undefined || m?.ready !== true) return;
+    const d = intentDo(i, m.layout, m.focus, area, (t) => m.lastIn(t));
+    switch (d.do) {
+      case 'layout': {
+        const c = m.intent(d.intent);
+        if (!c.ok) this.host.log(`${this.host.name}: ${session}: ${i.kind} refused: ${c.why}`);
+        break;
+      }
+      case 'focus': m.setFocus(d.focus); break;
+      case 'open': void this.openPane(ch, d.place, area); break;
+      case 'close': ch.send([toHold.close(d.pane)]); break;
+      case 'none': if (d.why !== '') this.host.log(`${this.host.name}: ${session}: ${i.kind} refused: ${d.why}`); break;
+    }
+  }
+
+  /**
+   * A new pane where `place` says, running what the session's first pane runs, in the folder
+   * the focused pane's program is in. It is written into the layout, focused, once the
+   * session's channel hears of it.
+   */
+  private async openPane(ch: SessionChannel, place: PanePlace, area: Area): Promise<void> {
+    const m = ch.model;
+    const first = [...m.panes.values()].sort((a, b) => a.id - b.id)[0];
+    if (first === undefined || first.command.length === 0) { this.host.log(`${this.host.name}: ${ch.session} has no pane to take its shell from`); return; }
+    const from = m.focus?.pane;
+    // Asked now: the person may have changed folder a moment ago.
+    const front = from === undefined ? null : await ch.foregrounds({ fresh: true });
+    const dir = front?.find((x) => x.id === from)?.folder ?? '';
+    const tag = this.tabTag(++this.tags);
+    const session = ch.session;
+    this.forgetOpens();
+    this.opens.set(tag, { session, at: this.host.now(), then: (p) => { this.sessions.get(session)?.model.intent(placed(p.id, true), true); } });
+    // The channel closed while 'F' was asked: nothing is opened, and nothing waits for it.
+    if (!ch.send([toHold.open({ tag, place, cmd: first.command, dir, cols: area.cols, rows: area.rows })])) {
+      this.opens.delete(tag);
+      this.host.log(`${this.host.name}: ${session}: no pane opened: the session's channel closed`);
+    }
+  }
 
   // MARK: Reading a pane
 

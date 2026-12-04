@@ -8,7 +8,8 @@ import type { AgentPane } from '../../src/core/agents';
 import type { HostState } from '../../src/core/connection';
 import { parseHoldManifest, type HoldManifest } from '../../src/core/hold';
 import type { HostConfig } from '../../src/core/host-config';
-import type { PaneEvent, PaneHandle } from '../../src/core/pane-feed';
+import type { PaneEvent } from '../../src/core/pane-feed';
+import { panePage, type PanePage } from './page-session';
 import { hostSide, type Profile } from '../../src/core/profile';
 import type { SSHSetup } from '../../src/core/ssh';
 import { utf8Decode, utf8Encode } from '../../src/core/utf8';
@@ -121,7 +122,7 @@ export function terminal(kit: Kit, session: string, o: { draws: boolean } = { dr
   const events: PaneEvent['kind'][] = [];
   let text = '', live = false, waits = 0, sent = 0, drawn = 0, gen = 0;
   const refused: string[] = [];
-  const handle = kit.host.panes(session, (e) => {
+  const handle = panePage((ev) => kit.host.holdSession(session, ev), (e) => {
     events.push(e.kind);
     if (e.kind === 'refused') refused.push(e.text);
     if (e.kind === 'replay') { text = ''; live = false; gen = e.gen; }
@@ -134,7 +135,7 @@ export function terminal(kit: Kit, session: string, o: { draws: boolean } = { dr
     else if (e.kind === 'waiting') { live = false; waits += 1; }
   });
   if (handle === null) throw new Error(`${session} isn't hold's`);
-  const h: PaneHandle = handle;
+  const h: PanePage = handle;
   return {
     events, handle: h,
     get text() { return text; },

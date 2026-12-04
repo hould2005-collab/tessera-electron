@@ -1,17 +1,19 @@
 // HoldHolder's link and its panes (M7 step 5, commit 4), against a `hold link` in memory
 // (test/support/sim-hold.ts): the link started once hold is ready and again when it ends, a
-// terminal's pane attached and attached again, and the verbs that write to a pane. The real
-// hold is test/thismac/hold-link.test.ts and test/hosts/hold-link.test.ts.
+// terminal's pane attached and attached again, and the verbs that write to a pane. And a
+// session's tabs and panes (step 6, commit 3): its layout kept, the page fed the focused pane.
+// The real hold is test/thismac/hold-link.test.ts and test/hosts/hold-link.test.ts.
 import { afterEach, describe, expect, test } from 'vitest';
 import { commandResult } from '../../src/core/command-result';
 import { holdVersionLine, sendReturnAfterMs } from '../../src/core/hold';
 import { holdProtocol, maxWrite } from '../../src/core/hold-frames';
-import { behindLimit, type PaneEvent, type PaneHandle } from '../../src/core/pane-feed';
+import { behindLimit, type PaneEvent } from '../../src/core/pane-feed';
 import { devProfile, hostSide } from '../../src/core/profile';
 import { utf8Decode, utf8Encode } from '../../src/core/utf8';
 import { HoldHolder } from '../../src/host/hold-holder';
 import { linkSilentMs } from '../../src/host/hold-link';
 import type { HolderHost } from '../../src/host/holder-host';
+import { panePage, type PanePage } from '../support/page-session';
 import { simHold } from '../support/sim-hold';
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -39,6 +41,8 @@ function world(o: { jobMs?: number; mirrorAll?: boolean } = {}) {
   const sleeps: number[] = [];
   /** What proj's first pane had been written as each wait began. */
   const written: string[] = [];
+  /** The host's clock, in ms. */
+  const clock = { ms: 2000 };
   const host: HolderHost = {
     name: 'box', isLocal: false, side: hostSide(devProfile('/Users/me', '/tmp/'), 'x'), home: '/home/zm',
     get state() { return state.now; },
@@ -51,7 +55,7 @@ function world(o: { jobMs?: number; mirrorAll?: boolean } = {}) {
     runDirect: () => Promise.resolve(commandResult({ status: 0, overSSH: true })),
     stream: () => ({ ok: false, message: 'none' }),
     duplex: (script, to) => sim.duplex(script, to),
-    reconnect: () => undefined, now: () => 2000,
+    reconnect: () => undefined, now: () => clock.ms,
     sleep: (ms) => {
       sleeps.push(ms);
       written.push(sim.sessions.get('proj')?.[0]?.input ?? '');
@@ -68,16 +72,18 @@ function world(o: { jobMs?: number; mirrorAll?: boolean } = {}) {
     const show = (e: PaneEvent) => (e.kind === 'output' ? `output ${utf8Decode(e.bytes)}` : e.kind === 'waiting' ? `waiting: ${e.text}` : e.kind === 'ended' ? `ended ${String(e.status)}`
       : e.kind === 'size' ? `size ${String(e.cols)}x${String(e.rows)}` : e.kind === 'live' ? `live ${String(e.cols)}x${String(e.rows)}` : e.kind === 'driver' ? `driver ${e.on ? 'on' : 'off'}` : e.kind);
     let gen = 0;
-    const handle: PaneHandle = holder.panes(session, (e) => {
+    const page = panePage((ev) => holder.session(session, ev), (e) => {
       if (e.kind === 'replay') gen = e.gen;
       // As a page that draws what it gets.
       if (e.kind === 'output' && draws.on) handle.drawn(e.bytes.length);
       events.push(e.kind === 'refused' ? `refused: ${e.text}` : show(e));
     });
+    if (page === null) throw new Error('no page');
+    const handle: PanePage = page;
     const draws = { on: true };
     return { events, handle, draws, take: () => events.splice(0), seen: () => { handle.seen(gen); } };
   };
-  return { sim, holder, log, state, terminal, sleeps, written, older, listed: () => listed };
+  return { sim, holder, log, state, terminal, sleeps, written, older, clock, listed: () => listed };
 }
 
 /** hold ready and its link up, with a session `proj` of one pane. */
@@ -215,11 +221,12 @@ describe("a terminal's pane", () => {
     const w = await up();
     const t = w.terminal('proj');
     t.handle.ready(80, 24);
-    await until(() => w.sim.channels().length === 2 && w.sim.pane('proj', 1).standby.length === 1 && t.events.includes('live 80x24'));
+    // The page's, the headless terminal's, and the session's own.
+    await until(() => w.sim.channels().length === 3 && w.sim.pane('proj', 1).standby.length === 1 && t.events.includes('live 80x24'));
     const headless = w.sim.pane('proj', 1).standby[0];
     expect(w.sim.pane('proj', 1).driver).not.toBe(headless);
     t.handle.stop();
-    await until(() => w.sim.channels().length === 1);
+    await until(() => w.sim.channels().length === 2);
     expect(w.sim.pane('proj', 1).driver).toBe(headless);
   });
 });
@@ -242,8 +249,8 @@ describe('writing to a pane', () => {
     const driver = w.sim.pane('proj', 1).driver;
     expect(await w.holder.typeText('proj', 1, 'héllo')).toBeNull();
     await until(() => w.sim.pane('proj', 1).input === 'héllo');
-    // Its channel, and the headless terminal's.
-    expect([w.sim.pane('proj', 1).driver, w.sim.channels().length, t.events.includes('driver off')]).toEqual([driver, 2, false]);
+    // Its channel, the headless terminal's and the session's.
+    expect([w.sim.pane('proj', 1).driver, w.sim.channels().length, t.events.includes('driver off')]).toEqual([driver, 3, false]);
   });
 
   test('with no page on it: through its headless terminal, which keeps the pane to answer the program', async () => {
@@ -348,10 +355,14 @@ describe('writing to a pane', () => {
   });
 
   test("a write that waits for its terminal's replay and times out: taken back, so it isn't written later", async () => {
-    const w = await up({ jobMs: 60 });
-    w.sim.stalled = true;
+    const w = await up({ jobMs: 60, mirrorAll: false });
+    // The page's feed starts once the session's channel (the first hello) has said the layout;
+    // its attach waits behind a stalled link.
+    let hellos = 0;
+    w.sim.afterHello = () => { if (++hellos === 2) w.sim.stalled = true; };
     const t = w.terminal('proj');
     t.handle.ready(80, 24);
+    await until(() => w.sim.stalled);
     expect(await w.holder.writeBytes('proj', 1, utf8Encode('rm x\r'))).toBe("hold on box didn't answer for proj.");
     w.sim.drain();
     await until(() => t.events.includes('live 80x24'));
@@ -564,14 +575,15 @@ describe("the app's headless terminal for each pane", () => {
     await until(() => w.sim.pane('proj', 1).standby.length === 1);
     const r = w.holder.watch('proj', 1, false, () => undefined);
     if (!r.ok) throw new Error(r.message);
+    // Let go before its replay ends, each time it attaches (the session's own channel attaches no pane).
     let hellos = 0;
-    w.sim.afterHello = (ch) => { hellos += 1; w.sim.close(ch, 'ended'); };
+    w.sim.onAttach = (ch) => { hellos += 1; w.sim.close(ch, 'ended'); return true; };
     w.sim.close(w.sim.pane('proj', 1).standby[0] ?? 0, 'ended');
     expect(await r.value.done).toBe('lost');
     const [tries, lists] = [hellos, w.listed()];
     await until(() => w.listed() >= lists + 3);
     expect([tries, hellos]).toEqual([2, 2]);
-    w.sim.afterHello = null;
+    w.sim.onAttach = null;
     w.holder.away();
     w.holder.ready(() => true);
     await until(() => w.sim.pane('proj', 1).standby.length === 1);
@@ -601,5 +613,236 @@ describe("the app's headless terminal for each pane", () => {
     expect([w.sim.pane('proj', 1).standby, w.sim.pane('proj', 2).standby]).toEqual([[], []]);
     w.holder.ready(() => true);
     await until(() => w.sim.pane('proj', 1).standby.length === 1 && w.sim.pane('proj', 2).standby.length === 1);
+  });
+});
+
+describe("a session's tabs and panes", () => {
+  /** The layout hold keeps for proj, by panes: [1, {row: [2, 3]}]; and its focus hint. */
+  const kept = (w: { sim: { layouts: Map<string, { rev: number; blob: string }> } }) => {
+    const l = w.sim.layouts.get('proj');
+    if (l === undefined || l.blob === '') return null;
+    const o = JSON.parse(l.blob) as { tabs: { root: unknown }[]; focus: unknown };
+    const shape = (n: unknown): unknown => {
+      const x = n as { pane?: number; axis?: string; parts?: { node: unknown }[] };
+      return x.pane ?? { [x.axis ?? '']: (x.parts ?? []).map((p) => shape(p.node)) };
+    };
+    return { rev: l.rev, tabs: o.tabs.map((t) => shape(t.root)), focus: o.focus };
+  };
+  const ready = async (o: { panes?: number } = {}) => {
+    const w = await up();
+    for (let id = 2; id <= (o.panes ?? 1); id++) w.sim.sessions.get('proj')?.push({ ...w.sim.pane('proj', 1), id, driver: null, standby: [], history: `pane ${String(id)}\r\n` });
+    w.sim.pane('proj', 1).history = 'pane 1\r\n';
+    await w.holder.refreshSessions();
+    await until(() => w.holder.shownTabs('proj') !== undefined);
+    return w;
+  };
+
+  test('each session listed has a channel of the app\'s own; its layout, none written yet, is a tab a pane', async () => {
+    const w = await ready({ panes: 2 });
+    expect(w.holder.shownTabs('proj')).toEqual(new Set());
+    const t = w.terminal('proj');
+    t.handle.ready(80, 24);
+    await until(() => t.events.includes('output pane 1\r\n') && t.handle.layout !== null);
+    expect(t.handle.layout?.tabs.map((x) => x.root)).toEqual([{ pane: 1 }, { pane: 2 }]);
+    expect(w.holder.shownTabs('proj')).toEqual(new Set([1]));
+    // Reading a layout writes nothing.
+    expect(kept(w)).toBeNull();
+  });
+
+  test('the focus moved by the app: the page is fed the other pane, from its replay', async () => {
+    const w = await ready({ panes: 2 });
+    const t = w.terminal('proj');
+    t.handle.ready(80, 24);
+    await until(() => t.events.includes('live 80x24'));
+    t.take();
+    await w.holder.focus('proj', 2, 2);
+    await until(() => t.events.includes('output pane 2\r\n') && t.events.includes('live 80x24'));
+    expect(t.events[0]).toBe('replay');
+    expect([t.handle.pane, [...(w.holder.shownTabs('proj') ?? [])]]).toEqual([2, [2]]);
+    // What is typed goes to the pane shown.
+    t.handle.input(utf8Encode('ls'));
+    await until(() => w.sim.pane('proj', 2).input === 'ls');
+    expect(w.sim.pane('proj', 1).input).toBe('');
+    w.holder.willShow('proj', 1);
+    await until(() => t.handle.pane === 1);
+  });
+
+  test("a new tab is written into the layout as a tab, and shown when it is to be", async () => {
+    const w = await ready();
+    const t = w.terminal('proj');
+    t.handle.ready(80, 24);
+    await until(() => t.events.includes('live 80x24'));
+    expect(await w.holder.newTab('proj', { name: 'nvim', folder: null, line: 'nvim', what: 'nvim', shown: true })).toEqual({ ok: true, value: 2 });
+    await until(() => kept(w) !== null);
+    expect(kept(w)).toEqual({ rev: 1, tabs: [1, 2], focus: { tab: 2, pane: 2 } });
+    expect(w.sim.pane('proj', 2).place).toEqual({ tab: true });
+    await until(() => t.handle.pane === 2);
+    // One not to be shown is written, and the page stays where it is.
+    expect((await w.holder.newTab('proj', { name: 'x', folder: null, line: 'x', what: 'x', shown: false })).ok).toBe(true);
+    await until(() => kept(w)?.rev === 2);
+    expect([kept(w)?.tabs, t.handle.pane]).toEqual([[1, 2, 3], 2]);
+  });
+
+  test("a split from the page: a pane beside the focused one, in its program's folder, written, focused and fed", async () => {
+    const w = await ready();
+    w.sim.pane('proj', 1).front = { pgid: 300, name: 'zsh', folder: '/p/deep' };
+    const t = w.terminal('proj');
+    t.handle.ready(120, 40);
+    await until(() => t.events.includes('live 120x40'));
+    t.handle.session.intent({ kind: 'split', dir: 'right' });
+    await until(() => kept(w) !== null && t.handle.pane === 2);
+    expect(kept(w)).toEqual({ rev: 1, tabs: [{ row: [1, 2] }], focus: { tab: 1, pane: 2 } });
+    expect(w.sim.pane('proj', 2)).toMatchObject({ folder: '/p/deep', command: ['/bin/zsh'], place: { of: 1, dir: 'right' } });
+    // Fed at its size in the tab: half the page.
+    await until(() => w.sim.pane('proj', 2).cols === 60 && w.sim.pane('proj', 2).rows === 40);
+    // Too small to split again, down, in a page of 5 rows.
+    t.handle.resize(120, 5);
+    t.handle.session.intent({ kind: 'split', dir: 'down' });
+    await until(() => w.log.some((l) => l.includes('split refused: too small')));
+    expect(w.sim.sessions.get('proj')?.length).toBe(2);
+  });
+
+  test("a write refused as stale is made again on another Mac's layout", async () => {
+    const w = await ready({ panes: 3 });
+    const t = w.terminal('proj');
+    t.handle.ready(120, 40);
+    await until(() => t.events.includes('live 120x40'));
+    // Another Mac puts 1 and 2 side by side; before this app hears of it, it names its tab.
+    w.sim.write('proj', JSON.stringify({ v: 1, tabs: [{ id: 1, name: '', root: { axis: 'row', parts: [{ share: 1, node: { pane: 1 } }, { share: 1, node: { pane: 2 } }] } }, { id: 2, name: '', root: { pane: 3 } }], focus: null }));
+    t.handle.session.intent({ kind: 'rename', name: 'mine' });
+    await until(() => w.sim.stale === 1);
+    const name = () => (JSON.parse(w.sim.layouts.get('proj')?.blob ?? '{}') as { tabs?: { name: string }[] }).tabs?.[0]?.name;
+    await until(() => (kept(w)?.rev ?? 0) >= 2 && name() === 'mine');
+    expect(kept(w)?.tabs).toEqual([{ row: [1, 2] }, 3]);
+  });
+
+  test('a program that ends with 0 closes its pane, and the page is fed the pane that took its place; the last one ends the session', async () => {
+    const w = await ready({ panes: 2 });
+    const t = w.terminal('proj');
+    t.handle.ready(80, 24);
+    await until(() => t.events.includes('live 80x24'));
+    w.sim.end('proj', 1, 0);
+    await until(() => !w.sim.sessions.get('proj')?.some((p) => p.id === 1) && t.handle.pane === 2);
+    expect(t.events).not.toContain('gone');
+    w.sim.end('proj', 2, 0);
+    await until(() => t.events.includes('gone'));
+    expect(w.sim.sessions.has('proj')).toBe(false);
+  });
+
+  test("where the page's pane is and what runs in it, from 'F', asked at most every 3 s", async () => {
+    const w = await ready({ panes: 2 });
+    w.sim.pane('proj', 1).front = { pgid: 500, name: 'claude', folder: '/p/x y' };
+    expect(await w.holder.paneSpots('proj')).toEqual([]);
+    const t = w.terminal('proj');
+    t.handle.ready(100, 30);
+    await until(() => t.events.includes('live 100x30'));
+    expect(await w.holder.paneSpots('proj')).toEqual([{ x: 0, y: 0, width: 100, height: 30, cwd: '/p/x y', focused: true, floating: false }]);
+    expect(await w.holder.paneSpots('proj')).toHaveLength(1);
+    expect(w.sim.asked).toBe(1);
+    w.sim.pane('proj', 1).front = { pgid: 501, name: 'vim', folder: '/p' };
+    w.clock.ms += 3000;
+    expect((await w.holder.paneSpots('proj'))[0]?.cwd).toBe('/p');
+    expect(w.sim.asked).toBe(2);
+    // The focused pane, for a file dropped on it, is asked of hold each time: it may have just
+    // changed folder.
+    w.sim.pane('proj', 1).front = { pgid: 500, name: 'claude', folder: '/p/x y' };
+    expect(await w.holder.focusedPane('proj', null)).toEqual({ id: 1, kind: 'agent', cwd: '/p/x y', command: 'claude' });
+    expect(w.sim.asked).toBe(3);
+    // A new pane isn't in what was said: asked again for it.
+    t.handle.session.intent({ kind: 'split', dir: 'right' });
+    await until(() => t.handle.pane === 3);
+    expect([w.sim.asked, w.sim.pane('proj', 3).folder]).toEqual([4, '/p/x y']);
+    w.sim.pane('proj', 3).front = { pgid: 502, name: 'zsh', folder: '/p/x y/z' };
+    expect((await w.holder.paneSpots('proj'))[0]?.cwd).toBe('/p/x y/z');
+    expect(w.sim.asked).toBe(5);
+    // Refused as busy: the ask after it is the next answer's, not left waiting its 2 s.
+    w.sim.busy = true;
+    w.clock.ms += 3000;
+    expect(await w.holder.paneSpots('proj')).toHaveLength(1);
+    w.sim.busy = false;
+    w.clock.ms += 3000;
+    w.sim.pane('proj', 3).front = { pgid: 600, name: 'zsh', folder: '/q' };
+    const at = Date.now();
+    expect((await w.holder.paneSpots('proj'))[0]?.cwd).toBe('/q');
+    expect(Date.now() - at).toBeLessThan(1000);
+  });
+
+  test('a page ready before the connection is told why it waits, and fed nothing until the layout says the pane, at its size in its tab', async () => {
+    const w = world();
+    w.sim.add('proj');
+    for (const id of [2, 3]) w.sim.sessions.get('proj')?.push({ ...w.sim.pane('proj', 1), id, driver: null, standby: [] });
+    const half = { axis: 'row', parts: [{ share: 1, node: { pane: 1 } }, { share: 1, node: { pane: 2 } }] };
+    w.sim.write('proj', JSON.stringify({ v: 1, tabs: [{ id: 1, name: '', root: half }, { id: 2, name: '', root: { pane: 3 } }], focus: { tab: 1, pane: 2 } }));
+    const t = w.terminal('proj');
+    t.handle.ready(100, 30);
+    expect(t.events).toHaveLength(1);
+    expect(t.events[0]).toMatch(/^waiting: /);
+    w.holder.ready(() => true);
+    await until(() => t.events.includes('live 50x30'));
+    expect([t.handle.pane, t.events.filter((e) => e === 'replay').length]).toEqual([2, 1]);
+    // The first pane was never taken at the page's size.
+    expect(w.sim.pane('proj', 1)).toMatchObject({ cols: 80, rows: 24 });
+    expect(w.sim.pane('proj', 2)).toMatchObject({ cols: 50, rows: 30 });
+  });
+
+  test("a page ready before the connection, on a session the list makes no channel for: it makes one once connected", async () => {
+    const w = world({ mirrorAll: false });
+    w.sim.add('proj');
+    const t = w.terminal('proj');
+    t.handle.ready(80, 24);
+    w.holder.ready(() => true);
+    await until(() => t.events.includes('live 80x24'));
+    expect(t.handle.pane).toBe(1);
+  });
+
+  test("the app's focus outlives the connection: made again, the page is fed the same pane", async () => {
+    const w = await ready({ panes: 3 });
+    const t = w.terminal('proj');
+    t.handle.ready(80, 24);
+    await until(() => t.events.includes('live 80x24'));
+    await w.holder.focus('proj', 3, 3);
+    await until(() => t.handle.pane === 3 && t.events.filter((e) => e === 'live 80x24').length === 2);
+    w.holder.away();
+    t.take();
+    w.holder.ready(() => true);
+    await until(() => t.events.includes('live 80x24') && w.holder.shownTabs('proj') !== undefined);
+    await new Promise((r) => setTimeout(r, 100));
+    expect([t.handle.pane, [...(w.holder.shownTabs('proj') ?? [])], t.events.filter((e) => e === 'replay').length]).toEqual([3, [3], 1]);
+  });
+
+  test("the connection made again after another Mac closed the page's pane: the page is fed another, not told the session went", async () => {
+    const w = await ready({ panes: 3 });
+    const t = w.terminal('proj');
+    t.handle.ready(80, 24);
+    await until(() => t.events.includes('live 80x24'));
+    await w.holder.focus('proj', 3, 3);
+    await until(() => t.handle.pane === 3);
+    w.holder.away();
+    w.sim.gone('proj', 3);
+    t.take();
+    w.holder.ready(() => true);
+    await until(() => t.handle.pane === 1 && t.events.includes('live 80x24'));
+    expect(t.events).not.toContain('gone');
+  });
+
+  test('a newer app\'s layout: never written, but a new tab still shown', async () => {
+    const w = await ready();
+    w.sim.write('proj', JSON.stringify({ v: 2, anything: true }));
+    const t = w.terminal('proj');
+    t.handle.ready(80, 24);
+    await until(() => t.events.includes('live 80x24'));
+    const rev = w.sim.layouts.get('proj')?.rev;
+    expect(await w.holder.newTab('proj', { name: 'x', folder: null, line: 'x', what: 'x', shown: true })).toEqual({ ok: true, value: 2 });
+    await until(() => t.handle.pane === 2);
+    expect(w.sim.layouts.get('proj')?.rev).toBe(rev);
+  });
+
+  test("the page's close: the focused pane's program is hung up, and its pane goes", async () => {
+    const w = await ready({ panes: 2 });
+    const t = w.terminal('proj');
+    t.handle.ready(80, 24);
+    await until(() => t.events.includes('live 80x24'));
+    t.handle.session.intent({ kind: 'close' });
+    await until(() => w.sim.closed.includes(1) && t.handle.pane === 2);
   });
 });

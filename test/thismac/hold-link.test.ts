@@ -3,7 +3,7 @@
 // write with no terminal showing the pane; the link killed, the app starts it again and the
 // pane is replayed; and a server that pings often keeps the app, since the app answers.
 import { spawnSync } from 'node:child_process';
-import { existsSync } from 'node:fs';
+import { existsSync, realpathSync } from 'node:fs';
 import { join } from 'node:path';
 import { afterAll, beforeAll, describe, expect, test } from 'vitest';
 import { holdFolder, holdPath } from '../../src/core/hold-scripts';
@@ -242,6 +242,51 @@ describe("hold's link on This Mac", () => {
     await until(async () => /again:E\[\d+;1R/.test(await read()));
     expect(await kit.host.killSession(s)).toBeNull();
   });
+
+  test("a session's layout on a real hold: a new tab and a split written with their revision, each pane's place kept, and 'F' read from macOS", async () => {
+    const s = await fresh('tabs');
+    const info = () => listed().find((x) => x.name === s) ?? {};
+    const panes = () => (Array.isArray(info().panes) ? info().panes as Record<string, unknown>[] : []);
+    const front = () => kit.host.focusedPane(s, null);
+    const until = async (f: () => Promise<boolean>, ms = 15_000) => {
+      for (const end = Date.now() + ms; !(await f());) {
+        if (Date.now() > end) throw new Error(`not in time; in front: ${JSON.stringify(await front())}`);
+        await new Promise((r) => setTimeout(r, 200));
+      }
+    };
+    // As macOS says it: /tmp is a link to /private/tmp.
+    const deep = join(realpathSync(mac.home), 'deep er');
+    const t = terminal(kit, s);
+    t.handle.ready(100, 30);
+    await kit.until(() => t.live && t.handle.layout !== null, 10_000);
+    // Reading the layout writes nothing.
+    expect([t.handle.layout?.tabs.map((x) => x.root), info().layoutRev]).toEqual([[{ pane: 1 }], 0]);
+    const tab = await kit.host.newTab(s, { name: 'second', folder: null, line: 'echo second$((1+1))', what: 'sh', shown: true });
+    expect(tab).toEqual({ ok: true, value: 2 });
+    await kit.until(() => t.handle.pane === 2 && info().layoutRev === 1, 10_000);
+    expect(t.handle.layout?.tabs.map((x) => x.root)).toEqual([{ pane: 1 }, { pane: 2 }]);
+    expect(panes().find((p) => p.id === 2)?.place).toEqual({ tab: true });
+    await kit.until(() => t.text.includes('second2'), 10_000);
+    // A split takes its folder from what runs in front of the focused pane, as macOS says it
+    // now: not as 'F' said it a moment before, which the page's spots keep for 3 s.
+    expect(sh('mkdir -p "$HOME/deep er"').ok).toBe(true);
+    expect((await kit.host.paneSpots(s))[0]?.cwd).toBe(realpathSync(mac.home));
+    t.type('cd "$HOME/deep er" && echo moved$((1+1))\r');
+    await kit.until(() => t.text.includes('moved2'), 10_000);
+    t.handle.session.intent({ kind: 'split', dir: 'right' });
+    await kit.until(() => t.handle.pane === 3 && info().layoutRev === 2, 10_000);
+    expect(t.handle.layout?.tabs.map((x) => x.root)).toEqual([{ pane: 1 }, { axis: 'row', parts: [{ share: 1, node: { pane: 2 } }, { share: 1, node: { pane: 3 } }] }]);
+    expect(panes().find((p) => p.id === 3)).toMatchObject({ folder: deep, place: { of: 2, dir: 'right' } });
+    // Fed at its size in the tab: half the page.
+    await kit.until(() => { const p = panes().find((x) => x.id === 3); return p?.cols === 50 && p.rows === 30; }, 10_000);
+    expect(await front()).toMatchObject({ id: 3, kind: 'shell', cwd: deep });
+    // A program in front: its name, and the folder it runs in.
+    t.type('sleep 30\r');
+    await until(async () => (await front())?.command === 'sleep');
+    expect(await front()).toMatchObject({ id: 3, kind: 'program', cwd: deep });
+    t.handle.stop();
+    expect(await kit.host.killSession(s)).toBeNull();
+  }, 60_000);
 
   test('the program ends: the terminal is told its status, and once seen the session has gone', async () => {
     const t = terminal(kit, name);

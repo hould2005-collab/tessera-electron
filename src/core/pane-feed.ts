@@ -35,8 +35,11 @@ export type PaneEvent =
   | { kind: 'driver'; on: boolean }
   /** The program ended. The pane stays, with its output, until `seen`. */
   | { kind: 'ended'; status: number }
-  /** The pane has gone, or its session: nothing more comes. */
-  | { kind: 'gone' }
+  /**
+   * The pane has gone, or its session: nothing more comes. `gaveUp`: the pane may be there,
+   * but its channel closed too often to try again.
+   */
+  | { kind: 'gone'; gaveUp?: true }
   /** Not connected for now, and why. A replay follows when it is again. */
   | { kind: 'waiting'; text: string }
   /**
@@ -412,9 +415,11 @@ export class PaneFeed {
     this.lose('lost');
     if (this.gone) return;
     if (why === 'link') { this.out.event({ kind: 'waiting', text: this.o.waiting() }); return; }
-    // An ended pane's session goes once its end is seen: that is how it was meant to close.
+    // An ended pane goes once its end is seen: a channel closed after that closed as it was
+    // meant to. One closed before is tried again, as for a running pane: the end is still to see.
     this.failed += 1;
-    if (why === 'no session' || this.ended !== null || this.failed >= tries) { this.end(); return; }
+    if (why === 'no session' || (this.ended !== null && this.seenSent)) { this.end(); return; }
+    if (this.failed >= tries) { this.end(true); return; }
     // Its server dropped this client (it fell too far behind, or missed its pings): again.
     this.connect();
   }
@@ -493,7 +498,7 @@ export class PaneFeed {
     if (!this.paused) this.attach();
   }
 
-  private end(): void {
+  private end(gaveUp = false): void {
     if (this.gone) return;
     this.gone = true;
     this.live = false;
@@ -502,6 +507,6 @@ export class PaneFeed {
     if (this.channel) this.out.close();
     this.channel = false;
     this.lose('lost');
-    this.out.event({ kind: 'gone' });
+    this.out.event(gaveUp ? { kind: 'gone', gaveUp } : { kind: 'gone' });
   }
 }

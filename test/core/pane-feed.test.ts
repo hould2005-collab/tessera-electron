@@ -227,6 +227,16 @@ describe("the pane's end", () => {
     expect([f.take().events, f.state.opens]).toEqual([['gone'], 1]);
   });
 
+  test("an ended pane's channel dropped before its end was seen: attached again, and its end shown again", () => {
+    const f = attached();
+    f.pane('x', 1, '3');
+    f.take();
+    f.closed('ended');
+    expect([f.state.opens, f.take().events]).toEqual([2, []]);
+    f.session([{ id: 1, ended: true }]);
+    expect(f.take().events).toEqual(['replay']);
+  });
+
   test('the pane went between the session saying it and the attach', () => {
     const f = fed();
     f.feed.ready(80, 24);

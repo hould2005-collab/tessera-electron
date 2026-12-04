@@ -594,6 +594,42 @@ Commits:
    the revision, places and `F`. `shownTabs`, `willShow`, `focus`, `focusPane`, `paneSpots`
    and `focusedPane` from the layout, the focus and `F`. `terminalMove` stays `notYet` for
    hold until commit 4 shows what it makes. `test:host` on a real hold.
+   - **As built:** `src/core/session-layout.ts`: `SessionLayout` (the session's panes and
+     layout as hold says them, reconciled, the app's focus, intents written with their
+     revision and made again when stale; reconciling writes nothing), `intentDo` (the page's
+     intents on the layout it shows), `placed`, `paneSize`, `pageSpots` (the focused pane
+     alone until commit 4), `focusedFromForeground`. `src/core/hold-frames.ts`:
+     `toHold.setLayout`, `layoutOf`. `src/host/hold-sessions.ts`: `SessionChannel` (a
+     driver that attaches no pane, one a session, its `F` answers kept 3 s) and
+     `PageSession` (the page's `SessionHandle`: the focused pane fed on a `PaneFeed` of its
+     own, another fed from its replay when the focus moves). `src/host/hold-holder.ts`: the
+     channels made from the list and opened with each link; `newTab` placed as a tab and
+     written; a split from the page through `N` with its place, in the folder `F` gives;
+     the session verbs from the focus and `F`. A pane that ended with 0 is closed by the
+     session's channel. `Host.panes` became `Host.holdSession`; `src/main/terminals.ts`
+     sends the page the shown pane's events, and Return closes the view only after the
+     session's last pane. The stand-in hold (`test/support/sim-hold.ts`) gains `G`, `L`
+     with its revision, places, `F` and unknown frames refused; `test/support/page-session.ts`
+     keeps the tests' one-pane terminal on the new handle. Tests: `test/core/session-layout.test.ts`,
+     `test/host/hold-panes.test.ts` ("a session's tabs and panes"),
+     `test/thismac/hold-link.test.ts` (a real hold: a tab, a split, `F` from macOS).
+     - After the review: nothing is fed until the session's channel has said the layout
+       (`pageStep`; the page is told why it waits), so the first pane is never taken at the
+       page's size; a pane gone while the link was down hands on to another rather than end
+       the page (`paneGoneStep`; `gone` says `gaveUp`); the app's focus outlives the channel
+       (`KeptFocus`); a pane opened on a newer app's layout is focused, unwritten; `F`'s asks
+       moved to `src/core/foreground-asks.ts`, with hold's "busy" refusal taken as an answer
+       and a split's and a drop's folder asked fresh; `newTab` makes the session's channel
+       for a session just started, and a pane listed in `S` with its tag is one opened;
+       `opens` let go after a minute; the stand-in's `c` says `x`, then `g`, as hold does.
+       The check of those fixes found, and these fixed: the one-pane fallback resized; an
+       ended pane's channel dropped before its end was seen tried again, not taken for the
+       pane gone; the pages looked at after each list and when the link comes up, and a
+       second after a session's channel ends; `F` asked for the focused pane only while it
+       runs.
+     - Left for commit 4: what the page shows of a refused intent (logged now), and a
+       pane that ended otherwise than with 0 in a session of several (its end is seen with
+       Return, then the next pane is fed).
 4. **The page shows tabs and splits.** A tab bar of one line at the top (the tabs' names, the
    shown one marked, the prefix's state while it waits), the shown tab's panes in their
    rects with a one-pixel line between them and the focused pane's marked, each terminal

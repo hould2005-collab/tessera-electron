@@ -109,6 +109,8 @@ export const toHold = {
   colours: (c: HoldColours): Uint8Array => frame('C', json(c)),
   /** Asks for the layout. Answered in turn, so it also marks that what was sent before it has been read. */
   layout: (): Uint8Array => frame('G'),
+  /** Sets the layout, as of the revision read: refused as stale, and the layout sent, when another write came first. */
+  setLayout: (rev: number, blob: Uint8Array): Uint8Array => frame('L', join([u32(rev), blob])),
   open: (s: PaneSpec): Uint8Array => frame('N', json({ tag: s.tag, place: s.place, cmd: s.cmd, dir: s.dir, cols: s.cols, rows: s.rows })),
   /** Asks what each running pane has in front: answered with 'F' (`foregrounds`). */
   foreground: (): Uint8Array => frame('F'),
@@ -266,6 +268,11 @@ export function sessionInfo(payload: Uint8Array): { name: string; folder: string
 export function openedPane(body: Uint8Array): HoldPane | null {
   const o = asObject(parseJSON(utf8Decode(body)));
   return o === null ? null : paneInfo(o);
+}
+
+/** 'L': the session's layout, as its revision and the blob a driver set (empty: none yet). */
+export function layoutOf(payload: Uint8Array): { rev: number; blob: Uint8Array } | null {
+  return payload.length < 4 ? null : { rev: readU32(payload, 0), blob: payload.subarray(4) };
 }
 
 /** What a pane has in front, as 'F' says: its terminal's foreground process group, and that group's leader's name and current folder ("" where they couldn't be read). */

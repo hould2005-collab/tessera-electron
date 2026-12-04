@@ -17,7 +17,9 @@ import type { Snapshot } from '../core/api';
 import { detailState } from '../core/detail';
 import type { Layout, Rect } from '../core/layout';
 import { previewRequest } from '../core/hover-preview';
-import type { PaneHandle } from '../core/pane-feed';
+import type { PaneEvent } from '../core/pane-feed';
+import { allPanes } from '../core/pane-layout';
+import type { SessionHandle } from '../core/session-layout';
 import { binaryBytes, pageSaid, paneChannels, panesNavigation, wrongPage } from '../core/pane-page';
 import { modeScript } from '../core/path-preview';
 import type { ScreenRow } from '../core/paths-on-screen';
@@ -57,9 +59,13 @@ interface View {
 }
 
 interface PanesSide {
-  /** The pane's feed, once the page has said its size. */
-  handle: PaneHandle | null;
-  /** The pane has ended, or gone: Return lets the view go. */
+  /** The session's handle, once the page has said its size. */
+  handle: SessionHandle | null;
+  /** The pane the page shows (it shows the focused one), as its events say; 0 until they do. */
+  pane: number;
+  /** The session has one pane, as its layout last said (or hasn't said yet). */
+  alone: boolean;
+  /** The session's last pane has ended, or the session has gone: Return lets the view go. */
   over: boolean;
   /** The replay whose end the page has on screen, as it said; null for none. */
   endShown: number | null;
@@ -203,7 +209,7 @@ export class TerminalPool implements Terminals {
     const wc = view.webContents;
     const v: View = {
       key: viewKey(host, name), host, name, view, wc, port: 0, appLoad: false, loaded: false, failed: false, bounds: '',
-      panes: panes ? { handle: null, over: false, endShown: null } : null,
+      panes: panes ? { handle: null, pane: 0, alone: true, over: false, endShown: null } : null,
     };
     this.views.set(v.key, v);
     this.byContents.set(wc.id, v);
@@ -356,28 +362,39 @@ export class TerminalPool implements Terminals {
     if (v === undefined || p === null || m === null) return;
     switch (m.kind) {
       case 'ready': this.feed(v, p, m.cols, m.rows); break;
-      case 'resize': p.handle?.resize(m.cols, m.rows); break;
-      case 'typed': p.handle?.input(m.binary ? binaryBytes(m.data) : utf8Encode(m.data), m.answer); break;
-      case 'drawn': p.handle?.drawn(m.bytes); break;
-      case 'modes': p.handle?.modes({ bracketed: m.bracketed, appCursor: m.appCursor }); break;
+      case 'resize': p.handle?.resize({ cols: m.cols, rows: m.rows }); break;
+      case 'typed': p.handle?.input(p.pane, m.binary ? binaryBytes(m.data) : utf8Encode(m.data), m.answer); break;
+      case 'drawn': p.handle?.drawn(p.pane, m.bytes); break;
+      case 'modes': p.handle?.modes(p.pane, { bracketed: m.bracketed, appCursor: m.appCursor }); break;
       case 'endShown': p.endShown = m.gen; this.seen(v); break;
       // Only a pane that is over: a page can't close a running session's view.
       case 'close': if (p.over) this.store?.terminalEnded(v.host, v.name); break;
     }
   }
 
-  /** The page is there, with its size: its pane's feed starts (again, when the page loaded again). */
+  /**
+   * The page is there, with its size: the session's feed starts (again, when the page loaded
+   * again). The page draws one pane, the focused one: its events go to it, and those of the
+   * pane fed in its place when the focus moves, from that pane's replay.
+   */
   private feed(v: View, p: PanesSide, cols: number, rows: number): void {
     this.stopFeed(v);
-    const handle = this.store?.host(v.host)?.panes(v.name, (e) => {
+    const handle = this.store?.host(v.host)?.holdSession(v.name, (e) => {
       if (p.handle !== handle || v.wc.isDestroyed()) return;
-      if (e.kind === 'replay') { p.over = false; p.endShown = null; }
-      else if (e.kind === 'ended' || e.kind === 'gone') p.over = true;
-      v.wc.send(paneChannels.event, e);
+      switch (e.kind) {
+        case 'layout': p.alone = allPanes(e.layout).length <= 1; return;
+        case 'gone': p.over = true; v.wc.send(paneChannels.event, { kind: 'gone' } satisfies PaneEvent); return;
+        case 'pane':
+          p.pane = e.pane;
+          if (e.e.kind === 'replay') { p.over = false; p.endShown = null; }
+          // With other panes left, Return doesn't close the view: the focus moves on once the end is seen.
+          else if (e.e.kind === 'ended') p.over = p.alone;
+          v.wc.send(paneChannels.event, e.e);
+      }
     }) ?? null;
     p.handle = handle;
     if (handle === null) { this.webLog(v, 'no pane to show: the session is not one of hold\'s'); return; }
-    handle.ready(cols, rows);
+    handle.ready({ cols, rows });
   }
 
   private stopFeed(v: View): void {
@@ -385,6 +402,8 @@ export class TerminalPool implements Terminals {
     if (p === null) return;
     const handle = p.handle;
     p.handle = null;
+    p.pane = 0;
+    p.alone = true;
     p.over = false;
     p.endShown = null;
     handle?.stop();
@@ -399,7 +418,7 @@ export class TerminalPool implements Terminals {
     const gen = v.panes?.endShown ?? null;
     if (gen === null || this.target !== v.key || !v.loaded) return;
     // The feed takes it once, and only for the replay it now shows.
-    v.panes?.handle?.seen(gen);
+    v.panes?.handle?.seen(v.panes.pane, gen);
   }
 
   /** zellij moved this client to another session: the view now shows that one. */

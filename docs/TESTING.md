@@ -1406,10 +1406,25 @@ checked by hold's Go tests on This Mac (arm64, `proc_pidinfo`) and as a Linux ar
 the Alpine and Debian images (`/proc`). Not tried:
 - **`F` on macOS amd64 and Linux amd64:** built and vetted, never run. `proc_pidinfo`'s
   structs are the same there by their headers, not by a run.
-- **`F` over ssh from the app:** nothing in the app sends it until commit 3.
+- **`F` over ssh from the app:** commit 3 sends it; tried on This Mac only, not through ssh.
 - **`F` with real programs:** a pipeline whose first command has ended (its group has no
   leader: no name or folder), a program run under `sudo` or another user (its folder not
   readable: none), and a shell without job control, where `F` gives the shell.
+
+From M7 step 6, commit 3 (the holder keeps the layout): checked against the stand-in hold
+(`test/host/hold-panes.test.ts`: the layout read, the focus moved, a new tab, a split, a stale
+write remade, panes ending with 0, `F`'s answers kept 3 s and refused as busy, close, a page
+ready before the connection, the focus kept and a pane closed elsewhere across a reconnect, a
+newer app's layout) and a real hold on This Mac (`test/thismac/hold-link.test.ts`: a new tab
+and a split written with their revision, their places kept, the split's folder asked of macOS
+just after `cd`, and what runs in front). Not tried:
+- **In the app by hand:** nothing draws a session's tabs yet, and no key moves the focus
+  (commits 4 and 5); the page shows the focused pane.
+- **Two Macs on one session:** a stale write remade is tested on the stand-in only; two apps
+  writing a real hold's layout at once, never.
+- **Over ssh:** a Docker host's hold with the app's session channels (step 8's checks).
+- **Many sessions:** one channel each, opened at every connect; a host with dozens of hold
+  sessions, never.
 
 From the review of commit 3 (the fixes after it): what a host does when it isn't reached is
 checked only against a stand-in host (`test/host/hold-holder.test.ts`) and in the decisions

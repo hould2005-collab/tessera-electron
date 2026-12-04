@@ -85,7 +85,11 @@ describe('hold on This Mac, switched on', () => {
     // Writing to a pane came with the link (hold-link.test.ts).
     expect(await h.send(name, 1, ':', true)).toBeNull();
     expect([await h.clientCount(name), await h.shareSession(name, 80, 24), await h.setTheme(name, false)]).toEqual([0, null, true]);
-    expect([h.shownTabs(name), h.moveBusy(name), await h.paneSpots(name), await h.focusedPane(name, null)]).toEqual([undefined, false, [], null]);
+    // A session's tabs came with its channel (step 6, commit 3): no page shows it, so no tab is
+    // shown and no pane has a place on one; its focus is its first pane, a shell.
+    await kit.until(() => h.shownTabs(name) !== undefined, 10_000);
+    expect([h.shownTabs(name), h.moveBusy(name), await h.paneSpots(name)]).toEqual([new Set(), false, []]);
+    expect(await h.focusedPane(name, null)).toMatchObject({ id: 1, kind: 'shell' });
   });
 
   test('a name is one session: a second start is refused, and so is one zellij lists', async () => {
