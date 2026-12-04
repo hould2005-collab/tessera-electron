@@ -2,7 +2,9 @@
 // profile with `TESSERA_HOLDER=hold`: the page draws a stand-in program's output and takes
 // typing; the app quits and starts again, and the screen comes back with the same text, cursor
 // and colours; the window's size becomes the program's; and the program's end is shown, seen,
-// and let go with Return. Nothing is pasted: no pasteboard is touched.
+// and let go with Return. Then (step 6, commit 4) a session's tabs and splits: the bar, panes
+// side by side each the size of its cells, a click and a dragged line, the app quit and started
+// again with the same tabs, and panes that end. Nothing is pasted: no pasteboard is touched.
 
 import { execFileSync } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
@@ -12,6 +14,8 @@ import { expect, test, type Page } from '@playwright/test';
 import type { Terminal } from '@xterm/xterm';
 import type { Store } from '../../src/app/store';
 import type { KittyKeys, PaneView } from '../../src/core/pane-page';
+import type { PageLine } from '../../src/core/page-panes';
+import type { TerminalMove } from '../../src/core/terminal-moves';
 import type { TerminalPool } from '../../src/main/terminals';
 import type { ViewerView } from '../../src/main/viewer';
 import type { AppWindow } from '../../src/main/window';
@@ -20,7 +24,16 @@ import { until } from './throwaway-zellij';
 
 const MAC = randomUUID().toUpperCase();
 interface TesseraTest { store: Store; terminals: TerminalPool; window: AppWindow; viewer: ViewerView }
-interface PanesWindow { term?: Terminal; __panes?: { view: PaneView; kitty: KittyKeys; renderer: () => string } }
+interface Shown { pane: number; x: number; y: number; cols: number; rows: number; termCols: number; termRows: number; focused: boolean }
+interface PanesWindow {
+  term?: Terminal;
+  __panes?: {
+    view: PaneView; kitty: KittyKeys; renderer: () => string;
+    shown: () => Shown[]; tabs: () => { title: string; shown: boolean }[]; lines: () => PageLine[];
+    area: () => { cols: number; rows: number } | null; cell: () => { w: number; h: number } | null; text: (pane: number) => string | null;
+    sizes: () => { cols: number; rows: number }[];
+  };
+}
 let t: TestApp | undefined;
 printLogsOnFailure(() => t);
 let page: Page;
@@ -30,8 +43,8 @@ const a = (): TestApp => { if (t === undefined) throw new Error('not launched');
 const holdBin = () => join(a().home, '.config/zellij-manager-test/bin/hold');
 const holdDir = () => join(a().home, '.config/zellij-manager-test/hold');
 /** What hold itself lists, asked apart from the app. */
-const listed = (): { name: string; panes: { cols: number; rows: number }[] }[] => (existsSync(holdBin()) ? execFileSync(holdBin(), ['list', '-d', holdDir()], { encoding: 'utf8' }) : '')
-  .split('\n').filter((l) => l !== '').map((l) => JSON.parse(l) as { name: string; panes: { cols: number; rows: number }[] });
+const listed = (): { name: string; panes: { id: number; cols: number; rows: number; ended: boolean }[] }[] => (existsSync(holdBin()) ? execFileSync(holdBin(), ['list', '-d', holdDir()], { encoding: 'utf8' }) : '')
+  .split('\n').filter((l) => l !== '').map((l) => JSON.parse(l) as { name: string; panes: { id: number; cols: number; rows: number; ended: boolean }[] });
 
 // A program that draws like one: a cleared screen, colours and styles, the cursor put
 // somewhere, then each line it reads said back. `ask` asks the terminal where the cursor is and
@@ -96,6 +109,8 @@ const state = () => page.evaluate(() => {
   return v === undefined || w.term === undefined ? null
     : { replaying: v.replaying, driver: v.driver, own: v.sizeIsOwn, strip: v.strip, renderer: w.__panes?.renderer(), cols: w.term.cols, rows: w.term.rows };
 });
+/** A pane's line: notes over its foot, its end under it. */
+const paneStrip = '.pane .strip';
 const live = () => until('the pane live', async () => (await state())?.own === true, 30_000);
 const text = () => page.evaluate(() => {
   const t = (window as unknown as PanesWindow).term;
@@ -160,6 +175,8 @@ test("a new session is hold's, and the app's own page shows it at the terminal's
   const s = await state();
   expect(listed()[0]?.panes[0]).toMatchObject({ cols: s?.cols, rows: s?.rows });
   expect(await text()).not.toMatch(/zm\$[\s\S]*zm\$/);
+  // One size said: the bar's line is kept before the layout comes, so it takes none from it.
+  expect(await page.evaluate(() => (window as unknown as PanesWindow).__panes?.sizes())).toEqual([{ cols: s?.cols, rows: s?.rows }]);
 });
 
 test("it draws a program's output, and what is typed reaches the program", async () => {
@@ -240,10 +257,10 @@ test('a paste too long to write at once is refused whole: a note over the termin
   await page.evaluate(() => { (window as unknown as PanesWindow).term?.paste('x'.repeat((768 << 10) + 1)); });
   await until('the note', async () => (await state())?.strip === 'Too long to paste at once.', 10_000);
   // Over the terminal's foot, taking no room: a line that came and went would resize the program twice.
-  expect(await page.evaluate(() => {
-    const line = document.getElementById('strip');
+  expect(await page.evaluate((sel) => {
+    const line = document.querySelector<HTMLElement>(sel);
     return line === null ? null : [getComputedStyle(line).position, line.hidden];
-  })).toEqual(['absolute', false]);
+  }, paneStrip)).toEqual(['absolute', false]);
   const now = await state();
   expect([now?.cols, now?.rows]).toEqual([was?.cols, was?.rows]);
   // Nothing of it reached the program, which reads on.
@@ -251,7 +268,7 @@ test('a paste too long to write at once is refused whole: a note over the termin
   await until('the stand-in read it', async () => (await text()).includes('got:after-paste'), 20_000);
   expect(await text()).not.toContain('xxxx');
   await until('the note gone', async () => (await state())?.strip === null, 15_000);
-  expect(await page.locator('#strip').isVisible()).toBe(false);
+  expect(await page.locator(paneStrip).isVisible()).toBe(false);
 });
 
 test("a full reset in the output forgets what the program asked of the keyboard", async () => {
@@ -269,12 +286,12 @@ test('the program ends: its status is shown under its last output, hold lets the
   await type('echo last-words; exit 3');
   await until('the end said', async () => (await state())?.strip === 'Ended with status 3. Return closes it.', 20_000);
   expect(await text()).toContain('last-words');
-  expect(await page.locator('#strip').isVisible()).toBe(true);
+  expect(await page.locator(paneStrip).isVisible()).toBe(true);
   // The line is under the terminal, not over its last rows: the terminal took the room left.
-  await until('the terminal above the line', () => page.evaluate(() => {
-    const screen = document.querySelector('.xterm-screen')?.getBoundingClientRect(), line = document.getElementById('strip')?.getBoundingClientRect();
+  await until('the terminal above the line', () => page.evaluate((sel) => {
+    const screen = document.querySelector('.xterm-screen')?.getBoundingClientRect(), line = document.querySelector(sel)?.getBoundingClientRect();
     return screen !== undefined && line !== undefined && screen.bottom <= line.top + 1 && line.bottom <= window.innerHeight + 1;
-  }), 10_000);
+  }, paneStrip), 10_000);
   // Shown, so seen: hold keeps nothing of it, and the row is no session any more.
   await until('hold let it go', () => listed().length === 0, 20_000);
   await until('the session closed', async () => (await app()).status === 'closed', 20_000);
@@ -287,4 +304,162 @@ test('the program ends: its status is shown under its last output, hold lets the
   // What is left is the folder's row, to start a session in again.
   expect((await app()).status).toBe('closed');
   await expect(a().page.getByRole('button', { name: 'Start' })).toBeVisible();
+});
+
+// MARK: Tabs and splits (step 6, commit 4)
+
+const shownPanes = () => page.evaluate(() => (window as unknown as PanesWindow).__panes?.shown() ?? []);
+const paneText = (pane: number) => page.evaluate((p) => (window as unknown as PanesWindow).__panes?.text(p) ?? '', pane);
+const bar = () => page.evaluate(() => (window as unknown as PanesWindow).__panes?.tabs() ?? []);
+const lines = () => page.evaluate(() => (window as unknown as PanesWindow).__panes?.lines() ?? []);
+const area = () => page.evaluate(() => (window as unknown as PanesWindow).__panes?.area() ?? null);
+const move = (m: TerminalMove) => dispatch({ kind: 'terminalMove', move: m });
+/** Each pane shown, its terminal the size of its cells, and hold's pane the same size. */
+const sized = async (n: number) => {
+  await until(`${String(n)} panes, each its cells' size here and in hold`, async () => {
+    const s = await shownPanes(), held = listed().find((x) => x.name === name)?.panes ?? [];
+    return s.length === n && s.every((p) => p.termCols === p.cols && p.termRows === p.rows
+      && held.some((h) => h.id === p.pane && h.cols === p.cols && h.rows === p.rows));
+  }, 20_000);
+  return shownPanes();
+};
+const focusedPane = async () => (await shownPanes()).find((p) => p.focused)?.pane ?? 0;
+/** The two panes of the first tab, left and right, once split. */
+let left = 0, right = 0;
+
+test("a split: two panes side by side, each the size of its cells, a line between them, the new one focused", async () => {
+  test.setTimeout(120_000);
+  await dispatch({ kind: 'newSession', host: MAC, folder: '~/proj' });
+  name = (await app()).selected;
+  page = await panesPage();
+  await live();
+  await until('a prompt', async () => (await text()).includes('zm$'), 20_000);
+  // The bar: the session's one tab, shown.
+  expect(await bar()).toEqual([{ title: '1', shown: true }]);
+  await expect(page.locator('#bar .tab')).toHaveCount(1);
+  const [one] = await sized(1);
+  left = one?.pane ?? 0;
+  await move({ kind: 'split', direction: 'right' });
+  const both = await sized(2);
+  const a = await area();
+  expect(both.map((p) => [p.x, p.y, p.rows])).toEqual([[0, 0, a?.rows], [both[0]?.cols, 0, a?.rows]]);
+  expect((both[0]?.cols ?? 0) + (both[1]?.cols ?? 0)).toBe(a?.cols);
+  right = both.find((p) => p.pane !== left)?.pane ?? 0;
+  expect(await focusedPane()).toBe(right);
+  expect(await lines()).toMatchObject([{ axis: 'v', x: both[0]?.cols, y: 0, length: a?.rows, before: left, after: right, focused: true }]);
+  // What is typed goes to the focused pane.
+  await until('a prompt on the right', async () => (await paneText(right)).includes('zm$'), 20_000);
+  await type('echo right-$((1+1))');
+  await until('said on the right', async () => (await paneText(right)).includes('right-2'), 20_000);
+  expect(await paneText(left)).not.toContain('right-2');
+});
+
+test('a click focuses a pane; the line dragged moves the border, here and in hold', async () => {
+  await page.locator(`.pane[data-pane="${String(left)}"]`).click();
+  await until('the left focused', async () => (await focusedPane()) === left, 10_000);
+  await type('echo left-$((2+2))');
+  await until('said on the left', async () => (await paneText(left)).includes('left-4'), 20_000);
+  const was = await shownPanes();
+  const cell = await page.evaluate(() => (window as unknown as PanesWindow).__panes?.cell() ?? null);
+  const box = await page.locator('.line.v').boundingBox();
+  if (cell === null || box === null) throw new Error('no line');
+  const y = box.y + box.height / 2, x = box.x + box.width / 2;
+  await page.mouse.move(x, y);
+  await page.mouse.down();
+  await page.mouse.move(x + 5 * cell.w, y, { steps: 5 });
+  await page.mouse.up();
+  const now = await sized(2);
+  expect(now.map((p) => p.cols)).toEqual([(was[0]?.cols ?? 0) + 5, (was[1]?.cols ?? 0) - 5]);
+  // The focus stayed where it was.
+  expect(await focusedPane()).toBe(left);
+  const drag = async (cells: number, o: { esc?: boolean } = {}) => {
+    const b = await page.locator('.line.v').boundingBox();
+    if (b === null) throw new Error('no line');
+    const ly = b.y + b.height / 2, lx = b.x + b.width / 2;
+    await page.mouse.move(lx, ly);
+    await page.mouse.down();
+    await page.mouse.move(lx + cells * cell.w, ly, { steps: 5 });
+    if (o.esc === true) await page.keyboard.press('Escape');
+    await page.mouse.up();
+  };
+  // Dragged far past the right pane: it stops where that pane is 10 columns.
+  const total = (await area())?.cols ?? 0;
+  await drag(200);
+  await until('the right pane at 10 columns', async () => (await shownPanes())[1]?.cols === 10, 20_000);
+  await sized(2);
+  expect((await shownPanes())[0]?.cols).toBe(total - 10);
+  // Esc before letting go: nothing moves, and the line is back in its place.
+  await drag(-20, { esc: true });
+  await page.waitForTimeout(300);
+  expect((await shownPanes()).map((p) => p.cols)).toEqual([total - 10, 10]);
+  const lineBox = await page.locator('.line.v').boundingBox(), paneBox = await page.locator(`.pane[data-pane="${String(right)}"]`).boundingBox();
+  expect(Math.round((lineBox?.x ?? 0) + 4 - (paneBox?.x ?? -100))).toBe(0);
+  // Back where it was.
+  await drag((now[0]?.cols ?? 0) - (total - 10));
+  await until('back', async () => (await shownPanes())[0]?.cols === now[0]?.cols, 20_000);
+  await sized(2);
+});
+
+test('a new tab: shown alone in the bar\'s second place; the first again from the bar, its panes as they were', async () => {
+  const before = await shownPanes();
+  await move({ kind: 'newTab' });
+  await until('two tabs, the second shown', async () => JSON.stringify(await bar()) === JSON.stringify([{ title: '1', shown: false }, { title: '2', shown: true }]), 20_000);
+  const [only] = await sized(1);
+  expect([only?.cols, only?.rows]).toEqual([(await area())?.cols, (await area())?.rows]);
+  await until('a prompt in the new tab', async () => (await text()).includes('zm$'), 20_000);
+  await type('echo tab-$((1+2))');
+  await until('said in the new tab', async () => (await text()).includes('tab-3'), 20_000);
+  await page.locator('#bar .tab').first().click();
+  await until('the first tab shown', async () => (await bar())[0]?.shown === true, 10_000);
+  const again = await sized(2);
+  expect(again.map((p) => [p.pane, p.x, p.cols])).toEqual(before.map((p) => [p.pane, p.x, p.cols]));
+  await until('their screens replayed', async () => (await paneText(left)).includes('left-4') && (await paneText(right)).includes('right-2'), 20_000);
+});
+
+test('the app quits and starts again: the same tabs, and the same panes in the same cells', async () => {
+  test.setTimeout(120_000);
+  const tabs = (await bar()).map((x) => x.title);
+  const panes = (await shownPanes()).map((p) => [p.pane, p.x, p.y, p.cols, p.rows]);
+  const was = a();
+  await was.quit();
+  t = await launchApp({ again: was, holder: 'hold' });
+  await ready();
+  await until('the session selected', async () => (await app()).selected === name, 30_000);
+  page = await panesPage();
+  await until('the bar', async () => (await bar()).length === 2, 30_000);
+  expect((await bar()).map((x) => x.title)).toEqual(tabs);
+  // The tab shown is the one hold's layout last named: the first, if it isn't.
+  if ((await bar())[0]?.shown !== true) await page.locator('#bar .tab').first().click();
+  await until('the first tab\'s panes', async () => JSON.stringify((await shownPanes()).map((p) => [p.pane, p.x, p.y, p.cols, p.rows])) === JSON.stringify(panes), 30_000);
+  await sized(2);
+  await until('their screens replayed', async () => (await paneText(left)).includes('left-4') && (await paneText(right)).includes('right-2'), 20_000);
+});
+
+test('a pane that ends with a status stays with it until Return; one that ends with 0 closes; the last one ends the session', async () => {
+  test.setTimeout(120_000);
+  await page.locator(`.pane[data-pane="${String(right)}"]`).click();
+  await until('the right focused', async () => (await focusedPane()) === right, 10_000);
+  await type('exit 4');
+  await until('its end said', async () => (await state())?.strip === 'Ended with status 4. Return closes it.', 20_000);
+  // It stays, in hold too, until Return: someone may be reading it.
+  await page.waitForTimeout(500);
+  expect(await shownPanes()).toHaveLength(2);
+  expect(listed().find((x) => x.name === name)?.panes.find((p) => p.id === right)?.ended).toBe(true);
+  await page.keyboard.press('Enter');
+  // The left pane takes the tab.
+  const [whole] = await sized(1);
+  expect([whole?.pane, whole?.cols, whole?.rows]).toEqual([left, (await area())?.cols, (await area())?.rows]);
+  expect(listed().find((x) => x.name === name)?.panes.map((p) => p.id)).not.toContain(right);
+  // The second tab's shell, ended with 0, closes its pane and the tab.
+  await page.locator('#bar .tab').nth(1).click();
+  await until('the second tab shown', async () => (await bar())[1]?.shown === true, 10_000);
+  await type('exit');
+  await until('one tab left', async () => (await bar()).length === 1, 20_000);
+  await sized(1);
+  // The session's last pane: its end shown, and Return closes the view.
+  await type('exit');
+  await until('the end said', async () => (await state())?.strip === 'Ended. Return closes it.', 20_000);
+  await until('hold let it go', () => !listed().some((x) => x.name === name), 20_000);
+  await page.keyboard.press('Enter').catch(() => undefined);
+  await until('the view gone', async () => (await views()).list.length === 0, 20_000);
 });

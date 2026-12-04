@@ -1,8 +1,8 @@
-// A page of one pane on a hold session's handle (`SessionHandle`), as main's terminals feed the
-// app's page in step 6, commit 3: the pane events of the pane it is fed, and the session's end
-// as the pane's. What the page says goes to the pane it shows.
+// A page of one pane on a hold session's handle (`SessionHandle`), for the tests that look at one
+// terminal: the events of the focused pane (those of the others of its tab are left out), and
+// the session's end and its waiting as the pane's. What the page says goes to the pane it shows.
 import type { PaneEvent, PaneHandle } from '../../src/core/pane-feed';
-import type { Layout } from '../../src/core/pane-layout';
+import type { Focus, Layout } from '../../src/core/pane-layout';
 import type { SessionEvent, SessionHandle } from '../../src/core/session-layout';
 
 export interface PanePage extends PaneHandle {
@@ -16,9 +16,13 @@ export interface PanePage extends PaneHandle {
 export function panePage(open: (event: (e: SessionEvent) => void) => SessionHandle | null, event: (e: PaneEvent) => void): PanePage | null {
   let pane = 0;
   let layout: Layout | null = null;
+  let focus: Focus | null = null;
   const s = open((e) => {
-    if (e.kind === 'layout') { layout = e.layout; return; }
+    if (e.kind === 'layout') { layout = e.layout; focus = e.focus; return; }
     if (e.kind === 'gone') { event({ kind: 'gone' }); return; }
+    if (e.kind === 'waiting') { event(e); return; }
+    // The page of one pane shows the focused one: the others of its tab, fed too, aren't its.
+    if (focus !== null && e.pane !== focus.pane) return;
     pane = e.pane;
     event(e.e);
   });

@@ -1,15 +1,45 @@
-/* The app's own terminal page: one pane fills the view. The colours are set from terminalLook
-   by the page, for Day or Night. */
+/* The app's own terminal page: the tab bar, and under it the shown tab's panes in their cells,
+   with a line between them. The colours are set from terminalLook and the palette by the page,
+   for Day or Night. */
 html, body { height: 100%; margin: 0; overflow: hidden; }
-body { display: flex; flex-direction: column; }
-/* A pane another terminal sizes may be larger than the view: it is cut, not drawn over the line below. */
-#terminal { flex: 1 1 0; min-height: 0; overflow: hidden; }
-/* The margin is the terminal's own padding, which the fit takes off; its box's would not be. */
-#terminal .xterm { padding: 4px 0 0 6px; }
-#strip {
-  flex: none; padding: 5px 10px; font: 12px -apple-system, system-ui, sans-serif;
+body { display: flex; flex-direction: column; position: relative; }
+
+#bar {
+  flex: none; display: flex; height: 24px; overflow: hidden; user-select: none;
+  font: 12px -apple-system, system-ui, sans-serif;
+}
+/* Its line is kept while it is empty: the area under it is the same size before the layout comes and after. */
+#bar[hidden] { display: flex; visibility: hidden; }
+#bar .tab { padding: 0 12px; line-height: 24px; white-space: nowrap; cursor: default; }
+#bar .tab.shown { background: var(--tab-shown); color: var(--tab-text); }
+
+/* The area is measured for cells, less its padding: the panes lie on the stage inside it. */
+#area { flex: 1 1 0; min-height: 0; position: relative; overflow: hidden; padding: 4px 0 0 6px; }
+#stage { position: absolute; left: 6px; top: 4px; right: 0; bottom: 0; }
+
+/* A pane's terminal is the size of its cells; one another terminal sizes may be larger, and is cut. */
+.pane { position: absolute; overflow: hidden; }
+.pane .term { position: absolute; left: 0; top: 0; }
+/* A pane's line lies at its foot: over the terminal while it lives, in a row of its own once it has ended. */
+.pane .strip {
+  position: absolute; left: 0; right: 0; bottom: 0; z-index: 5; padding: 0 10px;
+  font: 12px -apple-system, system-ui, sans-serif;
   white-space: nowrap; overflow: hidden; text-overflow: ellipsis; user-select: none;
 }
-/* While the pane lives the line lies over the terminal's foot: its coming and going must not
-   change the terminal's size, which is the program's. */
-#strip.over { position: absolute; left: 0; right: 0; bottom: 0; z-index: 10; }
+
+/* A line between panes: one pixel, on the last of the pane before it, in a band that drags. */
+#lines { position: absolute; inset: 0; z-index: 10; pointer-events: none; }
+.line { position: absolute; pointer-events: auto; }
+.line.v { width: 7px; margin-left: -4px; cursor: col-resize; }
+.line.h { height: 7px; margin-top: -4px; cursor: row-resize; }
+.line::after { content: ''; position: absolute; background: var(--line); }
+.line.v::after { left: 3px; top: 0; bottom: 0; width: 1px; }
+.line.h::after { top: 3px; left: 0; right: 0; height: 1px; }
+.line.focused::after, .line.dragging::after { background: var(--line-focused); }
+
+/* The page's own line, while nothing is fed, or once the session has gone. */
+#strip {
+  position: absolute; left: 0; right: 0; bottom: 0; z-index: 20; padding: 5px 10px;
+  font: 12px -apple-system, system-ui, sans-serif;
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis; user-select: none;
+}

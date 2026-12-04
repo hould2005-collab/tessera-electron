@@ -14,7 +14,7 @@ How Tessera 1.0 is built. 0.2's behaviour, which 1.0 matches, is in
 | M4 | Switch: the standard profile, install and rollback, checks by hand | on `feat/m4` ([M4-PLAN.md](M4-PLAN.md)): settings in UserDefaults (step 1); the standard profile in a packaged build (step 2); the build, install and rollback, and the packaged e2e (step 3); the owner's notes for the switch, [SWITCH.md](SWITCH.md) (step 4) |
 | M5 | Codex and agy GUI | on `feat/m5` ([M5-PLAN.md](M5-PLAN.md)): the checks it rests on, with the real Codex and a stand-in model (step 0); the conversation and Codex's events, in `src/core` (step 1); the Codex connection: JSON-RPC, the client, starting `codex app-server` on a host (step 2); one link a host, reconnecting (step 3); the tabs in the store, and attention (step 4); the conversation's view, page and preload (step 5); the tabs in the sidebar, menus and palette (step 6); the `tessera` verbs for conversations (step 7); agy over ACP: its events, client and stand-in, one link for both agents (step 8); the docs (step 9). Left: the checks by hand ([TESTING.md](TESTING.md)), and the merges into `main` |
 | M6 | The conversations beside the agents' own apps | on `feat/m6` ([M6-PLAN.md](M6-PLAN.md)), from `feat/m5`: all seven steps built, 1 (the queue), 2 (Start Again), 3 (the plan in view), 4 (a turn's changes), 5 (the sidebar line), 6 (⌘Return on the approval bar) and 7 (reads and searches together); `check`, `e2e`, `test:host`, `e2e:packaged` and `check:hosts` (Docker through OrbStack) pass here |
-| M7 | The terminal's tabs, panes and keys become Tessera's | on `feat/m7` ([M7-PLAN.md](M7-PLAN.md)), from `feat/m6`: ⌘ keys for zellij's tabs and panes (step 1); ⌃Space and one key, as in tmux (step 2); the holder interface, with zellij behind it (step 3); a prototype of two holders, tmux's control mode and `hold`, and `hold` chosen (step 4); `Host` split into the connection and a `ZellijHolder` (step 5, commit 1); `hold` built at `hold/` (commit 2); `hold` shipped in the app, written on hosts on connect, and its sessions listed, started and ended, behind `TESSERA_HOLDER=hold` in the dev and test profiles (commit 3: nothing shows them yet); the app's end of `hold link`, one a host, and writing to a hold pane (commit 4a); a hold session shown in the app's own terminal page, xterm.js 6.0 (commit 4b); a headless terminal in the app for every hold pane, with hold's standby attach and protocol 2 (commit 5); Day and Night, asked for beside them. Step 6, tabs and splits for hold sessions: the layout in `src/core` (commit 1); hold's protocol 3, with a pane's place, `F` and unknown frames refused (commit 2); the holder keeps each session's layout on a channel of its own, and a page is fed the focused pane (commit 3) |
+| M7 | The terminal's tabs, panes and keys become Tessera's | on `feat/m7` ([M7-PLAN.md](M7-PLAN.md)), from `feat/m6`: ⌘ keys for zellij's tabs and panes (step 1); ⌃Space and one key, as in tmux (step 2); the holder interface, with zellij behind it (step 3); a prototype of two holders, tmux's control mode and `hold`, and `hold` chosen (step 4); `Host` split into the connection and a `ZellijHolder` (step 5, commit 1); `hold` built at `hold/` (commit 2); `hold` shipped in the app, written on hosts on connect, and its sessions listed, started and ended, behind `TESSERA_HOLDER=hold` in the dev and test profiles (commit 3: nothing shows them yet); the app's end of `hold link`, one a host, and writing to a hold pane (commit 4a); a hold session shown in the app's own terminal page, xterm.js 6.0 (commit 4b); a headless terminal in the app for every hold pane, with hold's standby attach and protocol 2 (commit 5); Day and Night, asked for beside them. Step 6, tabs and splits for hold sessions: the layout in `src/core` (commit 1); hold's protocol 3, with a pane's place, `F` and unknown frames refused (commit 2); the holder keeps each session's layout on a channel of its own, and a page is fed the focused pane (commit 3); the page shows a tab bar and the shown tab's panes, a click focuses a pane, a dragged line resizes, and the ⌘ moves work on hold sessions (commit 4) |
 
 Parts below marked *(planned)* aren't built yet.
 
@@ -745,12 +745,41 @@ emulator. The protocol's own text is at the top of `hold/main.go` and `hold/link
   the manifest's size and sha256 (the Linux ones keep them); what the app checks on a host
   is the length of the file it sends and the build id the binary says.
 
-## The app's own terminal page *(M7 step 5, commit 4b: one hold pane in xterm.js 6.0)*
+## The app's own terminal page *(M7 step 5, commit 4b: one hold pane in xterm.js 6.0; step 6, commit 4: tabs and splits)*
 
 A hold session has no web server to draw it. Its view loads `panes.html`, a page of the app's
-own (`src/renderer/panes.ts`, with `src/preload/panes.ts`), holding one xterm.js 6.0 with the
-fit, webgl and unicode11 addons. The focused pane fills the view; step 6, commit 4, brings tabs and splits. The
-page's decisions are `src/core/pane-page.ts`, so they are checked with no xterm.js.
+own (`src/renderer/panes.ts`, with `src/preload/panes.ts`): a tab bar, and an xterm.js 6.0 for
+each pane of the shown tab, with the webgl and unicode11 addons. The page's decisions are
+`src/core/pane-page.ts` and `src/core/page-panes.ts`, so they are checked with no xterm.js.
+
+- **What the page shows** (`pageView`, `src/core/page-panes.ts`), from the layout and the
+  app's focus that main sends it:
+  - **The bar**, a line of the UI's font at the top: each tab by its name, or its place while
+    it has none, the shown one marked. A click shows that tab (`tab` with its place). Its line
+    is kept, empty, before the layout comes, so the page says one size as it opens, not a
+    second when the bar appears.
+  - **The shown tab's panes**, each an xterm.js in a box placed at its rect (`rects`) times
+    the cell's size, on a stage inside the area's margin; a zoomed pane has the area alone.
+    Each terminal is the size of its cells, but never under 10×3 (`termSize`), as its program
+    is told: on a page too small for the layout a pane is cut rather than given two columns.
+    The area's cells are measured as the fit addon did (less its margin and the 14 pixels
+    xterm.js keeps for its scrollbar, which lies over the text), with the focused pane's cell,
+    and said to main as the page's size.
+  - **A line between two panes** wherever they touch, one pixel in a band of seven that
+    drags; the lines beside the focused pane are marked. Dragging one moves the border by the
+    whole cells it went, when let go (`lineDrag`: the pane on the side it moves from grows, as
+    tmux's resize does), and leaves the focus where it was. It goes only as far as leaves the
+    panes beside it 10×3 (`lineRange`, `dragCells`); Esc, a cancelled pointer, or a layout
+    that comes meanwhile lets it go unmoved, and the lines are drawn again from the layout.
+  - **A click in a pane** focuses it (`focusPane`). The bar, the lines and the margin take no
+    focus from the key input, so the keys stay with the page.
+  - Until the layout comes, the page shows the one pane main feeds it, over the whole area,
+    and its bar is empty. Only the shown tab's panes have a terminal: a tab shown again is fed
+    from its panes' replays. A pane's terminal that goes lets its WebGL context go at once
+    (`WEBGL_lose_context`), rather than to the collector, since a page keeps 16.
+- **The page's calls are the focused pane's:** keys and pastes (`window.term` is its
+  terminal), the cursor for the input method, the resize hold, ⌘C (its selection, else any
+  pane's), and the font size, for all of them.
 
 - **The same view** (`src/main/terminals.ts`). `TerminalView` is `page` (zellij's) or `panes`;
   which one is decided when the view is made, since the preload is the view's for good. Kept
@@ -765,11 +794,13 @@ page's decisions are `src/core/pane-page.ts`, so they are checked with no xterm.
     screen back.
   - Its policy is `default-src 'none'` with its own scripts, and inline styles let in, since
     xterm.js writes its styles into `<style>` elements.
-- **From main to the page:** `PaneEvent`s, in order (`panes:event`). **From the page:**
-  `PageSaid` (`panes:say`): `ready` and `resize` with the size the view holds, `typed`
-  (with `answer` for what the terminal says by itself), `drawn`, `modes` (bracketed paste,
-  application cursor keys), `endShown` with the replay's number, `close`. Main checks each (`pageSaid`), and takes a sender only
-  from its own view.
+- **From main to the page:** `SessionEvent`s, in order (`panes:event`): the layout and the
+  app's focus, each pane's `PaneEvent`s by its id, why nothing is fed yet, and the session's
+  end. **From the page:** `PageSaid` (`panes:say`): `ready` and `resize` with the cells the
+  area holds; by pane, `typed` (with `answer` for what the terminal says by itself), `drawn`,
+  `modes` (bracketed paste, application cursor keys), `endShown` with the replay's number and
+  `close`; and `intent` (`PageIntent`, `pageIntent`). Main checks each (`pageSaid`), and takes
+  a sender only from its own view.
 - **The page is the pane's driver, in the order the output is parsed.** xterm.js parses a
   write later, so every event but output is applied from the callback of an empty write
   (`term.write('', …)`) and lands between the same bytes it came between (`PaneView.apply`):
@@ -812,17 +843,27 @@ page's decisions are `src/core/pane-page.ts`, so they are checked with no xterm.
   the DOM. ⌘C copies the selection. OSC 8 links open as zellij's page's do.
 - **Size.** The page measures only once it is laid out (after `load`), and never says a size
   under 10 columns or 3 rows: a pane attached at a page's first, unlaid-out measure (2×1)
-  has its shell redraw for it. The margin is the terminal's own padding, which the fit
-  takes off.
-- **A pane that ends.** Its last output stays, and a line under the terminal says "Ended." or
+  has its shell redraw for it. The margin is the area's padding, which the measure takes
+  off.
+- **A pane that ends.** Its last output stays, and a line under its terminal says "Ended." or
   "Ended with status 3.", and that Return closes it. The terminal shrinks to leave the line
-  room rather than be covered. Once that is on screen in the view being shown, the page says
-  what it has drawn and then `endShown`, and main tells the feed (`seen`), which tells hold
-  (`k`) when the output up to the end is drawn: hold lets the pane go, the session ends with its last pane, and the
-  row becomes a folder to start in again. The view stays until Return, which drops it
-  (`Store.terminalEnded`). This is also what Resume does for a hold session that ended while
-  the app was away: it opens the view, which shows the end and lets it go. Quit and Delete
-  work as before.
+  room rather than be covered. Main keeps the ends (`PageEnds`, `src/core/pane-page.ts`):
+  - **The session's only pane:** one that ended with 0 is let go at once by the session's
+    channel, as below. One that ended otherwise is let go once its end is on screen in the
+    view being shown: the page says what it has drawn and then `endShown`, and main tells the
+    feed (`seen`), which tells hold (`k`) when the output up to the end is drawn. Either way
+    hold lets the pane go, the session ends with it, and the row becomes a folder to start in
+    again. The view stays until Return, which drops it (`Store.terminalEnded`). Resume does
+    the second for a hold session whose program ended otherwise while the app was away: it
+    opens the view, which shows the end and lets it go. The page is never told a layout with
+    no pane left (`layoutTold`), so the end stays on it.
+  - Once another pane comes (an agent's tab, another Mac's split), an ended pane that was the
+    only one is one among others: Return lets it go, not the view.
+  - **A pane among others** that ended with 0 has gone already (the session's channel closes
+    it). One that ended otherwise stays with its status until Return in it, which lets it go
+    (`seen`); the layout then closes it, and its neighbour takes its space. When it is the one
+    pane left, it is the session's end, as above.
+  - Quit and Delete work as before.
 - **No link.** While the host isn't connected, hold isn't checked yet or isn't answering, or
   the link is down, the line says why (`holdWaiting`), over whatever the terminal last
   showed. When the link is back the pane is replayed. While the pane lives the line lies
@@ -960,15 +1001,26 @@ hold keeps a layout blob for each session; the app writes it (`src/core/pane-lay
   program in the folder `F` says the focused pane's program is in now, at the page's size,
   then writes it and focuses it. A split too small is refused and logged (commit 4 shows it).
   On a newer app's layout nothing is written, but a pane this app opened is still focused.
+  From the page (commit 4): `focusPane` (a click) moves the app's focus alone; `resize` with
+  a pane (a dragged line) resizes that pane's border and leaves the focus. A pane opened in a
+  tab of its own (`newTab`) takes the tab's name (`placed`).
+- **A page is fed the shown tab's panes** (`PageSession`, `pageStep`), each on a `PaneFeed`
+  of its own at its rect's size (`termSize`); those of a tab no longer shown stop, and the
+  app's headless terminals answer their programs. The page typed, clicked or dragged in, or
+  given a ⌘ move, drives every pane it shows (`take`), so with two Macs on a session each
+  pane takes the size of the one used last. A split's program starts at its size in the tab
+  (`intentDo`'s `open` carries it), so its first prompt is drawn once.
 - **The verbs on a session's tabs** come from the session's channel: `shownTabs`,
-  `willShow`, `focus` and `focusPane` from the app's focus; `paneSpots` (the focused pane at
-  0,0, the page's size, until commit 4 places the others) and `focusedPane` (what runs in
+  `willShow`, `focus` and `focusPane` from the app's focus; `paneSpots` (the shown tab's
+  panes in the page's cells, `pageSpots`) and `focusedPane` (what runs in
   front, `focusedFromForeground`) from `F` (`ForegroundAsks`, `src/core/foreground-asks.ts`).
   What `F` said is used for 3 s (`frontKeptMs`) by the spots, while it has the pane asked
   about and no pane has opened, ended or gone since; a split's folder and `focusedPane` (a
   file dropped) ask again each time, since the person may have changed folder a moment ago.
   An answer is waited for 2 s; answers, and hold's refusals while 64 wait ("busy"), are
-  taken in the order asked. `terminalMove` is not there yet for hold.
+  taken in the order asked. `terminalMove` (the ⌘ moves) is the page's intent for hold
+  (`moveIntent`), on the session's page; a refusal (too small, no page yet) is said as a
+  zellij move's failure is (`moveFailed`).
 
 ## The app's state *(M2: the rules are in `src/core`, the store in `src/app`)*
 

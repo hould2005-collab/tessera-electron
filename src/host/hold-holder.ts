@@ -43,9 +43,10 @@ import {
 import { holdColours, isSync, maxWrite, openedPane, paneOf, refusal, sessionInfo, toHold, type Frame, type HoldColours, type HoldPane } from '../core/hold-frames';
 import { paneIn, tabOf, type Area, type PanePlace } from '../core/pane-layout';
 import {
-  focusedFromForeground, intentDo, pageSpots, placed, sessionChannelTries, triesAfter, type KeptFocus, type PageIntent, type SessionEvent, type SessionHandle,
+  focusedFromForeground, intentDo, layoutNotOurs, moveIntent, pageSpots, placed, sessionChannelTries, triesAfter, type KeptFocus, type PageIntent, type SessionEvent, type SessionHandle,
 } from '../core/session-layout';
 import { holdKill, holdLink, holdList, holdNew } from '../core/hold-scripts';
+import { moveFailed, type TerminalMove } from '../core/terminal-moves';
 import { sessionStatus, type NewTab, type Outcome, type PaneWatch, type SessionHolder, type SessionStatus, type TerminalView, type WatchEnd } from '../core/holder';
 import { namedKeyBytes, pasteBytes } from '../core/pane-bytes';
 import { otherPane, PaneFeed, type FeedWrite, type PaneEvent } from '../core/pane-feed';
@@ -407,9 +408,9 @@ export class HoldHolder implements SessionHolder {
   private colours(): HoldColours { return holdColours(this.dark ? terminalLook.theme : terminalLook.light); }
 
   /**
-   * A page's view of a session: the layout and the app's focus, and the focused pane fed to it
-   * once it is `ready`, again as a replay each time the link comes back, and another pane's
-   * when the focus moves.
+   * A page's view of a session: the layout and the app's focus, and the shown tab's panes fed
+   * to it once it is `ready`, again as replays each time the link comes back, and another
+   * tab's when it is shown.
    */
   session(session: string, event: (e: SessionEvent) => void): SessionHandle {
     const entry: { session: string; page: PageSession } = {
@@ -424,7 +425,7 @@ export class HoldHolder implements SessionHolder {
           this.feeds.add(fed);
           return { feed, stop: () => { feed.stop(); this.feeds.delete(fed); } };
         },
-        intent: (i, area) => { this.pageIntent(session, i, area); },
+        intent: (i, area) => this.pageIntent(session, i, area),
         // Its session may have ended with it: the list says so now, not at the next poll.
         gone: () => { void this.refreshSessions(); },
         stopped: () => { this.pages.delete(entry); },
@@ -759,7 +760,7 @@ export class HoldHolder implements SessionHolder {
     if (this.o.mirrorAll !== false) this.sessionChannel(session);
     if (this.sessions.has(session)) {
       this.forgetOpens();
-      this.opens.set(tag, { session, at: this.host.now(), then: (p) => { this.sessions.get(session)?.model.intent(placed(p.id, tab.shown), true); } });
+      this.opens.set(tag, { session, at: this.host.now(), then: (p) => { this.sessions.get(session)?.model.intent(placed(p.id, tab.shown, tab.name), true); } });
     }
     const r = await this.job<number>(session, 0, (j, panes) => {
       const first = panes[0];
@@ -861,27 +862,36 @@ export class HoldHolder implements SessionHolder {
   // MARK: Not there yet
 
   markSeen(): Promise<void> { return Promise.resolve(); }
-  terminalMove(): Promise<Outcome> { return Promise.resolve(notYet("The terminal's tabs and panes")); }
-  moveBusy(): boolean { return false; }
 
   // MARK: The page's intents
 
-  /** Something the person asked of the session's tabs and panes, on the layout the app shows. */
-  private pageIntent(session: string, i: PageIntent, area: Area): void {
+  /** A ⌘ move, on the page that shows the session: what it asks is the page's intent. */
+  terminalMove(session: string, move: TerminalMove): Promise<Outcome> {
+    const page = [...this.pages].find((p) => p.session === session)?.page;
+    const why = page === undefined ? 'no page' : page.intent(moveIntent(move));
+    return Promise.resolve(why === null ? null : moveFailed(session, why === 'no page' ? 'its terminal isn\'t open yet' : why));
+  }
+  moveBusy(): boolean { return false; }
+
+  /**
+   * Something the person asked of the session's tabs and panes, on the layout the app shows:
+   * why it was refused (logged too), or null.
+   */
+  private pageIntent(session: string, i: PageIntent, area: Area): string | null {
     const ch = this.sessions.get(session);
     const m = ch?.model;
-    if (ch === undefined || m?.ready !== true) return;
+    if (ch === undefined || m?.ready !== true) return 'no layout yet';
     const d = intentDo(i, m.layout, m.focus, area, (t) => m.lastIn(t));
+    const refused = (why: string) => { this.host.log(`${this.host.name}: ${session}: ${i.kind} refused: ${why}`); return why; };
     switch (d.do) {
       case 'layout': {
         const c = m.intent(d.intent);
-        if (!c.ok) this.host.log(`${this.host.name}: ${session}: ${i.kind} refused: ${c.why}`);
-        break;
+        return c.ok ? null : refused(c.why === layoutNotOurs ? 'its layout is a newer Tessera\'s' : c.why);
       }
-      case 'focus': m.setFocus(d.focus); break;
-      case 'open': void this.openPane(ch, d.place, area); break;
-      case 'close': ch.send([toHold.close(d.pane)]); break;
-      case 'none': if (d.why !== '') this.host.log(`${this.host.name}: ${session}: ${i.kind} refused: ${d.why}`); break;
+      case 'focus': m.setFocus(d.focus); return null;
+      case 'open': void this.openPane(ch, d.place, d.size); return null;
+      case 'close': ch.send([toHold.close(d.pane)]); return null;
+      case 'none': return d.why === '' ? null : refused(d.why);
     }
   }
 
@@ -890,7 +900,7 @@ export class HoldHolder implements SessionHolder {
    * the focused pane's program is in. It is written into the layout, focused, once the
    * session's channel hears of it.
    */
-  private async openPane(ch: SessionChannel, place: PanePlace, area: Area): Promise<void> {
+  private async openPane(ch: SessionChannel, place: PanePlace, size: Area): Promise<void> {
     const m = ch.model;
     const first = [...m.panes.values()].sort((a, b) => a.id - b.id)[0];
     if (first === undefined || first.command.length === 0) { this.host.log(`${this.host.name}: ${ch.session} has no pane to take its shell from`); return; }
@@ -903,7 +913,7 @@ export class HoldHolder implements SessionHolder {
     this.forgetOpens();
     this.opens.set(tag, { session, at: this.host.now(), then: (p) => { this.sessions.get(session)?.model.intent(placed(p.id, true), true); } });
     // The channel closed while 'F' was asked: nothing is opened, and nothing waits for it.
-    if (!ch.send([toHold.open({ tag, place, cmd: first.command, dir, cols: area.cols, rows: area.rows })])) {
+    if (!ch.send([toHold.open({ tag, place, cmd: first.command, dir, cols: size.cols, rows: size.rows })])) {
       this.opens.delete(tag);
       this.host.log(`${this.host.name}: ${session}: no pane opened: the session's channel closed`);
     }

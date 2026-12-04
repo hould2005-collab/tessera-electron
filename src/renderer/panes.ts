@@ -1,11 +1,13 @@
-// The app's own terminal page (M7 step 5, commit 4): one hold pane in an xterm.js that fills the
-// view. `window.panes` comes from its preload (src/preload/panes.ts).
+// The app's own terminal page (M7 step 5, commit 4; step 6, commit 4): a hold session's tab bar
+// and the shown tab's panes, each an xterm.js sized to its cells in the tab. `window.panes` comes
+// from its preload (src/preload/panes.ts).
 //
-// It carries out what src/core/pane-page.ts decides: every event from main is applied from a
-// write's callback, so a reset or a resize lands between the same output it came between, and
-// whether the terminal answers a program is the state at that place in the output.
+// It carries out what src/core decides: where the panes and the lines between them are
+// (`pageView`, src/core/page-panes.ts), and for each pane `PaneView` (src/core/pane-page.ts):
+// every event from main is applied from a write's callback, so a reset or a resize lands between
+// the same output it came between, and whether the terminal answers a program is the state at
+// that place in the output.
 
-import { FitAddon } from '@xterm/addon-fit';
 import { Unicode11Addon } from '@xterm/addon-unicode11';
 import { WebglAddon } from '@xterm/addon-webgl';
 import { Terminal } from '@xterm/xterm';
@@ -14,129 +16,391 @@ import './panes.css';
 import { palettes } from '../core/appearance';
 import type { KeyPress } from '../core/keys';
 import { maxWrite } from '../core/hold-frames';
-import { refusedText } from '../core/pane-feed';
-import { drawnEvery, drawnEveryMs, KittyKeys, noteMs, paneKeyBytes, paneScrollback, PaneView, usablePane, type PageDo, type PanesBridge } from '../core/pane-page';
+import { refusedText, type PaneEvent } from '../core/pane-feed';
+import { drawnEvery, drawnEveryMs, KittyKeys, noteMs, pageLine, paneKeyBytes, paneScrollback, PaneView, usablePane, type PageDo, type PanesBridge } from '../core/pane-page';
+import { dragCells, lineDrag, lineRange, pageView, termSize, type PageLine, type PageView } from '../core/page-panes';
+import type { Area, Focus, Layout } from '../core/pane-layout';
 import { fontSizes, terminalLook } from '../core/terminal-look';
 import { keyInputNames } from '../core/terminal-page';
 
 declare global {
   interface Window {
     panes?: PanesBridge;
-    /** As in zellij's page: main's calls (`pageCalls`) and the tests read it. */
+    /** As in zellij's page: main's calls (`pageCalls`) and the tests read it. The focused pane's. */
     term?: Terminal;
     __zmSetFontDelta?: (delta: number) => void;
     __zmResizeHold?: (on: boolean) => void;
     __zmCursor?: () => [number, number];
-    /** For the tests: the page's state. */
-    __panes?: { view: PaneView; kitty: KittyKeys; renderer: () => 'webgl' | 'dom' };
+    /** For the tests: the focused pane's state, and every pane's place. */
+    __panes?: {
+      view: PaneView; kitty: KittyKeys; renderer: () => 'webgl' | 'dom';
+      shown: () => { pane: number; x: number; y: number; cols: number; rows: number; termCols: number; termRows: number; focused: boolean }[];
+      tabs: () => { title: string; shown: boolean }[];
+      lines: () => PageLine[];
+      area: () => Area | null;
+      cell: () => { w: number; h: number } | null;
+      /** A pane's screen, as text: its rows, as they are shown. */
+      text: (pane: number) => string | null;
+      /** Each size the page has said to main, in order. */
+      sizes: () => Area[];
+    };
   }
 }
 
 /** The window reports xterm.js answers itself (CSI t): sizes, title, state. */
 const windowReports = [11, 13, 14, 15, 16, 18, 19, 20, 21];
+/** What the fit addon leaves at the right for xterm.js's scrollbar, which lies over the text. */
+const scrollbarWidth = 14;
 
-function start(bridge: PanesBridge, host: HTMLElement, strip: HTMLElement): void {
+/** A pane on the page: its terminal, and the state its events keep. */
+interface Box {
+  pane: number;
+  el: HTMLElement;
+  strip: HTMLElement;
+  term: Terminal;
+  view: PaneView;
+  kitty: KittyKeys;
+  renderer: 'webgl' | 'dom';
+  /** Its cells in the tab, as the page lays it out. */
+  rect: { x: number; y: number; cols: number; rows: number };
+  drawn: number;
+  drawnTimer: number | null;
+  noteTimer: number | null;
+  bracketed: boolean;
+  appCursor: boolean;
+  /** Let go: what its timers and frames would still do is dropped. */
+  dropped: boolean;
+  /** Its WebGL addon, while it draws with one. */
+  gl: WebglAddon | null;
+}
+
+/** The cell xterm.js draws in, in CSS pixels: what its fit addon reads too. */
+function cellOf(t: Terminal): { w: number; h: number } | null {
+  const core = (t as unknown as { _core?: { _renderService?: { dimensions?: { css?: { cell?: { width: number; height: number } } } } } })._core;
+  const c = core?._renderService?.dimensions?.css?.cell;
+  return c !== undefined && c.width > 0 && c.height > 0 ? { w: c.width, h: c.height } : null;
+}
+
+/** The page's elements: the tab bar, the area measured for cells, the stage inside its padding the panes and lines go on, and the page's own line. */
+interface Elements { bar: HTMLElement; area: HTMLElement; stage: HTMLElement; lines: HTMLElement; strip: HTMLElement }
+
+function start(bridge: PanesBridge, { bar, area: areaEl, stage, lines: linesEl, strip: pageStrip }: Elements): void {
   const day = window.matchMedia('(prefers-color-scheme: light)');
   const colours = () => (day.matches ? terminalLook.light : terminalLook.theme);
+  const palette = () => (day.matches ? palettes.day : palettes.night);
+  let fontSize = Math.min(fontSizes.max, Math.max(fontSizes.min, Math.round(terminalLook.font_size + bridge.fontDelta)));
   const sized = (delta: number) => Math.min(fontSizes.max, Math.max(fontSizes.min, Math.round(terminalLook.font_size + delta)));
 
-  const term = new Terminal({
-    // The Unicode 11 widths are a proposed API.
-    allowProposedApi: true,
-    scrollback: paneScrollback,
-    fontFamily: terminalLook.font,
-    fontSize: sized(bridge.fontDelta),
-    theme: colours(),
-    // OSC 8 links: to the browser or the viewer, as main decides.
-    linkHandler: { activate: (_e, text) => { bridge.tell({ open: text }); } },
-  });
-  // Emoji and CJK take the cells programs count on.
-  term.loadAddon(new Unicode11Addon());
-  term.unicode.activeVersion = '11';
-  const fit = new FitAddon();
-  term.loadAddon(fit);
-  term.open(host);
+  // MARK: The page's state
 
-  let renderer: 'webgl' | 'dom' = 'dom';
-  try {
-    const gl = new WebglAddon();
-    // A lost context (the GPU process restarted, too many contexts) leaves a blank canvas:
-    // without the addon xterm.js draws with the DOM again.
-    gl.onContextLoss(() => { renderer = 'dom'; gl.dispose(); });
-    term.loadAddon(gl);
-    renderer = 'webgl';
-  } catch (e) {
-    bridge.tell({ log: 'panes', text: `no WebGL, drawing with the DOM: ${String(e)}` });
-  }
+  /** The session's layout and the app's focus, once main has said them. */
+  let layout: Layout | null = null;
+  let focus: Focus | null = null;
+  /** The cells the area holds, as last measured. */
+  let area: Area | null = null;
+  let cell: { w: number; h: number } | null = null;
+  let shown: PageView = { tabs: [], panes: [], lines: [] };
+  const boxes = new Map<number, Box>();
+  /** Until the layout comes, the page shows one pane, whichever main names. */
+  let solo: Box | null = null;
+  /** The session has gone. */
+  let over = false;
+  /** Why the page waits, while nothing is fed. */
+  let waiting: string | null = null;
+  let said = false, holding = false;
+  const sizes: Area[] = [];
+  /** A line being dragged: what lets it go without a resize. */
+  let dragging: { cancel(): void } | null = null;
 
-  const view = new PaneView();
-  const kitty = new KittyKeys();
-  const alt = () => term.buffer.active.type === 'alternate';
+  const focused = (): Box | null => {
+    if (focus !== null) { const b = boxes.get(focus.pane); if (b !== undefined) return b; }
+    return solo ?? boxes.values().next().value ?? null;
+  };
+  const alt = (b: Box) => b.term.buffer.active.type === 'alternate';
 
   // MARK: Looks
 
   const paint = () => {
-    const c = colours(), p = day.matches ? palettes.day : palettes.night;
-    term.options.theme = c;
+    const c = colours(), p = palette();
     document.body.style.background = c.background ?? '';
-    strip.style.background = p.sunk;
-    strip.style.color = p.dim;
+    bar.style.background = p.sunk;
+    bar.style.color = p.dim;
+    document.body.style.setProperty('--line', p.raised);
+    document.body.style.setProperty('--line-focused', p.purple);
+    document.body.style.setProperty('--tab-shown', c.background ?? '');
+    document.body.style.setProperty('--tab-text', p.text);
+    for (const b of all()) {
+      b.term.options.theme = c;
+      b.strip.style.background = p.sunk;
+      b.strip.style.color = p.dim;
+    }
+    pageStrip.style.background = p.sunk;
+    pageStrip.style.color = p.dim;
   };
   day.addEventListener('change', paint);
-  paint();
+  const all = (): Box[] => [...new Set([...boxes.values(), ...(solo === null ? [] : [solo])])];
 
-  // MARK: Size
+  // MARK: Panes
 
-  /** What the view holds, as last measured. */
-  let held: { cols: number; rows: number } | null = null;
-  let said = false, holding = false;
-  const resizeTo = (cols: number, rows: number) => { if (term.cols !== cols || term.rows !== rows) term.resize(cols, rows); };
+  /** Typing: the person's own input passes through xterm.js, which tells it from the terminal's answers. */
+  let typing = false;
+  const typed = (f: () => void) => { typing = true; try { f(); } finally { typing = false; } };
+
+  const makeBox = (pane: number): Box => {
+    const el = document.createElement('div');
+    el.className = 'pane';
+    const host = document.createElement('div');
+    host.className = 'term';
+    const strip = document.createElement('div');
+    strip.className = 'strip';
+    strip.hidden = true;
+    el.append(host, strip);
+    stage.append(el);
+    const term = new Terminal({
+      // The Unicode 11 widths are a proposed API.
+      allowProposedApi: true,
+      scrollback: paneScrollback,
+      fontFamily: terminalLook.font,
+      fontSize,
+      theme: colours(),
+      // OSC 8 links: to the browser or the viewer, as main decides.
+      linkHandler: { activate: (_e, text) => { bridge.tell({ open: text }); } },
+    });
+    // Emoji and CJK take the cells programs count on.
+    term.loadAddon(new Unicode11Addon());
+    term.unicode.activeVersion = '11';
+    term.open(host);
+    const b: Box = {
+      pane, el, strip, term, view: new PaneView(), kitty: new KittyKeys(), renderer: 'dom',
+      rect: { x: 0, y: 0, cols: term.cols, rows: term.rows }, drawn: 0, drawnTimer: null, noteTimer: null, bracketed: false, appCursor: false, dropped: false, gl: null,
+    };
+    try {
+      const gl = new WebglAddon();
+      // A lost context (the GPU process restarted, too many contexts) leaves a blank canvas:
+      // without the addon xterm.js draws with the DOM again.
+      gl.onContextLoss(() => { if (b.dropped) return; b.renderer = 'dom'; b.gl = null; gl.dispose(); });
+      term.loadAddon(gl);
+      b.renderer = 'webgl';
+      b.gl = gl;
+    } catch (e) {
+      bridge.tell({ log: 'panes', text: `no WebGL, drawing with the DOM: ${String(e)}` });
+    }
+    wire(b);
+    // A click on a pane shows it: the key input follows the focus.
+    el.addEventListener('pointerdown', () => {
+      if (layout !== null && focus?.pane !== b.pane) bridge.say({ kind: 'intent', intent: { kind: 'focusPane', pane: b.pane } });
+      input()?.focus();
+    }, true);
+    paint();
+    return b;
+  };
+
+  const dropBox = (b: Box) => {
+    b.dropped = true;
+    if (b.drawnTimer !== null) window.clearTimeout(b.drawnTimer);
+    if (b.noteTimer !== null) window.clearTimeout(b.noteTimer);
+    // Its WebGL context goes now, not when it is collected: a page keeps 16, and drops the
+    // oldest, a pane still shown, past that. The addon keeps it to itself, and lets it go only
+    // to the collector.
+    const gl = (b.gl as unknown as { _renderer?: { _gl?: WebGL2RenderingContext } } | null)?._renderer?._gl;
+    gl?.getExtension('WEBGL_lose_context')?.loseContext();
+    b.term.dispose();
+    b.el.remove();
+  };
+
+  /** The page's one pane, until the layout comes: named for the pane main feeds it. */
+  const soloFor = (pane: number): Box => {
+    const had = boxes.get(pane);
+    if (had !== undefined) return had;
+    solo ??= makeBox(pane);
+    boxes.delete(solo.pane);
+    solo.pane = pane;
+    boxes.set(pane, solo);
+    place();
+    return solo;
+  };
+
+  // MARK: Size and place
+
+  const resizeTo = (b: Box, cols: number, rows: number) => { if (b.term.cols !== cols || b.term.rows !== rows) b.term.resize(cols, rows); };
+  /** The size a pane's terminal takes when it is its own: its cells, less the line under it once it has ended. */
+  const fitBox = (b: Box) => {
+    if (!b.view.fits) return;
+    // Never under 10×3, as its program is told (`termSize`): a pane smaller than that is cut.
+    const s = termSize(b.rect);
+    resizeTo(b, s.cols, Math.max(1, s.rows - (b.view.closes ? 1 : 0)));
+  };
+
+  /** The page laid out again: the bar, each pane in its cells, the lines between them. */
+  const place = () => {
+    const a = area, c = cell;
+    if (a === null || c === null) return;
+    // A layout that comes during a drag ends it: its line may be gone or moved.
+    dragging?.cancel();
+    shown = layout === null ? { tabs: [], panes: [], lines: [] } : pageView(layout, focus, a);
+    // The bar: a tab each, the shown one marked.
+    bar.replaceChildren(...shown.tabs.map((t) => {
+      const el = document.createElement('div');
+      el.className = t.shown ? 'tab shown' : 'tab';
+      el.textContent = t.title;
+      el.addEventListener('click', () => { bridge.say({ kind: 'intent', intent: { kind: 'tab', place: t.place } }); });
+      return el;
+    }));
+    bar.hidden = layout === null;
+    // Each pane in its cells; the page's one pane over the whole area until the layout comes.
+    const placed = layout === null ? (solo === null ? [] : [{ pane: solo.pane, x: 0, y: 0, cols: a.cols, rows: a.rows, focused: true }]) : shown.panes;
+    for (const p of placed) {
+      let b = boxes.get(p.pane);
+      if (b === undefined) {
+        if (layout === null) continue;
+        b = makeBox(p.pane);
+        boxes.set(p.pane, b);
+      }
+      b.rect = { x: p.x, y: p.y, cols: p.cols, rows: p.rows };
+      b.el.dataset.pane = String(p.pane);
+      const s = b.el.style;
+      s.left = `${String(p.x * c.w)}px`;
+      s.top = `${String(p.y * c.h)}px`;
+      s.width = `${String(p.cols * c.w)}px`;
+      s.height = `${String(p.rows * c.h)}px`;
+      b.el.classList.toggle('focused', p.focused && placed.length > 1);
+      b.strip.style.height = b.strip.style.lineHeight = `${String(c.h)}px`;
+      b.term.write('', () => { fitBox(b); });
+    }
+    // Panes no longer shown go: hidden tabs are not fed.
+    if (layout !== null) {
+      for (const [pane, b] of [...boxes]) {
+        if (shown.panes.some((p) => p.pane === pane)) continue;
+        boxes.delete(pane);
+        if (b === solo) solo = null;
+        dropBox(b);
+      }
+    }
+    drawLines(c);
+    focusInput();
+    placeInput();
+    stripPage();
+  };
+
+  /** A line between two panes, and a band either side of it to drag. */
+  const drawLines = (c: { w: number; h: number }) => {
+    linesEl.replaceChildren(...shown.lines.map((l) => {
+      const el = document.createElement('div');
+      el.className = `line ${l.axis}${l.focused ? ' focused' : ''}`;
+      const s = el.style;
+      if (l.axis === 'v') {
+        s.left = `${String(l.x * c.w)}px`;
+        s.top = `${String(l.y * c.h)}px`;
+        s.height = `${String(l.length * c.h)}px`;
+      } else {
+        s.left = `${String(l.x * c.w)}px`;
+        s.top = `${String(l.y * c.h)}px`;
+        s.width = `${String(l.length * c.w)}px`;
+      }
+      el.addEventListener('pointerdown', (ev) => { drag(ev, el, l, c); });
+      return el;
+    }));
+  };
+
+  /**
+   * A line dragged: it follows the pointer, as far as the panes beside it allow, and the border
+   * moves by the cells it went when let go. Esc, or a cancelled pointer, lets it go unmoved.
+   * The lines are drawn again either way: from the layout that comes, or as they were when the
+   * resize is refused.
+   */
+  const drag = (ev: PointerEvent, el: HTMLElement, l: PageLine, c: { w: number; h: number }) => {
+    ev.preventDefault();
+    ev.stopPropagation();
+    dragging?.cancel();
+    el.setPointerCapture(ev.pointerId);
+    const from = l.axis === 'v' ? ev.clientX : ev.clientY, step = l.axis === 'v' ? c.w : c.h;
+    const at = l.axis === 'v' ? l.x * c.w : l.y * c.h;
+    const range = lineRange(shown, l);
+    el.classList.add('dragging');
+    const moved = (e: PointerEvent) => dragCells((l.axis === 'v' ? e.clientX : e.clientY) - from, step, range);
+    const move = (e: PointerEvent) => { el.style[l.axis === 'v' ? 'left' : 'top'] = `${String(at + moved(e) * step)}px`; };
+    const end = (e: PointerEvent | null) => {
+      el.removeEventListener('pointermove', move);
+      el.removeEventListener('pointerup', up);
+      el.removeEventListener('pointercancel', cancelled);
+      if (el.hasPointerCapture(ev.pointerId)) el.releasePointerCapture(ev.pointerId);
+      dragging = null;
+      const intent = e === null ? null : lineDrag(l, moved(e));
+      if (cell !== null) drawLines(cell);
+      if (intent !== null) bridge.say({ kind: 'intent', intent });
+    };
+    const up = (e: PointerEvent) => { end(e); };
+    const cancelled = () => { end(null); };
+    el.addEventListener('pointermove', move);
+    el.addEventListener('pointerup', up);
+    el.addEventListener('pointercancel', cancelled);
+    dragging = { cancel: cancelled };
+  };
+
+  /** The cells the area holds, measured with a pane's terminal: said to main when they change. */
   const measure = () => {
     if (holding) return;
-    const d = fit.proposeDimensions();
-    if (d === undefined || !usablePane(d)) return;
-    if (held?.cols === d.cols && held.rows === d.rows) return;
-    held = { cols: d.cols, rows: d.rows };
-    bridge.say({ kind: said ? 'resize' : 'ready', ...held });
-    said = true;
-    term.write('', () => { if (view.fits && held !== null) resizeTo(held.cols, held.rows); });
+    const b = focused();
+    const c = b === null ? null : cellOf(b.term);
+    if (c === null) return;
+    const cs = window.getComputedStyle(areaEl);
+    const w = areaEl.clientWidth - parseFloat(cs.paddingLeft) - parseFloat(cs.paddingRight) - scrollbarWidth;
+    const h = areaEl.clientHeight - parseFloat(cs.paddingTop) - parseFloat(cs.paddingBottom);
+    const d = { cols: Math.floor(w / c.w), rows: Math.floor(h / c.h) };
+    // Not taken until it is a size: one taken while the page was too small would be "no change" after.
+    if (!usablePane(d)) return;
+    const cellChanged = cell?.w !== c.w || cell.h !== c.h;
+    cell = c;
+    if (!cellChanged && area?.cols === d.cols && area.rows === d.rows) return;
+    if (area?.cols !== d.cols || area.rows !== d.rows) {
+      bridge.say({ kind: said ? 'resize' : 'ready', ...d });
+      sizes.push(d);
+      said = true;
+    }
+    area = d;
+    place();
   };
-  // Not before the page's styles are in: until then the terminal's box is a line high, and a
-  // pane attached at that size has its program draw for it.
-  const watch = () => { new ResizeObserver(measure).observe(host); measure(); };
-  if (document.readyState === 'complete') watch(); else window.addEventListener('load', watch, { once: true });
+  // Not before the page's styles are in: until then the area is a line high, and a pane
+  // attached at that size has its program draw for it.
+  const watch = () => {
+    new ResizeObserver(measure).observe(areaEl);
+    measure();
+  };
   window.__zmResizeHold = (on) => { holding = on; if (!on) measure(); };
   window.__zmSetFontDelta = (delta) => {
-    term.options.fontSize = sized(delta);
+    fontSize = sized(delta);
+    for (const b of all()) b.term.options.fontSize = fontSize;
     // The cell is measured again at the next frame.
     requestAnimationFrame(measure);
   };
-  window.__zmCursor = () => [term.buffer.active.cursorX, term.buffer.active.cursorY];
+  window.__zmCursor = () => {
+    const b = focused();
+    if (b === null) return [0, 0];
+    return [b.rect.x + b.term.buffer.active.cursorX, b.rect.y + b.term.buffer.active.cursorY];
+  };
 
   // MARK: What goes to the program
 
-  /** Set while the person's own input passes through xterm.js, which tells it from the terminal's answers. */
-  let typing = false;
-  const typed = (f: () => void) => { typing = true; try { f(); } finally { typing = false; } };
-  const say = (data: string, binary: boolean) => {
-    if (!view.passes(typing)) return;
+  /** A box's terminal said something for its program: the person's input, or its own answer. */
+  const say = (b: Box, data: string, binary: boolean) => {
+    if (!b.view.passes(typing)) return;
     // Main refuses it too, but nothing this long is worth sending there to be refused.
-    if (data.length > maxWrite) { for (const d of view.apply({ kind: 'refused', what: 'input', why: 'too long', text: refusedText('input', 'too long') })) act(d); return; }
-    bridge.say({ kind: 'typed', data, binary, answer: !typing });
+    if (data.length > maxWrite) { for (const d of b.view.apply({ kind: 'refused', what: 'input', why: 'too long', text: refusedText('input', 'too long') })) act(b, d); return; }
+    bridge.say({ kind: 'typed', pane: b.pane, data, binary, answer: !typing });
   };
-  term.onData((data) => { say(data, false); });
-  term.onBinary((data) => { say(data, true); });
-  // Main's paste (`pageCalls.paste`) is the person's too.
-  const paste = term.paste.bind(term);
-  term.paste = (text) => { typed(() => { paste(text); }); };
 
   const pressed = (k: KeyPress) => {
-    if (view.closes) {
-      if (k.key === 'Enter' && !k.shift && !k.ctrl && !k.alt && !k.meta) bridge.say({ kind: 'close' });
+    if (dragging !== null && k.key === 'Escape') { dragging.cancel(); return; }
+    const b = focused();
+    const plain = k.key === 'Enter' && !k.shift && !k.ctrl && !k.alt && !k.meta;
+    // The session gone, and nothing shown: Return lets the view go.
+    if (b === null) { if (over && plain) bridge.say({ kind: 'close', pane: 0 }); return; }
+    if (b.view.closes) {
+      if (plain) bridge.say({ kind: 'close', pane: b.pane });
       return;
     }
-    const bytes = paneKeyBytes(k, { appCursor: term.modes.applicationCursorKeysMode, kitty: kitty.disambiguates(alt()) });
-    if (bytes !== null) typed(() => { term.input(bytes, true); });
+    const bytes = paneKeyBytes(k, { appCursor: b.term.modes.applicationCursorKeysMode, kitty: b.kitty.disambiguates(alt(b)) });
+    if (bytes !== null) typed(() => { b.term.input(bytes, true); });
   };
   // From the key input in the preload's world (src/preload/key-input.ts).
   document.addEventListener(keyInputNames.event, (ev) => {
@@ -144,141 +408,239 @@ function start(bridge: PanesBridge, host: HTMLElement, strip: HTMLElement): void
     if (typeof detail !== 'string') return;
     const m = JSON.parse(detail) as { data?: unknown; paste?: unknown; key?: KeyPress };
     const { data, paste: pasted } = m;
-    if (typeof pasted === 'string') term.paste(pasted);
-    else if (typeof data === 'string') typed(() => { term.input(data, true); });
+    const b = focused();
+    if (typeof pasted === 'string') b?.term.paste(pasted);
+    else if (typeof data === 'string') typed(() => { b?.term.input(data, true); });
     else if (m.key !== undefined) pressed(m.key);
   });
 
-  // The key input has the keys, in its own element: xterm.js's textarea never gets one. When
-  // xterm.js asks for focus the input element takes it, and xterm.js hears its textarea gain
-  // and lose focus as that element does, so its cursor follows.
-  term.attachCustomKeyEventHandler(() => false);
+  // The key input has the keys, in its own element: no xterm.js textarea ever gets one. When an
+  // xterm.js asks for focus the input element takes it, and the focused pane's xterm.js hears
+  // its textarea gain and lose focus as that element does, so its cursor follows.
   const input = () => document.getElementById(keyInputNames.element);
+  const isTextarea = (t: EventTarget | null) => all().some((b) => b.term.textarea === t);
+  let hasKeys = false;
   for (const type of ['focus', 'blur'] as const) {
     document.addEventListener(type, (ev) => {
-      if (ev.target === term.textarea && ev.isTrusted) {
+      if (isTextarea(ev.target) && ev.isTrusted) {
         ev.stopImmediatePropagation();
         if (type === 'focus') input()?.focus();
         return;
       }
-      if (ev.target instanceof Element && ev.target.id === keyInputNames.element) term.textarea?.dispatchEvent(new FocusEvent(type));
+      if (ev.target instanceof Element && ev.target.id === keyInputNames.element) {
+        hasKeys = type === 'focus';
+        focusInput();
+      }
     }, true);
   }
-  if (term.textarea !== undefined) term.textarea.focus = (options?: FocusOptions) => { input()?.focus(options); };
-  /** The input element on the cursor, in the terminal's font: an input method's candidates come up there. */
-  const place = () => {
-    const el = input(), screen = host.querySelector('.xterm-screen');
-    if (el === null || screen === null) return;
+  /** Which xterm.js draws its cursor as focused: the focused pane's, while the page has the keys. */
+  let cursorOn: Box | null = null;
+  const focusInput = () => {
+    const want = hasKeys ? focused() : null;
+    if (cursorOn === want) return;
+    cursorOn?.term.textarea?.dispatchEvent(new FocusEvent('blur'));
+    cursorOn = want;
+    want?.term.textarea?.dispatchEvent(new FocusEvent('focus'));
+  };
+  /** The input element on the focused pane's cursor, in the terminal's font: an input method's candidates come up there. */
+  const placeInput = () => {
+    const el = input(), b = focused(), screen = b?.el.querySelector('.xterm-screen');
+    if (el === null || b === null || screen === null || screen === undefined) return;
     const r = screen.getBoundingClientRect();
-    const cw = r.width / term.cols, ch = r.height / term.rows;
-    const b = term.buffer.active;
-    const row = Math.min(Math.max(b.cursorY + b.baseY - b.viewportY, 0), term.rows - 1);
+    const cw = r.width / b.term.cols, ch = r.height / b.term.rows;
+    const buf = b.term.buffer.active;
+    const row = Math.min(Math.max(buf.cursorY + buf.baseY - buf.viewportY, 0), b.term.rows - 1);
     const s = el.style, c = colours();
-    s.left = `${String(r.left + b.cursorX * cw)}px`;
+    s.left = `${String(r.left + buf.cursorX * cw)}px`;
     s.top = `${String(r.top + row * ch)}px`;
     s.height = s.lineHeight = `${String(ch)}px`;
     s.fontFamily = terminalLook.font;
-    s.fontSize = `${String(term.options.fontSize ?? terminalLook.font_size)}px`;
+    s.fontSize = `${String(fontSize)}px`;
     s.color = c.foreground ?? '';
     s.background = c.background ?? '';
   };
-  term.onRender(place);
 
-  // ⌘C: the selection, as text.
+  // The bar, the lines and the area's edge take no focus from the key input: the keys stay
+  // with the page. A pane takes it back itself.
+  for (const el of [bar, areaEl]) {
+    el.addEventListener('mousedown', (ev) => { if (!(ev.target instanceof Element && ev.target.closest('.pane') !== null)) ev.preventDefault(); });
+  }
+
+  // ⌘C: the selection, as text: the focused pane's, else another's.
   document.addEventListener('copy', (ev) => {
-    if (!term.hasSelection() || ev.clipboardData === null) return;
-    ev.clipboardData.setData('text/plain', term.getSelection());
+    const b = [focused(), ...all()].find((x) => x?.term.hasSelection() === true) ?? null;
+    if (b === null || ev.clipboardData === null) return;
+    ev.clipboardData.setData('text/plain', b.term.getSelection());
     ev.preventDefault();
   });
 
-  // MARK: What the program asks
+  // MARK: Each pane's terminal
 
-  // A replay holds what the program asked when its output was first written, and a pane another
-  // terminal has is answered there. A handler that returns true stops xterm.js's own answer.
-  const swallow = () => !view.answers;
-  const P = term.parser;
-  for (const id of [
-    { final: 'c' }, { prefix: '>', final: 'c' }, { prefix: '=', final: 'c' }, { final: 'n' }, { prefix: '?', final: 'n' },
-    { intermediates: '$', final: 'p' }, { prefix: '?', intermediates: '$', final: 'p' }, { prefix: '>', final: 'q' },
-  ]) P.registerCsiHandler(id, swallow);
-  P.registerCsiHandler({ final: 't' }, (params) => swallow() && typeof params[0] === 'number' && windowReports.includes(params[0]));
-  for (const n of [4, 10, 11, 12]) P.registerOscHandler(n, (d) => swallow() && d.split(';').includes('?'));
-  P.registerDcsHandler({ intermediates: '$', final: 'q' }, swallow);
-  // The kitty keyboard protocol's flags, which xterm.js 6.0 doesn't keep (`KittyKeys`).
-  const n = (p: number | number[] | undefined, or: number) => (typeof p === 'number' && p > 0 ? p : or);
-  P.registerCsiHandler({ prefix: '>', final: 'u' }, (p) => { kitty.push(alt(), n(p[0], 0)); return true; });
-  P.registerCsiHandler({ prefix: '<', final: 'u' }, (p) => { kitty.pop(alt(), n(p[0], 1)); return true; });
-  P.registerCsiHandler({ prefix: '=', final: 'u' }, (p) => { kitty.set(alt(), n(p[0], 0), n(p[1], 1)); return true; });
-  P.registerCsiHandler({ prefix: '?', final: 'u' }, () => {
-    if (view.answers) bridge.say({ kind: 'typed', data: kitty.report(alt()), binary: false, answer: true });
-    return true;
-  });
-  // A full reset (ESC c) is the keyboard's too; xterm.js does the rest.
-  P.registerEscHandler({ final: 'c' }, () => { kitty.reset(); return false; });
+  /** A box's terminal, wired to main and to its own view. */
+  function wire(b: Box): void {
+    const { term } = b;
+    term.onData((data) => { say(b, data, false); });
+    term.onBinary((data) => { say(b, data, true); });
+    // Main's paste (`pageCalls.paste`) is the person's too.
+    const paste = term.paste.bind(term);
+    term.paste = (text) => { typed(() => { paste(text); }); };
+    term.attachCustomKeyEventHandler(() => false);
+    if (term.textarea !== undefined) term.textarea.focus = (options?: FocusOptions) => { input()?.focus(options); };
+    term.onRender(() => { if (b === focused()) placeInput(); });
+
+    // A replay holds what the program asked when its output was first written, and a pane
+    // another terminal has is answered there. A handler that returns true stops xterm.js's own answer.
+    const swallow = () => !b.view.answers;
+    const P = term.parser;
+    for (const id of [
+      { final: 'c' }, { prefix: '>', final: 'c' }, { prefix: '=', final: 'c' }, { final: 'n' }, { prefix: '?', final: 'n' },
+      { intermediates: '$', final: 'p' }, { prefix: '?', intermediates: '$', final: 'p' }, { prefix: '>', final: 'q' },
+    ]) P.registerCsiHandler(id, swallow);
+    P.registerCsiHandler({ final: 't' }, (params) => swallow() && typeof params[0] === 'number' && windowReports.includes(params[0]));
+    for (const n of [4, 10, 11, 12]) P.registerOscHandler(n, (d) => swallow() && d.split(';').includes('?'));
+    P.registerDcsHandler({ intermediates: '$', final: 'q' }, swallow);
+    // The kitty keyboard protocol's flags, which xterm.js 6.0 doesn't keep (`KittyKeys`).
+    const n = (p: number | number[] | undefined, or: number) => (typeof p === 'number' && p > 0 ? p : or);
+    P.registerCsiHandler({ prefix: '>', final: 'u' }, (p) => { b.kitty.push(alt(b), n(p[0], 0)); return true; });
+    P.registerCsiHandler({ prefix: '<', final: 'u' }, (p) => { b.kitty.pop(alt(b), n(p[0], 1)); return true; });
+    P.registerCsiHandler({ prefix: '=', final: 'u' }, (p) => { b.kitty.set(alt(b), n(p[0], 0), n(p[1], 1)); return true; });
+    P.registerCsiHandler({ prefix: '?', final: 'u' }, () => {
+      if (b.view.answers) bridge.say({ kind: 'typed', pane: b.pane, data: b.kitty.report(alt(b)), binary: false, answer: true });
+      return true;
+    });
+    // A full reset (ESC c) is the keyboard's too; xterm.js does the rest.
+    P.registerEscHandler({ final: 'c' }, () => { b.kitty.reset(); return false; });
+  }
 
   // MARK: Main's events
 
-  let pending = 0, timer: number | null = null;
-  const sayDrawn = () => {
-    if (timer !== null) window.clearTimeout(timer);
-    timer = null;
-    if (pending > 0) bridge.say({ kind: 'drawn', bytes: pending });
-    pending = 0;
+  const sayDrawn = (b: Box) => {
+    if (b.drawnTimer !== null) window.clearTimeout(b.drawnTimer);
+    b.drawnTimer = null;
+    if (b.drawn > 0 && !b.dropped) bridge.say({ kind: 'drawn', pane: b.pane, bytes: b.drawn });
+    b.drawn = 0;
   };
-  let bracketed = false, appCursor = false;
-  const wrote = (bytes: number) => {
-    pending += bytes;
-    if (pending >= drawnEvery) sayDrawn();
-    else timer ??= window.setTimeout(sayDrawn, drawnEveryMs);
+  const wrote = (b: Box, bytes: number) => {
+    b.drawn += bytes;
+    if (b.drawn >= drawnEvery) sayDrawn(b);
+    else b.drawnTimer ??= window.setTimeout(() => { sayDrawn(b); }, drawnEveryMs);
     // The app's own writes into this pane (`tessera send`, `keys`) follow what the program asked.
-    const m = term.modes;
-    if (m.bracketedPasteMode !== bracketed || m.applicationCursorKeysMode !== appCursor) {
-      bracketed = m.bracketedPasteMode;
-      appCursor = m.applicationCursorKeysMode;
-      bridge.say({ kind: 'modes', bracketed, appCursor });
+    const m = b.term.modes;
+    if (m.bracketedPasteMode !== b.bracketed || m.applicationCursorKeysMode !== b.appCursor) {
+      b.bracketed = m.bracketedPasteMode;
+      b.appCursor = m.applicationCursorKeysMode;
+      bridge.say({ kind: 'modes', pane: b.pane, bracketed: b.bracketed, appCursor: b.appCursor });
     }
   };
-  let noteTimer: number | null = null;
-  function act(d: PageDo): void {
+  function act(b: Box, d: PageDo): void {
     switch (d.do) {
       case 'reset':
-        term.reset();
-        kitty.reset();
+        b.term.reset();
+        b.kitty.reset();
         break;
-      case 'resize': resizeTo(d.cols, d.rows); break;
-      case 'fit': if (held !== null) resizeTo(held.cols, held.rows); break;
+      case 'resize': resizeTo(b, d.cols, d.rows); break;
+      case 'fit': fitBox(b); break;
       case 'strip': {
-        const text = view.strip;
-        strip.textContent = text ?? '';
-        strip.hidden = text === null;
-        strip.classList.toggle('over', view.stripOver);
+        const text = b.view.strip;
+        b.strip.textContent = text ?? '';
+        b.strip.hidden = text === null;
+        b.strip.classList.toggle('over', b.view.stripOver);
+        // The line takes a row from the terminal once its pane has ended.
+        fitBox(b);
         break;
       }
       case 'note':
-        if (noteTimer !== null) window.clearTimeout(noteTimer);
-        noteTimer = window.setTimeout(() => { noteTimer = null; for (const next of view.noteDone()) act(next); }, noteMs);
+        if (b.noteTimer !== null) window.clearTimeout(b.noteTimer);
+        b.noteTimer = window.setTimeout(() => { b.noteTimer = null; for (const next of b.view.noteDone()) act(b, next); }, noteMs);
         break;
       // Once it is on screen, not when it was decided; and after the count of what was drawn
       // before it, which main waits for.
       case 'endShown': {
         const gen = d.gen;
-        requestAnimationFrame(() => { sayDrawn(); bridge.say({ kind: 'endShown', gen }); });
+        requestAnimationFrame(() => { if (b.dropped) return; sayDrawn(b); bridge.say({ kind: 'endShown', pane: b.pane, gen }); });
         break;
       }
     }
   }
-  bridge.onEvent((e) => {
+  const paneEvent = (b: Box, e: PaneEvent) => {
     if (e.kind === 'output') {
       const bytes = e.bytes;
-      term.write(bytes, () => { wrote(bytes.length); });
+      b.term.write(bytes, () => { wrote(b, bytes.length); });
       return;
     }
-    term.write('', () => { for (const d of view.apply(e)) act(d); });
+    if (e.kind === 'replay') { waiting = null; stripPage(); }
+    b.term.write('', () => { for (const d of b.view.apply(e)) act(b, d); });
+  };
+
+  /** The page's own line: why it waits while nothing is fed, or that the session has gone. */
+  const stripPage = () => {
+    const text = pageLine({ gone: over, panes: boxes.size, layoutKnown: layout !== null, waiting, paneSays: solo !== null && layout === null && solo.view.strip !== null });
+    pageStrip.textContent = text ?? '';
+    pageStrip.hidden = text === null;
+  };
+
+  bridge.onEvent((e) => {
+    switch (e.kind) {
+      case 'layout':
+        layout = e.layout;
+        focus = e.focus;
+        waiting = null;
+        // The page's one pane, measured with but never fed, becomes the focused one's. One fed
+        // already (as the session's first pane, with no session's channel) keeps its pane.
+        if (solo !== null && solo.pane === 0 && focus !== null && !boxes.has(focus.pane) && boxes.size === 1) {
+          boxes.delete(solo.pane);
+          solo.pane = focus.pane;
+          boxes.set(solo.pane, solo);
+        }
+        solo = null;
+        place();
+        return;
+      case 'pane': {
+        // Once the layout is known, only the shown tab's panes have a terminal: what comes late
+        // for one no longer shown is dropped.
+        const b = layout === null ? soloFor(e.pane) : boxes.get(e.pane);
+        if (b !== undefined) paneEvent(b, e.e);
+        return;
+      }
+      case 'gone':
+        over = true;
+        for (const b of all()) paneEvent(b, { kind: 'gone' });
+        stripPage();
+        return;
+      case 'waiting':
+        waiting = e.text;
+        stripPage();
+        return;
+    }
   });
 
-  window.term = term;
-  window.__panes = { view, kitty, renderer: () => renderer };
+  // The page's one pane, there from the start: the area is measured with its terminal.
+  solo = makeBox(0);
+  boxes.set(0, solo);
+  paint();
+  if (document.readyState === 'complete') watch(); else window.addEventListener('load', watch, { once: true });
+
+  Object.defineProperty(window, 'term', { get: () => focused()?.term, configurable: true });
+  window.__panes = {
+    get view() { return focused()?.view ?? new PaneView(); },
+    get kitty() { return focused()?.kitty ?? new KittyKeys(); },
+    renderer: () => focused()?.renderer ?? 'dom',
+    shown: () => [...boxes.values()].map((b) => ({ pane: b.pane, ...b.rect, termCols: b.term.cols, termRows: b.term.rows, focused: b === focused() })),
+    tabs: () => shown.tabs.map((t) => ({ title: t.title, shown: t.shown })),
+    lines: () => shown.lines,
+    area: () => area,
+    cell: () => cell,
+    sizes: () => [...sizes],
+    text: (pane) => {
+      const t = boxes.get(pane)?.term;
+      if (t === undefined) return null;
+      const b = t.buffer.active, rows: string[] = [];
+      for (let y = 0; y < t.rows; y++) rows.push(b.getLine(b.viewportY + y)?.translateToString(true) ?? '');
+      return rows.join('\n');
+    },
+  };
 }
 
-const bridge = window.panes, host = document.getElementById('terminal'), strip = document.getElementById('strip');
-if (bridge !== undefined && host !== null && strip !== null) start(bridge, host, strip);
+const bridge = window.panes;
+const [bar, area, stage, lines, strip] = ['bar', 'area', 'stage', 'lines', 'strip'].map((id) => document.getElementById(id));
+if (bridge !== undefined && bar && area && stage && lines && strip) start(bridge, { bar, area, stage, lines, strip });

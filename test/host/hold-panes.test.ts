@@ -727,6 +727,8 @@ describe("a session's tabs and panes", () => {
     w.sim.end('proj', 2, 0);
     await until(() => t.events.includes('gone'));
     expect(w.sim.sessions.has('proj')).toBe(false);
+    // The page was never told a layout with no pane: what it shows of the end stays.
+    expect(t.handle.layout?.tabs.map((x) => x.root)).toEqual([{ pane: 2 }]);
   });
 
   test("where the page's pane is and what runs in it, from 'F', asked at most every 3 s", async () => {
@@ -753,21 +755,21 @@ describe("a session's tabs and panes", () => {
     await until(() => t.handle.pane === 3);
     expect([w.sim.asked, w.sim.pane('proj', 3).folder]).toEqual([4, '/p/x y']);
     w.sim.pane('proj', 3).front = { pgid: 502, name: 'zsh', folder: '/p/x y/z' };
-    expect((await w.holder.paneSpots('proj'))[0]?.cwd).toBe('/p/x y/z');
+    expect((await w.holder.paneSpots('proj')).find((x) => x.focused)?.cwd).toBe('/p/x y/z');
     expect(w.sim.asked).toBe(5);
     // Refused as busy: the ask after it is the next answer's, not left waiting its 2 s.
     w.sim.busy = true;
     w.clock.ms += 3000;
-    expect(await w.holder.paneSpots('proj')).toHaveLength(1);
+    expect(await w.holder.paneSpots('proj')).toHaveLength(2);
     w.sim.busy = false;
     w.clock.ms += 3000;
     w.sim.pane('proj', 3).front = { pgid: 600, name: 'zsh', folder: '/q' };
     const at = Date.now();
-    expect((await w.holder.paneSpots('proj'))[0]?.cwd).toBe('/q');
+    expect((await w.holder.paneSpots('proj')).find((x) => x.focused)?.cwd).toBe('/q');
     expect(Date.now() - at).toBeLessThan(1000);
   });
 
-  test('a page ready before the connection is told why it waits, and fed nothing until the layout says the pane, at its size in its tab', async () => {
+  test("a page ready before the connection is told why it waits, and fed nothing until the layout says the shown tab's panes, each at its size in it", async () => {
     const w = world();
     w.sim.add('proj');
     for (const id of [2, 3]) w.sim.sessions.get('proj')?.push({ ...w.sim.pane('proj', 1), id, driver: null, standby: [] });
@@ -780,9 +782,11 @@ describe("a session's tabs and panes", () => {
     w.holder.ready(() => true);
     await until(() => t.events.includes('live 50x30'));
     expect([t.handle.pane, t.events.filter((e) => e === 'replay').length]).toEqual([2, 1]);
-    // The first pane was never taken at the page's size.
-    expect(w.sim.pane('proj', 1)).toMatchObject({ cols: 80, rows: 24 });
+    // Neither was taken at the page's size; the other tab's pane isn't fed.
+    await until(() => w.sim.pane('proj', 1).cols === 50);
+    expect(w.sim.pane('proj', 1)).toMatchObject({ cols: 50, rows: 30 });
     expect(w.sim.pane('proj', 2)).toMatchObject({ cols: 50, rows: 30 });
+    expect(w.sim.pane('proj', 3)).toMatchObject({ cols: 80, rows: 24 });
   });
 
   test("a page ready before the connection, on a session the list makes no channel for: it makes one once connected", async () => {
@@ -835,6 +839,79 @@ describe("a session's tabs and panes", () => {
     expect(await w.holder.newTab('proj', { name: 'x', folder: null, line: 'x', what: 'x', shown: true })).toEqual({ ok: true, value: 2 });
     await until(() => t.handle.pane === 2);
     expect(w.sim.layouts.get('proj')?.rev).toBe(rev);
+  });
+
+  test("a page of the whole tab: each pane fed at its rect, a line dragged resizes them, a click focuses one, ⌘ keys move", async () => {
+    const w = await ready({ panes: 3 });
+    w.sim.write('proj', JSON.stringify({ v: 1, tabs: [{ id: 1, name: '', root: { axis: 'row', parts: [{ share: 1, node: { pane: 1 } }, { share: 1, node: { pane: 2 } }] } }, { id: 2, name: 'logs', root: { pane: 3 } }], focus: null }));
+    // The page as panes.ts is: every event, by pane.
+    const said: string[] = [];
+    let focus: { tab: number; pane: number } | null = null;
+    const page = w.holder.session('proj', (e) => {
+      if (e.kind === 'layout') focus = e.focus;
+      else if (e.kind === 'pane') {
+        said.push(e.e.kind === 'output' ? `${String(e.pane)} output ${utf8Decode(e.e.bytes)}` : e.e.kind === 'live' ? `${String(e.pane)} live ${String(e.e.cols)}x${String(e.e.rows)}` : `${String(e.pane)} ${e.e.kind}`);
+        if (e.e.kind === 'output') page.drawn(e.pane, e.e.bytes.length);
+      } else said.push(e.kind);
+    });
+    page.ready({ cols: 120, rows: 40 });
+    await until(() => said.includes('1 live 60x40') && said.includes('2 live 60x40'));
+    expect(said).toEqual(expect.arrayContaining(['1 output pane 1\r\n', '2 output pane 2\r\n']));
+    // The other tab's pane isn't fed.
+    expect(said.some((x) => x.startsWith('3 '))).toBe(false);
+    expect(w.sim.pane('proj', 3)).toMatchObject({ cols: 80, rows: 24 });
+    // Typed into each pane, each its own.
+    page.input(1, utf8Encode('a'));
+    page.input(2, utf8Encode('b'));
+    await until(() => w.sim.pane('proj', 1).input === 'a' && w.sim.pane('proj', 2).input === 'b');
+    // The line between them dragged 10 cells right: pane 1 grows, the focus stays.
+    const was = focus;
+    page.intent({ kind: 'resize', pane: 1, dir: 'right', cells: 10 });
+    await until(() => w.sim.pane('proj', 1).cols === 70 && w.sim.pane('proj', 2).cols === 50);
+    expect(focus).toEqual(was);
+    // A click on pane 2, then ⌘ moves: left to pane 1, and to the second tab.
+    page.intent({ kind: 'focusPane', pane: 2 });
+    await until(() => focus?.pane === 2);
+    await w.holder.terminalMove('proj', { kind: 'focus', direction: 'left' });
+    await until(() => focus?.pane === 1);
+    expect(await w.holder.terminalMove('proj', { kind: 'tabAt', place: 2 })).toBeNull();
+    await until(() => focus?.tab === 2 && said.includes('3 live 120x40'));
+    expect(w.holder.shownTabs('proj')).toEqual(new Set([2]));
+    // A split too small for the page is said, as zellij's refusals are.
+    page.resize({ cols: 120, rows: 5 });
+    expect(await w.holder.terminalMove('proj', { kind: 'split', direction: 'down' })).toBe("Couldn't do that in proj: too small");
+    page.stop();
+    // With no page on the session, nothing shows where a move would go.
+    expect(await w.holder.terminalMove('proj', { kind: 'nextTab' })).toBe("Couldn't do that in proj: its terminal isn't open yet");
+  });
+
+  test("two pages on a session at different sizes: the one typed in drives every pane it shows, each at its rect there", async () => {
+    const w = await ready({ panes: 2 });
+    w.sim.write('proj', JSON.stringify({ v: 1, tabs: [{ id: 1, name: '', root: { axis: 'row', parts: [{ share: 1, node: { pane: 1 } }, { share: 1, node: { pane: 2 } }] } }], focus: null }));
+    const page = (cols: number, rows: number) => {
+      const live: string[] = [];
+      const p = w.holder.session('proj', (e) => {
+        if (e.kind !== 'pane') return;
+        if (e.e.kind === 'output') p.drawn(e.pane, e.e.bytes.length);
+        if (e.e.kind === 'live') live.push(String(e.pane));
+      });
+      p.ready({ cols, rows });
+      return { p, live };
+    };
+    const big = page(120, 40);
+    await until(() => big.live.includes('1') && big.live.includes('2'));
+    const small = page(80, 20);
+    await until(() => small.live.includes('1') && small.live.includes('2'));
+    const sizes = () => [1, 2].map((id) => `${String(w.sim.pane('proj', id).cols)}x${String(w.sim.pane('proj', id).rows)}`);
+    small.p.input(1, utf8Encode('a'));
+    await until(() => sizes().join() === '40x20,40x20');
+    big.p.input(2, utf8Encode('b'));
+    await until(() => sizes().join() === '60x40,60x40');
+    // A click in a page is the person's there too.
+    small.p.intent({ kind: 'focusPane', pane: 2 });
+    await until(() => sizes().join() === '40x20,40x20');
+    big.p.stop();
+    small.p.stop();
   });
 
   test("the page's close: the focused pane's program is hung up, and its pane goes", async () => {

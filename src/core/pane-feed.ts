@@ -213,6 +213,14 @@ export class PaneFeed {
   }
 
   /**
+   * The person is at this terminal's page, in another of its panes: this terminal drives its
+   * pane too, which takes its size (step 6: the window typed in drives the tab it shows).
+   */
+  take(): void {
+    if (this.writable && !this.paused && this.pane !== null && !this.driver && !this.standby) this.out.send([toHold.take(this.pane)]);
+  }
+
+  /**
    * The terminal's own input: what the person typed, or its answer to the program. During a
    * replay it is kept and sent when the replay ends, so keys pressed while a screen comes back
    * aren't lost; with no channel, or after the end, it goes nowhere.

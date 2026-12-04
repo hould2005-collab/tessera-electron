@@ -17,6 +17,8 @@ import {
   zoom, withFocusHint, writeLayout, type Area, type Change, type Direction, type Focus, type Layout, type PanePlace,
 } from './pane-layout';
 import type { PaneEvent } from './pane-feed';
+import type { TerminalMove } from './terminal-moves';
+import { pageView, termSize } from './page-panes';
 import type { FocusedPane } from './transfer';
 import type { PaneSpot } from './viewer';
 
@@ -129,8 +131,9 @@ export class SessionLayout {
     if (!c.ok) return c;
     if (c.layout !== this.shown || write) {
       if (this.foreign) {
-        // Never written over; but a new pane's place asks only for the focus, which is the app's.
-        if (c.layout === this.shown && c.focus !== null && this.setFocus(c.focus)) return c;
+        // Never written over; but the focus it asks for, where the layout shown has it, is the
+        // app's: a pane this app opened is still shown.
+        if (c.focus !== null) this.setFocus(c.focus);
         return { ok: false, why: layoutNotOurs };
       }
       this.unsent.push(i);
@@ -280,13 +283,14 @@ export type SessionEvent =
   | { kind: 'layout'; layout: Layout; focus: Focus | null }
   /** About one pane the page is fed. */
   | { kind: 'pane'; pane: number; e: PaneEvent }
+  /** Nothing is fed yet, and why: the connection, or hold, isn't there. */
+  | { kind: 'waiting'; text: string }
   /** The session has gone: nothing more comes. */
   | { kind: 'gone' };
 
 /**
- * A page's hold session, from main (`Host.session`): the layout, the app's focus, and the panes
- * the page shows fed by id. Commit 3 feeds the focused pane alone, as the page draws one;
- * commit 4 the shown tab's.
+ * A page's hold session, from main (`Host.holdSession`): the layout, the app's focus, and the
+ * panes of the shown tab fed by id, each at its size in the tab.
  */
 export interface SessionHandle {
   /** The page is there, with its size in cells: the feed starts. */
@@ -309,14 +313,29 @@ export type PageIntent =
   | { kind: 'newTab' }
   | { kind: 'close' }
   | { kind: 'focus'; dir: Direction }
+  /** A pane clicked. */
+  | { kind: 'focusPane'; pane: number }
   | { kind: 'nextPane' }
   | { kind: 'tab'; place: number }
   | { kind: 'tabBeside'; way: 'next' | 'previous' }
   | { kind: 'move'; way: 'back' | 'on' }
   | { kind: 'break' }
   | { kind: 'zoom' }
-  | { kind: 'resize'; dir: Direction; cells: number }
+  /** The focused pane's border, or (`pane`) another's: a line dragged. */
+  | { kind: 'resize'; dir: Direction; cells: number; pane?: number }
   | { kind: 'rename'; name: string };
+
+/** A move on the ⌘ keys (`TerminalMove`, step 1), as the page's intent for a hold session. */
+export function moveIntent(m: TerminalMove): PageIntent {
+  switch (m.kind) {
+    case 'nextTab': return { kind: 'tabBeside', way: 'next' };
+    case 'previousTab': return { kind: 'tabBeside', way: 'previous' };
+    case 'tabAt': return { kind: 'tab', place: m.place };
+    case 'newTab': return { kind: 'newTab' };
+    case 'split': return { kind: 'split', dir: m.direction };
+    case 'focus': return { kind: 'focus', dir: m.direction };
+  }
+}
 
 /** What an intent comes to. */
 export type IntentDo =
@@ -325,7 +344,7 @@ export type IntentDo =
   /** This app's focus only. */
   | { do: 'focus'; focus: Focus }
   /** A new pane (`N`), placed where its place says once hold has opened it. */
-  | { do: 'open'; place: PanePlace }
+  | { do: 'open'; place: PanePlace; size: Area }
   /** The focused pane's program hung up: its pane goes when it has ended. */
   | { do: 'close'; pane: number }
   /** Nothing: why, for the person, or '' for nothing to say. */
@@ -348,19 +367,34 @@ export function intentDo(i: PageIntent, l: Layout, f: Focus | null, area: Area, 
     case 'split': {
       if (f === null) return { do: 'none', why: 'no focus' };
       // Whether the new pane would fit, with an id no pane has: hold gives the real one.
-      const c = split(l, f, i.dir, Math.max(0, ...allPanes(l)) + 1, area);
-      return c.ok ? { do: 'open', place: { of: f.pane, dir: i.dir } } : { do: 'none', why: c.why };
+      const id = Math.max(0, ...allPanes(l)) + 1;
+      const c = split(l, f, i.dir, id, area);
+      if (!c.ok) return { do: 'none', why: c.why };
+      // Its program starts at its size in the tab, not the page's: its first prompt is drawn once.
+      const t = tabOf(c.layout, id), r = t === undefined ? undefined : rects(t.root, area).get(id);
+      return { do: 'open', place: { of: f.pane, dir: i.dir }, size: r === undefined ? area : termSize(r) };
     }
-    case 'newTab': return { do: 'open', place: { tab: true } };
+    case 'newTab': return { do: 'open', place: { tab: true }, size: area };
     case 'close': return f === null ? { do: 'none', why: 'no focus' } : { do: 'close', pane: f.pane };
     case 'focus': return layout((x) => focusToward(x, f, i.dir));
+    case 'focusPane': {
+      const t = tabOf(l, i.pane);
+      return focus(t === undefined ? null : { tab: t.id, pane: i.pane });
+    }
     case 'nextPane': return layout((x) => nextPane(x, f));
     case 'tab': return focus(tabAt(l, i.place, last));
     case 'tabBeside': return focus(tabBeside(l, f, i.way, last));
     case 'move': return layout((x) => movePane(x, f, i.way));
     case 'break': return layout((x) => breakPane(x, f));
     case 'zoom': return layout((x) => zoom(x, f));
-    case 'resize': return layout((x) => resize(x, f, i.dir, i.cells, area));
+    case 'resize': {
+      const t = i.pane === undefined ? undefined : tabOf(l, i.pane);
+      const of = i.pane === undefined ? f : t === undefined ? null : { tab: t.id, pane: i.pane };
+      if (of === null) return { do: 'none', why: 'gone' };
+      // A line dragged moves a border, not the focus.
+      const keep = (c: Change): Change => (c.ok && i.pane !== undefined ? { ...c, focus: null } : c);
+      return layout((x) => keep(resize(x, of, i.dir, i.cells, area)));
+    }
     case 'rename': return layout((x) => rename(x, f, i.name));
   }
 }
@@ -382,12 +416,16 @@ export function focusedFromForeground(pane: HoldPane, front: PaneForeground | un
 /**
  * A pane this app opened, now that hold has: written where its place put it, so a Mac that
  * reads the layout later finds it there even once the pane it was placed beside has gone.
- * Focused when the app is to show it.
+ * Focused when the app is to show it. `name`: a tab of its own is named so (an agent's, an
+ * editor's), as zellij's `new-tab --name` was.
  */
-export function placed(pane: number, focus: boolean): LayoutIntent {
+export function placed(pane: number, focus: boolean, name = ''): LayoutIntent {
   return (l) => {
     const t = tabOf(l, pane);
-    return t === undefined ? { ok: false, why: 'gone' } : { ok: true, layout: l, focus: focus ? { tab: t.id, pane } : null };
+    if (t === undefined) return { ok: false, why: 'gone' };
+    const f = { tab: t.id, pane };
+    const named = name !== '' && panesOf(t.root).length === 1 ? rename(l, f, name) : null;
+    return { ok: true, layout: named?.ok === true ? named.layout : l, focus: focus ? f : null };
   };
 }
 
@@ -400,52 +438,57 @@ export function paneSize(l: Layout, f: Focus | null, area: Area): Area {
 }
 
 /**
- * Where the page's panes are, in its cells, with their folders, for paths on screen. The page
- * of commit 3 shows the focused pane alone, from its top left, at its size in its tab.
+ * Where the page's panes are, in the cells under its tab bar, with their folders, for paths on
+ * screen: the shown tab's, or its zoomed pane over the whole area.
  */
 export function pageSpots(l: Layout, f: Focus | null, area: Area, folder: (pane: number) => string | null): PaneSpot[] {
-  if (f === null) return [];
-  const size = paneSize(l, f, area);
-  return [{ x: 0, y: 0, width: size.cols, height: size.rows, cwd: folder(f.pane), focused: true, floating: false }];
+  return pageView(l, f, area).panes.map((p) => ({ x: p.x, y: p.y, width: p.cols, height: p.rows, cwd: folder(p.pane), focused: p.focused, floating: false }));
 }
 
-/** What a page's session does next with the page's feed (`PageSession.update`). */
+/** What a page's session does next with the page's feeds (`PageSession.update`). */
 export type PageStep =
-  /** Nothing is known yet that says what to feed: the feed, if any, stays as it is. */
+  /** Nothing is known yet that says what to feed: the feeds there are stay as they are. */
   | { do: 'wait' }
-  /** The page is fed this pane (the session's first that runs, for null), at this size, from its replay. */
-  | { do: 'feed'; pane: number | null; size: Area }
-  /** The pane fed is the one to feed: at this size. */
-  | { do: 'resize'; size: Area };
+  /**
+   * The page is fed these panes, each at its size: those fed already are resized, the others
+   * fed from their replay, and any other feed stops. A null pane: the session's first that runs.
+   */
+  | { do: 'feed'; panes: { pane: number | null; size: Area }[] };
 
 export interface PageFacts {
   /** The session's channel's word, once it has said the session and its layout; else null. */
   model: { layout: Layout; focus: Focus | null } | null;
   /** The session's channel was tried and can't be had: the page is fed as one pane, as in step 5. */
   noChannel: boolean;
-  /** The feed there is, with its pane (null until hold names the first pane); null for none. */
-  fed: { pane: number | null } | null;
-  /** A pane whose feed said it had gone, which the session's channel may not have heard of yet. */
-  lost: number | null;
+  /** The feeds there are, by the pane each feeds (null for one whose pane hold hasn't named). */
+  fed: readonly (number | null)[];
+  /** Panes whose feed said they had gone, which the session's channel may not have heard of yet. */
+  lost: ReadonlySet<number>;
   area: Area;
 }
 
 /**
- * The pane the page is fed: the app's focus, at its size in its tab, once the session's
- * channel has said the layout. Until then nothing is started or resized: a pane fed before
- * the layout is known could be the wrong one, at the wrong size for its rect.
+ * The panes the page is fed: the shown tab's (its zoomed pane alone, while one is), each at its
+ * size in the tab, once the session's channel has said the layout. Until then nothing is
+ * started or resized: a pane fed before the layout is known could be the wrong one, at the
+ * wrong size for its rect.
  */
 export function pageStep(f: PageFacts): PageStep {
   if (f.model === null) {
     if (!f.noChannel) return { do: 'wait' };
-    // Fed as one pane: the whole page is its.
-    return f.fed === null ? { do: 'feed', pane: null, size: f.area } : { do: 'resize', size: f.area };
+    // Fed as one pane: the whole page is its. One already fed is kept, whichever it is.
+    return { do: 'feed', panes: [{ pane: f.fed.length === 1 ? f.fed[0] ?? null : null, size: f.area }] };
   }
-  const focus = f.model.focus;
-  if (focus === null || focus.pane === f.lost) return { do: 'wait' };
-  const size = paneSize(f.model.layout, focus, f.area);
-  return focus.pane === f.fed?.pane ? { do: 'resize', size } : { do: 'feed', pane: focus.pane, size };
+  const v = pageView(f.model.layout, f.model.focus, f.area);
+  const panes = v.panes.filter((p) => !f.lost.has(p.pane)).map((p) => ({ pane: p.pane, size: termSize(p) }));
+  return panes.length === 0 ? { do: 'wait' } : { do: 'feed', panes };
 }
+
+/**
+ * Whether the page is told a layout: not one with no pane left. The session's last pane has
+ * gone, and what the page shows of its end stays there until the session's end is said.
+ */
+export function layoutTold(l: Layout): boolean { return allPanes(l).length > 0; }
 
 /** What a page's session does when the feed of its pane says it has gone. */
 export function paneGoneStep(o: { gaveUp: boolean; noChannel: boolean }): 'session gone' | 'wait' {

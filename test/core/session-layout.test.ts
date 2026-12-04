@@ -3,9 +3,9 @@
 import { describe, expect, test } from 'vitest';
 import { frame, paneFrame, toHold, type Frame } from '../../src/core/hold-frames';
 import * as L from '../../src/core/pane-layout';
-import { placed } from '../../src/core/session-layout';
+import { moveIntent, placed } from '../../src/core/session-layout';
 import {
-  focusedFromForeground, intentDo, layoutNotOurs, pageSpots, pageStep, paneGoneStep, paneSize, SessionLayout, sessionChannelTries, triesAfter, type KeptFocus,
+  focusedFromForeground, intentDo, layoutNotOurs, layoutTold, pageSpots, pageStep, paneGoneStep, paneSize, SessionLayout, sessionChannelTries, triesAfter, type KeptFocus,
 } from '../../src/core/session-layout';
 import { utf8Decode, utf8Encode } from '../../src/core/utf8';
 
@@ -182,7 +182,7 @@ describe("a hold session's layout, from its channel", () => {
     expect(w.s.intent((l) => L.close(l, w.s.focus, 4))).toEqual({ ok: false, why: layoutNotOurs });
     expect(w.s.intent((l) => L.focusToward(l, w.s.focus, 'right')).ok).toBe(true);
     w.hold.opened(7, { tag: 't-1', place: { tab: true } });
-    expect(w.s.intent(placed(7, true), true).ok).toBe(true);
+    expect(w.s.intent(placed(7, true), true)).toEqual({ ok: false, why: layoutNotOurs });
     expect([w.s.focus, w.sent]).toEqual([{ tab: 3, pane: 7 }, []]);
   });
 
@@ -239,30 +239,32 @@ describe("a page's session", () => {
   const half: L.Layout = { tabs: [{ id: 1, name: '', root: { axis: 'row', parts: [{ share: 1, node: { pane: 1 } }, { share: 1, node: { pane: 2 } }] }, zoomed: null }, { id: 2, name: '', root: { pane: 3 }, zoomed: null }], focus: null };
   const model = (focus: L.Focus | null) => ({ layout: half, focus });
 
-  test('nothing fed until the layout is known; then the focused pane, at its size in its tab', () => {
-    const facts = { model: null, noChannel: false, fed: null, lost: null, area };
+  test("nothing fed until the layout is known; then the shown tab's panes, each at its size in the tab", () => {
+    const facts = { model: null, noChannel: false, fed: [], lost: new Set<number>(), area };
     expect(pageStep(facts)).toEqual({ do: 'wait' });
-    // A pane already fed is left as it is: not resized to the whole page.
-    expect(pageStep({ ...facts, fed: { pane: 1 } })).toEqual({ do: 'wait' });
-    expect(pageStep({ ...facts, model: model({ tab: 1, pane: 2 }) })).toEqual({ do: 'feed', pane: 2, size: { cols: 50, rows: 30 } });
-    expect(pageStep({ ...facts, model: model({ tab: 1, pane: 2 }), fed: { pane: 2 } })).toEqual({ do: 'resize', size: { cols: 50, rows: 30 } });
-    expect(pageStep({ ...facts, model: model({ tab: 2, pane: 3 }), fed: { pane: 2 } })).toEqual({ do: 'feed', pane: 3, size: area });
-    // A feed whose pane hold hasn't named: fed the focus instead, once the layout is known.
-    expect(pageStep({ ...facts, model: model({ tab: 1, pane: 2 }), fed: { pane: null } })).toEqual({ do: 'feed', pane: 2, size: { cols: 50, rows: 30 } });
+    // Panes already fed are left as they are: not resized to the whole page.
+    expect(pageStep({ ...facts, fed: [1] })).toEqual({ do: 'wait' });
+    const both = [{ pane: 1, size: { cols: 50, rows: 30 } }, { pane: 2, size: { cols: 50, rows: 30 } }];
+    expect(pageStep({ ...facts, model: model({ tab: 1, pane: 2 }) })).toEqual({ do: 'feed', panes: both });
+    expect(pageStep({ ...facts, model: model({ tab: 2, pane: 3 }), fed: [1, 2] })).toEqual({ do: 'feed', panes: [{ pane: 3, size: area }] });
+    // A zoomed pane has the tab to itself.
+    const zoomed: L.Layout = { ...half, tabs: half.tabs.map((t) => (t.id === 1 ? { ...t, zoomed: 2 } : t)) };
+    expect(pageStep({ ...facts, model: { layout: zoomed, focus: { tab: 1, pane: 2 } } })).toEqual({ do: 'feed', panes: [{ pane: 2, size: area }] });
     expect(pageStep({ ...facts, model: model(null) })).toEqual({ do: 'wait' });
   });
 
-  test("a pane whose feed said it went isn't fed again while the session's channel still focuses it", () => {
-    const facts = { model: model({ tab: 1, pane: 2 }), noChannel: false, fed: null, lost: 2, area };
-    expect(pageStep(facts)).toEqual({ do: 'wait' });
-    expect(pageStep({ ...facts, lost: 3 })).toEqual({ do: 'feed', pane: 2, size: { cols: 50, rows: 30 } });
+  test("a pane whose feed said it went isn't fed again while the session's channel still shows it", () => {
+    const facts = { model: model({ tab: 1, pane: 2 }), noChannel: false, fed: [1], lost: new Set([2]), area };
+    expect(pageStep(facts)).toEqual({ do: 'feed', panes: [{ pane: 1, size: { cols: 50, rows: 30 } }] });
+    expect(pageStep({ ...facts, model: model({ tab: 2, pane: 3 }), lost: new Set([3]) })).toEqual({ do: 'wait' });
   });
 
-  test("with no session's channel to be had, the page is fed the first pane, as in step 5, at the page's size", () => {
-    expect(pageStep({ model: null, noChannel: true, fed: null, lost: null, area })).toEqual({ do: 'feed', pane: null, size: area });
-    // Not started again while hold hasn't named its pane: resized.
-    expect(pageStep({ model: null, noChannel: true, fed: { pane: null }, lost: null, area })).toEqual({ do: 'resize', size: area });
-    expect(pageStep({ model: null, noChannel: true, fed: { pane: 4 }, lost: null, area: { cols: 90, rows: 20 } })).toEqual({ do: 'resize', size: { cols: 90, rows: 20 } });
+  test("with no session's channel to be had, the page is fed one pane, as in step 5, at the page's size", () => {
+    const facts = { model: null, noChannel: true, fed: [], lost: new Set<number>(), area };
+    expect(pageStep(facts)).toEqual({ do: 'feed', panes: [{ pane: null, size: area }] });
+    // The one fed is kept, named or not.
+    expect(pageStep({ ...facts, fed: [null] })).toEqual({ do: 'feed', panes: [{ pane: null, size: area }] });
+    expect(pageStep({ ...facts, fed: [4] })).toEqual({ do: 'feed', panes: [{ pane: 4, size: area }] });
   });
 
   test('a pane gone: the session only when its feed gave up, or there is no channel to say more', () => {
@@ -278,20 +280,24 @@ describe("a page's session", () => {
     expect(triesAfter(true, tries)).toBe(0);
   });
 
-  test("the focused pane's size: its rect, the whole page while zoomed; the page's spots, the focused pane's alone", () => {
+  test("the focused pane's size: its rect, the whole page while zoomed; the page's spots, the shown tab's panes", () => {
     expect(paneSize(half, { tab: 1, pane: 1 }, area)).toEqual({ cols: 50, rows: 30 });
     const zoomed: L.Layout = { ...half, tabs: half.tabs.map((t) => (t.id === 1 ? { ...t, zoomed: 1 } : t)) };
     expect(paneSize(zoomed, { tab: 1, pane: 1 }, area)).toEqual(area);
     expect(paneSize(half, null, area)).toEqual(area);
-    expect(pageSpots(half, { tab: 1, pane: 2 }, area, (p) => `/f${String(p)}`)).toEqual([{ x: 0, y: 0, width: 50, height: 30, cwd: '/f2', focused: true, floating: false }]);
+    expect(pageSpots(half, { tab: 1, pane: 2 }, area, (p) => `/f${String(p)}`)).toEqual([
+      { x: 0, y: 0, width: 50, height: 30, cwd: '/f1', focused: false, floating: false },
+      { x: 50, y: 0, width: 50, height: 30, cwd: '/f2', focused: true, floating: false },
+    ]);
     expect(pageSpots(half, null, area, () => null)).toEqual([]);
   });
 
   test("the page's intents: a split that fits opens a pane beside the focus; one too small, nothing", () => {
     const f = { tab: 1, pane: 1 };
-    expect(intentDo({ kind: 'split', dir: 'down' }, half, f, area, () => undefined)).toEqual({ do: 'open', place: { of: 1, dir: 'down' } });
+    // Its program starts at its size in the tab: half of pane 1's rows.
+    expect(intentDo({ kind: 'split', dir: 'down' }, half, f, area, () => undefined)).toEqual({ do: 'open', place: { of: 1, dir: 'down' }, size: { cols: 50, rows: 15 } });
     expect(intentDo({ kind: 'split', dir: 'down' }, half, f, { cols: 100, rows: 5 }, () => undefined)).toMatchObject({ do: 'none' });
-    expect(intentDo({ kind: 'newTab' }, half, f, area, () => undefined)).toEqual({ do: 'open', place: { tab: true } });
+    expect(intentDo({ kind: 'newTab' }, half, f, area, () => undefined)).toEqual({ do: 'open', place: { tab: true }, size: area });
     expect(intentDo({ kind: 'close' }, half, f, area, () => undefined)).toEqual({ do: 'close', pane: 1 });
     expect(intentDo({ kind: 'close' }, half, null, area, () => undefined)).toEqual({ do: 'none', why: 'no focus' });
     // Focus moves change no layout: the focus alone.
@@ -299,6 +305,44 @@ describe("a page's session", () => {
     expect(intentDo({ kind: 'tab', place: 2 }, half, f, area, () => undefined)).toEqual({ do: 'focus', focus: { tab: 2, pane: 3 } });
     expect(intentDo({ kind: 'focus', dir: 'left' }, half, f, area, () => undefined)).toEqual({ do: 'none', why: '' });
     expect(intentDo({ kind: 'zoom' }, half, f, area, () => undefined)).toMatchObject({ do: 'layout' });
+  });
+
+  test('a pane clicked is focused on its tab; a line dragged resizes the pane it names, not the focused one', () => {
+    const f = { tab: 2, pane: 3 };
+    expect(intentDo({ kind: 'focusPane', pane: 2 }, half, f, area, () => undefined)).toEqual({ do: 'focus', focus: { tab: 1, pane: 2 } });
+    expect(intentDo({ kind: 'focusPane', pane: 9 }, half, f, area, () => undefined)).toEqual({ do: 'none', why: '' });
+    const r = intentDo({ kind: 'resize', dir: 'right', cells: 10, pane: 1 }, half, f, area, () => undefined);
+    if (r.do !== 'layout') throw new Error(r.do);
+    const c = r.intent(half);
+    expect(c.ok && L.rects(c.layout.tabs[0]?.root ?? { pane: 0 }, area).get(1)).toEqual({ x: 0, y: 0, cols: 60, rows: 30 });
+    // The focus isn't moved.
+    expect(c.ok && c.focus).toBeNull();
+    expect(intentDo({ kind: 'resize', dir: 'right', cells: 1, pane: 9 }, half, f, area, () => undefined)).toEqual({ do: 'none', why: 'gone' });
+    // Without a pane, the focused one's border: pane 3 is alone in its tab.
+    expect(intentDo({ kind: 'resize', dir: 'right', cells: 1 }, half, f, area, () => undefined)).toMatchObject({ do: 'none' });
+  });
+
+  test("a layout with no pane left isn't told to the page: the last pane's end stays on it", () => {
+    expect([layoutTold(half), layoutTold({ tabs: [], focus: null })]).toEqual([true, false]);
+  });
+
+  test('the ⌘ moves, as intents', () => {
+    expect([
+      moveIntent({ kind: 'nextTab' }), moveIntent({ kind: 'previousTab' }), moveIntent({ kind: 'tabAt', place: 3 }), moveIntent({ kind: 'newTab' }),
+      moveIntent({ kind: 'split', direction: 'down' }), moveIntent({ kind: 'focus', direction: 'left' }),
+    ]).toEqual([
+      { kind: 'tabBeside', way: 'next' }, { kind: 'tabBeside', way: 'previous' }, { kind: 'tab', place: 3 }, { kind: 'newTab' },
+      { kind: 'split', dir: 'down' }, { kind: 'focus', dir: 'left' },
+    ]);
+  });
+
+  test("a pane opened in a tab of its own takes the tab's name; one placed beside another leaves its tab's", () => {
+    const named = placed(3, true, 'claude')(half);
+    expect(named.ok && [named.layout.tabs[1]?.name, named.focus]).toEqual(['claude', { tab: 2, pane: 3 }]);
+    const beside = placed(2, false, 'claude')(half);
+    expect(beside.ok && [beside.layout === half, beside.focus]).toEqual([true, null]);
+    expect(placed(3, true)(half)).toMatchObject({ ok: true, layout: half });
+    expect(placed(9, true, 'x')(half)).toEqual({ ok: false, why: 'gone' });
   });
 
   test("what runs in front: an agent, a shell or a program, in its folder, else the pane's", () => {

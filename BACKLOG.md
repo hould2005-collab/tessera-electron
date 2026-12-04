@@ -87,6 +87,25 @@ Known problems and work not started, most useful first. Take an item off when it
   programs see the old size while hold and the app have the new one, until the next resize.
   hold could read the size back a moment after setting it, and set it again.
 
+- **A tab shown again replays its panes** (M7 step 6, commit 4). The page feeds only the
+  shown tab's panes; a tab switch starts each of the other tab's panes from its replay (up
+  to 4 MB each), so it isn't instant over a slow link. The plan had the page keep every pane
+  of the session attached, the shown tab's first, with WebGL only on the shown ones.
+
+- **Each pane has a WebGL context of its own** (M7 step 6, commit 4). Chromium keeps 16 a
+  page; a tab of more than 16 panes drops the oldest, whose pane then draws with the DOM
+  (the addon is let go when its context is lost), and doesn't get WebGL back. A pane's
+  context goes with its terminal, through the addon's private renderer: an addon that keeps
+  it elsewhere leaves it to the collector again.
+
+- **A tab with no name shows its place** (M7 step 6, commit 4). Naming a tab after what runs
+  in front in it (`F`'s name), as the plan had, isn't done; tabs from `newTab` (an agent's,
+  an editor's) are named.
+
+- **`@xterm/addon-fit` is still a dependency** (M7 step 6, commit 4), though the page no
+  longer uses it: it goes from `package.json` and the lock file with the next change to the
+  dependencies.
+
 - **Two machines of different systems that share a home folder write `bin/hold` over each
   other** (M7 step 5, commit 3; reasoned, not seen). The binary has one name whatever the
   system, so on an NFS home a Linux arm64 host and a Linux x86_64 one each find the other's,

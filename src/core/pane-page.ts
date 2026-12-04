@@ -10,45 +10,54 @@
 import { keyBytes, type KeyPress } from './keys';
 import { legacyBytes, type KeyModes } from './pane-bytes';
 import type { PaneEvent } from './pane-feed';
+import type { Direction } from './pane-layout';
+import type { PageIntent, SessionEvent } from './session-layout';
 
 /** The IPC channels of the panes preload, beside the terminal preload's `values`, `message` and `drop`. */
 export const paneChannels = {
-  /** main → page: a `PaneEvent`, in order. */
+  /** main → page: a `SessionEvent`, in order. */
   event: 'panes:event',
   /** page → main: a `PageSaid`. */
   say: 'panes:say',
 } as const;
 
-/** What the page tells main about its pane, as it sends it. */
+/** What the page tells main about its session and its panes, as it sends it. */
 export type PageSaid =
-  /** The terminal is there, with the size its view holds. */
+  /** The page is there, with the cells its panes' area holds, under the tab bar. */
   | { kind: 'ready'; cols: number; rows: number }
   | { kind: 'resize'; cols: number; rows: number }
   /**
-   * For the program: what was typed or pasted, or (`answer`) the terminal's own: a mouse or
-   * focus report, its answer to a query. `binary`: one byte a character.
+   * For a pane's program: what was typed or pasted, or (`answer`) its terminal's own: a mouse
+   * or focus report, its answer to a query. `binary`: one byte a character.
    */
-  | { kind: 'typed'; data: string; binary: boolean; answer: boolean }
-  /** This many more bytes of output have been drawn. */
-  | { kind: 'drawn'; bytes: number }
-  | { kind: 'modes'; bracketed: boolean; appCursor: boolean }
-  /** The end of replay `gen` is on screen, under the pane's last output. */
-  | { kind: 'endShown'; gen: number }
-  /** Return on a pane that has ended: the view can go. */
-  | { kind: 'close' };
+  | { kind: 'typed'; pane: number; data: string; binary: boolean; answer: boolean }
+  /** This many more bytes of a pane's output have been drawn. */
+  | { kind: 'drawn'; pane: number; bytes: number }
+  | { kind: 'modes'; pane: number; bracketed: boolean; appCursor: boolean }
+  /** The end of a pane's replay `gen` is on screen, under its last output. */
+  | { kind: 'endShown'; pane: number; gen: number }
+  /** Return on a pane that has ended, or on a session that has gone. */
+  | { kind: 'close'; pane: number }
+  /** Something asked of the session's tabs and panes: a click, a line dragged. */
+  | { kind: 'intent'; intent: PageIntent };
 
 /** `window.panes`, from the page's preload. */
 export interface PanesBridge {
   /** The app's font steps (View ▸ Bigger, Smaller) as the page loaded. */
   fontDelta: number;
   /** Calls `f` with each event from main, in order. */
-  onEvent(f: (e: PaneEvent) => void): void;
+  onEvent(f: (e: SessionEvent) => void): void;
   say(m: PageSaid): void;
   /** A link to open, or a line for web.log: main's `terminalMessage`, as zellij's page sends them. */
   tell(m: { open: string } | { log: string; text: string }): void;
 }
 
 const size = (n: unknown): n is number => typeof n === 'number' && Number.isInteger(n) && n >= 1 && n <= 0xffff;
+/** A pane's id as hold gives it; 0 for none (a session that has gone has no pane to name). */
+const paneId = (n: unknown): n is number => typeof n === 'number' && Number.isInteger(n) && n >= 0 && n <= 0xffffffff;
+const count = (n: unknown, max: number): n is number => typeof n === 'number' && Number.isInteger(n) && n >= 1 && n <= max;
+const directions: readonly unknown[] = ['left', 'right', 'up', 'down'] satisfies Direction[];
+const isDir = (d: unknown): d is Direction => directions.includes(d);
 /** More than a paste may be (`maxWrite`): the feed refuses the longer ones, and says so. */
 const maxTyped = 8 << 20;
 
@@ -58,13 +67,103 @@ export function pageSaid(body: unknown): PageSaid | null {
   const b = body as Record<string, unknown>;
   switch (b.kind) {
     case 'ready': case 'resize': return size(b.cols) && size(b.rows) && usablePane({ cols: b.cols, rows: b.rows }) ? { kind: b.kind, cols: b.cols, rows: b.rows } : null;
-    case 'typed': return typeof b.data === 'string' && b.data !== '' && b.data.length <= maxTyped ? { kind: 'typed', data: b.data, binary: b.binary === true, answer: b.answer === true } : null;
-    case 'drawn': return typeof b.bytes === 'number' && Number.isInteger(b.bytes) && b.bytes > 0 ? { kind: 'drawn', bytes: b.bytes } : null;
-    case 'modes': return { kind: 'modes', bracketed: b.bracketed === true, appCursor: b.appCursor === true };
-    case 'endShown': return typeof b.gen === 'number' && Number.isInteger(b.gen) && b.gen > 0 ? { kind: 'endShown', gen: b.gen } : null;
-    case 'close': return { kind: 'close' };
+    case 'typed': return paneId(b.pane) && typeof b.data === 'string' && b.data !== '' && b.data.length <= maxTyped ? { kind: 'typed', pane: b.pane, data: b.data, binary: b.binary === true, answer: b.answer === true } : null;
+    case 'drawn': return paneId(b.pane) && typeof b.bytes === 'number' && Number.isInteger(b.bytes) && b.bytes > 0 ? { kind: 'drawn', pane: b.pane, bytes: b.bytes } : null;
+    case 'modes': return paneId(b.pane) ? { kind: 'modes', pane: b.pane, bracketed: b.bracketed === true, appCursor: b.appCursor === true } : null;
+    case 'endShown': return paneId(b.pane) && typeof b.gen === 'number' && Number.isInteger(b.gen) && b.gen > 0 ? { kind: 'endShown', pane: b.pane, gen: b.gen } : null;
+    case 'close': return paneId(b.pane) ? { kind: 'close', pane: b.pane } : null;
+    case 'intent': {
+      const i = pageIntent(b.intent);
+      return i === null ? null : { kind: 'intent', intent: i };
+    }
     default: return null;
   }
+}
+
+/** An intent from the page, checked. */
+export function pageIntent(body: unknown): PageIntent | null {
+  if (typeof body !== 'object' || body === null) return null;
+  const b = body as Record<string, unknown>;
+  switch (b.kind) {
+    case 'newTab': case 'close': case 'nextPane': case 'break': case 'zoom': return { kind: b.kind };
+    case 'split': return b.dir === 'right' || b.dir === 'down' ? { kind: 'split', dir: b.dir } : null;
+    case 'focus': return isDir(b.dir) ? { kind: 'focus', dir: b.dir } : null;
+    case 'focusPane': return paneId(b.pane) ? { kind: 'focusPane', pane: b.pane } : null;
+    case 'tab': return count(b.place, 0xffff) ? { kind: 'tab', place: b.place } : null;
+    case 'tabBeside': return b.way === 'next' || b.way === 'previous' ? { kind: 'tabBeside', way: b.way } : null;
+    case 'move': return b.way === 'back' || b.way === 'on' ? { kind: 'move', way: b.way } : null;
+    case 'resize': {
+      if (!isDir(b.dir) || !count(b.cells, 0xffff) || (b.pane !== undefined && !paneId(b.pane))) return null;
+      return paneId(b.pane) ? { kind: 'resize', dir: b.dir, cells: b.cells, pane: b.pane } : { kind: 'resize', dir: b.dir, cells: b.cells };
+    }
+    case 'rename': return typeof b.name === 'string' && b.name.length <= 1024 ? { kind: 'rename', name: b.name } : null;
+    default: return null;
+  }
+}
+
+/** What Return in a pane does (`PageEnds.close`). */
+export type ReturnStep = { do: 'close view' } | { do: 'let pane go'; gen: number } | { do: 'none' };
+
+/**
+ * The ends of a page's session, as main keeps them from its events: which panes' programs have
+ * ended, and whether the session is over.
+ *
+ * The session's only pane, once its end is on screen in the view in front, is let go, and the
+ * session with it, as in step 5; Return then closes the view. A pane that ended among others
+ * stays with its status until Return in it lets it go, as the owner chose; when it is the one
+ * pane left, that is the session's end.
+ */
+export class PageEnds {
+  /** The session has one pane, as its layout last said (or hasn't said yet). */
+  private alone = true;
+  private gone_ = false;
+  /** The panes whose program has ended, with the replay whose end the page has on screen (0: not yet). */
+  private readonly ended = new Map<number, number>();
+
+  /**
+   * The session has gone, or its only pane has ended: Return lets the view go. Not once
+   * another pane has come (an agent's tab, another Mac's split): the ended one goes alone.
+   */
+  private get over(): boolean { return this.gone_ || (this.alone && this.ended.size > 0); }
+
+  layout(panes: readonly number[]): void {
+    for (const k of [...this.ended.keys()]) if (!panes.includes(k)) this.ended.delete(k);
+    this.alone = panes.length <= 1;
+  }
+
+  gone(): void { this.gone_ = true; }
+
+  /** A pane's replay begins: whatever it said of its end is said again. */
+  replay(pane: number): void { this.ended.delete(pane); }
+
+  paneEnded(pane: number): void { this.ended.set(pane, 0); }
+
+  /** The page has the end of a pane's replay `gen` on screen. */
+  endShown(pane: number, gen: number): void {
+    if (this.ended.has(pane)) this.ended.set(pane, gen);
+  }
+
+  /** The ends to tell hold are seen, with their replays, once the view is the one in front. */
+  toSee(): [pane: number, gen: number][] {
+    return this.alone ? [...this.ended].filter(([, gen]) => gen > 0) : [];
+  }
+
+  /** Return in a pane: a page can't close a running session's view, nor a running pane. */
+  close(pane: number): ReturnStep {
+    if (this.over) return { do: 'close view' };
+    const gen = this.ended.get(pane) ?? 0;
+    return gen > 0 ? { do: 'let pane go', gen } : { do: 'none' };
+  }
+}
+
+/**
+ * The page's own line, under its panes: that the session has gone once nothing is shown, or
+ * why nothing is fed while no layout or pane is there. Null: no line. The page's one pane
+ * before the layout says why itself (`paneSays`).
+ */
+export function pageLine(o: { gone: boolean; panes: number; layoutKnown: boolean; waiting: string | null; paneSays: boolean }): string | null {
+  const text = o.gone && o.panes === 0 ? stripTexts.gone : o.panes === 0 || !o.layoutKnown ? o.waiting : null;
+  return o.paneSays ? null : text;
 }
 
 /** A string of one byte a character (xterm.js's `onBinary`: old mouse reports) as its bytes. */
@@ -82,13 +181,15 @@ export function panesNavigation(url: string, o: { page: string; appLoad: boolean
   return o.appLoad && bare(url) === bare(o.page) ? 'allow' : 'cancel';
 }
 
+/** The smallest size a pane is given: a shell told it has two columns redraws its prompt for them, into the history. */
+export const smallestPane = { cols: 10, rows: 3 } as const;
+
 /**
  * A size the page may give its pane. A view is only loaded at a real size (`usableTerminal`),
- * but the page can measure itself before it is laid out, and a shell told it has two columns
- * redraws its prompt for them, into the history.
+ * but the page can measure itself before it is laid out.
  */
 export function usablePane(d: { cols: number; rows: number }): boolean {
-  return Number.isInteger(d.cols) && Number.isInteger(d.rows) && d.cols >= 10 && d.rows >= 3 && d.cols <= 0xffff && d.rows <= 0xffff;
+  return Number.isInteger(d.cols) && Number.isInteger(d.rows) && d.cols >= smallestPane.cols && d.rows >= smallestPane.rows && d.cols <= 0xffff && d.rows <= 0xffff;
 }
 
 // MARK: The page's state

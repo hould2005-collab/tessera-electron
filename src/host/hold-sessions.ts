@@ -5,15 +5,16 @@
 // `SessionLayout` (src/core/session-layout.ts), carries the layout's writes, and asks hold what
 // the panes have in front (`F`).
 //
-// `PageSession`: a page's view of a session (`SessionHandle`). It feeds the page the focused
-// pane, on a `PaneFeed` of its own, and feeds it another when the focus moves.
+// `PageSession`: a page's view of a session (`SessionHandle`). It feeds the page the shown tab's
+// panes, each on a `PaneFeed` of its own at its size in the tab, and those of another tab when
+// the focus moves there.
 
 import { ForegroundAsks } from '../core/foreground-asks';
 import { foregrounds, refusal, toHold, type HoldPane, type PaneForeground } from '../core/hold-frames';
 import type { ChannelEnd, ChannelEnds } from '../core/hold-link';
 import type { Area, Focus, Layout } from '../core/pane-layout';
 import type { PaneEvent, PaneFeed } from '../core/pane-feed';
-import { pageStep, paneGoneStep, SessionLayout, type KeptFocus, type PageIntent, type SessionEvent, type SessionHandle } from '../core/session-layout';
+import { layoutTold, pageStep, paneGoneStep, SessionLayout, type KeptFocus, type PageIntent, type SessionEvent, type SessionHandle } from '../core/session-layout';
 
 export interface SessionChannelOut {
   attach(session: string, ends: ChannelEnds): number | null;
@@ -128,20 +129,22 @@ export interface PageSessionDeps {
   waiting(): string;
   /** A feed for a pane (the session's first that runs, for null), on a channel of its own. */
   feed(pane: number | null, event: (e: PaneEvent) => void): { feed: PaneFeed; stop(): void };
-  intent(i: PageIntent, area: Area): void;
+  /** What the person asked: why it was refused, or null. */
+  intent(i: PageIntent, area: Area): string | null;
   /** The page's pane went with its session: the list is made again. */
   gone(): void;
   stopped(): void;
 }
 
+interface Fed { feed: PaneFeed; stop(): void }
+
 export class PageSession implements SessionHandle {
-  /** The page's size in cells, once it is there. */
+  /** The page's size in cells, under its tab bar, once it is there. */
   area: Area | null = null;
-  private fed: { feed: PaneFeed; stop(): void } | null = null;
-  /** The pane fed, as asked for, or as hold named it. */
-  private fedPane: number | null = null;
-  /** A pane whose feed said it went, until the session's channel has heard so too. */
-  private lost: number | null = null;
+  /** The feeds, by the pane each was asked for: null for the session's first that runs. */
+  private readonly fed = new Map<number | null, Fed>();
+  /** Panes whose feed said they went, until the session's channel has heard so too. */
+  private readonly lost = new Set<number>();
   /** What the page was last told it waits for, while nothing feeds it. */
   private told: string | null = null;
   /** The layout and focus the page was last told. */
@@ -151,8 +154,8 @@ export class PageSession implements SessionHandle {
 
   constructor(private readonly d: PageSessionDeps, private readonly event: (e: SessionEvent) => void) {}
 
-  /** The pane the page is fed, once hold has said which. */
-  get pane(): number | null { return this.fed === null ? null : this.fed.feed.pane ?? this.fedPane; }
+  /** The panes the page is fed, as hold names them (null for one it hasn't named yet). */
+  get panes(): (number | null)[] { return [...this.fed].map(([k, f]) => f.feed.pane ?? k); }
 
   ready(area: Area): void {
     this.area = area;
@@ -164,7 +167,17 @@ export class PageSession implements SessionHandle {
     this.update();
   }
 
-  input(pane: number, bytes: Uint8Array, answer = false): void { this.mine(pane)?.type(bytes, answer); }
+  input(pane: number, bytes: Uint8Array, answer = false): void {
+    const feed = this.mine(pane);
+    if (feed === null) return;
+    feed.type(bytes, answer);
+    if (!answer) this.takeAll(feed);
+  }
+
+  /** The person is at this page: it drives every pane it shows, each at its rect here. */
+  private takeAll(but: PaneFeed | null): void {
+    for (const f of this.fed.values()) if (f.feed !== but) f.feed.take();
+  }
   drawn(pane: number, bytes: number): void { this.mine(pane)?.drawn(bytes); }
   seen(pane: number, gen: number): void { this.mine(pane)?.seen(gen); }
 
@@ -175,15 +188,18 @@ export class PageSession implements SessionHandle {
     feed.appCursor = m.appCursor;
   }
 
-  intent(i: PageIntent): void {
-    if (this.area !== null && !this.over) this.d.intent(i, this.area);
+  /** Why it was refused, or null; 'no page' before the page has said its size. */
+  intent(i: PageIntent): string | null {
+    if (this.area === null || this.over) return 'no page';
+    // A click, a drag or a ⌘ move is the person's at this page, as a key is.
+    this.takeAll(null);
+    return this.d.intent(i, this.area);
   }
 
   stop(): void {
     if (this.stopped) return;
     this.stopped = true;
-    this.fed?.stop();
-    this.fed = null;
+    this.stopAll();
     this.d.stopped();
   }
 
@@ -193,24 +209,31 @@ export class PageSession implements SessionHandle {
     const ch = this.d.channel();
     const model = ch?.model.ready === true ? ch.model : null;
     if (model !== null) {
-      // The session's channel has heard of the lost pane's end, or it is still there and focused.
-      if (this.lost !== null && !model.panes.has(this.lost)) this.lost = null;
+      // The session's channel has heard of a lost pane's end.
+      for (const p of this.lost) if (!model.panes.has(p)) this.lost.delete(p);
       const focus = model.focus, was = this.shown;
       // Told when it changed: the pages are updated after every list.
-      if (was?.layout !== model.layout || was.focus?.tab !== focus?.tab || was.focus?.pane !== focus?.pane) {
+      if (layoutTold(model.layout) && (was?.layout !== model.layout || was.focus?.tab !== focus?.tab || was.focus?.pane !== focus?.pane)) {
         this.shown = { layout: model.layout, focus };
         this.event({ kind: 'layout', layout: model.layout, focus });
       }
     }
     const noChannel = ch === null && this.d.noChannel();
-    const step = pageStep({ model, noChannel, fed: this.fed === null ? null : { pane: this.pane }, lost: this.lost, area: this.area });
-    switch (step.do) {
-      case 'feed': this.start(step.pane, step.size); break;
-      case 'resize': this.fed?.feed.resize(step.size.cols, step.size.rows); break;
-      case 'wait':
-        // Nothing fed says why the page waits: it is told here, once for each reason.
-        if (this.fed === null && ch?.attached !== true) this.tell(this.d.waiting());
-        break;
+    const step = pageStep({ model, noChannel, fed: this.panes, lost: this.lost, area: this.area });
+    if (step.do === 'wait') {
+      // Nothing fed says why the page waits: it is told here, once for each reason.
+      if (this.fed.size === 0 && ch?.attached !== true) this.tell(this.d.waiting());
+      return;
+    }
+    // Those no longer shown stop; those shown already are resized; the others start.
+    for (const [k, f] of [...this.fed]) {
+      const p = f.feed.pane ?? k;
+      if (!step.panes.some((w) => w.pane === p)) { f.stop(); this.fed.delete(k); }
+    }
+    for (const w of step.panes) {
+      const had = this.find(w.pane);
+      if (had !== null) had.feed.resize(w.size.cols, w.size.rows);
+      else this.start(w.pane, w.size);
     }
   }
 
@@ -218,44 +241,55 @@ export class PageSession implements SessionHandle {
   sessionGone(): void {
     if (this.stopped || this.over) return;
     this.over = true;
-    this.fed?.stop();
-    this.fed = null;
+    this.stopAll();
     this.event({ kind: 'gone' });
     this.d.gone();
   }
 
   private start(pane: number | null, size: Area): void {
-    this.fed?.stop();
     this.told = null;
-    this.lost = null;
     const fed = this.d.feed(pane, (e) => {
-      if (this.fed !== fed || this.stopped) return;
-      if (e.kind === 'gone') { this.paneGone(e.gaveUp === true); return; }
-      this.event({ kind: 'pane', pane: fed.feed.pane ?? 0, e });
+      if (this.fed.get(pane) !== fed || this.stopped) return;
+      if (e.kind === 'gone') { this.paneGone(pane, fed, e.gaveUp === true); return; }
+      this.event({ kind: 'pane', pane: fed.feed.pane ?? pane ?? 0, e });
     });
-    this.fed = fed;
-    this.fedPane = pane;
+    this.fed.set(pane, fed);
     fed.feed.ready(size.cols, size.rows);
+  }
+
+  private stopAll(): void {
+    for (const f of this.fed.values()) f.stop();
+    this.fed.clear();
   }
 
   private tell(text: string): void {
     if (this.told === text) return;
     this.told = text;
-    this.event({ kind: 'pane', pane: 0, e: { kind: 'waiting', text } });
+    this.event({ kind: 'waiting', text });
   }
 
-  /** The fed pane's feed said it has gone (`paneGoneStep`). */
-  private paneGone(gaveUp: boolean): void {
+  /** A pane's feed said it has gone (`paneGoneStep`). */
+  private paneGone(key: number | null, fed: Fed, gaveUp: boolean): void {
     if (paneGoneStep({ gaveUp, noChannel: this.d.noChannel() }) === 'session gone') { this.sessionGone(); return; }
-    this.lost = this.pane;
-    this.fed?.stop();
-    this.fed = null;
+    const pane = fed.feed.pane ?? key;
+    if (pane !== null) this.lost.add(pane);
+    fed.stop();
+    this.fed.delete(key);
     this.update();
   }
 
-  /** The feed, if it feeds this pane: what was meant for one no longer shown is dropped. */
+  /** The feed of a pane, as hold names it. */
+  private find(pane: number | null): Fed | null {
+    for (const [k, f] of this.fed) if ((f.feed.pane ?? k) === pane) return f;
+    return null;
+  }
+
+  /** The feed of the pane the page names: what was meant for one no longer fed is dropped. */
   private mine(pane: number): PaneFeed | null {
-    const feed = this.fed?.feed ?? null;
-    return feed !== null && (feed.pane === pane || feed.pane === null) ? feed : null;
+    const exact = this.find(pane);
+    if (exact !== null) return exact.feed;
+    // One feed whose pane hold hasn't named yet: the page names it 0.
+    const only = this.fed.size === 1 ? [...this.fed.values()][0] : undefined;
+    return pane === 0 && only?.feed.pane === null ? only.feed : null;
   }
 }

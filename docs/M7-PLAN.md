@@ -638,6 +638,41 @@ Commits:
    resizes. `terminalMove` for hold. e2e: splits, tabs, sizes, focus, a pane ending, two
    windows' sizes (as the e2e can make them), the app quit and started again with the same
    tabs.
+   - **As built:** `src/core/page-panes.ts` (`pageView`: the bar's tabs, the shown tab's
+     panes in their cells, the lines where two meet; `lineDrag`, `lineRange`, `dragCells`,
+     `termSize`).
+     `src/core/session-layout.ts`: `focusPane` and `resize` of a named pane (focus left as it
+     was) in `PageIntent`; `moveIntent`; `pageStep` feeds every pane of the shown tab at its
+     rect; `pageSpots` gives them all; `placed` names a tab of its own after its pane;
+     `layoutTold` (no layout of no pane is told the page). `src/core/pane-page.ts`: the
+     page's messages name their pane, `intent` (`pageIntent`), and `PageEnds` (main's
+     bookkeeping of ended panes and Return). `src/core/pane-feed.ts`: `take`.
+     `src/host/hold-sessions.ts`: `PageSession` feeds by pane, and the page typed in takes
+     every pane it shows. `src/host/hold-holder.ts`: `terminalMove` is the page's intent.
+     `src/main/terminals.ts` sends the page `SessionEvent`s and routes what it says by pane.
+     `src/renderer/panes.ts`, `panes.html`, `panes.css`: the bar, a box and an xterm.js for
+     each pane, the lines, the drag, the focus; the fit addon is no longer used (the area is
+     measured as it measured). Tests: `test/core/page-panes.test.ts`, the page's session and
+     `PageEnds` in `test/core`, `test/host/hold-panes.test.ts` (a page of the whole tab, two
+     pages at different sizes), `test/e2e/hold-view.spec.ts` (a split, a click, a dragged
+     line, a new tab and back, the app quit and started again with the same tabs and cells,
+     a pane that ends with 4 waiting for Return, one with 0 closing its tab, the last one).
+     - Not as drawn: the page feeds only the shown tab's panes, not every pane of the
+       session: the headless terminals answer the others' programs, and a tab shown again
+       replays its panes (BACKLOG). Two windows are two Macs, since the app has one window:
+       `test/host` has two pages at different sizes; the e2e has one app.
+     - After the review: the bar's line is kept before the layout comes, so a page says one
+       size as it opens; an ended only pane is one among others once another pane comes
+       (`PageEnds.over` follows the layout); a drag is held to 10×3 for the panes beside it,
+       Esc or a cancelled pointer lets it go, and the lines are drawn again after every
+       drag; the page's one pane keeps its pane once fed; no pane is given less than 10×3
+       (`termSize`); a pane's WebGL context goes with its terminal; a split's program starts
+       at its rect's size; a click, a drag and a ⌘ move take the page's panes as a key does;
+       `terminalMove` says a refusal; the page's line is `pageLine`; `place` no longer
+       re-enters itself; a dropped pane's timers and frames say nothing.
+     - Left for commit 5: the prefix's state in the bar, and what the page shows of a refused
+       intent from a click or a drag (logged now). Tab names from what runs in front (`F`)
+       are left for later (BACKLOG).
 5. **The keys.** Step 1's ⌘ moves through `terminalMove`, as for zellij. The prefix moves
    into the page with step 2's keys and rules, in a state machine in `src/core` that takes
    key presses, text and pastes, since most of its keys come as text: ⌃Space, then one key

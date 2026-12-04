@@ -2,7 +2,7 @@
 // in the output, when it answers a program, what it tells main, and the bytes of a key.
 import { describe, expect, test } from 'vitest';
 import type { KeyPress } from '../../src/core/keys';
-import { binaryBytes, KittyKeys, pageSaid, paneKeyBytes, PaneView, panesNavigation, stripTexts, usablePane, wrongPage } from '../../src/core/pane-page';
+import { binaryBytes, KittyKeys, PageEnds, pageLine, pageSaid, paneKeyBytes, PaneView, panesNavigation, stripTexts, usablePane, wrongPage } from '../../src/core/pane-page';
 
 const live = (driver: boolean, redraw = false) => ({ kind: 'live' as const, cols: 90, rows: 30, driver, redraw, trimmed: false });
 
@@ -128,24 +128,92 @@ describe('what the page tells main, checked', () => {
   test('each message as itself', () => {
     expect(pageSaid({ kind: 'ready', cols: 80, rows: 24 })).toEqual({ kind: 'ready', cols: 80, rows: 24 });
     expect(pageSaid({ kind: 'resize', cols: 10, rows: 65535, more: 1 })).toEqual({ kind: 'resize', cols: 10, rows: 65535 });
-    expect(pageSaid({ kind: 'typed', data: 'ls\r' })).toEqual({ kind: 'typed', data: 'ls\r', binary: false, answer: false });
-    expect(pageSaid({ kind: 'typed', data: '\x1b[M !!', binary: true, answer: true })).toEqual({ kind: 'typed', data: '\x1b[M !!', binary: true, answer: true });
-    expect(pageSaid({ kind: 'drawn', bytes: 4096 })).toEqual({ kind: 'drawn', bytes: 4096 });
-    expect(pageSaid({ kind: 'modes', bracketed: true })).toEqual({ kind: 'modes', bracketed: true, appCursor: false });
-    expect(pageSaid({ kind: 'modes', appCursor: true })).toEqual({ kind: 'modes', bracketed: false, appCursor: true });
-    expect([pageSaid({ kind: 'endShown', gen: 2 }), pageSaid({ kind: 'close' })]).toEqual([{ kind: 'endShown', gen: 2 }, { kind: 'close' }]);
+    expect(pageSaid({ kind: 'typed', pane: 1, data: 'ls\r' })).toEqual({ kind: 'typed', pane: 1, data: 'ls\r', binary: false, answer: false });
+    expect(pageSaid({ kind: 'typed', pane: 3, data: '\x1b[M !!', binary: true, answer: true })).toEqual({ kind: 'typed', pane: 3, data: '\x1b[M !!', binary: true, answer: true });
+    expect(pageSaid({ kind: 'drawn', pane: 1, bytes: 4096 })).toEqual({ kind: 'drawn', pane: 1, bytes: 4096 });
+    expect(pageSaid({ kind: 'modes', pane: 1, bracketed: true })).toEqual({ kind: 'modes', pane: 1, bracketed: true, appCursor: false });
+    expect(pageSaid({ kind: 'modes', pane: 2, appCursor: true })).toEqual({ kind: 'modes', pane: 2, bracketed: false, appCursor: true });
+    expect([pageSaid({ kind: 'endShown', pane: 1, gen: 2 }), pageSaid({ kind: 'close', pane: 0 })]).toEqual([{ kind: 'endShown', pane: 1, gen: 2 }, { kind: 'close', pane: 0 }]);
+    expect(pageSaid({ kind: 'intent', intent: { kind: 'focusPane', pane: 2 } })).toEqual({ kind: 'intent', intent: { kind: 'focusPane', pane: 2 } });
+    expect(pageSaid({ kind: 'intent', intent: { kind: 'resize', dir: 'left', cells: 3, pane: 4, more: 1 } })).toEqual({ kind: 'intent', intent: { kind: 'resize', dir: 'left', cells: 3, pane: 4 } });
+    expect(pageSaid({ kind: 'intent', intent: { kind: 'tab', place: 2 } })).toEqual({ kind: 'intent', intent: { kind: 'tab', place: 2 } });
   });
   test.each([
     null, 'ready', {}, { kind: 'other' },
     { kind: 'ready', cols: 0, rows: 24 }, { kind: 'ready', cols: 2, rows: 1 }, { kind: 'resize', cols: 80, rows: 2 }, { kind: 'resize', cols: 9, rows: 24 }, { kind: 'ready', cols: 80.5, rows: 24 }, { kind: 'resize', cols: 80, rows: 65536 }, { kind: 'resize', cols: '80', rows: 24 },
-    { kind: 'typed', data: '' }, { kind: 'typed', data: 7 }, { kind: 'typed', data: 'x'.repeat((8 << 20) + 1) },
-    { kind: 'endShown' }, { kind: 'endShown', gen: 0 }, { kind: 'endShown', gen: '1' },
-    { kind: 'drawn', bytes: 0 }, { kind: 'drawn', bytes: -5 }, { kind: 'drawn', bytes: 1.5 }, { kind: 'drawn', bytes: '9' },
+    { kind: 'typed', pane: 1, data: '' }, { kind: 'typed', pane: 1, data: 7 }, { kind: 'typed', pane: 1, data: 'x'.repeat((8 << 20) + 1) }, { kind: 'typed', data: 'ls' }, { kind: 'typed', pane: -1, data: 'ls' },
+    { kind: 'endShown', pane: 1 }, { kind: 'endShown', pane: 1, gen: 0 }, { kind: 'endShown', pane: 1, gen: '1' }, { kind: 'endShown', gen: 1 },
+    { kind: 'drawn', pane: 1, bytes: 0 }, { kind: 'drawn', pane: 1, bytes: -5 }, { kind: 'drawn', pane: 1, bytes: 1.5 }, { kind: 'drawn', pane: 1, bytes: '9' }, { kind: 'drawn', pane: 1.5, bytes: 9 },
+    { kind: 'modes' }, { kind: 'close' }, { kind: 'close', pane: 2 ** 32 },
+    { kind: 'intent' }, { kind: 'intent', intent: { kind: 'resize', dir: 'in', cells: 1 } }, { kind: 'intent', intent: { kind: 'resize', dir: 'up', cells: 0 } },
+    { kind: 'intent', intent: { kind: 'resize', dir: 'up', cells: 1, pane: 'x' } }, { kind: 'intent', intent: { kind: 'tab', place: 0 } }, { kind: 'intent', intent: { kind: 'split', dir: 'left' } },
+    { kind: 'intent', intent: { kind: 'rename', name: 'x'.repeat(1025) } }, { kind: 'intent', intent: { kind: 'focusPane' } },
   ])('not taken: %j', (body) => { expect(pageSaid(body)).toBeNull(); });
 
   test("a page not laid out yet measures a line of two columns: that is no size for a pane", () => {
     expect([{ cols: 2, rows: 1 }, { cols: 10, rows: 3 }, { cols: 128, rows: 44 }, { cols: NaN, rows: 24 }, { cols: 80, rows: Infinity }].map(usablePane))
       .toEqual([false, true, true, false, false]);
+  });
+
+  test("the session's only pane: its end, once on screen, is seen; Return then closes the view", () => {
+    const e = new PageEnds();
+    e.layout([1]);
+    expect(e.close(1)).toEqual({ do: 'none' });
+    e.paneEnded(1);
+    expect(e.toSee()).toEqual([]);
+    e.endShown(1, 2);
+    expect(e.toSee()).toEqual([[1, 2]]);
+    expect(e.close(1)).toEqual({ do: 'close view' });
+    // Its replay again: its end is said again, and the session isn't over until it is.
+    e.replay(1);
+    expect([e.close(1), e.toSee()]).toEqual([{ do: 'none' }, []]);
+    // A replay's end that came before the pane's isn't one.
+    e.endShown(1, 3);
+    expect(e.toSee()).toEqual([]);
+    e.gone();
+    expect(e.close(7)).toEqual({ do: 'close view' });
+  });
+
+  test('a pane that ended among others waits for Return in it, which lets it go; as the one pane left, it is the end', () => {
+    const e = new PageEnds();
+    e.layout([1, 2]);
+    e.paneEnded(2);
+    e.endShown(2, 1);
+    // Shown, but not seen: someone may be reading it.
+    expect(e.toSee()).toEqual([]);
+    expect([e.close(1), e.close(2)]).toEqual([{ do: 'none' }, { do: 'let pane go', gen: 1 }]);
+    // Pane 1 ends too, and 2 is let go: 1 is the session's end, seen once on screen.
+    e.paneEnded(1);
+    e.endShown(1, 4);
+    e.layout([1]);
+    expect([e.toSee(), e.close(1)]).toEqual([[[1, 4]], { do: 'close view' }]);
+  });
+
+  test("the only pane ended, then another pane comes (an agent's tab, another Mac's split): Return lets the ended one go, not the view", () => {
+    const e = new PageEnds();
+    e.layout([1]);
+    e.paneEnded(1);
+    expect(e.close(1)).toEqual({ do: 'close view' });
+    e.endShown(1, 2);
+    e.layout([1, 2]);
+    expect([e.close(1), e.close(2), e.toSee()]).toEqual([{ do: 'let pane go', gen: 2 }, { do: 'none' }, []]);
+    // The session gone is the end whatever its panes.
+    e.gone();
+    expect(e.close(2)).toEqual({ do: 'close view' });
+  });
+
+  test("the page's own line: why it waits while nothing is fed, that the session has gone once nothing is shown", () => {
+    const at = { gone: false, panes: 0, layoutKnown: false, waiting: 'Waiting for box.', paneSays: false };
+    expect(pageLine(at)).toBe('Waiting for box.');
+    expect(pageLine({ ...at, panes: 1 })).toBe('Waiting for box.');
+    expect(pageLine({ ...at, panes: 1, layoutKnown: true })).toBeNull();
+    expect(pageLine({ ...at, layoutKnown: true })).toBe('Waiting for box.');
+    expect(pageLine({ ...at, waiting: null })).toBeNull();
+    expect(pageLine({ ...at, gone: true })).toBe(stripTexts.gone);
+    // The panes say the end themselves.
+    expect(pageLine({ ...at, gone: true, panes: 2, layoutKnown: true })).toBeNull();
+    // The one pane before the layout says why itself.
+    expect(pageLine({ ...at, panes: 1, paneSays: true })).toBeNull();
   });
 
   test('a binary string is its bytes', () => {

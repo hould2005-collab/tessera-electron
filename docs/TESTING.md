@@ -1418,13 +1418,34 @@ ready before the connection, the focus kept and a pane closed elsewhere across a
 newer app's layout) and a real hold on This Mac (`test/thismac/hold-link.test.ts`: a new tab
 and a split written with their revision, their places kept, the split's folder asked of macOS
 just after `cd`, and what runs in front). Not tried:
-- **In the app by hand:** nothing draws a session's tabs yet, and no key moves the focus
-  (commits 4 and 5); the page shows the focused pane.
+- **In the app by hand:** none of it. Commit 4 draws the tabs (below); no key of the
+  page's own moves the focus until commit 5.
 - **Two Macs on one session:** a stale write remade is tested on the stand-in only; two apps
   writing a real hold's layout at once, never.
 - **Over ssh:** a Docker host's hold with the app's session channels (step 8's checks).
 - **Many sessions:** one channel each, opened at every connect; a host with dozens of hold
   sessions, never.
+
+From M7 step 6, commit 4 (the page shows tabs and splits): checked in the app on This Mac
+with Playwright (`test/e2e/hold-view.spec.ts`: a split right, a click on a pane, a line
+dragged five cells, a new tab and the first again from the bar, the app quit and started
+again with the same tabs and cells, a pane ended with 4 kept until Return, a tab's shell
+ended with 0 closing the tab, the last pane ending the session), against the stand-in hold
+(`test/host/hold-panes.test.ts`: a page of the whole tab, ⌘ moves, two pages at different
+sizes) and in `test/core`. Not tried:
+- **By hand:** how the bar, the lines and the marked lines look in Day and Night; a drag with
+  a trackpad; the cursor and an input method's candidates in a pane that isn't at the top
+  left; a selection across panes.
+- **Splits down, zoom, and many panes:** the e2e splits right only; zoom and more than two
+  panes in a tab are Vitest's. A tab of more than 16 panes (WebGL's limit) never.
+- **Two windows on one session:** the app has one window, so it is two Macs; the sizes
+  are checked with two pages on the stand-in hold, never with two apps on a real one.
+- **Over ssh:** a tab switch's replays on a slow link.
+- **From the review's fixes:** a pointer cancelled mid-drag (the e2e lets go with Esc and with
+  the button); a layout arriving during a drag; the WebGL context let go when a pane goes
+  (no count of a page's contexts is read); a page too small for its layout, where panes are
+  cut at 10×3; the fallback with no session's channel, where the page's one pane keeps its
+  pane when the layout comes.
 
 From the review of commit 3 (the fixes after it): what a host does when it isn't reached is
 checked only against a stand-in host (`test/host/hold-holder.test.ts`) and in the decisions
