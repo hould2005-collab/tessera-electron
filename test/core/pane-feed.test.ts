@@ -556,6 +556,98 @@ describe("a standby terminal (the app's headless one)", () => {
   });
 });
 
+describe("a page's terminal in a hidden tab", () => {
+  /** On pane 1 as a standby, until its replay ends (`live`), `driving` or under another terminal. */
+  const hidden = (live: boolean, driving = false) => {
+    const f = fed({ pane: 1, standby: true });
+    f.feed.ready(80, 24);
+    f.session([{ id: 1 }]);
+    f.pane('z', 1, Uint8Array.of(0, 100, 0, 30));
+    if (live) f.live(1, { cols: 100, rows: 30, driver: driving });
+    f.take();
+    return f;
+  };
+
+  test("shown, it takes the pane, then sets the pane's size to its own; driving it already, it sets the size at once", () => {
+    const f = hidden(true);
+    expect(f.feed.replayed).toBe(true);
+    f.feed.show(90, 20);
+    expect(f.take().sent).toEqual(['d 1']);
+    f.pane('d', 1, Uint8Array.of(1));
+    expect(f.take().sent).toEqual(['r 1 <00 5a 00 14>']);
+    // A take first, which does nothing to a pane it drives: another's may be on its way.
+    const g = hidden(true, true);
+    g.feed.show(90, 20);
+    expect(g.take().sent).toEqual(['d 1', 'r 1 <00 5a 00 14>']);
+    // Shown, it is as a shown terminal: it resizes the pane, and a key takes it back.
+    g.feed.resize(70, 20);
+    g.pane('d', 1, Uint8Array.of(0));
+    g.feed.take();
+    expect(g.take().sent).toEqual(['r 1 <00 46 00 14>', 'd 1']);
+  });
+
+  test('shown during its replay: it takes the pane once the replay ends, unless it drives it then', () => {
+    const f = hidden(false);
+    expect(f.feed.replayed).toBe(false);
+    f.feed.show(90, 20);
+    expect(f.take().sent).toEqual([]);
+    f.live(1, { cols: 100, rows: 30, driver: false });
+    expect(f.take().sent).toEqual(['d 1']);
+    const g = hidden(false);
+    g.feed.show(90, 20);
+    g.live(1, { cols: 100, rows: 30, driver: true });
+    expect(g.take().sent).toEqual(['r 1 <00 5a 00 14>']);
+  });
+
+  test("hidden again: it keeps the pane at its size, resizes nothing, and takes the pane no more", () => {
+    const f = hidden(true, true);
+    f.feed.show(90, 20);
+    f.feed.hide();
+    f.take();
+    f.feed.resize(70, 20);
+    f.pane('d', 1, Uint8Array.of(0));
+    f.feed.take();
+    f.pane('d', 1, Uint8Array.of(1));
+    expect(f.take().sent).toEqual([]);
+    // Shown and hidden before its replay ended: it takes nothing.
+    const g = hidden(false);
+    g.feed.show(90, 20);
+    g.feed.hide();
+    g.live(1, { cols: 100, rows: 30, driver: false });
+    expect(g.take().sent).toEqual([]);
+  });
+
+  test('one that was never a standby, shown, is resized as before; hidden during its replay, it sets no size when the replay ends', () => {
+    const f = attached();
+    f.feed.show(90, 20);
+    expect(f.take().sent).toEqual(['r 1 <00 5a 00 14>']);
+    f.closed('ended');
+    f.feed.linkUp();
+    f.session([{ id: 1 }]);
+    f.feed.hide();
+    f.take();
+    f.live(1, { cols: 100, rows: 30, driver: true });
+    expect(f.take().sent).toEqual([]);
+  });
+
+  test('shown while behind, or with no channel: attached again as a driver, at its size', () => {
+    const f = hidden(true, true);
+    for (let i = 0; i < 9; i++) f.pane('o', 1, new Uint8Array(1 << 19).fill(0x2e));
+    f.session([{ id: 1 }]);
+    f.take();
+    f.feed.show(90, 20);
+    expect(f.take().sent).toEqual([]);
+    f.feed.drawn(1 << 30);
+    expect(f.take().sent).toEqual(['a 1 {"cols":90,"rows":20,"redraw":"auto"}']);
+    const g = hidden(true);
+    g.closed('link');
+    g.feed.show(90, 20);
+    g.feed.linkUp();
+    g.session([{ id: 1 }]);
+    expect(g.take().sent).toEqual([`C ${JSON.stringify(night)}`, 'a 1 {"cols":90,"rows":20,"redraw":"auto"}']);
+  });
+});
+
 describe('a terminal that falls behind', () => {
   /** Half a megabyte: a megabyte and its header is more than the test's reader takes. */
   const half = new Uint8Array(1 << 19).fill(0x2e);

@@ -1488,6 +1488,18 @@ same rows (`test/shims/file-links.test.ts`). Not tried:
 - **An OSC 8 link to a file** on the hold page: the shim's rules for it are the same and
   compared, but the e2e prints none.
 
+After M7 step 6, commit 6a (the other tabs' panes kept attached, for speed): measured on
+This Mac with a throwaway Playwright probe, not committed (a tab switch from the click to the
+screens drawn, a session shown again, a window resize, a font step, with the page's long
+tasks), and checked in Vitest (`test/core`, `test/host/hold-panes.test.ts`) and the e2e's new
+tab (the first tab's screens kept while hidden, with no WebGL). Not tried:
+- **Over ssh,** where a replay is slow: the hidden tabs' replays after the shown tab's, and
+  a tab shown while its replay still runs (it takes its pane when the replay ends).
+- **A session of many tabs:** the page's memory, and how long the hidden tabs' replays take.
+- **Another Mac** driving a hidden tab's pane, then the tab shown here.
+- **By hand:** a font step while a tab is hidden, then the tab shown (measured then); a tab
+  of more than 16 panes.
+
 From the review of commit 3 (the fixes after it): what a host does when it isn't reached is
 checked only against a stand-in host (`test/host/hold-holder.test.ts`) and in the decisions
 (`test/core`). Not tried:

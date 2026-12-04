@@ -239,32 +239,46 @@ describe("a page's session", () => {
   const half: L.Layout = { tabs: [{ id: 1, name: '', root: { axis: 'row', parts: [{ share: 1, node: { pane: 1 } }, { share: 1, node: { pane: 2 } }] }, zoomed: null }, { id: 2, name: '', root: { pane: 3 }, zoomed: null }], focus: null };
   const model = (focus: L.Focus | null) => ({ layout: half, focus });
 
-  test("nothing fed until the layout is known; then the shown tab's panes, each at its size in the tab", () => {
-    const facts = { model: null, noChannel: false, fed: [], lost: new Set<number>(), area };
+  test("nothing fed until the layout is known; then the shown tab's panes, each at its size in the tab; once those are live, the others, as standbys", () => {
+    const facts = { model: null, noChannel: false, fed: [], lost: new Set<number>(), live: new Set<number>(), focused: null, area };
     expect(pageStep(facts)).toEqual({ do: 'wait' });
     // Panes already fed are left as they are: not resized to the whole page.
     expect(pageStep({ ...facts, fed: [1] })).toEqual({ do: 'wait' });
-    const both = [{ pane: 1, size: { cols: 50, rows: 30 } }, { pane: 2, size: { cols: 50, rows: 30 } }];
-    expect(pageStep({ ...facts, model: model({ tab: 1, pane: 2 }) })).toEqual({ do: 'feed', panes: both });
-    expect(pageStep({ ...facts, model: model({ tab: 2, pane: 3 }), fed: [1, 2] })).toEqual({ do: 'feed', panes: [{ pane: 3, size: area }] });
-    // A zoomed pane has the tab to itself.
+    const both = [{ pane: 1, size: { cols: 50, rows: 30 }, shown: true }, { pane: 2, size: { cols: 50, rows: 30 }, shown: true }];
+    const tab1 = { ...facts, model: model({ tab: 1, pane: 2 }) };
+    // Each attach replays up to 4 MB: the hidden tab's wait until the shown tab's are live.
+    expect(pageStep(tab1)).toEqual({ do: 'feed', panes: both });
+    expect(pageStep({ ...tab1, fed: [1, 2], live: new Set([1]) })).toEqual({ do: 'feed', panes: both });
+    expect(pageStep({ ...tab1, fed: [1, 2], live: new Set([1, 2]) })).toEqual({ do: 'feed', panes: [...both, { pane: 3, size: area, shown: false }] });
+    // Another tab shown: those fed already are kept, hidden; one not fed yet waits.
+    const tab2 = { ...facts, model: model({ tab: 2, pane: 3 }) };
+    expect(pageStep({ ...tab2, fed: [1, 2] })).toEqual({ do: 'feed', panes: [{ pane: 3, size: area, shown: true }, { pane: 1, size: area, shown: false }, { pane: 2, size: area, shown: false }] });
+    expect(pageStep({ ...tab2, fed: [2] })).toEqual({ do: 'feed', panes: [{ pane: 3, size: area, shown: true }, { pane: 2, size: area, shown: false }] });
+    // A zoomed pane has the tab to itself: its tab's others are hidden too.
     const zoomed: L.Layout = { ...half, tabs: half.tabs.map((t) => (t.id === 1 ? { ...t, zoomed: 2 } : t)) };
-    expect(pageStep({ ...facts, model: { layout: zoomed, focus: { tab: 1, pane: 2 } } })).toEqual({ do: 'feed', panes: [{ pane: 2, size: area }] });
+    expect(pageStep({ ...facts, model: { layout: zoomed, focus: { tab: 1, pane: 2 } } })).toEqual({ do: 'feed', panes: [{ pane: 2, size: area, shown: true }] });
+    expect(pageStep({ ...facts, model: { layout: zoomed, focus: { tab: 1, pane: 2 } }, live: new Set([2]) })).toEqual({ do: 'feed', panes: [
+      { pane: 2, size: area, shown: true }, { pane: 1, size: area, shown: false }, { pane: 3, size: area, shown: false },
+    ] });
     expect(pageStep({ ...facts, model: model(null) })).toEqual({ do: 'wait' });
   });
 
   test("a pane whose feed said it went isn't fed again while the session's channel still shows it", () => {
-    const facts = { model: model({ tab: 1, pane: 2 }), noChannel: false, fed: [1], lost: new Set([2]), area };
-    expect(pageStep(facts)).toEqual({ do: 'feed', panes: [{ pane: 1, size: { cols: 50, rows: 30 } }] });
+    const facts = { model: model({ tab: 1, pane: 2 }), noChannel: false, fed: [1], lost: new Set([2]), live: new Set<number>(), focused: 2, area };
+    expect(pageStep(facts)).toEqual({ do: 'feed', panes: [{ pane: 1, size: { cols: 50, rows: 30 }, shown: true }] });
+    expect(pageStep({ ...facts, live: new Set([1]) })).toEqual({ do: 'feed', panes: [{ pane: 1, size: { cols: 50, rows: 30 }, shown: true }, { pane: 3, size: area, shown: false }] });
     expect(pageStep({ ...facts, model: model({ tab: 2, pane: 3 }), lost: new Set([3]) })).toEqual({ do: 'wait' });
   });
 
   test("with no session's channel to be had, the page is fed one pane, as in step 5, at the page's size", () => {
-    const facts = { model: null, noChannel: true, fed: [], lost: new Set<number>(), area };
-    expect(pageStep(facts)).toEqual({ do: 'feed', panes: [{ pane: null, size: area }] });
+    const facts = { model: null, noChannel: true, fed: [], lost: new Set<number>(), live: new Set<number>(), focused: null, area };
+    const one = (pane: number | null) => ({ do: 'feed', panes: [{ pane, size: area, shown: true }] });
+    expect(pageStep(facts)).toEqual(one(null));
     // The one fed is kept, named or not.
-    expect(pageStep({ ...facts, fed: [null] })).toEqual({ do: 'feed', panes: [{ pane: null, size: area }] });
-    expect(pageStep({ ...facts, fed: [4] })).toEqual({ do: 'feed', panes: [{ pane: 4, size: area }] });
+    expect(pageStep({ ...facts, fed: [null] })).toEqual(one(null));
+    expect(pageStep({ ...facts, fed: [4] })).toEqual(one(4));
+    // Of several (a tab's, and the hidden tabs'), the one the page was told has the focus.
+    expect([pageStep({ ...facts, fed: [1, 3], focused: 3 }), pageStep({ ...facts, fed: [1, 3], focused: 2 })]).toEqual([one(3), one(null)]);
   });
 
   test('a pane gone: the session only when its feed gave up, or there is no channel to say more', () => {

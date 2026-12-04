@@ -128,8 +128,8 @@ export interface PageSessionDeps {
   noChannel(): boolean;
   /** Why the page waits, while there is no channel attached to say the session. */
   waiting(): string;
-  /** A feed for a pane (the session's first that runs, for null), on a channel of its own. */
-  feed(pane: number | null, event: (e: PaneEvent) => void): { feed: PaneFeed; stop(): void };
+  /** A feed for a pane (the session's first that runs, for null), on a channel of its own; a standby for one in a hidden tab. */
+  feed(pane: number | null, event: (e: PaneEvent) => void, standby: boolean): { feed: PaneFeed; stop(): void };
   /** What the person asked: why it was refused, or null. */
   intent(i: PageIntent, area: Area): string | null;
   /** Scroll mode's `e` or `c` on a pane, with the page's size for an editor's pane. */
@@ -227,21 +227,28 @@ export class PageSession implements SessionHandle {
       }
     }
     const noChannel = ch === null && this.d.noChannel();
-    const step = pageStep({ model, noChannel, fed: this.panes, lost: this.lost, area: this.area });
+    const live = new Set<number>();
+    for (const [k, f] of this.fed) {
+      const p = f.feed.pane ?? k;
+      if (p !== null && f.feed.replayed) live.add(p);
+    }
+    const step = pageStep({ model, noChannel, fed: this.panes, lost: this.lost, live, focused: this.shown?.focus?.pane ?? null, area: this.area });
     if (step.do === 'wait') {
       // Nothing fed says why the page waits: it is told here, once for each reason.
       if (this.fed.size === 0 && ch?.attached !== true) this.tell(this.d.waiting());
       return;
     }
-    // Those no longer shown stop; those shown already are resized; the others start.
+    // Those no longer in the session stop; those fed already are shown at their size or
+    // hidden; the others start.
     for (const [k, f] of [...this.fed]) {
       const p = f.feed.pane ?? k;
       if (!step.panes.some((w) => w.pane === p)) { f.stop(); this.fed.delete(k); }
     }
     for (const w of step.panes) {
       const had = this.find(w.pane);
-      if (had !== null) had.feed.resize(w.size.cols, w.size.rows);
-      else this.start(w.pane, w.size);
+      if (had === null) this.start(w.pane, w.size, !w.shown);
+      else if (w.shown) had.feed.show(w.size.cols, w.size.rows);
+      else had.feed.hide();
     }
   }
 
@@ -254,13 +261,15 @@ export class PageSession implements SessionHandle {
     this.d.gone();
   }
 
-  private start(pane: number | null, size: Area): void {
+  private start(pane: number | null, size: Area, standby: boolean): void {
     this.told = null;
     const fed = this.d.feed(pane, (e) => {
       if (this.fed.get(pane) !== fed || this.stopped) return;
       if (e.kind === 'gone') { this.paneGone(pane, fed, e.gaveUp === true); return; }
       this.event({ kind: 'pane', pane: fed.feed.pane ?? pane ?? 0, e });
-    });
+      // The shown tab's panes are live: the hidden tabs' may start (`pageStep`).
+      if (e.kind === 'live') this.update();
+    }, standby);
     this.fed.set(pane, fed);
     fed.feed.ready(size.cols, size.rows);
   }

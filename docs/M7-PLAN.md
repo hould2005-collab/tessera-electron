@@ -657,9 +657,9 @@ Commits:
      pages at different sizes), `test/e2e/hold-view.spec.ts` (a split, a click, a dragged
      line, a new tab and back, the app quit and started again with the same tabs and cells,
      a pane that ends with 4 waiting for Return, one with 0 closing its tab, the last one).
-     - Not as drawn: the page feeds only the shown tab's panes, not every pane of the
-       session: the headless terminals answer the others' programs, and a tab shown again
-       replays its panes (BACKLOG). Two windows are two Macs, since the app has one window:
+     - Not as drawn at first: the page fed only the shown tab's panes, not every pane of the
+       session, and a tab shown again replayed its panes; done as drawn after commit 6a
+       (below). Two windows are two Macs, since the app has one window:
        `test/host` has two pages at different sizes; the e2e has one app.
      - After the review: the bar's line is kept before the layout comes, so a page says one
        size as it opens; an ended only pane is one among others once another pane comes
@@ -766,6 +766,22 @@ Commits:
      - Found while checking it: the renderer tests' window took this Mac's pointer for the
        mouse, so a pointer resting where Open File's list is drawn chose its second row
        (`test/renderer/demo.ts` now puts Playwright's mouse off the page).
+   - **Then, for speed** (asked by the owner: no lag at a font step, a resize or a switch):
+     measured on This Mac with a throwaway Playwright probe, a tab switch took 250 ms (two
+     panes) and 130 ms (one) from the click to the screens drawn, since the page replayed
+     the tab's panes; a session shown again took 50 ms, a font step 23 to 42 ms, a resize
+     about 10 ms after its last step, with no long tasks. The page now keeps every pane
+     attached, as the plan had: `pageStep` feeds the hidden tabs' panes as standbys once the
+     shown tab's are live; `PaneFeed.show` takes a pane at its size and `hide` makes it a
+     standby again; `PaneView.setHidden`; the page keeps hidden boxes with `display: none`
+     and no WebGL. A tab switch now takes 27 to 47 ms; the rest is unchanged. Tests: the
+     feed shown and hidden, the view hidden, `pageStep`'s hidden panes, the host's tab cases,
+     and the e2e's new tab (the first tab's screens kept while hidden, with no WebGL).
+     - After the review: when the link comes back, the feeds that aren't standbys attach
+       first; with no session's channel, the page keeps the pane it shows, not the session's
+       first; `show` sends a take before its resize, in case another's take is on its way;
+       e2e, a tab made hidden as the page opened is measured and drawn when shown. Left: a
+       take sent at a show still lands after a quick switch back, as an attach did before.
 
 Each commit has one adversarial review of its diff before it lands, as in step 5.
 

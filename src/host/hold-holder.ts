@@ -209,7 +209,10 @@ export class HoldHolder implements SessionHolder {
         this.linkProblem = null;
         this.linkWait = linkAgainMs;
         for (const s of this.sessions.values()) s.open();
-        for (const f of this.allFeeds()) f.linkUp();
+        // Each attach replays up to a pane's 4 MB: the panes shown first, then the standbys
+        // (hidden tabs' and the headless terminals), in the order hold answers.
+        const feeds = this.allFeeds();
+        for (const f of [...feeds.filter((x) => !x.standsBy), ...feeds.filter((x) => x.standsBy)]) f.linkUp();
         this.updatePages();
       },
       down: (why) => {
@@ -432,9 +435,9 @@ export class HoldHolder implements SessionHolder {
   private colours(): HoldColours { return holdColours(this.dark ? terminalLook.theme : terminalLook.light); }
 
   /**
-   * A page's view of a session: the layout and the app's focus, and the shown tab's panes fed
-   * to it once it is `ready`, again as replays each time the link comes back, and another
-   * tab's when it is shown.
+   * A page's view of a session: the layout and the app's focus, and its panes fed to it once it
+   * is `ready`, again as replays each time the link comes back: the shown tab's at their size
+   * there, the others as standbys, so a tab is shown without a replay.
    */
   session(session: string, event: (e: SessionEvent) => void): SessionHandle {
     const entry: { session: string; page: PageSession } = {
@@ -443,8 +446,8 @@ export class HoldHolder implements SessionHolder {
         channel: () => this.sessionChannel(session),
         noChannel: () => this.noSessionChannel(session),
         waiting: () => this.waiting(),
-        feed: (pane, ev) => {
-          const feed = this.channelFeed(session, pane === null ? {} : { pane }, ev);
+        feed: (pane, ev, standby) => {
+          const feed = this.channelFeed(session, { ...(pane === null ? {} : { pane }), standby }, ev);
           const fed = { session, feed };
           this.feeds.add(fed);
           return { feed, stop: () => { feed.stop(); this.feeds.delete(fed); } };

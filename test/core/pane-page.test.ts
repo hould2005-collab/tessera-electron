@@ -113,6 +113,25 @@ describe('the page, event by event', () => {
     expect([v.stripOver, v.fits]).toEqual([false, true]);
   });
 
+  test("a hidden tab's terminal draws at hold's size and still answers while it drives; shown again, it fits", () => {
+    const v = new PaneView();
+    expect(v.setHidden(true)).toEqual([]);
+    v.apply({ kind: 'replay', gen: 1 });
+    // Live as a standby nobody else drives: hold's size, and the program answered.
+    expect(v.apply(live(true))).toEqual([{ do: 'resize', cols: 90, rows: 30 }]);
+    expect([v.answers, v.sizeIsOwn, v.fits]).toEqual([true, false, false]);
+    expect(v.apply({ kind: 'size', cols: 80, rows: 24 })).toEqual([{ do: 'resize', cols: 80, rows: 24 }]);
+    expect(v.setHidden(false)).toEqual([{ do: 'fit' }]);
+    expect(v.setHidden(false)).toEqual([]);
+    // Hidden again: it keeps the size it has, which its pane keeps.
+    expect(v.setHidden(true)).toEqual([]);
+    expect(v.apply({ kind: 'driver', on: true })).toEqual([]);
+    // Ended while hidden: the line under it waits for it to be shown, and fits then.
+    expect(v.apply({ kind: 'ended', status: 1 })).toEqual([{ do: 'strip' }, { do: 'endShown', gen: 1 }]);
+    expect(v.fits).toBe(false);
+    expect(v.setHidden(false)).toEqual([{ do: 'fit' }]);
+  });
+
   test('a view made for the other kind of page is made again once its session is listed', () => {
     // Made while the name wasn't listed, as a new session's page; the list gives it to hold.
     expect(wrongPage('page', true, 'panes')).toBe(true);

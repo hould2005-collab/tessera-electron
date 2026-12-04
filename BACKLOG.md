@@ -90,16 +90,18 @@ Known problems and work not started, most useful first. Take an item off when it
   programs see the old size while hold and the app have the new one, until the next resize.
   hold could read the size back a moment after setting it, and set it again.
 
-- **A tab shown again replays its panes** (M7 step 6, commit 4). The page feeds only the
-  shown tab's panes; a tab switch starts each of the other tab's panes from its replay (up
-  to 4 MB each), so it isn't instant over a slow link. The plan had the page keep every pane
-  of the session attached, the shown tab's first, with WebGL only on the shown ones.
+- **A hold page keeps a terminal for every pane of its session** (M7 step 6, after commit
+  6a), so a tab is shown at once: each holds up to 50,000 lines of scrollback, and each is
+  replayed when the page opens (the shown tab's first, the others once those are live) and
+  when the link comes back (all at once, the shown tab's attached first). A session of many
+  tabs costs the page their memory, and the link their replays. Not measured past a few
+  panes.
 
-- **Each pane has a WebGL context of its own** (M7 step 6, commit 4). Chromium keeps 16 a
-  page; a tab of more than 16 panes drops the oldest, whose pane then draws with the DOM
-  (the addon is let go when its context is lost), and doesn't get WebGL back. A pane's
-  context goes with its terminal, through the addon's private renderer: an addon that keeps
-  it elsewhere leaves it to the collector again.
+- **Each shown pane has a WebGL context of its own** (M7 step 6, commit 4). Chromium keeps
+  16 a page; a tab of more than 16 panes drops the oldest, whose pane then draws with the
+  DOM (the addon is let go when its context is lost) until its tab is shown again. A pane's
+  context goes when its tab is hidden or the pane goes, through the addon's private
+  renderer: an addon that keeps it elsewhere leaves it to the collector again.
 
 - **A tab with no name shows its place** (M7 step 6, commit 4). Naming a tab after what runs
   in front in it (`F`'s name), as the plan had, isn't done; tabs from `newTab` (an agent's,

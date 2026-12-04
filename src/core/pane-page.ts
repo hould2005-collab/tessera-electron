@@ -261,6 +261,8 @@ export class PaneView {
   /** Something typed here didn't go: said over the terminal for a while. */
   note: string | null = null;
   private gen = 0;
+  /** Its tab is hidden: the terminal draws at hold's size, whoever drives the pane. */
+  private hidden = false;
 
   /** An event from main, at its place among the writes. Output isn't one: it is written. */
   apply(e: Exclude<PaneEvent, { kind: 'output' }>): PageDo[] {
@@ -282,7 +284,7 @@ export class PaneView {
         this.live = true;
         this.driver = e.driver;
         this.redraw = e.redraw;
-        return [e.driver ? { do: 'fit' } : { do: 'resize', cols: e.cols, rows: e.rows }];
+        return [this.sizeIsOwn ? { do: 'fit' } : { do: 'resize', cols: e.cols, rows: e.rows }];
       case 'driver':
         this.driver = e.on;
         return this.sizeIsOwn ? [{ do: 'fit' }] : [];
@@ -309,20 +311,31 @@ export class PaneView {
     return [{ do: 'strip' }];
   }
 
-  /** This terminal's size is the pane's: what the view holds, not what hold says. */
-  get sizeIsOwn(): boolean { return this.live && !this.replaying && this.driver && this.ended === null; }
+  /**
+   * Its tab shown or hidden. Shown, a terminal that drives takes its box's size again; hidden,
+   * it keeps the size it has, which its pane keeps (`PaneFeed.hide`).
+   */
+  setHidden(on: boolean): PageDo[] {
+    if (this.hidden === on) return [];
+    this.hidden = on;
+    return this.fits ? [{ do: 'fit' }] : [];
+  }
+
+  /** This terminal's size is the pane's: what the view holds, not what hold says. Never while hidden. */
+  get sizeIsOwn(): boolean { return this.answers && !this.hidden; }
 
   /**
    * The terminal takes the size its view holds. Also when nobody else has a say in it: an ended
    * pane, whose last lines the line under it would otherwise cover.
    */
-  get fits(): boolean { return this.sizeIsOwn || this.closes; }
+  get fits(): boolean { return !this.hidden && (this.sizeIsOwn || this.closes); }
 
   /**
    * Whether the terminal answers what the program asks at this place in the output (its
-   * colours, the cursor's place, what it is): only live, and only the pane's own terminal.
+   * colours, the cursor's place, what it is): only live, and only the terminal that drives the
+   * pane, shown or not: a hidden tab's terminal answers while it drives.
    */
-  get answers(): boolean { return this.sizeIsOwn; }
+  get answers(): boolean { return this.live && !this.replaying && this.driver && this.ended === null; }
 
   /**
    * Whether something for the program goes on to main. `typed`: the person's keys and pastes,

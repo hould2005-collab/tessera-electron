@@ -479,8 +479,10 @@ export type PageStep =
   /**
    * The page is fed these panes, each at its size: those fed already are resized, the others
    * fed from their replay, and any other feed stops. A null pane: the session's first that runs.
+   * `shown`: in the tab the page shows. The others are fed as standbys, at hold's size, so a
+   * tab shown is drawn at once rather than replayed.
    */
-  | { do: 'feed'; panes: { pane: number | null; size: Area }[] };
+  | { do: 'feed'; panes: { pane: number | null; size: Area; shown: boolean }[] };
 
 export interface PageFacts {
   /** The session's channel's word, once it has said the session and its layout; else null. */
@@ -491,6 +493,10 @@ export interface PageFacts {
   fed: readonly (number | null)[];
   /** Panes whose feed said they had gone, which the session's channel may not have heard of yet. */
   lost: ReadonlySet<number>;
+  /** Panes fed whose replay has ended. */
+  live: ReadonlySet<number>;
+  /** The pane the page was last told has the focus, if any. */
+  focused: number | null;
   area: Area;
 }
 
@@ -503,12 +509,21 @@ export interface PageFacts {
 export function pageStep(f: PageFacts): PageStep {
   if (f.model === null) {
     if (!f.noChannel) return { do: 'wait' };
-    // Fed as one pane: the whole page is its. One already fed is kept, whichever it is.
-    return { do: 'feed', panes: [{ pane: f.fed.length === 1 ? f.fed[0] ?? null : null, size: f.area }] };
+    // Fed as one pane: the whole page is its. One already fed is kept, whichever it is; of
+    // several (a tab's, the hidden tabs'), the one the page shows.
+    const keep = f.fed.length === 1 ? f.fed[0] ?? null : f.focused !== null && f.fed.includes(f.focused) ? f.focused : null;
+    return { do: 'feed', panes: [{ pane: keep, size: f.area, shown: true }] };
   }
   const v = pageView(f.model.layout, f.model.focus, f.area);
-  const panes = v.panes.filter((p) => !f.lost.has(p.pane)).map((p) => ({ pane: p.pane, size: termSize(p) }));
-  return panes.length === 0 ? { do: 'wait' } : { do: 'feed', panes };
+  const shown = v.panes.filter((p) => !f.lost.has(p.pane)).map((p) => ({ pane: p.pane, size: termSize(p), shown: true }));
+  if (shown.length === 0) return { do: 'wait' };
+  // The other tabs' panes, and a zoomed tab's others. Each attach replays up to a pane's 4 MB:
+  // one not fed yet starts once the shown ones are live, and one fed already is kept.
+  const ready = shown.every((w) => f.live.has(w.pane));
+  const hidden = allPanes(f.model.layout)
+    .filter((p) => !f.lost.has(p) && !shown.some((w) => w.pane === p) && (ready || f.fed.includes(p)))
+    .map((p) => ({ pane: p, size: termSize(f.area), shown: false }));
+  return { do: 'feed', panes: [...shown, ...hidden] };
 }
 
 /**

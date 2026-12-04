@@ -95,7 +95,8 @@ export interface FeedOptions {
   /**
    * A terminal nobody sees (the app's headless one): it attaches as a standby (`toHold.standby`),
    * so it drives the pane only while nothing else does; it never sets the pane's size, takes the
-   * pane only for the app's own writes, and answers the program only while it drives.
+   * pane only for the app's own writes, and answers the program only while it drives. A page's
+   * terminal in a hidden tab starts as one too, and stops being one when shown (`show`).
    */
   standby?: boolean;
 }
@@ -174,12 +175,21 @@ export class PaneFeed {
   private liveFrom = 0;
   /** The terminal fell behind: its channel has the pane but isn't attached, until it has caught up. */
   private paused = false;
+  /** As `FeedOptions.standby`, which a page's terminal changes as its tab is shown or hidden. */
+  private standby: boolean;
+  /** Shown while its replay ran, as a standby: it takes the pane once the replay ends. */
+  private takeWhenLive = false;
 
   constructor(private readonly out: FeedOut, private readonly o: FeedOptions) {
     this.pane = o.pane ?? null;
+    this.standby = o.standby === true;
   }
 
-  private get standby(): boolean { return this.o.standby === true; }
+  /** Its replay has ended (even if its program has too): what it shows is the pane's. */
+  get replayed(): boolean { return this.live; }
+
+  /** A standby now: the app's headless terminal, or a page's in a hidden tab. */
+  get standsBy(): boolean { return this.standby; }
 
   /** Input can go to the pane now. */
   get writable(): boolean { return this.live && this.ended === null; }
@@ -290,6 +300,28 @@ export class PaneFeed {
     this.sayIfSeen();
   }
 
+  /**
+   * The page shows this terminal (its tab came to the front): it drives its pane at this size,
+   * as a shown terminal does, taking the pane from whoever drives it. A standby until now, it
+   * stays one in hold's list, which may hand it the pane again; its size is set only while it
+   * is shown.
+   */
+  show(cols: number, rows: number): void {
+    if (!this.standby) { this.resize(cols, rows); return; }
+    this.standby = false;
+    this.size = { cols, rows };
+    if (this.pane === null || this.paused || !this.writable) { this.takeWhenLive = true; return; }
+    // Taken, the pane takes this size with it (see 'd'). Driven already, it takes it now,
+    // after a take that does nothing then: another's take may be on its way.
+    this.out.send(this.driver ? [toHold.take(this.pane), toHold.resize(this.pane, cols, rows)] : [toHold.take(this.pane)]);
+  }
+
+  /** Its tab is hidden: it keeps the pane at the size it has, and takes it no more, as a standby. */
+  hide(): void {
+    this.standby = true;
+    this.takeWhenLive = false;
+  }
+
   /** The terminal's size changed. Only the pane's driver sets the pane's size. */
   resize(cols: number, rows: number): void {
     const same = this.size?.cols === cols && this.size.rows === rows;
@@ -385,6 +417,9 @@ export class PaneFeed {
         if (r.driver && !this.standby && !r.ended && this.size !== null && (this.size.cols !== r.cols || this.size.rows !== r.rows)) {
           this.out.send([toHold.resize(p.pane, this.size.cols, this.size.rows)]);
         }
+        // Shown while it came back as a standby: it takes the pane now, and sets its size then.
+        if (this.takeWhenLive && !r.driver && !this.standby && !r.ended) this.out.send([toHold.take(p.pane)]);
+        this.takeWhenLive = false;
         break;
       }
       case 'd':

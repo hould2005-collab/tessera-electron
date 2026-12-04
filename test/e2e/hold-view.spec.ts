@@ -335,6 +335,13 @@ const sized = async (n: number) => {
   }, 20_000);
   return shownPanes();
 };
+/** A shown pane drawn at its size: its screen as wide as its columns, with WebGL. One made hidden is measured once shown. */
+const drawnAt = (pane: number) => page.evaluate((p) => {
+  const w = window as unknown as PanesWindow;
+  const screen = document.querySelector(`.pane[data-pane="${String(p)}"] .xterm-screen`), box = w.__panes?.shown().find((x) => x.pane === p), c = w.__panes?.cell() ?? null;
+  if (screen === null || box === undefined || c === null) return false;
+  return screen.querySelectorAll('canvas').length > 0 && Math.abs(screen.getBoundingClientRect().width - box.termCols * c.w) < 2;
+}, pane);
 const focusedPane = async () => (await shownPanes()).find((p) => p.focused)?.pane ?? 0;
 /** The two panes of the first tab, left and right, once split. */
 let left = 0, right = 0;
@@ -421,11 +428,17 @@ test('a new tab: shown alone in the bar\'s second place; the first again from th
   await until('a prompt in the new tab', async () => (await text()).includes('zm$'), 20_000);
   await type('echo tab-$((1+2))');
   await until('said in the new tab', async () => (await text()).includes('tab-3'), 20_000);
+  // The first tab's panes are kept while hidden, fed, and hold no WebGL context: its canvases
+  // are in the screen's element (the addon's own 2D one for glyphs may be beside it).
+  expect([(await paneText(left)).includes('left-4'), (await paneText(right)).includes('right-2')]).toEqual([true, true]);
+  const hiddenCanvases = () => page.evaluate(() => [...document.querySelectorAll<HTMLElement>('.pane')].filter((e) => e.style.display === 'none').map((e) => e.querySelectorAll('.xterm-screen canvas').length));
+  expect(await hiddenCanvases()).toEqual([0, 0]);
   await page.locator('#bar .tab').first().click();
   await until('the first tab shown', async () => (await bar())[0]?.shown === true, 10_000);
   const again = await sized(2);
   expect(again.map((p) => [p.pane, p.x, p.cols])).toEqual(before.map((p) => [p.pane, p.x, p.cols]));
-  await until('their screens replayed', async () => (await paneText(left)).includes('left-4') && (await paneText(right)).includes('right-2'), 20_000);
+  expect([(await paneText(left)).includes('left-4'), (await paneText(right)).includes('right-2')]).toEqual([true, true]);
+  expect(await hiddenCanvases()).toEqual([0]);
 });
 
 test('the app quits and starts again: the same tabs, and the same panes in the same cells', async () => {
@@ -445,6 +458,13 @@ test('the app quits and starts again: the same tabs, and the same panes in the s
   await until('the first tab\'s panes', async () => JSON.stringify((await shownPanes()).map((p) => [p.pane, p.x, p.y, p.cols, p.rows])) === JSON.stringify(panes), 30_000);
   await sized(2);
   await until('their screens replayed', async () => (await paneText(left)).includes('left-4') && (await paneText(right)).includes('right-2'), 20_000);
+  // The tab not shown as the page opened was made hidden: shown, it is measured and drawn.
+  await until('the first tab drawn', async () => (await drawnAt(left)) && drawnAt(right), 10_000);
+  await page.locator('#bar .tab').nth(1).click();
+  const [second] = await sized(1);
+  await until('the second tab drawn', async () => (await paneText(second?.pane ?? -1)).includes('tab-3') && drawnAt(second?.pane ?? -1), 10_000);
+  await page.locator('#bar .tab').first().click();
+  await sized(2);
 });
 
 test('a pane that ends with a status stays with it until Return; one that ends with 0 closes; the last one ends the session', async () => {

@@ -649,16 +649,20 @@ describe("a session's tabs and panes", () => {
     expect(kept(w)).toBeNull();
   });
 
-  test('the focus moved by the app: the page is fed the other pane, from its replay', async () => {
+  test("the focus moved by the app: the other tab's pane, fed already as a standby, is shown with no replay, and takes the page's size", async () => {
     const w = await ready({ panes: 2 });
     const t = w.terminal('proj');
-    t.handle.ready(80, 24);
-    await until(() => t.events.includes('live 80x24'));
+    t.handle.ready(100, 30);
+    await until(() => t.events.includes('live 100x30'));
+    // Once the shown pane is live, the hidden tab's attaches as a standby, after the app's
+    // headless terminal: it sets no size.
+    await until(() => w.sim.pane('proj', 2).standby.length === 2);
+    expect(w.sim.pane('proj', 2)).toMatchObject({ cols: 80, rows: 24 });
     t.take();
     await w.holder.focus('proj', 2, 2);
-    await until(() => t.events.includes('output pane 2\r\n') && t.events.includes('live 80x24'));
-    expect(t.events[0]).toBe('replay');
-    expect([t.handle.pane, [...(w.holder.shownTabs('proj') ?? [])]]).toEqual([2, [2]]);
+    await until(() => t.handle.pane === 2 && w.sim.pane('proj', 2).cols === 100 && w.sim.pane('proj', 2).rows === 30);
+    expect(t.events).not.toContain('replay');
+    expect([...(w.holder.shownTabs('proj') ?? [])]).toEqual([2]);
     // What is typed goes to the pane shown.
     t.handle.input(utf8Encode('ls'));
     await until(() => w.sim.pane('proj', 2).input === 'ls');
@@ -804,8 +808,10 @@ describe("a session's tabs and panes", () => {
     const t = w.terminal('proj');
     t.handle.ready(80, 24);
     await until(() => t.events.includes('live 80x24'));
+    t.take();
     await w.holder.focus('proj', 3, 3);
-    await until(() => t.handle.pane === 3 && t.events.filter((e) => e === 'live 80x24').length === 2);
+    // Shown, its page's terminal takes the pane it had as a standby.
+    await until(() => t.handle.pane === 3 && t.events.includes('driver on'));
     w.holder.away();
     t.take();
     w.holder.ready(() => true);
@@ -819,8 +825,9 @@ describe("a session's tabs and panes", () => {
     const t = w.terminal('proj');
     t.handle.ready(80, 24);
     await until(() => t.events.includes('live 80x24'));
+    t.take();
     await w.holder.focus('proj', 3, 3);
-    await until(() => t.handle.pane === 3);
+    await until(() => t.handle.pane === 3 && t.events.includes('driver on'));
     w.holder.away();
     w.sim.gone('proj', 3);
     t.take();
@@ -857,8 +864,8 @@ describe("a session's tabs and panes", () => {
     page.ready({ cols: 120, rows: 40 });
     await until(() => said.includes('1 live 60x40') && said.includes('2 live 60x40'));
     expect(said).toEqual(expect.arrayContaining(['1 output pane 1\r\n', '2 output pane 2\r\n']));
-    // The other tab's pane isn't fed.
-    expect(said.some((x) => x.startsWith('3 '))).toBe(false);
+    // The other tab's pane is fed too, once these are live, as a standby: at hold's size.
+    await until(() => said.includes('3 live 80x24'));
     expect(w.sim.pane('proj', 3)).toMatchObject({ cols: 80, rows: 24 });
     // Typed into each pane, each its own.
     page.input(1, utf8Encode('a'));
@@ -875,7 +882,9 @@ describe("a session's tabs and panes", () => {
     await w.holder.terminalMove('proj', { kind: 'focus', direction: 'left' });
     await until(() => focus?.pane === 1);
     expect(await w.holder.terminalMove('proj', { kind: 'tabAt', place: 2 })).toBeNull();
-    await until(() => focus?.tab === 2 && said.includes('3 live 120x40'));
+    // Shown, it takes the pane at its size here, with no replay.
+    await until(() => focus?.tab === 2 && w.sim.pane('proj', 3).cols === 120 && w.sim.pane('proj', 3).rows === 40);
+    expect(said.filter((x) => x === '3 replay')).toHaveLength(1);
     expect(w.holder.shownTabs('proj')).toEqual(new Set([2]));
     // A split too small for the page is said, as zellij's refusals are.
     page.resize({ cols: 120, rows: 5 });

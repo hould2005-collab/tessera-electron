@@ -20,7 +20,7 @@ import { refusedText, type PaneEvent } from '../core/pane-feed';
 import { drawnEvery, drawnEveryMs, KittyKeys, noteMs, pageLine, paneKeyBytes, paneScrollback, PaneView, usablePane, type PageDo, type PanesBridge } from '../core/pane-page';
 import { dragCells, lineDrag, lineRange, pageView, termSize, type PageLine, type PageView } from '../core/page-panes';
 import { modeLabel, PageKeys, previewResize, type PageInput, type PageKeyDo } from '../core/page-keys';
-import type { Area, Focus, Layout } from '../core/pane-layout';
+import { allPanes, type Area, type Focus, type Layout } from '../core/pane-layout';
 import { fontSizes, terminalLook } from '../core/terminal-look';
 import { keyInputNames } from '../core/terminal-page';
 import { PageLinks } from './pane-links';
@@ -82,6 +82,8 @@ interface Box {
   dropped: boolean;
   /** Its WebGL addon, while it draws with one. */
   gl: WebglAddon | null;
+  /** In a tab not shown: kept, and fed, so the tab is drawn at once when shown, but not drawn. */
+  hidden: boolean;
 }
 
 /** The cell xterm.js draws in, in CSS pixels: what its fit addon reads too. */
@@ -140,8 +142,8 @@ function start(bridge: PanesBridge, { bar, area: areaEl, stage, lines: linesEl, 
   };
 
   const focused = (): Box | null => {
-    if (focus !== null) { const b = boxes.get(focus.pane); if (b !== undefined) return b; }
-    return solo ?? boxes.values().next().value ?? null;
+    if (focus !== null) { const b = boxes.get(focus.pane); if (b !== undefined && !b.hidden) return b; }
+    return solo ?? shownBoxes()[0] ?? null;
   };
   const alt = (b: Box) => b.term.buffer.active.type === 'alternate';
 
@@ -166,6 +168,7 @@ function start(bridge: PanesBridge, { bar, area: areaEl, stage, lines: linesEl, 
   };
   day.addEventListener('change', paint);
   const all = (): Box[] => [...new Set([...boxes.values(), ...(solo === null ? [] : [solo])])];
+  const shownBoxes = (): Box[] => all().filter((b) => !b.hidden);
 
   // MARK: Panes
 
@@ -173,9 +176,11 @@ function start(bridge: PanesBridge, { bar, area: areaEl, stage, lines: linesEl, 
   let typing = false;
   const typed = (f: () => void) => { typing = true; try { f(); } finally { typing = false; } };
 
-  const makeBox = (pane: number): Box => {
+  const makeBox = (pane: number, hidden = false): Box => {
     const el = document.createElement('div');
     el.className = 'pane';
+    // Hidden before it opens: xterm.js draws nothing for a terminal it can't see.
+    el.style.display = hidden ? 'none' : '';
     const host = document.createElement('div');
     host.className = 'term';
     const strip = document.createElement('div');
@@ -201,18 +206,10 @@ function start(bridge: PanesBridge, { bar, area: areaEl, stage, lines: linesEl, 
     const b: Box = {
       pane, el, strip, term, view: new PaneView(), kitty: new KittyKeys(), renderer: 'dom',
       rect: { x: 0, y: 0, cols: term.cols, rows: term.rows }, size: { cols: term.cols, rows: term.rows }, paste: () => undefined, drawn: 0, drawnTimer: null, noteTimer: null, bracketed: false, appCursor: false, dropped: false, gl: null,
+      hidden,
     };
-    try {
-      const gl = new WebglAddon();
-      // A lost context (the GPU process restarted, too many contexts) leaves a blank canvas:
-      // without the addon xterm.js draws with the DOM again.
-      gl.onContextLoss(() => { if (b.dropped) return; b.renderer = 'dom'; b.gl = null; gl.dispose(); });
-      term.loadAddon(gl);
-      b.renderer = 'webgl';
-      b.gl = gl;
-    } catch (e) {
-      bridge.tell({ log: 'panes', text: `no WebGL, drawing with the DOM: ${String(e)}` });
-    }
+    for (const d of b.view.setHidden(hidden)) act(b, d);
+    if (!hidden) glOn(b);
     wire(b);
     links.attach(b, el);
     // A click on a pane shows it: the key input follows the focus.
@@ -224,17 +221,63 @@ function start(bridge: PanesBridge, { bar, area: areaEl, stage, lines: linesEl, 
     return b;
   };
 
+  /** Draws with WebGL, where it can: only the shown tab's panes do, so a page never holds many contexts. */
+  const glOn = (b: Box) => {
+    if (b.gl !== null) return;
+    try {
+      const gl = new WebglAddon();
+      // A lost context (the GPU process restarted, too many contexts) leaves a blank canvas:
+      // without the addon xterm.js draws with the DOM again.
+      gl.onContextLoss(() => { if (b.dropped || b.gl !== gl) return; b.renderer = 'dom'; b.gl = null; gl.dispose(); });
+      b.term.loadAddon(gl);
+      b.renderer = 'webgl';
+      b.gl = gl;
+    } catch (e) {
+      bridge.tell({ log: 'panes', text: `no WebGL, drawing with the DOM: ${String(e)}` });
+    }
+  };
+  /**
+   * Its WebGL context goes now, not when it is collected: a page keeps 16, and drops the oldest,
+   * a pane still shown, past that. The addon keeps it to itself, and lets it go only to the
+   * collector.
+   */
+  const glOff = (b: Box) => {
+    const addon = b.gl;
+    if (addon === null) return;
+    b.gl = null;
+    b.renderer = 'dom';
+    const gl = (addon as unknown as { _renderer?: { _gl?: WebGL2RenderingContext } })._renderer?._gl;
+    gl?.getExtension('WEBGL_lose_context')?.loseContext();
+    addon.dispose();
+  };
+
   const dropBox = (b: Box) => {
     b.dropped = true;
     if (b.drawnTimer !== null) window.clearTimeout(b.drawnTimer);
     if (b.noteTimer !== null) window.clearTimeout(b.noteTimer);
-    // Its WebGL context goes now, not when it is collected: a page keeps 16, and drops the
-    // oldest, a pane still shown, past that. The addon keeps it to itself, and lets it go only
-    // to the collector.
-    const gl = (b.gl as unknown as { _renderer?: { _gl?: WebGL2RenderingContext } } | null)?._renderer?._gl;
-    gl?.getExtension('WEBGL_lose_context')?.loseContext();
+    glOff(b);
     b.term.dispose();
     b.el.remove();
+  };
+
+  /** Its tab shown: drawn again, at its own size if it drives, in the page's font. */
+  const showBox = (b: Box) => {
+    if (!b.hidden) return;
+    b.hidden = false;
+    b.el.style.display = '';
+    // A font step while it was hidden: measured now, where it can be.
+    if (b.term.options.fontSize !== fontSize) b.term.options.fontSize = fontSize;
+    glOn(b);
+    for (const d of b.view.setHidden(false)) act(b, d);
+  };
+  /** Its tab hidden: kept, and fed, at the size it has, and not drawn. */
+  const hideBox = (b: Box) => {
+    if (b.hidden) return;
+    b.hidden = true;
+    b.el.style.display = 'none';
+    b.el.classList.remove('focused');
+    glOff(b);
+    for (const d of b.view.setHidden(true)) act(b, d);
   };
 
   /** The page's one pane, until the layout comes: named for the pane main feeds it. */
@@ -254,7 +297,7 @@ function start(bridge: PanesBridge, { bar, area: areaEl, stage, lines: linesEl, 
   const resizeTo = (b: Box, cols: number, rows: number) => { if (b.term.cols !== cols || b.term.rows !== rows) b.term.resize(cols, rows); };
   /** The size a pane's terminal takes when it is its own: its cells, less the line under it once it has ended. */
   const fitBox = (b: Box) => {
-    if (!b.view.fits) return;
+    if (!b.view.fits || b.hidden) return;
     // Never under 10×3, as its program is told (`termSize`): a pane smaller than that is cut.
     const s = termSize(b.size);
     resizeTo(b, s.cols, Math.max(1, s.rows - (b.view.closes ? 1 : 0)));
@@ -312,6 +355,7 @@ function start(bridge: PanesBridge, { bar, area: areaEl, stage, lines: linesEl, 
       b.rect = { x: p.x, y: p.y, cols: p.cols, rows: p.rows };
       const r = layout === null ? p : (real.panes.find((x) => x.pane === p.pane) ?? p);
       b.size = { cols: r.cols, rows: r.rows };
+      showBox(b);
       b.el.dataset.pane = String(p.pane);
       const s = b.el.style;
       s.left = `${String(p.x * c.w)}px`;
@@ -322,10 +366,18 @@ function start(bridge: PanesBridge, { bar, area: areaEl, stage, lines: linesEl, 
       b.strip.style.height = b.strip.style.lineHeight = `${String(c.h)}px`;
       b.term.write('', () => { fitBox(b); });
     }
-    // Panes no longer shown go: hidden tabs are not fed.
+    // The other tabs' panes, and a zoomed tab's others, are kept hidden and fed, so showing
+    // them replays nothing; panes no longer in the session go.
     if (layout !== null) {
+      const kept = new Set(allPanes(layout));
+      for (const pane of kept) {
+        if (placed.some((p) => p.pane === pane)) continue;
+        const b = boxes.get(pane);
+        if (b === undefined) boxes.set(pane, makeBox(pane, true));
+        else hideBox(b);
+      }
       for (const [pane, b] of [...boxes]) {
-        if (shown.panes.some((p) => p.pane === pane)) continue;
+        if (kept.has(pane)) continue;
         boxes.delete(pane);
         if (b === solo) solo = null;
         dropBox(b);
@@ -424,11 +476,12 @@ function start(bridge: PanesBridge, { bar, area: areaEl, stage, lines: linesEl, 
   window.__zmResizeHold = (on) => { holding = on; if (!on) measure(); };
   window.__zmSetFontDelta = (delta) => {
     fontSize = sized(delta);
-    for (const b of all()) b.term.options.fontSize = fontSize;
+    // The hidden ones take it when shown: only what is drawn is measured and drawn again now.
+    for (const b of shownBoxes()) b.term.options.fontSize = fontSize;
     // The cell is measured again at the next frame.
     requestAnimationFrame(measure);
   };
-  window.__zmScreenPaths = () => { const f = focused(); return links.screenPaths([...(f === null ? [] : [f]), ...all().filter((b) => b !== f)]); };
+  window.__zmScreenPaths = () => { const f = focused(); return links.screenPaths([...(f === null ? [] : [f]), ...shownBoxes().filter((b) => b !== f)]); };
   window.__zmCursor = () => {
     const b = focused();
     if (b === null) return [0, 0];
@@ -584,7 +637,7 @@ function start(bridge: PanesBridge, { bar, area: areaEl, stage, lines: linesEl, 
 
   // ⌘C: the selection, as text: the focused pane's, else another's.
   document.addEventListener('copy', (ev) => {
-    const b = [focused(), ...all()].find((x) => x?.term.hasSelection() === true) ?? null;
+    const b = [focused(), ...shownBoxes()].find((x) => x?.term.hasSelection() === true) ?? null;
     if (b === null || ev.clipboardData === null) return;
     ev.clipboardData.setData('text/plain', b.term.getSelection());
     ev.preventDefault();
@@ -692,7 +745,7 @@ function start(bridge: PanesBridge, { bar, area: areaEl, stage, lines: linesEl, 
 
   /** The page's own line: why it waits while nothing is fed, or that the session has gone. */
   const stripPage = () => {
-    const text = pageLine({ gone: over, panes: boxes.size, layoutKnown: layout !== null, waiting, paneSays: solo !== null && layout === null && solo.view.strip !== null });
+    const text = pageLine({ gone: over, panes: shownBoxes().length, layoutKnown: layout !== null, waiting, paneSays: solo !== null && layout === null && solo.view.strip !== null });
     pageStrip.textContent = text ?? '';
     pageStrip.hidden = text === null;
   };
@@ -720,8 +773,8 @@ function start(bridge: PanesBridge, { bar, area: areaEl, stage, lines: linesEl, 
         place();
         return;
       case 'pane': {
-        // Once the layout is known, only the shown tab's panes have a terminal: what comes late
-        // for one no longer shown is dropped.
+        // Once the layout is known, only the session's panes have a terminal: what comes late
+        // for one no longer there is dropped.
         const b = layout === null ? soloFor(e.pane) : boxes.get(e.pane);
         if (b !== undefined) paneEvent(b, e.e);
         return;
@@ -756,7 +809,7 @@ function start(bridge: PanesBridge, { bar, area: areaEl, stage, lines: linesEl, 
     get view() { return focused()?.view ?? new PaneView(); },
     get kitty() { return focused()?.kitty ?? new KittyKeys(); },
     renderer: () => focused()?.renderer ?? 'dom',
-    shown: () => [...boxes.values()].map((b) => ({ pane: b.pane, ...b.rect, termCols: b.term.cols, termRows: b.term.rows, focused: b === focused() })),
+    shown: () => shownBoxes().filter((b) => boxes.get(b.pane) === b).map((b) => ({ pane: b.pane, ...b.rect, termCols: b.term.cols, termRows: b.term.rows, focused: b === focused() })),
     tabs: () => shown.tabs.map((t) => ({ title: t.title, shown: t.shown })),
     lines: () => shown.lines,
     area: () => area,
