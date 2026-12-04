@@ -40,12 +40,18 @@ export async function launchDemo(o: { day?: boolean } = {}): Promise<DemoApp> {
     colorScheme: o.day === true ? 'light' : 'dark',
   });
   const page = await app.firstWindow();
+  // The window is a real one: Chromium takes this Mac's pointer as where the mouse is, so
+  // whatever is drawn under it would be hovered. Playwright's mouse, put just off the page,
+  // takes its place.
+  const away = () => page.mouse.move(-10, -10);
   await page.waitForFunction(() => window.__zmDemo !== undefined);
+  await away();
   return {
     app, page,
     open: async (query = {}) => {
       await page.goto(`file://${demoPage}?${new URLSearchParams(query).toString()}`);
       await page.waitForFunction(() => window.__zmDemo !== undefined);
+      await away();
     },
     sent: () => page.evaluate(() => window.__zmDemo?.sent ?? []),
     requests: () => page.evaluate(() => window.__zmDemo?.requests ?? []),
