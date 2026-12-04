@@ -469,7 +469,7 @@ export function paneSize(l: Layout, f: Focus | null, area: Area): Area {
  * screen: the shown tab's, or its zoomed pane over the whole area.
  */
 export function pageSpots(l: Layout, f: Focus | null, area: Area, folder: (pane: number) => string | null): PaneSpot[] {
-  return pageView(l, f, area).panes.map((p) => ({ x: p.x, y: p.y, width: p.cols, height: p.rows, cwd: folder(p.pane), focused: p.focused, floating: false }));
+  return pageView(l, f, area).panes.map((p) => ({ x: p.x, y: p.y, width: p.cols, height: p.rows, cwd: folder(p.pane), focused: p.focused, floating: false, pane: p.pane }));
 }
 
 /** What a page's session does next with the page's feeds (`PageSession.update`). */

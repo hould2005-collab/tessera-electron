@@ -1472,6 +1472,22 @@ rename, scroll by the page keys and g G, resize written to hold only on Return, 
   back; the mode said before the layout comes. The e2e checks that the terminal keeps its
   rows while resize mode moves its box.
 
+From M7 step 6, commit 6a (links and paths on the hold page): checked in the app on This
+Mac with Playwright (`test/e2e/hold-view.spec.ts`: a relative path in a pane that has `cd`'d
+elsewhere, beside a pane with the focus, underlined under the pointer, opened by ⇧-click,
+its menu by a right-click, and listed by Open File; a web address opened by a click and not
+by a double-click; a file dropped through Chromium's drag events copied into the focused
+pane's folder), in Vitest (`test/core/screen-targets.test.ts`), and against the shim on the
+same rows (`test/shims/file-links.test.ts`). Not tried:
+- **By hand:** how the underline and the pointer look over a path and an address in Day and
+  Night; the menu as macOS draws it (the test profile records it); a drop from Finder.
+- **A path over ssh,** in a pane whose folder hold reads on a Linux host (`F`).
+- **A program that takes the mouse** (vim with `mouse=a`, htop): a click on a path opens it
+  and the program gets the click too, as on zellij's page; a right-click on a word that isn't
+  a file is given back to it. Neither tried here.
+- **An OSC 8 link to a file** on the hold page: the shim's rules for it are the same and
+  compared, but the e2e prints none.
+
 From the review of commit 3 (the fixes after it): what a host does when it isn't reached is
 checked only against a stand-in host (`test/host/hold-holder.test.ts`) and in the decisions
 (`test/core`). Not tried:

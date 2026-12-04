@@ -911,7 +911,20 @@ each pane of the shown tab, with the webgl and unicode11 addons. The page's deci
 - **Looks:** `terminalLook`'s font, size and colours, Night's or Day's as
   `prefers-color-scheme` says, followed live; Unicode 11 widths; 50,000 lines kept above the
   screen. WebGL draws; when its context is lost the addon is let go and xterm.js draws with
-  the DOM. ⌘C copies the selection. OSC 8 links open as zellij's page's do.
+  the DOM. ⌘C copies the selection.
+- **Links and paths on screen** *(step 6, commit 6)* (`src/renderer/pane-links.ts`, the
+  rules in `src/core/screen-targets.ts`): as zellij's page has them from its shim. Each row
+  gives one list of targets (OSC 8 links, then words that look like paths), and the
+  underline, a click, the right-click menu and Open File take theirs from it. A row's words
+  go to main naming their pane, and a relative one is tried in that pane's folder first
+  (`PaneSpot.pane`, `foldersAt`), wherever the page draws it. Plain web addresses are
+  underlined too. A click opens what is under it, files in the viewer and links in the
+  browser, 250 ms later unless it was a double-click's first (`clickOpens`); ⇧-click at
+  once; ⌘-click at once and never the program's. A right-click or ⌃-click on a file gives
+  the app's menu for it; on anything else, and on a word that turns out not to be a file, it
+  is the program's. xterm.js's own activation of a link does nothing, so nothing opens
+  twice. The shim keeps its own copy of the rules until step 9 takes it: `test/shims`
+  checks that both find the same targets, and open the same links, on the same rows.
 - **Size.** The page measures only once it is laid out (after `load`), and never says a size
   under 10 columns or 3 rows: a pane attached at a page's first, unlaid-out measure (2×1)
   has its shell redraw for it. The margin is the area's padding, which the measure takes

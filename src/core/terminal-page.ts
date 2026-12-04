@@ -150,10 +150,17 @@ export function cellFromLog(level: string, text: string): { width: number; heigh
   return w !== null && h !== null && w > 2 && h > 4 ? { width: w, height: h } : null;
 }
 
-/** A row of words the page asks about (`zmpath`), checked and capped at 40 words as 0.2 did. */
-export function pathRequest(body: unknown): { row: number; tokens: { text: string; column: number; fileLink: boolean }[] } | null {
+/** A row of words a page asks about, as main takes it. */
+export interface PathRequest { row: number; tokens: { text: string; column: number; fileLink: boolean }[]; pane?: number }
+
+/**
+ * A row of words the page asks about (`zmpath`), checked and capped at 40 words as 0.2 did.
+ * `pane`: the pane the row is in, taken only from the app's own page (`ownPage`); zellij's page
+ * has one terminal for all its panes.
+ */
+export function pathRequest(body: unknown, ownPage = false): PathRequest | null {
   if (typeof body !== 'object' || body === null) return null;
-  const { row, tokens } = body as Record<string, unknown>;
+  const { row, tokens, pane } = body as Record<string, unknown>;
   if (typeof row !== 'number' || !Number.isInteger(row) || !Array.isArray(tokens)) return null;
   const out: { text: string; column: number; fileLink: boolean }[] = [];
   for (const t of tokens.slice(0, 40) as unknown[]) {
@@ -161,7 +168,8 @@ export function pathRequest(body: unknown): { row: number; tokens: { text: strin
     const { text, col, fileLink } = t as Record<string, unknown>;
     if (typeof text === 'string' && text.length <= 4096 && typeof col === 'number' && Number.isInteger(col)) out.push({ text, column: col, fileLink: fileLink === true });
   }
-  return { row, tokens: out };
+  const named = ownPage && typeof pane === 'number' && Number.isInteger(pane) && pane >= 0 && pane <= 0xffffffff;
+  return named ? { row, tokens: out, pane } : { row, tokens: out };
 }
 
 /** The columns and rows a session's terminal will have in an area (Turn On Sharing's size, 0.2's `terminalGrid`). */
@@ -180,10 +188,10 @@ export const pageCalls = {
 } as const;
 
 /** What `__zmScreenPaths` gave (Open File's list): each row checked as a `zmpath` request, at most 200 rows. */
-export function screenRows(raw: unknown): { row: number; tokens: { text: string; column: number; fileLink: boolean }[] }[] {
+export function screenRows(raw: unknown, ownPage = false): PathRequest[] {
   if (!Array.isArray(raw)) return [];
   return (raw as unknown[]).slice(0, 200).flatMap((r) => {
-    const x = pathRequest(r);
+    const x = pathRequest(r, ownPage);
     return x === null || x.tokens.length === 0 ? [] : [x];
   });
 }

@@ -5,7 +5,8 @@
 // and let go with Return. Then (step 6, commit 4) a session's tabs and splits: the bar, panes
 // side by side each the size of its cells, a click and a dragged line, the app quit and started
 // again with the same tabs, and panes that end; and (commit 5) the keys: ⌃Space and one key,
-// rename, scroll and resize. Nothing is pasted: no pasteboard is touched.
+// rename, scroll and resize; and (commit 6) paths and links on screen, Open File's list, and a
+// file dropped. Nothing is pasted: no pasteboard is touched.
 
 import { execFileSync } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
@@ -14,6 +15,7 @@ import { join } from 'node:path';
 import { expect, test, type Page } from '@playwright/test';
 import type { Terminal } from '@xterm/xterm';
 import type { Store } from '../../src/app/store';
+import type { MenuEntry, MenuItem } from '../../src/core/menus';
 import type { KittyKeys, PaneView } from '../../src/core/pane-page';
 import type { PageLine } from '../../src/core/page-panes';
 import type { TerminalMove } from '../../src/core/terminal-moves';
@@ -24,7 +26,7 @@ import { launchApp, printLogsOnFailure, type TestApp } from './app';
 import { until } from './throwaway-zellij';
 
 const MAC = randomUUID().toUpperCase();
-interface TesseraTest { store: Store; terminals: TerminalPool; window: AppWindow; viewer: ViewerView; recorded: { clipboard: string[] } }
+interface TesseraTest { store: Store; terminals: TerminalPool; window: AppWindow; viewer: ViewerView; recorded: { clipboard: string[]; external: string[] }; menus: { lastContext: MenuEntry[] | null } }
 interface Shown { pane: number; x: number; y: number; cols: number; rows: number; termCols: number; termRows: number; focused: boolean }
 interface PanesWindow {
   term?: Terminal;
@@ -683,4 +685,87 @@ test("scroll mode's e: the scrollback in the editor the shell's rc file names, o
   }, 20_000);
   await until('the file gone', () => !existsSync(path), 10_000);
   await sized(1);
+});
+
+// MARK: Beside the terminal (step 6, commit 6)
+
+/** Where a pane shows a word: the middle of its third character, in the page's pixels. */
+const wordAt = async (pane: number, word: string) => {
+  const at = await page.evaluate(({ pane, word }) => {
+    const w = window as unknown as PanesWindow;
+    const rows = (w.__panes?.text(pane) ?? '').split('\n');
+    const y = rows.findIndex((r) => r.includes(word));
+    const s = w.__panes?.shown().find((p) => p.pane === pane);
+    const screen = document.querySelector(`.pane[data-pane="${String(pane)}"] .xterm-screen`);
+    if (y < 0 || s === undefined || screen === null) return null;
+    const r = screen.getBoundingClientRect(), cw = r.width / s.termCols, ch = r.height / s.termRows;
+    return { x: r.left + ((rows[y] ?? '').indexOf(word) + 2.5) * cw, y: r.top + (y + 0.5) * ch };
+  }, { pane, word });
+  if (at === null) throw new Error(`${word} isn't on pane ${String(pane)}`);
+  return at;
+};
+const tt = <T>(f: (t: TesseraTest) => T) => a().app.evaluate((_e, src) => {
+  const t = (globalThis as unknown as { tesseraTest: TesseraTest }).tesseraTest;
+  // eslint-disable-next-line @typescript-eslint/no-implied-eval -- the test's own function, sent as text
+  return (new Function('t', `return (${src})(t);`) as (t: TesseraTest) => T)(t);
+}, f.toString());
+
+let shell = 0;
+/** A menu's items and their submenus' (menus.ts's `allItems`, which brings in what Playwright can't load). */
+const allItems = (entries: readonly MenuEntry[]): MenuItem[] => entries.flatMap((e) => (e === 'separator' ? [] : [e, ...allItems(e.submenu ?? [])]));
+
+test("a path in a pane's own folder: underlined, ⇧-click opens it in the viewer, a right-click gives its menu, and Open File lists it", async () => {
+  test.setTimeout(60_000);
+  mkdirSync(join(a().home, 'proj/sub'), { recursive: true });
+  writeFileSync(join(a().home, 'proj/sub/deep.md'), 'one\ntwo\nthree\n');
+  shell = (await focusedRect())?.pane ?? 0;
+  await type('cd sub; clear; echo see deep.md:2 and https://example.test/x');
+  await until('echoed', async () => /^see deep\.md:2/m.test(await text()), 20_000);
+  // A pane to its right, in the session's folder, takes the focus: the word is the left pane's, in its folder.
+  await after('%');
+  await sized(2);
+  const at = await wordAt(shell, 'deep.md:2');
+  await page.mouse.move(at.x, at.y);
+  await until('underlined', async () => (await page.locator(`.pane[data-pane="${String(shell)}"] .xterm-cursor-pointer`).count()) > 0, 10_000);
+  await page.keyboard.down('Shift');
+  await page.mouse.click(at.x, at.y);
+  await page.keyboard.up('Shift');
+  await until('the viewer open', () => tt((t) => t.store.snapshot().viewer.shown), 10_000);
+  const opened = await tt((t) => t.store.snapshot().viewer.tabs.map((x) => x.path));
+  expect(opened).toHaveLength(1);
+  expect(opened[0]).toMatch(/\/proj\/sub\/deep\.md$/);
+  await dispatch({ kind: 'viewer', action: 'closeAll' });
+  // A right-click: the app's menu for that file, its text among what it offers.
+  await tt((t) => { t.menus.lastContext = null; });
+  await page.mouse.click(at.x, at.y, { button: 'right' });
+  await until('the menu', () => tt((t) => t.menus.lastContext !== null), 10_000);
+  expect(allItems(await tt((t) => t.menus.lastContext ?? [])).map((x) => x.title)).toContain('Copy as Plain Text');
+  // Open File: the files the shown panes show.
+  const listed = await tt((t) => t.store.ask({ kind: 'screenPaths' }));
+  expect(listed.map((x) => [x.display.replace(/^.*\/proj\//, ''), x.line])).toContainEqual(['sub/deep.md', 2]);
+});
+
+test('a web address on screen opens in the browser after a click; a double-click on it opens nothing', async () => {
+  const at = await wordAt(shell, 'https://example.test/x');
+  await page.mouse.dblclick(at.x, at.y);
+  await page.waitForTimeout(600);
+  expect((await recorded()).external).toEqual([]);
+  await page.mouse.click(at.x, at.y);
+  await until('to the browser', async () => (await recorded()).external.length === 1, 10_000);
+  expect((await recorded()).external).toEqual(['https://example.test/x']);
+});
+
+test("a file dropped on the page is copied into the focused pane's folder, and its name typed there", async () => {
+  // The left pane, in proj/sub, has the focus: it was clicked. The right one is in proj.
+  await until('the left pane focused', async () => (await focusedRect())?.pane === shell, 10_000);
+  const file = join(a().home, 'drop', 'dropped.txt');
+  mkdirSync(join(a().home, 'drop'), { recursive: true });
+  writeFileSync(file, 'y');
+  const cdp = await page.context().newCDPSession(page);
+  const data = { items: [], files: [file], dragOperationsMask: 1 };
+  for (const type of ['dragEnter', 'dragOver', 'drop'] as const) await cdp.send('Input.dispatchDragEvent', { type, x: 200, y: 150, data });
+  await cdp.detach();
+  await until('copied into proj/sub', () => existsSync(join(a().home, 'proj/sub/dropped.txt')), 20_000);
+  await until('its name typed', async () => (await paneText(shell)).includes('dropped.txt'), 10_000);
+  await page.keyboard.press('Control+U');
 });

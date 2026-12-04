@@ -19,6 +19,7 @@ const bridge: PanesBridge = {
   onEvent: (f) => { ipcRenderer.on(paneChannels.event, (_e: IpcRendererEvent, m: SessionEvent) => { f(m); }); },
   say: (m) => { ipcRenderer.send(paneChannels.say, m); },
   tell: (m) => { ipcRenderer.send(channel.message, m); },
+  paths: (req) => ipcRenderer.invoke(channel.paths, req),
 };
 
 contextBridge.exposeInMainWorld('panes', bridge);

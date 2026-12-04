@@ -451,7 +451,7 @@ export class TerminalPool implements Terminals {
 
   private async paths(e: IpcMainInvokeEvent, body: unknown): Promise<unknown> {
     const v = this.sender(e);
-    const req = pathRequest(body);
+    const req = v === undefined ? null : pathRequest(body, v.panes !== null);
     const h = v === undefined ? undefined : this.store?.host(v.host);
     if (v === undefined || req === null || h === undefined) return [];
     return h.resolvePaths(v.name, [req]).catch(() => []);
@@ -468,7 +468,7 @@ export class TerminalPool implements Terminals {
   async screenRows(host: string, session: string): Promise<ScreenRow[]> {
     const v = this.views.get(viewKey(host, session));
     if (v?.loaded !== true) return [];
-    return screenRows(await v.wc.executeJavaScript(pageCalls.screenPaths).catch(() => null));
+    return screenRows(await v.wc.executeJavaScript(pageCalls.screenPaths).catch(() => null), v.panes !== null);
   }
 
   /** A link from a terminal: web pages and mail to the browser, file links to the viewer. */

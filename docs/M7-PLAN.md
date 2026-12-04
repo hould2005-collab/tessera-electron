@@ -746,6 +746,26 @@ Commits:
    path request names its pane. Files dropped or pasted go to the focused pane, as
    `focusedPane` says. Search in scroll mode ("/", then n and N), with
    `@xterm/addon-search` 0.16.0, added here. Copy as Plain Text reads the selection. e2e.
+   - Built in three parts: 6a links and paths, 6b hover previews, 6c search.
+   - **As built, 6a:** `src/core/screen-targets.ts` (`readRow`, `candidates`,
+     `fileTargets`, `webLinks`, `clickTarget`, `clickOpens`, `claimed`: the shim's rules,
+     with the cells read through a function, so no xterm.js) and `src/renderer/pane-links.ts`
+     (`PageLinks`: a link provider per pane for files and plain addresses, the clicks, the
+     right-click menu, `__zmScreenPaths`). A row's request names its pane (`pane`, taken by
+     main only from the app's own page); `PaneSpot.pane`, set by `pageSpots`, puts that
+     pane's folder first, and `F` answers for every running pane, so it is the folder the
+     pane is in now. Drops needed nothing more: hold's `focusedPane` was there from commit 3.
+     The panes' `linkHandler` no longer opens OSC 8 links itself: the click handler does, as
+     for paths. Copy as Plain Text is the path menu's, which comes with the menu; ⌘C already
+     copies the selection as text. Tests: `test/core/screen-targets.test.ts`, the shim and
+     core on the same rows in `test/shims/file-links.test.ts`, three cases in
+     `test/e2e/hold-view.spec.ts`.
+     - After the review: a press let go outside its pane (or a right-click whose release
+       the menu took) no longer leaves a later release to be swallowed; Open File lists the
+       focused pane's rows first, since main keeps the first 200 rows and 600 tries.
+     - Found while checking it: the renderer tests' window took this Mac's pointer for the
+       mouse, so a pointer resting where Open File's list is drawn chose its second row
+       (`test/renderer/demo.ts` now puts Playwright's mouse off the page).
 
 Each commit has one adversarial review of its diff before it lands, as in step 5.
 

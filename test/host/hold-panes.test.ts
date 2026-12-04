@@ -738,7 +738,7 @@ describe("a session's tabs and panes", () => {
     const t = w.terminal('proj');
     t.handle.ready(100, 30);
     await until(() => t.events.includes('live 100x30'));
-    expect(await w.holder.paneSpots('proj')).toEqual([{ x: 0, y: 0, width: 100, height: 30, cwd: '/p/x y', focused: true, floating: false }]);
+    expect(await w.holder.paneSpots('proj')).toEqual([{ x: 0, y: 0, width: 100, height: 30, cwd: '/p/x y', focused: true, floating: false, pane: 1 }]);
     expect(await w.holder.paneSpots('proj')).toHaveLength(1);
     expect(w.sim.asked).toBe(1);
     w.sim.pane('proj', 1).front = { pgid: 501, name: 'vim', folder: '/p' };

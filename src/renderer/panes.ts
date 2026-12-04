@@ -23,6 +23,7 @@ import { modeLabel, PageKeys, previewResize, type PageInput, type PageKeyDo } fr
 import type { Area, Focus, Layout } from '../core/pane-layout';
 import { fontSizes, terminalLook } from '../core/terminal-look';
 import { keyInputNames } from '../core/terminal-page';
+import { PageLinks } from './pane-links';
 
 declare global {
   interface Window {
@@ -32,6 +33,8 @@ declare global {
     __zmSetFontDelta?: (delta: number) => void;
     __zmResizeHold?: (on: boolean) => void;
     __zmCursor?: () => [number, number];
+    /** Open File's list: the shown panes' targets (`PageLinks.screenPaths`), as main's `screenRows` reads them. */
+    __zmScreenPaths?: () => unknown[];
     /** For the tests: the focused pane's state, and every pane's place. */
     __panes?: {
       view: PaneView; kitty: KittyKeys; renderer: () => 'webgl' | 'dom';
@@ -120,6 +123,8 @@ function start(bridge: PanesBridge, { bar, area: areaEl, stage, lines: linesEl, 
   let dragging: { cancel(): void } | null = null;
   /** The prefix and its modes. */
   const keys = new PageKeys();
+  /** Links and paths on screen (src/renderer/pane-links.ts). */
+  const links = new PageLinks(bridge);
   /**
    * Resize mode's layout, written and not yet back: drawn until the layout comes, so the boxes
    * don't go back for the time it takes. A refusal sends nothing back, hence the timer.
@@ -185,8 +190,9 @@ function start(bridge: PanesBridge, { bar, area: areaEl, stage, lines: linesEl, 
       fontFamily: terminalLook.font,
       fontSize,
       theme: colours(),
-      // OSC 8 links: to the browser or the viewer, as main decides.
-      linkHandler: { activate: (_e, text) => { bridge.tell({ open: text }); } },
+      // OSC 8 links are opened by the pane's click handler (`PageLinks`), as plain links and
+      // paths are: a handler that does nothing keeps xterm.js from opening them a second time.
+      linkHandler: { activate: () => undefined },
     });
     // Emoji and CJK take the cells programs count on.
     term.loadAddon(new Unicode11Addon());
@@ -208,6 +214,7 @@ function start(bridge: PanesBridge, { bar, area: areaEl, stage, lines: linesEl, 
       bridge.tell({ log: 'panes', text: `no WebGL, drawing with the DOM: ${String(e)}` });
     }
     wire(b);
+    links.attach(b, el);
     // A click on a pane shows it: the key input follows the focus.
     el.addEventListener('pointerdown', () => {
       if (layout !== null && focus?.pane !== b.pane) bridge.say({ kind: 'intent', intent: { kind: 'focusPane', pane: b.pane } });
@@ -421,6 +428,7 @@ function start(bridge: PanesBridge, { bar, area: areaEl, stage, lines: linesEl, 
     // The cell is measured again at the next frame.
     requestAnimationFrame(measure);
   };
+  window.__zmScreenPaths = () => { const f = focused(); return links.screenPaths([...(f === null ? [] : [f]), ...all().filter((b) => b !== f)]); };
   window.__zmCursor = () => {
     const b = focused();
     if (b === null) return [0, 0];

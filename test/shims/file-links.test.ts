@@ -1,10 +1,12 @@
 // The terminal's file targets, through the real `terminalExtras` run in node with a stand-in
 // for xterm, as 0.2's zm-check does: what counts as a file (Chinese punctuation, names with
 // spaces, OSC 8 file links), and that the underline, the preview, a click, the menu and Open
-// File all take the same one.
+// File all take the same one. And (M7 step 6, commit 6) that the app's own page, with the rules
+// in src/core/screen-targets.ts, finds the same targets on the same rows.
 import { describe, expect, test } from 'vitest';
 import type { PageMessage } from '../../src/shims/page';
 import { palettes } from '../../src/core/appearance';
+import { clickTarget, fileTargets, readRow, targetsPerRow } from '../../src/core/screen-targets';
 import { terminalExtras } from '../../src/shims/terminal-extras';
 
 interface Token { text: string; col: number; fileLink: boolean }
@@ -154,5 +156,54 @@ describe('an OSC 8 file link', () => {
     p.mouse('mousedown', 1.5, 1.5, { metaKey: true });
     await tick();
     expect(p.told).toEqual([{ open: 'https://example.test/x' }]);
+  });
+});
+
+describe("the app's own page's rules (src/core/screen-targets.ts)", () => {
+  const rows: [string, number][] = [
+    ['已修正 docs/.memory/notes.md:18（明确说明）', 0], ['交互全景图谱 HTML：reports/catalog.html（含图）', 0], ['工程总表 Markdown：docs/TASKS.md。', 0],
+    ['全局规则：~/.gemini/rule.md', 0], ['打开 docs/设计（终稿）.md', 0], ['题面 PDF: Hands-on Lab #3 Network Agent.pdf (98 KB)', 0],
+    ['压缩包（/home/test/course/Hands-on Lab #3 Network Agent.zip）', 0], ['Read "docs/Network Design (draft).pdf".', 0], ["it's 'a b.md' or `c d.ts`", 0],
+    ['读取 docs/My Notes.md:18', 0], ['backup.zip https://example.test/a.md 1.2.3 3/4 v1.2', 0], ['go https://a.test/x). see http://b.test/y?z=1,', 0],
+    ['│ src/a.ts │ Update(src/x.swift) <lib/c.h> [d/e.rs:3:4] {f.go#L9}', 0], ['😀 ./run.sh ../up/x.py ~/n.md / // 12/34 ~', 0], ['', 0],
+  ];
+  const uris: Record<number, string> = { 1: 'file:///docs/user%20guide.html', 2: 'https://example.test/', 3: 'file:///etc/hosts' };
+  // Rows with OSC 8 links among words: labels of wide characters, a web link, and two file links side by side.
+  const linked = [
+    [...cellsOf('、'), ...cellsOf('文档', 1), ...cellsOf(' notes.md')],
+    [...cellsOf('see '), ...cellsOf('README.md', 2), ...cellsOf(' or a/b.md')],
+    [...cellsOf('x '), ...cellsOf('hosts', 3), ...cellsOf('guide', 1), ...cellsOf(' .md')],
+  ];
+  const all = [...rows.map(([text]) => cellsOf(text)), ...linked];
+  const cols = 120;
+  const core = (cells: FakeCell[]) => readRow(cols, (x) => {
+    const c = cells[x];
+    return c === undefined ? { chars: ' ', width: 1, link: 0 } : { chars: c.getChars(), width: c.getWidth(), link: c.extended?.urlId ?? 0 };
+  }, (id) => uris[id]);
+
+  test("a row's file targets, as Open File lists them", () => {
+    const p = page(all, cols, () => null, uris);
+    const ours = all.flatMap((cells, row) => {
+      const tokens = fileTargets(core(cells)).slice(0, targetsPerRow).map((k) => ({ text: k.text, col: k.col, fileLink: k.fileLink }));
+      return tokens.length > 0 ? [{ row, tokens }] : [];
+    });
+    expect(ours).toEqual(p.screenPaths());
+    // Not vacuous: every row with words has some.
+    expect(ours.length).toBeGreaterThan(rows.length);
+  });
+
+  test('what a ⌘-click on each cell opens in the browser', async () => {
+    const p = page(all, cols, () => null, uris);
+    for (const [y, cells] of all.entries()) {
+      const r = core(cells);
+      for (let x = 0; x < cells.length; x++) {
+        const before = p.told.length;
+        p.mouse('mousedown', x + 0.5, y + 0.5, { metaKey: true });
+        p.mouse('mouseup', x + 0.5, y + 0.5, { metaKey: true });
+        await tick();
+        const t = clickTarget(r, x);
+        expect([y, x, p.told.slice(before)]).toEqual([y, x, t?.kind === 'link' ? [{ open: t.uri }] : []]);
+      }
+    }
   });
 });

@@ -227,8 +227,8 @@ export function editScript(z: string, session: string, path: string, line: numbe
     + ` --cwd ${shq(deletingLastPathComponent(path))} -- ${shq(path)} 2>&1`;
 }
 
-/** Where a pane of a session is on screen, and the folder its shell is in. */
-export interface PaneSpot { x: number; y: number; width: number; height: number; cwd: string | null; focused: boolean; floating: boolean }
+/** Where a pane of a session is on screen, and the folder its shell is in. `pane`: hold's id for it, on the app's own page. */
+export interface PaneSpot { x: number; y: number; width: number; height: number; cwd: string | null; focused: boolean; floating: boolean; pane?: number }
 
 const holds = (s: PaneSpot, column: number, row: number) => column >= s.x && column < s.x + s.width && row >= s.y && row < s.y + s.height;
 
@@ -251,11 +251,13 @@ export function parsePaneSpots(json: string): PaneSpot[] {
 
 /**
  * Folders to try a relative path in, for a click at (column, row): the panes there (focused and
- * floating first), then every other pane's folder.
+ * floating first), then every other pane's folder. A word whose pane is named (the app's own
+ * page) is tried in that pane's folder first, wherever the page drew it.
  */
-export function foldersAt(column: number, row: number, spots: readonly PaneSpot[]): string[] {
+export function foldersAt(column: number, row: number, spots: readonly PaneSpot[], pane?: number): string[] {
   const rank = (s: PaneSpot) => (s.focused ? 0 : 2) + (s.floating ? 0 : 1);
-  const here = spots.filter((s) => holds(s, column, row)).sort((a, b) => rank(a) - rank(b));
+  const named = pane === undefined ? [] : spots.filter((s) => s.pane === pane);
+  const here = named.length > 0 ? named : spots.filter((s) => holds(s, column, row)).sort((a, b) => rank(a) - rank(b));
   const out: string[] = [];
   for (const s of [...here, ...spots]) {
     if (s.cwd !== null && !out.some((f) => same(f, s.cwd ?? ''))) out.push(s.cwd);

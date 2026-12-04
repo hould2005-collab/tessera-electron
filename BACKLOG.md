@@ -7,11 +7,14 @@ Known problems and work not started, most useful first. Take an item off when it
 
 ## Found in 1.0
 
-- **A hold pane's page lacks what zellij's page has from `terminal-extras`** (M7 step 5,
-  commit 4). No hover previews or clickable paths, an empty list for Open File, and no links
-  for plain URLs (OSC 8 links work). A file dropped on it,
-  or pasted, goes where `focusedPane` says, which is nowhere until step 6. Step 6 or 7 should
-  bring them, written for the app's own page rather than as shims.
+- **A hold pane's page lacks hover previews and the hint over a link** (M7 step 5, commit
+  4). Paths, links, their menu, Open File's list and drops came in step 6, commit 6a; the
+  previews and the hint come in 6b.
+
+- **A path or an address that wraps onto the next row is cut at the row's end** (M7 step 6,
+  commit 6a). The rules read one row at a time, as the shim's do on zellij's page: a long
+  path or URL printed across two rows is two targets, and only the first row's part may be
+  found or opened. xterm.js's wrapped rows (`isWrapped`) could join them.
 
 - **Only the first level of kitty's keyboard protocol is kept** (M7 step 5, commit 4). A
   program that asks for more is told it has one. hold's replay puts the flags back as the

@@ -11,6 +11,7 @@ import { keyBytes, type KeyPress } from './keys';
 import { legacyBytes, type KeyModes } from './pane-bytes';
 import type { PaneEvent } from './pane-feed';
 import type { Direction } from './pane-layout';
+import type { PathHit } from './paths-on-screen';
 import { maxResizeSteps } from './page-keys';
 import type { ScrollbackAsk } from './scrollback';
 import type { PageIntent, SessionEvent } from './session-layout';
@@ -52,8 +53,13 @@ export interface PanesBridge {
   /** Calls `f` with each event from main, in order. */
   onEvent(f: (e: SessionEvent) => void): void;
   say(m: PageSaid): void;
-  /** A link to open, or a line for web.log: main's `terminalMessage`, as zellij's page sends them. */
-  tell(m: { open: string } | { log: string; text: string }): void;
+  /**
+   * A link to open, a file found on screen to open or give its menu, or a line for web.log:
+   * main's `terminalMessage`, as zellij's page sends them.
+   */
+  tell(m: { open: string } | { openPath: PathHit } | { pathMenu: PathHit } | { log: string; text: string }): void;
+  /** Which of a row's words are files on the host (main's `pathRequest`, the pane named): main's `PathHit`s. */
+  paths(req: { row: number; pane: number; tokens: { text: string; col: number; fileLink: boolean }[] }): Promise<unknown>;
 }
 
 const size = (n: unknown): n is number => typeof n === 'number' && Number.isInteger(n) && n >= 1 && n <= 0xffff;

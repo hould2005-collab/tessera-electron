@@ -286,8 +286,8 @@ describe("a page's session", () => {
     expect(paneSize(zoomed, { tab: 1, pane: 1 }, area)).toEqual(area);
     expect(paneSize(half, null, area)).toEqual(area);
     expect(pageSpots(half, { tab: 1, pane: 2 }, area, (p) => `/f${String(p)}`)).toEqual([
-      { x: 0, y: 0, width: 50, height: 30, cwd: '/f1', focused: false, floating: false },
-      { x: 50, y: 0, width: 50, height: 30, cwd: '/f2', focused: true, floating: false },
+      { x: 0, y: 0, width: 50, height: 30, cwd: '/f1', focused: false, floating: false, pane: 1 },
+      { x: 50, y: 0, width: 50, height: 30, cwd: '/f2', focused: true, floating: false, pane: 2 },
     ]);
     expect(pageSpots(half, null, area, () => null)).toEqual([]);
   });

@@ -3,7 +3,8 @@
 // round trip (`existScript`).
 //
 // A relative path is tried in the folders of the panes at its spot (focused and floating
-// first), then the session's folder, then the other panes' folders.
+// first), or of the pane its row names, then the session's folder, then the other panes'
+// folders.
 
 import { abbreviate, expand } from './session-name';
 import { hasPrefix, same } from './text';
@@ -12,7 +13,8 @@ import { foldersAt, pathToken, pathTokenFromFileURL, type PaneSpot, type PathTok
 
 /** A word on screen, or an OSC 8 file link (`fileLink`, `text` its URI) whose label is there. */
 export interface ScreenToken { text: string; column: number; fileLink?: boolean }
-export interface ScreenRow { row: number; tokens: readonly ScreenToken[] }
+/** A row's words. `pane`: the pane they are in, which the app's own page names (`PaneSpot.pane`). */
+export interface ScreenRow { row: number; tokens: readonly ScreenToken[]; pane?: number }
 
 /** A path to check: for the `token`th word of the `row`th row given. */
 export interface PathTry { row: number; token: number; path: string }
@@ -39,7 +41,7 @@ export function pathTries(rows: readonly ScreenRow[], spots: readonly PaneSpot[]
       const token = t.fileLink === true ? pathTokenFromFileURL(t.text) : pathToken(t.text);
       tokens.push(token ?? { path: '', line: null, column: null });
       if (token === null) continue;
-      const paths = candidates(token.path, t.column, r.row, spots, sessionFolder, home);
+      const paths = candidates(token.path, t.column, r.row, spots, sessionFolder, home, r.pane);
       if (tries.length + paths.length > limit) { parsed.set(ri, tokens); return { tries, parsed }; }
       for (const path of paths) tries.push({ row: ri, token: i, path });
     }
@@ -48,10 +50,10 @@ export function pathTries(rows: readonly ScreenRow[], spots: readonly PaneSpot[]
   return { tries, parsed };
 }
 
-function candidates(p: string, column: number, row: number, spots: readonly PaneSpot[], sessionFolder: string | null, home: string): string[] {
+function candidates(p: string, column: number, row: number, spots: readonly PaneSpot[], sessionFolder: string | null, home: string, pane: number | undefined): string[] {
   if (hasPrefix(p, '/')) return [p];
   if (p === '~' || hasPrefix(p, '~/')) return [expand(p, home)];
-  const folders = foldersAt(column, row, spots);
+  const folders = foldersAt(column, row, spots, pane);
   if (sessionFolder !== null && !folders.some((f) => same(f, sessionFolder))) folders.splice(Math.min(1, folders.length), 0, sessionFolder);
   if (folders.length === 0) folders.push(home);
   const rel = hasPrefix(p, './') ? p.slice(2) : p;
