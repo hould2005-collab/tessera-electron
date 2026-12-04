@@ -9,6 +9,7 @@
 //    the program's;
 //  - `screenPaths` lists the shown panes' targets, for Open File.
 // xterm.js's own activation of a link is left to this: a pane's `linkHandler` does nothing.
+// A web address's hint and a file's hover preview are src/renderer/pane-preview.ts'.
 
 import type { ILink, Terminal } from '@xterm/xterm';
 import type { PanesBridge } from '../core/pane-page';
@@ -48,8 +49,22 @@ const trim = <K, V>(m: Map<K, V>, size: number) => {
 
 const stop = (ev: Event) => { ev.preventDefault(); ev.stopImmediatePropagation(); };
 
-/** A terminal cell under the pointer: its column, its row in the view, and its row in the buffer. */
-interface Cell { x: number; vy: number; y: number }
+/** A terminal cell under the pointer: its column, its row in the view and in the buffer; the screen's place, and a cell's size. */
+export interface Cell { x: number; vy: number; y: number; r: DOMRect; cw: number; ch: number }
+
+/** The cell under the pointer on a pane's element, or null off its terminal's screen. */
+export function cellAt(el: HTMLElement, t: Terminal, ev: MouseEvent): Cell | null {
+  const screen = el.querySelector('.xterm-screen');
+  if (screen === null) return null;
+  const r = screen.getBoundingClientRect();
+  if (ev.clientX < r.left || ev.clientX >= r.right || ev.clientY < r.top || ev.clientY >= r.bottom) return null;
+  const cw = r.width / t.cols, ch = r.height / t.rows;
+  const x = Math.floor((ev.clientX - r.left) / cw), vy = Math.floor((ev.clientY - r.top) / ch);
+  return { x, vy, y: vy + t.buffer.active.viewportY, r, cw, ch };
+}
+
+/** What shows what a link opens, by the pointer, for the terminal it is on. */
+export interface Hint { show(ev: MouseEvent, uri: string, on: Terminal): void; hide(): void }
 
 export class PageLinks {
   /** The host's answers by row asked, so the underline, a click and the menu ask once. */
@@ -57,28 +72,21 @@ export class PageLinks {
   /** Each underlined target's answer, so a click needn't ask again. */
   private readonly confirmed = new Map<string, { at: number; hit: PathHit }>();
 
-  constructor(private readonly bridge: PanesBridge) {}
+  constructor(private readonly bridge: PanesBridge, private readonly hint: Hint) {}
 
   /** Underlines, clicks and the menu for a pane, whose page element is `el`. */
   attach(p: LinkPane, el: HTMLElement): void {
     const t = p.term;
     t.registerLinkProvider({ provideLinks: (y, callback) => { this.provide(p, y, callback); } });
 
-    const cellAt = (ev: MouseEvent): Cell | null => {
-      const screen = el.querySelector('.xterm-screen');
-      if (screen === null) return null;
-      const r = screen.getBoundingClientRect();
-      if (ev.clientX < r.left || ev.clientX >= r.right || ev.clientY < r.top || ev.clientY >= r.bottom) return null;
-      const x = Math.floor((ev.clientX - r.left) / (r.width / t.cols)), vy = Math.floor((ev.clientY - r.top) / (r.height / t.rows));
-      return { x, vy, y: vy + t.buffer.active.viewportY };
-    };
+    const at = (ev: MouseEvent) => cellAt(el, t, ev);
     /** What a click on a cell opens, as a function, or null. */
     const opener = (c: Cell): (() => void) | null => {
       const row = rowOf(t, c.y);
       const target = row === null ? null : clickTarget(row, c.x);
       if (target === null) return null;
       if (target.kind === 'link') return () => { this.bridge.tell({ open: target.uri }); };
-      return () => { void this.confirm(p, c.vy, target.found).then((hit) => { if (hit !== null) this.bridge.tell({ openPath: hit }); }); };
+      return () => { void this.fileAt(p, c.vy, target.found).then((f) => { if (f !== null) this.bridge.tell({ openPath: f.hit }); }); };
     };
 
     let down: Press | null = null, pending: number | undefined, swallowUp = false;
@@ -102,7 +110,7 @@ export class PageLinks {
       // it) leaves nothing to swallow the next one's.
       swallowUp = false;
       right = null;
-      const c = cellAt(ev);
+      const c = at(ev);
       if (c === null) return;
       // ⌘-click: at once, and never the program's, press or release.
       if (ev.button === 0 && ev.metaKey) {
@@ -126,8 +134,8 @@ export class PageLinks {
         };
         right = press;
         // Once this press is done: xterm.js drops a release replayed from inside it.
-        void this.confirm(p, c.vy, found).then((hit) => window.setTimeout(() => {
-          if (hit !== null) { this.bridge.tell({ pathMenu: hit }); return; }
+        void this.fileAt(p, c.vy, found).then((f) => window.setTimeout(() => {
+          if (f !== null) { this.bridge.tell({ pathMenu: f.hit }); return; }
           if (press.up) { replay(press, ['mousedown', 'mouseup']); return; }
           press.passUp = true;
           replay(press, ['mousedown']);
@@ -151,7 +159,7 @@ export class PageLinks {
       const d = down;
       down = null;
       const how = clickOpens(d, { x: ev.clientX, y: ev.clientY, at: Date.now(), button: ev.button, shift: ev.shiftKey, meta: ev.metaKey, ctrl: ev.ctrlKey, alt: ev.altKey, detail: ev.detail });
-      const c = how === null ? null : cellAt(ev);
+      const c = how === null ? null : at(ev);
       const go = c === null ? null : opener(c);
       if (go === null) return;
       if (how === 'now') go();
@@ -159,7 +167,7 @@ export class PageLinks {
     }, true);
 
     el.addEventListener('contextmenu', (ev) => {
-      const c = cellAt(ev);
+      const c = at(ev);
       const row = c === null ? null : rowOf(t, c.y);
       if (c !== null && row !== null && targetsAt(row, c.x).length > 0) stop(ev);
     }, true);
@@ -184,9 +192,14 @@ export class PageLinks {
     const t = p.term;
     const row = rowOf(t, y - 1);
     if (row === null) { callback(undefined); return; }
-    // Only the underline: a click is the pane's handler's, and so is what it opens.
+    // Only the underline (and a web address's hint): a click is the pane's handler's, and so is
+    // what it opens; a file's preview is the page's.
     const link = (col: number, endCol: number, text: string): ILink => ({ range: { start: { x: col + 1, y }, end: { x: endCol, y } }, text, decorations: { underline: true, pointerCursor: true }, activate: () => undefined });
-    const web = webLinks(row).map((w) => link(w.col, w.endCol, w.url));
+    const web = webLinks(row).map((w) => ({
+      ...link(w.col, w.endCol, w.url),
+      hover: (ev: MouseEvent) => { this.hint.show(ev, w.url, t); },
+      leave: () => { this.hint.hide(); },
+    }));
     const found = fileTargets(row).slice(0, targetsPerRow);
     if (found.length === 0) { callback(web.length > 0 ? web : undefined); return; }
     const vy = y - 1 - t.buffer.active.viewportY;
@@ -219,15 +232,18 @@ export class PageLinks {
     return promise;
   }
 
-  /** The file among the targets under a cell: the one underlined there, else the first the host finds. */
-  private confirm(p: LinkPane, vy: number, found: readonly Target[]): Promise<PathHit | null> {
+  /**
+   * The file among the targets under a cell (`vy`: its row in the view), and the column its
+   * text starts at: the one underlined there, else the first the host finds.
+   */
+  fileAt(p: LinkPane, vy: number, found: readonly Target[]): Promise<{ hit: PathHit; col: number } | null> {
     for (const k of found) {
       const known = this.confirmed.get(this.key(p, vy, k));
-      if (known !== undefined && Date.now() - known.at < keptMs) return Promise.resolve(known.hit);
+      if (known !== undefined && Date.now() - known.at < keptMs) return Promise.resolve({ hit: known.hit, col: k.col });
     }
     return this.resolve(p, vy, found).then((hits) => {
-      const hit = hits[0];
-      return hit !== undefined && found[hit.index] !== undefined ? hit : null;
+      const hit = hits[0], k = hit === undefined ? undefined : found[hit.index];
+      return hit !== undefined && k !== undefined ? { hit, col: k.col } : null;
     });
   }
 }

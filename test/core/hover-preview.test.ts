@@ -88,3 +88,23 @@ test("what a terminal's page asks, checked", () => {
     expect(C.previewRequest(bad)).toBeNull();
   }
 });
+
+describe('a card as the app\'s own page gets it', () => {
+  test('each kind drawn as it comes; anything else, or a picture not from main\'s PNG, is nothing', () => {
+    const cards = [
+      { kind: 'note', display: 'a', text: 'Empty file' },
+      { kind: 'folder', display: 'd', entries: [{ name: 'x', dir: true }], more: 0 },
+      { kind: 'image', display: 'p.png', src: 'data:image/png;base64,AAAA', caption: 'Image · 1 KB' },
+      { kind: 'text', display: 'f.md', first: 1, lines: ['one'] },
+      { kind: 'text', display: 'f.md', first: 1, mark: 1, lines: ['one'] },
+    ];
+    for (const c of cards) expect(C.previewCardOf(c)).toEqual(c);
+    expect([
+      null, 'x', { kind: 'note', text: 'no display' }, { kind: 'video', display: 'v' },
+      { kind: 'image', display: 'p', src: 'https://example.test/p.png', caption: '' },
+      { kind: 'image', display: 'p', src: 'data:image/svg+xml;base64,AAAA', caption: '' },
+      { kind: 'text', display: 'f', first: 1, lines: [1] },
+      { kind: 'folder', display: 'd', entries: [{ name: 'x' }], more: 0 },
+    ].map((x) => C.previewCardOf(x))).toEqual(new Array(8).fill(null));
+  });
+});

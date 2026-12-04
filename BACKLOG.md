@@ -7,10 +7,6 @@ Known problems and work not started, most useful first. Take an item off when it
 
 ## Found in 1.0
 
-- **A hold pane's page lacks hover previews and the hint over a link** (M7 step 5, commit
-  4). Paths, links, their menu, Open File's list and drops came in step 6, commit 6a; the
-  previews and the hint come in 6b.
-
 - **A path or an address that wraps onto the next row is cut at the row's end** (M7 step 6,
   commit 6a). The rules read one row at a time, as the shim's do on zellij's page: a long
   path or URL printed across two rows is two targets, and only the first row's part may be

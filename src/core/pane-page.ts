@@ -11,6 +11,7 @@ import { keyBytes, type KeyPress } from './keys';
 import { legacyBytes, type KeyModes } from './pane-bytes';
 import type { PaneEvent } from './pane-feed';
 import type { Direction } from './pane-layout';
+import type { PreviewMode } from './path-preview';
 import type { PathHit } from './paths-on-screen';
 import { maxResizeSteps } from './page-keys';
 import type { ScrollbackAsk } from './scrollback';
@@ -60,6 +61,10 @@ export interface PanesBridge {
   tell(m: { open: string } | { openPath: PathHit } | { pathMenu: PathHit } | { log: string; text: string }): void;
   /** Which of a row's words are files on the host (main's `pathRequest`, the pane named): main's `PathHit`s. */
   paths(req: { row: number; pane: number; tokens: { text: string; col: number; fileLink: boolean }[] }): Promise<unknown>;
+  /** View ▸ Hover Previews as the page loaded; main sets `window.__zmPreviewMode` when it changes. */
+  previewMode: PreviewMode;
+  /** A file's hover preview (main's `preview`, as zellij's page asks it): a `PreviewCard`, or null. */
+  preview(body: { path: string; dir: boolean; line: number }): Promise<unknown>;
 }
 
 const size = (n: unknown): n is number => typeof n === 'number' && Number.isInteger(n) && n >= 1 && n <= 0xffff;

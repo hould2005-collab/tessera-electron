@@ -24,6 +24,7 @@ import { allPanes, type Area, type Focus, type Layout } from '../core/pane-layou
 import { fontSizes, terminalLook } from '../core/terminal-look';
 import { keyInputNames } from '../core/terminal-page';
 import { PageLinks } from './pane-links';
+import { LinkTip, PagePreviews } from './pane-preview';
 
 declare global {
   interface Window {
@@ -125,8 +126,11 @@ function start(bridge: PanesBridge, { bar, area: areaEl, stage, lines: linesEl, 
   let dragging: { cancel(): void } | null = null;
   /** The prefix and its modes. */
   const keys = new PageKeys();
-  /** Links and paths on screen (src/renderer/pane-links.ts). */
-  const links = new PageLinks(bridge);
+  /** Links and paths on screen (src/renderer/pane-links.ts), a link's hint and a file's preview (pane-preview.ts). */
+  const look = () => ({ palette: palette(), day: day.matches, font: terminalLook.font });
+  const tip = new LinkTip(look);
+  const links = new PageLinks(bridge, tip);
+  const previews = new PagePreviews(bridge, links, tip, look);
   /**
    * Resize mode's layout, written and not yet back: drawn until the layout comes, so the boxes
    * don't go back for the time it takes. A refusal sends nothing back, hence the timer.
@@ -197,7 +201,8 @@ function start(bridge: PanesBridge, { bar, area: areaEl, stage, lines: linesEl, 
       theme: colours(),
       // OSC 8 links are opened by the pane's click handler (`PageLinks`), as plain links and
       // paths are: a handler that does nothing keeps xterm.js from opening them a second time.
-      linkHandler: { activate: () => undefined },
+      // It shows what a click opens, as a web address's does.
+      linkHandler: { activate: () => undefined, hover: (ev, uri) => { tip.show(ev, uri, term); }, leave: () => { tip.hide(); } },
     });
     // Emoji and CJK take the cells programs count on.
     term.loadAddon(new Unicode11Addon());
@@ -212,6 +217,7 @@ function start(bridge: PanesBridge, { bar, area: areaEl, stage, lines: linesEl, 
     if (!hidden) glOn(b);
     wire(b);
     links.attach(b, el);
+    previews.attach(b, el);
     // A click on a pane shows it: the key input follows the focus.
     el.addEventListener('pointerdown', () => {
       if (layout !== null && focus?.pane !== b.pane) bridge.say({ kind: 'intent', intent: { kind: 'focusPane', pane: b.pane } });
@@ -253,6 +259,7 @@ function start(bridge: PanesBridge, { bar, area: areaEl, stage, lines: linesEl, 
 
   const dropBox = (b: Box) => {
     b.dropped = true;
+    previews.gone(b);
     if (b.drawnTimer !== null) window.clearTimeout(b.drawnTimer);
     if (b.noteTimer !== null) window.clearTimeout(b.noteTimer);
     glOff(b);
@@ -274,6 +281,7 @@ function start(bridge: PanesBridge, { bar, area: areaEl, stage, lines: linesEl, 
   const hideBox = (b: Box) => {
     if (b.hidden) return;
     b.hidden = true;
+    previews.gone(b);
     b.el.style.display = 'none';
     b.el.classList.remove('focused');
     glOff(b);

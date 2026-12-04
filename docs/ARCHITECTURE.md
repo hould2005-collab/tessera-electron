@@ -931,6 +931,20 @@ addon too, and the others are kept hidden. The page's decisions are
   is the program's. xterm.js's own activation of a link does nothing, so nothing opens
   twice. The shim keeps its own copy of the rules until step 9 takes it: `test/shims`
   checks that both find the same targets, and open the same links, on the same rows.
+- **Hover previews and the link hint** *(step 6, commit 6b)* (`src/renderer/pane-preview.ts`,
+  when in `src/core/hover-rest.ts`, the card's place in `cardPlace`): as zellij's page has
+  them. A file the pointer rests on shows what it holds (main's `preview`, as zellij's page
+  asks it) in a card under its row, or over it where there is no room, as View ▸ Hover
+  Previews says: after 500 ms still (3 px of moving don't count), and not within 600 ms of a
+  key, a click or a scroll, nor over a selection; only while ⌥ is held; or never. ⌥ shows
+  one at once. Moving off the word, a key, a click or a scroll hides it, and so does the
+  word changing under it. A pane hidden (another tab shown) or let go takes its card and its
+  link's hint with it, and ⌥ shows nothing of it: its terminal no longer draws, so the
+  page is told (`PagePreviews.gone`). Main sets the mode with the script it runs on zellij's pages
+  (`modeScript`); the page starts from the bridge's. A card from main is checked before it
+  is drawn (`previewCardOf`), a picture only as main's PNG. A web address or an OSC 8 link
+  shows what a click opens by the pointer (`linkHint`). The shim keeps its own copy of the
+  timing until step 9; nothing compares the two.
 - **Size.** The page measures only once it is laid out (after `load`), and never says a size
   under 10 columns or 3 rows: a pane attached at a page's first, unlaid-out measure (2×1)
   has its shell redraw for it. The margin is the area's padding, which the measure takes

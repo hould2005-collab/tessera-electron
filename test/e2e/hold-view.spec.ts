@@ -775,6 +775,75 @@ test('a web address on screen opens in the browser after a click; a double-click
   expect((await recorded()).external).toEqual(['https://example.test/x']);
 });
 
+test("a path the pointer rests on shows what it holds, in the pane's folder; a key hides it, ⌥ shows it at once; a web address says where a click goes", async () => {
+  test.setTimeout(60_000);
+  const card = page.locator('.hover-preview'), hint = page.locator('.link-hint');
+  const onBar = () => page.mouse.move(5, 5);
+  await onBar();
+  const at = await wordAt(shell, 'deep.md:2');
+  await page.mouse.move(at.x, at.y);
+  await until('the preview', async () => (await card.count()) === 1 && card.isVisible(), 10_000);
+  const said = await card.innerText();
+  expect(said).toMatch(/proj\/sub\/deep\.md:2/);
+  expect(said).toMatch(/1\s+one\s+2\s+two\s+3\s+three/);
+  // Under the word's row.
+  expect((await card.boundingBox())?.y ?? 0).toBeGreaterThan(at.y);
+  // A key hides it, and none comes back while the pointer stays.
+  await page.keyboard.press('Shift');
+  await until('hidden by a key', async () => (await card.count()) === 0, 5000);
+  await page.waitForTimeout(1000);
+  expect(await card.count()).toBe(0);
+  // ⌥, at once.
+  await page.keyboard.down('Alt');
+  await until('shown by ⌥', async () => (await card.count()) === 1, 5000);
+  await page.keyboard.up('Alt');
+  // Off the word: it goes.
+  await onBar();
+  await until('hidden off the word', async () => (await card.count()) === 0, 5000);
+  // Option: only while ⌥ is held.
+  await dispatch({ kind: 'previewMode', mode: 'option' });
+  await until('the page told', () => page.evaluate(() => (window as unknown as { __zmPreviewMode?: string }).__zmPreviewMode === 'option'), 5000);
+  await page.mouse.move(at.x, at.y);
+  await page.waitForTimeout(1000);
+  expect(await card.count()).toBe(0);
+  await page.keyboard.down('Alt');
+  await until('shown while ⌥ is held', async () => (await card.count()) === 1, 5000);
+  await page.keyboard.up('Alt');
+  await until('hidden when it is let go', async () => (await card.count()) === 0, 5000);
+  await dispatch({ kind: 'previewMode', mode: 'automatic' });
+  // A web address: where a click goes, by the pointer, while it is on it.
+  const web = await wordAt(shell, 'https://example.test/x');
+  await page.mouse.move(web.x, web.y);
+  await until('the hint', async () => (await hint.count()) === 1, 5000);
+  expect(await hint.innerText()).toBe('Click to open https://example.test/x');
+  await onBar();
+  await until('the hint gone', async () => (await hint.count()) === 0, 5000);
+  // Another tab shown by keys, the pointer left where it was: the hint and the card go with
+  // their pane, and ⌥ shows nothing from the hidden tab.
+  const tabs = await bar(), here = tabs.findIndex((x) => x.shown), other = here === 0 ? 1 : 0;
+  expect(tabs.length).toBeGreaterThan(1);
+  const showTab = async (i: number) => {
+    await after(String(i + 1));
+    await until(`tab ${String(i + 1)} shown`, async () => (await bar())[i]?.shown === true, 10_000);
+  };
+  // A cell along: xterm.js looks again only at a cell it wasn't last on.
+  await page.mouse.move(web.x + 10, web.y);
+  await until('the hint again', async () => (await hint.count()) === 1, 5000);
+  await showTab(other);
+  await until('the hint gone with its pane', async () => (await hint.count()) === 0, 5000);
+  await showTab(here);
+  await onBar();
+  await page.mouse.move(at.x, at.y);
+  await until('the preview again', async () => (await card.count()) === 1, 10_000);
+  await showTab(other);
+  await page.keyboard.down('Alt');
+  await page.waitForTimeout(800);
+  expect(await card.count()).toBe(0);
+  await page.keyboard.up('Alt');
+  await showTab(here);
+  await onBar();
+});
+
 test("a file dropped on the page is copied into the focused pane's folder, and its name typed there", async () => {
   // The left pane, in proj/sub, has the focus: it was clicked. The right one is in proj.
   await until('the left pane focused', async () => (await focusedRect())?.pane === shell, 10_000);

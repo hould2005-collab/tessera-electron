@@ -1488,6 +1488,21 @@ same rows (`test/shims/file-links.test.ts`). Not tried:
 - **An OSC 8 link to a file** on the hold page: the shim's rules for it are the same and
   compared, but the e2e prints none.
 
+From M7 step 6, commit 6b (hover previews and the link hint on the hold page): checked in
+the app on This Mac with Playwright (`test/e2e/hold-view.spec.ts`: a relative path's lines,
+from its pane's folder, under its row after a rest; hidden by a key and kept hidden while
+the pointer stays; ⌥ at once; hidden off the word; option mode, only while ⌥ is held; a web
+address's hint; another tab shown by keys under the hint and under a card, then ⌥), and
+the timing in Vitest (`test/core/hover-rest.test.ts`). Not tried:
+- **By hand:** the card and the hint in Day and Night; a picture's, a PDF's and a folder's
+  card; a card at the window's foot, drawn over its row; one over a selection.
+- **A preview over ssh,** where it comes slowly, and the pointer may have moved by then.
+- **An OSC 8 link's hint:** the panes' `linkHandler` shows it, but the e2e prints none.
+- **A pane that closes by itself** (its program ends, another Mac closes it) under a card or
+  a hint: `gone` is called as when it is hidden, but only the tab switch is tried.
+- **A program that takes the mouse** (vim with `mouse=a`): previews come over it as on
+  zellij's page; not tried on either.
+
 After M7 step 6, commit 6a (the other tabs' panes kept attached, for speed): measured on
 This Mac with a throwaway Playwright probe, not committed (a tab switch from the click to the
 screens drawn, a session shown again, a window resize, a font step, with the page's long

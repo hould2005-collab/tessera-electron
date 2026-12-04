@@ -766,6 +766,20 @@ Commits:
      - Found while checking it: the renderer tests' window took this Mac's pointer for the
        mouse, so a pointer resting where Open File's list is drawn chose its second row
        (`test/renderer/demo.ts` now puts Playwright's mouse off the page).
+   - **As built, 6b:** `src/core/hover-rest.ts` (`HoverRest`: when a preview comes up and
+     goes, from the pointer's moves, the wait's end, ⌥, keys, clicks and scrolls, as the
+     shim's; `cardPlace`; `linkHint`), `previewCardOf` in `src/core/hover-preview.ts`, and
+     `src/renderer/pane-preview.ts` (`PagePreviews`: the card, drawn as the shim draws it;
+     `LinkTip`: the hint by a web address, from its link, and by an OSC 8 link, from the
+     panes' `linkHandler`). The bridge has the mode as the page loaded and `preview`; main's
+     preview handler and its mode script served the page already. `PageLinks.fileAt` gives
+     the file under a cell and its column to both. Tests: `test/core/hover-rest.test.ts`,
+     one case in `test/e2e/hold-view.spec.ts` (a path's lines in its pane's folder, a key,
+     ⌥, off the word, option mode, a web address's hint).
+     - After the review: a pane hidden or let go takes the card and the hint with it, and
+       ⌥ no longer draws a hidden tab's card over the tab shown (the shim has one terminal,
+       which zellij draws again, so it never needed this). The e2e shows a tab by keys under
+       a hint and under a card.
    - **Then, for speed** (asked by the owner: no lag at a font step, a resize or a switch):
      measured on This Mac with a throwaway Playwright probe, a tab switch took 250 ms (two
      panes) and 130 ms (one) from the click to the screens drawn, since the page replayed

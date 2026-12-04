@@ -20,6 +20,8 @@ const bridge: PanesBridge = {
   say: (m) => { ipcRenderer.send(paneChannels.say, m); },
   tell: (m) => { ipcRenderer.send(channel.message, m); },
   paths: (req) => ipcRenderer.invoke(channel.paths, req),
+  previewMode: values.previewMode,
+  preview: (body) => ipcRenderer.invoke(channel.preview, body),
 };
 
 contextBridge.exposeInMainWorld('panes', bridge);

@@ -44,6 +44,24 @@ export function pictureExtension(path: string, picture: Picture): string {
   return /^[a-z0-9]{1,8}$/.test(ext) ? ext : 'png';
 }
 
+/** A card as the page gets it from main, checked enough to be drawn; null for anything else. */
+export function previewCardOf(x: unknown): PreviewCard | null {
+  if (typeof x !== 'object' || x === null) return null;
+  const c = x as Record<string, unknown>;
+  const strings = (v: unknown) => Array.isArray(v) && v.every((s) => typeof s === 'string');
+  if (typeof c.display !== 'string') return null;
+  switch (c.kind) {
+    case 'note': return typeof c.text === 'string' ? c as unknown as PreviewCard : null;
+    // Drawn from main's PNG only: nothing the page would fetch.
+    case 'image': return typeof c.src === 'string' && c.src.startsWith('data:image/png;base64,') && typeof c.caption === 'string' ? c as unknown as PreviewCard : null;
+    case 'text': return typeof c.first === 'number' && strings(c.lines) && (c.mark === undefined || typeof c.mark === 'number') ? c as unknown as PreviewCard : null;
+    case 'folder': return typeof c.more === 'number' && Array.isArray(c.entries)
+      && c.entries.every((e: unknown) => typeof e === 'object' && e !== null && typeof (e as Record<string, unknown>).name === 'string' && typeof (e as Record<string, unknown>).dir === 'boolean')
+      ? c as unknown as PreviewCard : null;
+    default: return null;
+  }
+}
+
 /** What a terminal's page asks (zmpreview), checked: an absolute path; a line of 0 or less is none. */
 export function previewRequest(body: unknown): { path: string; isDirectory: boolean; line: number | null } | null {
   if (typeof body !== 'object' || body === null) return null;
