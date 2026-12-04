@@ -14,12 +14,13 @@ import { agentInCommand } from './agents';
 import { exitStatus, layoutOf, openedPane, paneOf, refusal, sessionInfo, toHold, type Frame, type HoldPane, type PaneForeground } from './hold-frames';
 import {
   allPanes, breakPane, close, flatLayout, focusToward, movePane, nextPane, paneIn, panesOf, readLayout, reconcile, rects, rename, resize, split, tabAt, tabBeside, tabOf,
-  zoom, withFocusHint, writeLayout, type Area, type Change, type Direction, type Focus, type Layout, type PanePlace,
+  zoom, zoomOn, withFocusHint, writeLayout, type Area, type Change, type Direction, type Focus, type Layout, type PanePlace,
 } from './pane-layout';
 import type { PaneEvent } from './pane-feed';
 import type { TerminalMove } from './terminal-moves';
 import { pageView, termSize } from './page-panes';
 import { previewResize, type ResizeStep } from './page-keys';
+import type { ScrollbackAsk, ScrollbackDone } from './scrollback';
 import type { FocusedPane } from './transfer';
 import type { PaneSpot } from './viewer';
 
@@ -307,6 +308,8 @@ export interface SessionHandle {
   modes(pane: number, m: { bracketed: boolean; appCursor: boolean }): void;
   /** Something the person asked of the session's tabs and panes: why it was refused, or null. */
   intent(i: PageIntent): string | null;
+  /** Scroll mode's `e` or `c` on a pane: what to copy, and what to say. */
+  scrollback(pane: number, ask: ScrollbackAsk): Promise<ScrollbackDone>;
   stop(): void;
 }
 
@@ -437,6 +440,12 @@ export function focusedFromForeground(pane: HoldPane, front: PaneForeground | un
  * Focused when the app is to show it. `name`: a tab of its own is named so (an agent's, an
  * editor's), as zellij's `new-tab --name` was.
  */
+/**
+ * A pane opened over the one it was split from (scroll mode's editor): zoomed and focused. When
+ * it goes, the zoom goes with it and the focus is back on that pane (`close`).
+ */
+export const placedOver = (pane: number): LayoutIntent => (l) => zoomOn(l, pane);
+
 export function placed(pane: number, focus: boolean, name = ''): LayoutIntent {
   return (l) => {
     const t = tabOf(l, pane);

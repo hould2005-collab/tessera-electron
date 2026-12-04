@@ -8,6 +8,7 @@
 
 import type { KeyPress } from './keys';
 import { resize, type Area, type Direction, type Focus, type Layout } from './pane-layout';
+import type { ScrollbackAsk } from './scrollback';
 import type { PageIntent } from './session-layout';
 import { graphemes } from './text';
 
@@ -39,7 +40,9 @@ export type PageKeyDo =
   /** The focused pane's view: by lines or screens (negative: up), or to the top or the bottom. */
   | { do: 'scroll'; lines: number }
   | { do: 'scroll'; pages: number }
-  | { do: 'scroll'; to: 'top' | 'bottom' };
+  | { do: 'scroll'; to: 'top' | 'bottom' }
+  /** Scroll mode's `e` and `c`: the focused pane's scrollback in an editor, its last command's output copied. */
+  | { do: 'scrollback'; ask: ScrollbackAsk };
 
 /** The longest draft of a tab's name, in UTF-16 units: the layout keeps 64 characters of it. */
 const maxDraft = 256;
@@ -237,6 +240,9 @@ export class PageKeys {
     }
     switch (one(i.text)) {
       case 'q': return leave();
+      // As zellij's: done, and back to typing.
+      case 'e': return [...leave(), { do: 'scrollback', ask: 'edit' }];
+      case 'c': return [...leave(), { do: 'scrollback', ask: 'copy' }];
       case 'k': return [{ do: 'scroll', lines: -1 }];
       case 'j': return [{ do: 'scroll', lines: 1 }];
       case 'g': return [{ do: 'scroll', to: 'top' }];

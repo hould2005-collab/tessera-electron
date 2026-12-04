@@ -404,6 +404,14 @@ export function zoom(l: Layout, f: Focus | null): Change {
   return done(withTab(l, { ...t, zoomed: t.zoomed === null ? f.pane : null }), f);
 }
 
+/** A pane zoomed in its tab, and focused (a pane opened over another); refused for one the layout hasn't. */
+export function zoomOn(l: Layout, pane: number): Change {
+  const t = tabOf(l, pane);
+  if (t === undefined) return refused('gone');
+  const f = { tab: t.id, pane };
+  return isLeaf(t.root) || t.zoomed === pane ? done(l, f) : done(withTab(l, { ...t, zoomed: pane }), f);
+}
+
 /**
  * A border of the focused pane moves `cells` toward `dir`, as tmux's resize does: the one on
  * that side, so the pane grows, else the one on the other side, so it shrinks. Refused when a

@@ -699,6 +699,37 @@ Commits:
        mode made each step as it went, with nothing to undo. A Ctrl or Alt chord the prefix
        doesn't know leaves it, where zellij's waited for Esc. zellij's scroll mode's other
        keys (⌃F, ⌃B, d, u) and its resize mode's H J K L, + and - are not kept.
+     - **As built, the second half** (`e` and `c`): `src/core/scrollback.ts` (`markKind`,
+       `lastOutput`, `rangeText`; `scrollbackFileScript`, `scrollbackPath`, `editorCommand`;
+       the notes). `src/core/page-keys.ts`: `e` and `c` in scroll mode. `src/core/pane-page.ts`:
+       the page's `scrollback`. `src/core/pane-layout.ts`: `zoomOn`; `src/core/session-layout.ts`:
+       `placedOver` and `SessionHandle.scrollback`. `src/host/pane-mirror.ts` keeps the marks;
+       `src/host/hold-holder.ts` (`pageScrollback`; `openPane` takes a command and what to
+       write when it opens). `src/main/terminals.ts` copies and says the note. Tests:
+       `test/core/scrollback.test.ts` (the scripts run in sh, and `sh -n`, `dash -n`),
+       `test/host/pane-mirror-marks.test.ts` (a real headless terminal), and two e2e cases (a
+       command's marked output copied; the editor from `.zshrc`, over the tab, then gone with
+       its file).
+       - Not as drawn: the editor's pane is split from the pane and zoomed, not put in its
+         place as zellij's was; when it goes, the focus is back on that pane, but a tab that
+         was zoomed comes back unzoomed, and where the tab has no room for another split the
+         editor gets a tab of its own, after which the focus goes to the tab on its left.
+       - After the review: an sh around the editor's shell removes the file past an aliased
+         `rm` and an rc file's `exec`; the shell runs as a login shell too, for a profile's
+         `$EDITOR`; the page is answered once hold opens the pane or refuses it, and a refusal
+         (or no pane in a minute) removes the file and says so; a write cut off removes what
+         it wrote; the editor takes the focus only if the person is still on the pane; `e`
+         reads the main screen, its long lines whole; the marks keep their place through a
+         resize; a wide character's empty cell isn't copied; a note tells marks gone from a
+         shell that marks nothing; a failure in main is said; a new pane never takes an
+         editor's pane's command for the session's shell. Left: the file stays when the
+         session's channel closes before hold answers (BACKLOG).
+       - After the check of those fixes: the pane closed while the editor runs removed nothing
+         (the sh waited on a shell in a group of its own, and hold's SIGKILL came first), so
+         the sh now waits on it in the background; an open is let go by a timer of its own, and
+         when hold stops answering, so the page is always answered; a session whose only panes
+         are editors' still opens panes, with the shell one names; an open refused before it
+         was asked says why; a session that has gone removes the file.
      - After the review: a mode starts only with the layout known, and the mode is said
        before the bar shows; rename and resize keep the tab and pane they began on, end when
        the focus leaves it, and name it in the intent, which main finds in the layout it

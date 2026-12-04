@@ -12,6 +12,7 @@ import { pathToFileURL } from 'node:url';
 import { ipcMain, session, WebContentsView, type IpcMainEvent, type IpcMainInvokeEvent, type WebContents } from 'electron';
 import type { Terminals } from '../app/platform';
 import { pasteItems, pasteText } from '../app/pasteboard';
+import { scrollbackNotes } from '../core/scrollback';
 import type { Store } from '../app/store';
 import type { Snapshot } from '../core/api';
 import { detailState } from '../core/detail';
@@ -364,6 +365,20 @@ export class TerminalPool implements Terminals {
         const why = p.handle?.intent(m.intent) ?? null;
         const note = why === null ? null : refusedIntent(why).note;
         if (note !== null) v.wc.send(paneChannels.event, { kind: 'note', text: note } satisfies SessionEvent);
+        break;
+      }
+      case 'scrollback': {
+        const handle = p.handle;
+        if (handle === null) break;
+        // Said to the page that asked, while it still shows the session.
+        const say = (text: string) => { if (p.handle === handle && !v.wc.isDestroyed()) v.wc.send(paneChannels.event, { kind: 'note', text } satisfies SessionEvent); };
+        void handle.scrollback(m.pane, m.ask).then((r) => {
+          if (r.copy !== null) this.d.platform().writeClipboard(r.copy);
+          if (r.note !== null) say(r.note);
+        }).catch((err: unknown) => {
+          this.webLog(v, `scrollback: ${String(err)}`);
+          say(scrollbackNotes.failed);
+        });
         break;
       }
       case 'close': {

@@ -1459,6 +1459,13 @@ rename, scroll by the page keys and g G, resize written to hold only on Return, 
   rest is Vitest's. A layout coming from another Mac while steps wait is drawn over by the
   steps, and never tried.
 - **Scroll mode** while output keeps coming; ⌃C and Esc to leave (the e2e uses q).
+- **`e` and `c`:** checked: the editor's pane in a real pty (`test/host/editor-pane.test.ts`,
+  through python3's `pty`), with zsh, bash and sh, for Return and for the pane closed as hold
+  closes it. Not tried: over ssh (a Linux host's `mktemp`, a slow link for a large scrollback);
+  a real editor (vi, nvim, `code -w`), and an editor that ends with a status, whose pane stays
+  until Return; a shell that marks its prompts by itself (fish 4, iTerm2's or kitty's shell
+  integration), where the e2e writes the marks by hand; the app quit while the editor is open
+  (the file stays until the editor ends); another Mac seeing the editor's pane zoomed.
 - **From the review's fixes** (Vitest's, not the e2e's): a held ⌃Space; a mode ended by a
   click on another tab or pane, or by another Mac's move; the prefix left when the window
   loses focus; a dropped file's path while renaming; the layout written drawn until it comes

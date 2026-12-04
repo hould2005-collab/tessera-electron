@@ -24,7 +24,7 @@ import { launchApp, printLogsOnFailure, type TestApp } from './app';
 import { until } from './throwaway-zellij';
 
 const MAC = randomUUID().toUpperCase();
-interface TesseraTest { store: Store; terminals: TerminalPool; window: AppWindow; viewer: ViewerView }
+interface TesseraTest { store: Store; terminals: TerminalPool; window: AppWindow; viewer: ViewerView; recorded: { clipboard: string[] } }
 interface Shown { pane: number; x: number; y: number; cols: number; rows: number; termCols: number; termRows: number; focused: boolean }
 interface PanesWindow {
   term?: Terminal;
@@ -65,6 +65,13 @@ while IFS= read -r line; do
 done
 `;
 
+// An editor that says which file it has and a line of it, and ends with 0 on Return.
+const editor = `#!/bin/sh
+printf 'editing %s\\n' "$1"
+printf 'found: %s\\n' "$(grep -m1 word-for-the "$1")"
+read -r _
+`;
+
 test.describe.configure({ mode: 'serial' });
 test.beforeAll(async () => {
   t = await launchApp({
@@ -73,8 +80,10 @@ test.beforeAll(async () => {
     prepareHome: (home) => {
       mkdirSync(join(home, 'proj'));
       // A prompt of the test's own, and no first-run questions from the shell.
-      writeFileSync(join(home, '.zshrc'), "PS1='zm$ '\nunsetopt PROMPT_SP\n");
+      // Scroll mode's editor is the one the shell's rc file names, as most people set it.
+      writeFileSync(join(home, '.zshrc'), "PS1='zm$ '\nunsetopt PROMPT_SP\nexport VISUAL=\"$HOME/editor.sh\"\n");
       writeFileSync(join(home, 'stand-in.sh'), standIn, { mode: 0o755 });
+      writeFileSync(join(home, 'editor.sh'), editor, { mode: 0o755 });
     },
   });
 });
@@ -469,6 +478,7 @@ test('a pane that ends with a status stays with it until Return; one that ends w
 
 const prefix = () => page.keyboard.press('Control+Space');
 const mode = () => page.evaluate(() => (window as unknown as PanesWindow).__panes?.mode() ?? null);
+const recorded = () => a().app.evaluate(() => (globalThis as unknown as { tesseraTest: TesseraTest }).tesseraTest.recorded);
 /** ⌃Space, then one key: text as typed, or a key by its name. */
 const after = async (k: string) => {
   await prefix();
@@ -637,4 +647,40 @@ test('a move the layout refuses is said over the pane: ⌃Space ! on a tab of on
   await after('!');
   await until('the note', async () => (await state())?.strip === 'This tab has one pane.', 10_000);
   expect((await bar()).length).toBe(3);
+});
+
+test("scroll mode's c: the last command's output, where the shell marks it (OSC 133), is copied, and a note says so", async () => {
+  // zsh marks nothing by itself: the command writes the marks around its output.
+  await type("printf '\\033]133;C\\007'; seq 41 43; printf '\\033]133;D;0\\007'");
+  await until('the numbers', async () => /^43$/m.test(await text()), 20_000);
+  await after('[');
+  await until('scrolling', async () => (await mode()) === 'Scroll', 10_000);
+  await page.keyboard.type('c');
+  await until('copied', async () => (await recorded()).clipboard.length === 1, 10_000);
+  expect((await recorded()).clipboard[0]).toBe('41\n42\n43');
+  await until('the note', async () => (await state())?.strip === "Copied the last command's output.", 10_000);
+  expect(await mode()).toBeNull();
+});
+
+test("scroll mode's e: the scrollback in the editor the shell's rc file names, over the tab; Return in it ends it, the pane closes, and its file goes", async () => {
+  test.setTimeout(60_000);
+  await type('echo word-for-the-editor');
+  await until('echoed', async () => /^word-for-the-editor$/m.test(await text()), 20_000);
+  const from = (await focusedRect())?.pane;
+  await after('[');
+  await page.keyboard.type('e');
+  await until('the editor, zoomed over the tab', async () => {
+    const s = await shownPanes();
+    return s.length === 1 && s[0]?.pane !== from && /^editing \//m.test(await text());
+  }, 30_000);
+  expect(await text()).toMatch(/^found: .*word-for-the-editor/m);
+  const path = /^editing (\S+)$/m.exec(await text())?.[1] ?? '';
+  expect(existsSync(path)).toBe(true);
+  await page.keyboard.press('Enter');
+  await until('back on the pane it came from', async () => {
+    const s = await shownPanes();
+    return s.length === 1 && s[0]?.pane === from && s[0]?.focused === true;
+  }, 20_000);
+  await until('the file gone', () => !existsSync(path), 10_000);
+  await sized(1);
 });

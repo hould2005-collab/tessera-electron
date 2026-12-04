@@ -14,6 +14,7 @@ import { foregrounds, refusal, toHold, type HoldPane, type PaneForeground } from
 import type { ChannelEnd, ChannelEnds } from '../core/hold-link';
 import type { Area, Focus, Layout } from '../core/pane-layout';
 import type { PaneEvent, PaneFeed } from '../core/pane-feed';
+import type { ScrollbackAsk, ScrollbackDone } from '../core/scrollback';
 import { layoutTold, pageStep, paneGoneStep, SessionLayout, type KeptFocus, type PageIntent, type SessionEvent, type SessionHandle } from '../core/session-layout';
 
 export interface SessionChannelOut {
@@ -131,6 +132,8 @@ export interface PageSessionDeps {
   feed(pane: number | null, event: (e: PaneEvent) => void): { feed: PaneFeed; stop(): void };
   /** What the person asked: why it was refused, or null. */
   intent(i: PageIntent, area: Area): string | null;
+  /** Scroll mode's `e` or `c` on a pane, with the page's size for an editor's pane. */
+  scrollback(pane: number, ask: ScrollbackAsk, area: Area): Promise<ScrollbackDone>;
   /** The page's pane went with its session: the list is made again. */
   gone(): void;
   stopped(): void;
@@ -194,6 +197,11 @@ export class PageSession implements SessionHandle {
     // A click, a drag or a ⌘ move is the person's at this page, as a key is.
     this.takeAll(null);
     return this.d.intent(i, this.area);
+  }
+
+  scrollback(pane: number, ask: ScrollbackAsk): Promise<ScrollbackDone> {
+    if (this.area === null || this.over) return Promise.resolve({ copy: null, note: null });
+    return this.d.scrollback(pane, ask, this.area);
   }
 
   stop(): void {

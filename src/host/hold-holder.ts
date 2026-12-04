@@ -43,8 +43,10 @@ import {
 import { holdColours, isSync, maxWrite, openedPane, paneOf, refusal, sessionInfo, toHold, type Frame, type HoldColours, type HoldPane } from '../core/hold-frames';
 import { paneIn, tabOf, type Area, type PanePlace } from '../core/pane-layout';
 import {
-  focusedFromForeground, intentDo, moveIntent, pageSpots, placed, refusedIntent, sessionChannelTries, triesAfter, type KeptFocus, type PageIntent, type SessionEvent, type SessionHandle,
+  focusedFromForeground, intentDo, moveIntent, pageSpots, placed, placedOver, refusedIntent, sessionChannelTries, triesAfter, type KeptFocus, type LayoutIntent, type PageIntent, type SessionEvent, type SessionHandle,
 } from '../core/session-layout';
+import { editorCommand, removeScrollbackScript, sessionShell, scrollbackFileScript, scrollbackNotes, scrollbackPath, type ScrollbackAsk, type ScrollbackDone } from '../core/scrollback';
+import { termSize } from '../core/page-panes';
 import { holdKill, holdLink, holdList, holdNew } from '../core/hold-scripts';
 import { moveFailed, type TerminalMove } from '../core/terminal-moves';
 import { sessionStatus, type NewTab, type Outcome, type PaneWatch, type SessionHolder, type SessionStatus, type TerminalView, type WatchEnd } from '../core/holder';
@@ -88,6 +90,27 @@ const jobMs = 10_000;
 const linkAgainMs = 1000, linkAgainMaxMs = 30_000;
 /** How long an open of this app's waits for its pane to be heard of. */
 const opensKeptMs = 60_000;
+
+/** An open waiting for its pane. One that is told when none comes has a timer of its own, and its channel. */
+interface Open {
+  session: string;
+  at: number;
+  then: (p: HoldPane) => void;
+  otherwise?: (why: string, known: boolean) => void;
+  timer?: NodeJS.Timeout;
+  ch?: SessionChannel;
+}
+
+/** How `openPane` opens a pane: its command, what is written when it opens, and what is done when it doesn't. */
+interface OpenAs {
+  run?: (shell: string[]) => string[];
+  then?: (pane: number) => LayoutIntent;
+  /**
+   * The pane won't come: hold refused it, or none came in time (`known`); or the channel closed
+   * before hold said, and it may yet run (not `known`).
+   */
+  otherwise?: (why: string, known: boolean) => void;
+}
 
 /** One job on a channel of its own: frames sent, then a mark that says hold has read them. */
 interface Job<T> {
@@ -166,7 +189,7 @@ export class HoldHolder implements SessionHolder {
    * This app's opens, by tag, waiting for their pane: placed in the layout when the session's
    * channel hears of it. Let go after `opensKeptMs`, as a job's channel is kept a minute.
    */
-  private readonly opens = new Map<string, { session: string; at: number; then: (p: HoldPane) => void }>();
+  private readonly opens = new Map<string, Open>();
   /**
    * Panes whose headless terminal gave up on its channel (a server that kept refusing it or
    * dropping it): the list doesn't make them again until the next connect.
@@ -258,7 +281,7 @@ export class HoldHolder implements SessionHolder {
     for (const s of this.sessions.values()) { this.focuses.set(s.session, s.model.kept()); s.stop(); }
     this.sessions.clear();
     this.sessionTries.clear();
-    this.opens.clear();
+    for (const tag of [...this.opens.keys()]) this.dropOpen(tag, 'the connection went', false);
     this.updatePages();
   }
 
@@ -288,6 +311,7 @@ export class HoldHolder implements SessionHolder {
     // The host then knows this holder has answered, as far as it will.
     this.host.events.listed();
     this.link.stop();
+    for (const tag of [...this.opens.keys()]) this.dropOpen(tag, 'hold stopped answering', false);
     for (const f of this.allFeeds()) f.stillWaiting();
     this.blind();
     return true;
@@ -426,6 +450,7 @@ export class HoldHolder implements SessionHolder {
           return { feed, stop: () => { feed.stop(); this.feeds.delete(fed); } };
         },
         intent: (i, area) => this.pageIntent(session, i, area),
+        scrollback: (pane, ask, area) => this.pageScrollback(session, pane, ask, area),
         // Its session may have ended with it: the list says so now, not at the next poll.
         gone: () => { void this.refreshSessions(); },
         stopped: () => { this.pages.delete(entry); },
@@ -453,16 +478,17 @@ export class HoldHolder implements SessionHolder {
         // Answered by the app's terminal from its first question, not by hold's few answers.
         if (this.o.mirrorAll !== false && !p.ended) this.mirror(session, p.id);
         const open = this.opens.get(p.tag);
-        if (open?.session === session) { this.opens.delete(p.tag); open.then(p); }
+        if (open?.session === session) { this.deleteOpen(p.tag); open.then(p); }
         this.forgetOpens();
       },
       refused: (what, why, tag) => {
-        if (this.opens.get(tag)?.session === session) this.opens.delete(tag);
+        if (this.opens.get(tag)?.session === session) this.dropOpen(tag, why);
         this.host.log(`${this.host.name}: ${session}: hold refused ${what}: ${why}`);
       },
       ended: (why, said) => {
         if (this.sessions.get(session) === ch) this.sessions.delete(session);
-        for (const [tag, o] of this.opens) if (o.session === session) this.opens.delete(tag);
+        // Its session gone, no pane will come; the channel closed otherwise, one may yet run.
+        for (const [tag, o] of this.opens) if (o.session === session) this.dropOpen(tag, why, why === 'no session');
         this.sessionTries.set(session, triesAfter(said, this.sessionTries.get(session) ?? 0));
         if (why === 'no session') {
           this.focuses.delete(session);
@@ -487,7 +513,7 @@ export class HoldHolder implements SessionHolder {
   /** Opens whose pane never came (its 'N' lost with the link, or heard by no session's channel). */
   private forgetOpens(): void {
     const now = this.host.now();
-    for (const [tag, o] of this.opens) if (now - o.at > opensKeptMs) this.opens.delete(tag);
+    for (const [tag, o] of this.opens) if (now - o.at > opensKeptMs) this.dropOpen(tag, 'no pane came', this.sameChannel(o));
   }
 
   /** A feed on a channel of its own to `session`, opened when its terminal is ready and again with each link. */
@@ -791,7 +817,7 @@ export class HoldHolder implements SessionHolder {
       j.send([toHold.open({ tag, place: { tab: true }, cmd: first.command, dir: tab.folder ?? '', cols: first.cols, rows: first.rows })]);
     });
     if (!r.ok) {
-      if (this.opens.get(tag)?.session === session) this.opens.delete(tag);
+      if (this.opens.get(tag)?.session === session) this.deleteOpen(tag);
       return { ok: false, message: `Could not start ${tab.what}: ${r.message}` };
     }
     // Its program's first questions are answered by the app's terminal, not hold's few answers.
@@ -896,27 +922,101 @@ export class HoldHolder implements SessionHolder {
   }
 
   /**
-   * A new pane where `place` says, running what the session's first pane runs, in the folder
-   * the focused pane's program is in. It is written into the layout, focused, once the
-   * session's channel hears of it.
+   * A new pane where `place` says, running what the session's shell runs (its first pane's
+   * command, an editor's pane passed over), or `run`, a command made from it, in the folder the
+   * focused pane's program is in. It is written into the layout once the session's channel
+   * hears of it: focused, or as `then` says. `otherwise`, when hold refuses it or no pane comes
+   * within `opensKeptMs`. Whether it was asked of hold.
    */
-  private async openPane(ch: SessionChannel, place: PanePlace, size: Area): Promise<void> {
+  private async openPane(ch: SessionChannel, place: PanePlace, size: Area, o: OpenAs = {}): Promise<string | null> {
     const m = ch.model;
-    const first = [...m.panes.values()].sort((a, b) => a.id - b.id)[0];
-    if (first === undefined || first.command.length === 0) { this.host.log(`${this.host.name}: ${ch.session} has no pane to take its shell from`); return; }
+    const shell = sessionShell([...m.panes.values()]);
+    if (shell === null) { this.host.log(`${this.host.name}: ${ch.session} has no pane to take its shell from`); return 'the session has no pane to take its shell from'; }
     const from = m.focus?.pane;
     // Asked now: the person may have changed folder a moment ago.
     const front = from === undefined ? null : await ch.foregrounds({ fresh: true });
     const dir = front?.find((x) => x.id === from)?.folder ?? '';
     const tag = this.tabTag(++this.tags);
     const session = ch.session;
+    const then = o.then ?? ((pane: number) => placed(pane, true));
     this.forgetOpens();
-    this.opens.set(tag, { session, at: this.host.now(), then: (p) => { this.sessions.get(session)?.model.intent(placed(p.id, true), true); } });
-    // The channel closed while 'F' was asked: nothing is opened, and nothing waits for it.
-    if (!ch.send([toHold.open({ tag, place, cmd: first.command, dir, cols: size.cols, rows: size.rows })])) {
-      this.opens.delete(tag);
-      this.host.log(`${this.host.name}: ${session}: no pane opened: the session's channel closed`);
+    const open: Open = { session, at: this.host.now(), then: (p) => { this.sessions.get(session)?.model.intent(then(p.id), true); } };
+    if (o.otherwise !== undefined) {
+      open.otherwise = o.otherwise;
+      open.ch = ch;
+      // Told in time even when nothing else opens to let it go (`forgetOpens`).
+      open.timer = setTimeout(() => { this.dropOpen(tag, 'no pane came', this.sameChannel(open)); }, opensKeptMs);
     }
+    this.opens.set(tag, open);
+    // The channel closed while 'F' was asked: nothing is opened, and nothing waits for it.
+    if (!ch.send([toHold.open({ tag, place, cmd: o.run?.(shell) ?? shell, dir, cols: size.cols, rows: size.rows })])) {
+      this.deleteOpen(tag);
+      this.host.log(`${this.host.name}: ${session}: no pane opened: the session's channel closed`);
+      return 'the session\'s channel closed';
+    }
+    return null;
+  }
+
+  private deleteOpen(tag: string): Open | undefined {
+    const o = this.opens.get(tag);
+    if (o === undefined) return undefined;
+    if (o.timer !== undefined) clearTimeout(o.timer);
+    this.opens.delete(tag);
+    return o;
+  }
+
+  /** Whether an open's session still has the channel it was asked on: if not, its pane may have opened unheard. */
+  private sameChannel(o: Open): boolean { return o.ch === undefined || this.sessions.get(o.session) === o.ch; }
+
+  /** An open waiting for its pane is let go: told why, when it asked to be. */
+  private dropOpen(tag: string, why: string, known = true): void {
+    this.deleteOpen(tag)?.otherwise?.(why, known);
+  }
+
+  /**
+   * Scroll mode's `e` and `c` on a pane, from its headless terminal. `c`: its last command's
+   * output. `e`: its main screen's lines in a file on the host, opened in the person's editor in
+   * a pane split from it and zoomed over the tab (focused only if the person is still on the
+   * pane); when the editor ends, the pane closes and the file goes. Said once hold has opened
+   * the pane or refused it.
+   */
+  private async pageScrollback(session: string, pane: number, ask: ScrollbackAsk, area: Area): Promise<ScrollbackDone> {
+    const say = (note: string): ScrollbackDone => ({ copy: null, note });
+    const no = this.unread(session);
+    if (no !== null) return say(no);
+    const k = this.mirror(session, pane);
+    if (await this.shownBy(k, this.o.jobMs ?? jobMs) !== 'live') return say(this.linkProblem ?? holdRefused('', 'no pane', session, pane));
+    if (ask === 'copy') {
+      const r = k.mirror.lastOutput();
+      if ('none' in r) return say(scrollbackNotes[r.none]);
+      return r.text === '' ? say(scrollbackNotes.printedNothing) : { copy: r.text, note: scrollbackNotes.copied };
+    }
+    const remove = (path: string) => { void this.host.runDirect(removeScrollbackScript(path), { timeoutMs: 30_000 }).catch(() => undefined); };
+    const w = await this.host.runDirect(scrollbackFileScript(), { timeoutMs: 60_000, input: `${k.mirror.scrollbackText()}\n` });
+    const path = scrollbackPath(w.stdout);
+    if (w.status !== 0 || path === null) {
+      // Cut off half written: what was written goes.
+      if (path !== null) remove(path);
+      this.host.log(`${this.host.name}: ${session}: the scrollback wasn't written: ${w.stderr.trim() || summary(w)}`);
+      return say(scrollbackNotes.notWritten(this.host.name));
+    }
+    const ch = this.sessions.get(session);
+    type Answer = { opened: true } | { opened: false; why: string; known: boolean };
+    let answered: (a: Answer) => void = () => undefined;
+    const answer = new Promise<Answer>((resolve) => { answered = resolve; });
+    const notAsked = ch === undefined ? 'the session\'s channel closed' : await this.openPane(ch, { of: pane, dir: 'down' }, termSize(area), {
+      run: (shell) => editorCommand(shell, path),
+      // Over the tab while the person is still on the pane; beside it, unfocused, if they went on.
+      then: (id) => { answered({ opened: true }); return this.sessions.get(session)?.model.focus?.pane === pane ? placedOver(id) : placed(id, false); },
+      otherwise: (why, known) => { answered({ opened: false, why, known }); },
+    });
+    const a: Answer = notAsked === null ? await answer : { opened: false, why: notAsked, known: true };
+    if (a.opened) return { copy: null, note: null };
+    // Its pane may yet run the editor on it: the file stays for its trap (BACKLOG).
+    if (!a.known) return say(scrollbackNotes.notOpened(a.why));
+    remove(path);
+    this.host.log(`${this.host.name}: ${session}: the editor's pane wasn't opened: ${a.why}`);
+    return say(scrollbackNotes.notOpened(a.why));
   }
 
   // MARK: Reading a pane

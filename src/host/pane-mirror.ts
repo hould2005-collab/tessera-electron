@@ -8,12 +8,16 @@
 // @xterm/headless is CommonJS, in which Node's ESM loader finds no named exports: the built main
 // takes it whole. (Vitest's loader would find them, so only the built app shows this.)
 import headless from '@xterm/headless';
-import type { Terminal } from '@xterm/headless';
+import type { IMarker, Terminal } from '@xterm/headless';
 import type { HoldColours } from '../core/hold-frames';
 import type { PaneEvent } from '../core/pane-feed';
 import { colourAnswer, mirrorScrollback, MirrorView, screenDump } from '../core/pane-mirror';
 import { KittyKeys } from '../core/pane-page';
+import { lastOutput, markKind, placeAt, rangeText, type MarkKind } from '../core/scrollback';
 import { utf8Encode } from '../core/utf8';
+
+/** The prompt marks kept: four for each command, for the last 64 commands. */
+const keptMarks = 256;
 
 export interface MirrorTo {
   /** The terminal's answer to the program, for the feed (`PaneFeed.type(bytes, true)`). */
@@ -29,6 +33,13 @@ export class PaneMirror {
   private readonly kitty = new KittyKeys();
   /** Told after each write it has parsed: what it shows may have changed. */
   private readonly changes = new Set<() => void>();
+  /**
+   * The shell's prompt marks (OSC 133) on the main screen, the last `keptMarks`: a marker on the
+   * row the mark's line starts on, which follows the scrollback, and how far into the line it is.
+   */
+  private marks: { kind: MarkKind; at: IMarker; offset: number }[] = [];
+  /** Whether the shell has marked a prompt here: a note says which of two things is missing. */
+  private marked = false;
   private disposed = false;
 
   constructor(private readonly to: MirrorTo) {
@@ -43,7 +54,21 @@ export class PaneMirror {
     P.registerCsiHandler({ prefix: '<', final: 'u' }, (p) => { this.kitty.pop(alt(), n(p[0], 1)); return true; });
     P.registerCsiHandler({ prefix: '=', final: 'u' }, (p) => { this.kitty.set(alt(), n(p[0], 0), n(p[1], 1)); return true; });
     P.registerCsiHandler({ prefix: '?', final: 'u' }, () => { this.answer(this.kitty.report(alt())); return true; });
-    P.registerEscHandler({ final: 'c' }, () => { this.kitty.reset(); return false; });
+    P.registerEscHandler({ final: 'c' }, () => { this.kitty.reset(); this.forgetMarks(); return false; });
+    // Where the shell's commands start and end, for scroll mode's `c`.
+    P.registerOscHandler(133, (data) => {
+      const kind = markKind(data);
+      if (kind === null || alt()) return true;
+      const b = term.buffer.active;
+      let up = 0;
+      while (b.getLine(b.baseY + b.cursorY - up)?.isWrapped === true) up++;
+      const at = term.registerMarker(-up);
+      if (at === undefined) return true;
+      this.marked = true;
+      this.marks.push({ kind, at, offset: up * term.cols + b.cursorX });
+      while (this.marks.length > keptMarks) this.marks.shift()?.at.dispose();
+      return true;
+    });
     // xterm.js answers the colours only where it draws: here they are the app's terminals' own.
     for (const osc of [10, 11, 12]) {
       P.registerOscHandler(osc, (data) => {
@@ -69,7 +94,7 @@ export class PaneMirror {
     this.term.write('', () => {
       if (this.disposed) return;
       for (const d of this.view.apply(e)) {
-        if (d.do === 'reset') { this.term.reset(); this.kitty.reset(); }
+        if (d.do === 'reset') { this.term.reset(); this.kitty.reset(); this.forgetMarks(); }
         else if (d.cols !== this.term.cols || d.rows !== this.term.rows) this.term.resize(d.cols, d.rows);
       }
       this.changed();
@@ -87,6 +112,32 @@ export class PaneMirror {
   /** What it shows, as `zellij action dump-screen` gives it (`screenDump`). */
   screen(o: { full: boolean; ansi: boolean }): string {
     return screenDump(this.term.buffer.active, this.term.rows, o);
+  }
+
+  /**
+   * The output of the last command that has ended, where the shell marks its prompts (OSC 133);
+   * null when none is marked in what it keeps.
+   */
+  lastOutput(): { text: string } | { none: 'unmarked' | 'noneLeft' } {
+    const cols = this.term.cols;
+    const marks = this.marks.filter((m) => !m.at.isDisposed && m.at.line >= 0).map((m) => ({ kind: m.kind, ...placeAt(m.at.line, m.offset, cols) }));
+    const r = lastOutput(marks);
+    if (r === null) return { none: this.marked ? 'noneLeft' : 'unmarked' };
+    return { text: rangeText(this.term.buffer.normal, r.from, r.to) };
+  }
+
+  /**
+   * The main screen's lines, kept and shown, with a line longer than the terminal is wide in one
+   * piece, for an editor: the shell's history under a full-screen program, not that program's screen.
+   */
+  scrollbackText(): string {
+    const b = this.term.buffer.normal;
+    return rangeText(b, { line: 0, col: 0 }, { line: Math.max(0, b.length - 1), col: this.term.cols });
+  }
+
+  private forgetMarks(): void {
+    for (const m of this.marks) m.at.dispose();
+    this.marks = [];
   }
 
   /** What the program asked of a terminal that the app's own writes follow, as parsed so far. */

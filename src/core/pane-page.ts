@@ -12,6 +12,7 @@ import { legacyBytes, type KeyModes } from './pane-bytes';
 import type { PaneEvent } from './pane-feed';
 import type { Direction } from './pane-layout';
 import { maxResizeSteps } from './page-keys';
+import type { ScrollbackAsk } from './scrollback';
 import type { PageIntent, SessionEvent } from './session-layout';
 
 /** The IPC channels of the panes preload, beside the terminal preload's `values`, `message` and `drop`. */
@@ -40,7 +41,9 @@ export type PageSaid =
   /** Return on a pane that has ended, or on a session that has gone. */
   | { kind: 'close'; pane: number }
   /** Something asked of the session's tabs and panes: a click, a line dragged. */
-  | { kind: 'intent'; intent: PageIntent };
+  | { kind: 'intent'; intent: PageIntent }
+  /** Scroll mode's `e` or `c` on a pane. */
+  | { kind: 'scrollback'; pane: number; ask: ScrollbackAsk };
 
 /** `window.panes`, from the page's preload. */
 export interface PanesBridge {
@@ -77,6 +80,7 @@ export function pageSaid(body: unknown): PageSaid | null {
       const i = pageIntent(b.intent);
       return i === null ? null : { kind: 'intent', intent: i };
     }
+    case 'scrollback': return paneId(b.pane) && (b.ask === 'edit' || b.ask === 'copy') ? { kind: 'scrollback', pane: b.pane, ask: b.ask } : null;
     default: return null;
   }
 }

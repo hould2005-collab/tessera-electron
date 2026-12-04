@@ -111,6 +111,16 @@ Known problems and work not started, most useful first. Take an item off when it
   ⇧⌘] shows the next tab with the prefix still waiting there for one key. Leaving the window
   ends it. Main could tell the page a move it took.
 
+- **A scrollback's file can stay in the host's temporary folder** (M7 step 6, commit 5). When
+  the session's channel or the connection closes between asking hold for the editor's pane
+  and hold's answer, the app can't tell whether the pane runs: it leaves the file for the
+  pane's own trap, and if the pane never ran, the file stays (readable by the person only)
+  until the system clears its temporary folder. The same when hold stops answering then. A
+  sweep of old `tessera-scrollback.*` files on connect would end it.
+
+- **Scroll mode's editor unzooms a zoomed tab** (M7 step 6, commit 5). Placing its pane
+  ends the tab's zoom, and closing it doesn't bring it back.
+
 - **A key held after the prefix is typed by its repeats** (M7 step 6, commit 5), as in tmux
   and zellij: ⌃Space and a held `n` shows the next tab, then types `nnn` into it. The text
   from the key input says nothing of a repeat; a held ⌃Space is told apart, by its key press.

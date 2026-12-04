@@ -489,6 +489,7 @@ function start(bridge: PanesBridge, { bar, area: areaEl, stage, lines: linesEl, 
         if (d.intent.kind === 'resizes' && layout !== null && area !== null && focus !== null) holdWritten(previewResize(layout, focus, d.intent.steps, area).layout);
         bridge.say({ kind: 'intent', intent: d.intent });
         break;
+      case 'scrollback': if (b !== null) bridge.say({ kind: 'scrollback', pane: b.pane, ask: d.ask }); break;
       case 'scroll':
         if (b === null) break;
         if ('lines' in d) b.term.scrollLines(d.lines);

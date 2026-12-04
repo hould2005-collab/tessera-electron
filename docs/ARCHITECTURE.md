@@ -861,7 +861,43 @@ each pane of the shown tab, with the webgl and unicode11 addons. The page's deci
     Return or ⌃C keeps it, Esc leaves the old one. The key element moves to the end of the
     draft in the bar while it does, so an input method's candidates show there.
   - **"[" is scroll mode:** the arrows, the page keys, Home and End, j k g G move the focused
-    pane's view, and nothing is typed. Esc, q, Return or ⌃C leave it at the bottom.
+    pane's view, and nothing is typed. Esc, q, Return or ⌃C leave it at the bottom; so do `e`
+    and `c`, which then ask main (`scrollback`, `src/core/scrollback.ts`) for what zellij's
+    scroll mode did. Both read main's headless terminal for the pane, its 10,000 lines,
+    whatever the page shows:
+    - **`e`, the scrollback in an editor:** the main screen's lines (the shell's history under
+      a full-screen program, not its screen; a line longer than the pane in one piece) are
+      written to a file of its own in the host's temporary folder (`mktemp`, readable by the
+      person only), and a pane split from the focused one runs the editor on it, zoomed over
+      the tab and focused (`placedOver`), or beside it, unfocused, if the person has gone on
+      to another pane by the time it opens. The editor is `$VISUAL`, else `$EDITOR`, else vi,
+      taken as a command line as git takes it, in the session's shell run as a login shell,
+      interactive (`zsh -l -i -c`), since its rc and profile files are where people set them;
+      a shell not of sh's kind (fish) gives sh, with hold's environment. An sh of its own
+      around that shell removes the file when it ends (`command rm`, past an `rm` alias such
+      as `rmtrash`; also after an rc file's `exec` of another shell), and the pane goes with it
+      if it ended with 0; the focus is back on the pane it came from (`close`). The sh runs
+      the shell in the background with the terminal as its input and waits for it, so that
+      the pane closed (hold's SIGHUP to the pane's process, while the interactive shell has
+      the editor in a group of its own) ends the wait and runs the trap before hold's
+      SIGKILL. The page is answered once hold has opened the pane or refused it; refused, or
+      with no pane in a minute (a timer of the open's own), the file goes at once and a note
+      says why; when hold stops answering or the session's channel closes first, the pane
+      may yet run, so the note says so and the file is left to its trap. Written half (the
+      write cut off), the file goes too. A new pane runs the session's shell, never an
+      editor's pane's command (`sessionShell`). This file and the pane are the only things
+      on the host this makes.
+    - **`c`, the last command's output:** where the shell marks its prompts (OSC 133: A, B,
+      C and D, as iTerm2's, kitty's and fish's write them), the headless terminal keeps the
+      last 256 marks on the main screen as markers that follow the scrollback (marks on the
+      alternate screen aren't kept; a full reset forgets them; a replay brings them back,
+      being the output). Each is kept as the row its line starts on and how far into the
+      line it is (`placeAt`), so it is in the same place after the pane is resized and its
+      lines flow again. The output of the last command that has ended (C to D, or to the
+      next prompt) is copied (`lastOutput`, `rangeText`: wrapped rows joined, less the cell a
+      wide character didn't fit in, trailing spaces and newlines off), through the platform's
+      pasteboard, and a note says so. A shell that has marked nothing gets a note saying so;
+      one whose marks are gone (cleared, scrolled off) gets another.
   - **"r" is resize mode:** the arrows and h j k l move the focused pane's border that way, a
     cell at a time, on the page only (`previewResize`: a step the layout refuses is dropped
     as it is made). The boxes and lines move; each terminal keeps the size its program has
