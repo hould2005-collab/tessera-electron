@@ -18,7 +18,7 @@ import { detailState } from '../core/detail';
 import type { Layout, Rect } from '../core/layout';
 import { previewRequest } from '../core/hover-preview';
 import { allPanes } from '../core/pane-layout';
-import type { SessionHandle } from '../core/session-layout';
+import { refusedIntent, type SessionEvent, type SessionHandle } from '../core/session-layout';
 import { binaryBytes, PageEnds, pageSaid, paneChannels, panesNavigation, wrongPage } from '../core/pane-page';
 import { modeScript } from '../core/path-preview';
 import type { ScreenRow } from '../core/paths-on-screen';
@@ -360,7 +360,12 @@ export class TerminalPool implements Terminals {
       case 'drawn': p.handle?.drawn(m.pane, m.bytes); break;
       case 'modes': p.handle?.modes(m.pane, { bracketed: m.bracketed, appCursor: m.appCursor }); break;
       case 'endShown': p.ends.endShown(m.pane, m.gen); this.seen(v); break;
-      case 'intent': p.handle?.intent(m.intent); break;
+      case 'intent': {
+        const why = p.handle?.intent(m.intent) ?? null;
+        const note = why === null ? null : refusedIntent(why).note;
+        if (note !== null) v.wc.send(paneChannels.event, { kind: 'note', text: note } satisfies SessionEvent);
+        break;
+      }
       case 'close': {
         const r = p.ends.close(m.pane);
         if (r.do === 'close view') this.store?.terminalEnded(v.host, v.name);

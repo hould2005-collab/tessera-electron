@@ -147,7 +147,7 @@ describe('what the page tells main, checked', () => {
     { kind: 'modes' }, { kind: 'close' }, { kind: 'close', pane: 2 ** 32 },
     { kind: 'intent' }, { kind: 'intent', intent: { kind: 'resize', dir: 'in', cells: 1 } }, { kind: 'intent', intent: { kind: 'resize', dir: 'up', cells: 0 } },
     { kind: 'intent', intent: { kind: 'resize', dir: 'up', cells: 1, pane: 'x' } }, { kind: 'intent', intent: { kind: 'tab', place: 0 } }, { kind: 'intent', intent: { kind: 'split', dir: 'left' } },
-    { kind: 'intent', intent: { kind: 'rename', name: 'x'.repeat(1025) } }, { kind: 'intent', intent: { kind: 'focusPane' } },
+    { kind: 'intent', intent: { kind: 'rename', tab: 1, name: 'x'.repeat(1025) } }, { kind: 'intent', intent: { kind: 'focusPane' } },
   ])('not taken: %j', (body) => { expect(pageSaid(body)).toBeNull(); });
 
   test("a page not laid out yet measures a line of two columns: that is no size for a pane", () => {

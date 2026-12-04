@@ -683,6 +683,31 @@ Commits:
    and G move the focused pane's view, Esc, q or Enter leave; `e` opens the scrollback in
    an editor in a new pane, and `c` copies the last command's output where the shell marks
    its prompts (OSC 133). "r" resizes the focused pane with the arrows until Esc or Enter. e2e for each.
+   - **As built** (`e` and `c` are the next commit): `src/core/page-keys.ts` (`PageKeys`: the
+     modes typing, prefix, rename, scroll and resize, each input a key press, text or a
+     paste; `modeLabel` for the bar; `previewResize` and `mergedSteps`).
+     `src/core/session-layout.ts`: `resizes` in `PageIntent` (the steps as one layout, the
+     focus left as it is); `refusedIntent`, a refusal's reason for the ⌘ moves' alert and a
+     note for the page; the `note` event. `src/core/pane-page.ts`: `pageIntent` checks
+     `resizes`. `src/main/terminals.ts` sends the page the note of a refused intent.
+     `src/renderer/panes.ts`: the keys through `PageKeys`; the mode at the bar's right; the
+     tab being renamed shows its draft, with the key element at its end; resize mode's steps
+     drawn on the page and written once on Esc or Return; the note over the focused pane.
+     Tests: `test/core/page-keys.test.ts`; `test/e2e/hold-view.spec.ts` (⌃Space % and ", each
+     move and ⇧⌘], NUL and a key that leaves, rename, scroll, resize, a refused move's note).
+     - Not as drawn: Esc in resize mode writes the steps, as Return does: zellij's resize
+       mode made each step as it went, with nothing to undo. A Ctrl or Alt chord the prefix
+       doesn't know leaves it, where zellij's waited for Esc. zellij's scroll mode's other
+       keys (⌃F, ⌃B, d, u) and its resize mode's H J K L, + and - are not kept.
+     - After the review: a mode starts only with the layout known, and the mode is said
+       before the bar shows; rename and resize keep the tab and pane they began on, end when
+       the focus leaves it, and name it in the intent, which main finds in the layout it
+       writes; during resize mode the terminals keep their programs' size, and the layout
+       written is drawn until it comes back; the prefix ends when the key input loses
+       focus; a held ⌃Space is one; resize mode makes no step past 256; main's paste goes
+       through the modes; a draft is cut at a whole character; once the session has gone,
+       keys go past the modes, so Return closes the view. Left: a ⌘ key doesn't end the
+       prefix, and a key held after it types its repeats (BACKLOG).
 6. **Beside the terminal.** Plain URLs and paths on screen with xterm.js's link provider
    (underline, click, right-click menu, hover previews, Open File's list). The rules for a
    row's targets are written again in `src/core` for the page, and a Vitest case in

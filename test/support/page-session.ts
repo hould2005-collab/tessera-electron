@@ -21,6 +21,7 @@ export function panePage(open: (event: (e: SessionEvent) => void) => SessionHand
     if (e.kind === 'layout') { layout = e.layout; focus = e.focus; return; }
     if (e.kind === 'gone') { event({ kind: 'gone' }); return; }
     if (e.kind === 'waiting') { event(e); return; }
+    if (e.kind === 'note') return;
     // The page of one pane shows the focused one: the others of its tab, fed too, aren't its.
     if (focus !== null && e.pane !== focus.pane) return;
     pane = e.pane;

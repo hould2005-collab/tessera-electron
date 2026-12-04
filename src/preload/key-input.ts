@@ -91,7 +91,7 @@ function start(o: KeyInputOptions): void {
   el.addEventListener('keydown', (ev) => {
     // eslint-disable-next-line @typescript-eslint/no-deprecated -- 229 is how Chromium marks a key an input method has
     if (ev.isComposing || composing || ev.keyCode === 229) return;
-    const key: KeyPress = { key: ev.key, code: ev.code, shift: ev.shiftKey, ctrl: ev.ctrlKey, alt: ev.altKey, meta: ev.metaKey };
+    const key: KeyPress = { key: ev.key, code: ev.code, shift: ev.shiftKey, ctrl: ev.ctrlKey, alt: ev.altKey, meta: ev.metaKey, ...(ev.repeat ? { repeat: true } : {}) };
     // Which keys are the terminal's is the same either way: those `keyBytes` has bytes for.
     const bytes = keyBytes(key);
     if (bytes === null) return;

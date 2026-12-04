@@ -19,6 +19,7 @@ import { maxWrite } from '../core/hold-frames';
 import { refusedText, type PaneEvent } from '../core/pane-feed';
 import { drawnEvery, drawnEveryMs, KittyKeys, noteMs, pageLine, paneKeyBytes, paneScrollback, PaneView, usablePane, type PageDo, type PanesBridge } from '../core/pane-page';
 import { dragCells, lineDrag, lineRange, pageView, termSize, type PageLine, type PageView } from '../core/page-panes';
+import { modeLabel, PageKeys, previewResize, type PageInput, type PageKeyDo } from '../core/page-keys';
 import type { Area, Focus, Layout } from '../core/pane-layout';
 import { fontSizes, terminalLook } from '../core/terminal-look';
 import { keyInputNames } from '../core/terminal-page';
@@ -43,6 +44,8 @@ declare global {
       text: (pane: number) => string | null;
       /** Each size the page has said to main, in order. */
       sizes: () => Area[];
+      /** The keys' mode, as the bar says it. */
+      mode: () => string | null;
     };
   }
 }
@@ -61,8 +64,12 @@ interface Box {
   view: PaneView;
   kitty: KittyKeys;
   renderer: 'webgl' | 'dom';
-  /** Its cells in the tab, as the page lays it out. */
+  /** Its cells in the tab, where the page draws it (resize mode moves it before it is written). */
   rect: { x: number; y: number; cols: number; rows: number };
+  /** Its cells in the layout as written: what its terminal takes, as its program is told. */
+  size: Area;
+  /** A paste to its program, past the prefix and its modes. */
+  paste: (text: string) => void;
   drawn: number;
   drawnTimer: number | null;
   noteTimer: number | null;
@@ -111,6 +118,21 @@ function start(bridge: PanesBridge, { bar, area: areaEl, stage, lines: linesEl, 
   const sizes: Area[] = [];
   /** A line being dragged: what lets it go without a resize. */
   let dragging: { cancel(): void } | null = null;
+  /** The prefix and its modes. */
+  const keys = new PageKeys();
+  /**
+   * Resize mode's layout, written and not yet back: drawn until the layout comes, so the boxes
+   * don't go back for the time it takes. A refusal sends nothing back, hence the timer.
+   */
+  let written: { layout: Layout; timer: number } | null = null;
+  const dropWritten = () => {
+    if (written !== null) window.clearTimeout(written.timer);
+    written = null;
+  };
+  const holdWritten = (l: Layout) => {
+    dropWritten();
+    written = { layout: l, timer: window.setTimeout(() => { written = null; place(); }, 1000) };
+  };
 
   const focused = (): Box | null => {
     if (focus !== null) { const b = boxes.get(focus.pane); if (b !== undefined) return b; }
@@ -172,7 +194,7 @@ function start(bridge: PanesBridge, { bar, area: areaEl, stage, lines: linesEl, 
     term.open(host);
     const b: Box = {
       pane, el, strip, term, view: new PaneView(), kitty: new KittyKeys(), renderer: 'dom',
-      rect: { x: 0, y: 0, cols: term.cols, rows: term.rows }, drawn: 0, drawnTimer: null, noteTimer: null, bracketed: false, appCursor: false, dropped: false, gl: null,
+      rect: { x: 0, y: 0, cols: term.cols, rows: term.rows }, size: { cols: term.cols, rows: term.rows }, paste: () => undefined, drawn: 0, drawnTimer: null, noteTimer: null, bracketed: false, appCursor: false, dropped: false, gl: null,
     };
     try {
       const gl = new WebglAddon();
@@ -227,8 +249,33 @@ function start(bridge: PanesBridge, { bar, area: areaEl, stage, lines: linesEl, 
   const fitBox = (b: Box) => {
     if (!b.view.fits) return;
     // Never under 10×3, as its program is told (`termSize`): a pane smaller than that is cut.
-    const s = termSize(b.rect);
+    const s = termSize(b.size);
     resizeTo(b, s.cols, Math.max(1, s.rows - (b.view.closes ? 1 : 0)));
+  };
+
+  /** The bar: a tab each, the shown one marked (with the name being typed, in rename mode), and the keys' mode. */
+  const drawBar = () => {
+    const m = keys.mode;
+    const tabs = shown.tabs.map((t) => {
+      const el = document.createElement('div');
+      el.className = t.shown ? 'tab shown' : 'tab';
+      if (t.shown && m.kind === 'rename') {
+        const draft = document.createElement('span');
+        draft.className = 'draft';
+        draft.textContent = m.draft;
+        el.append(draft);
+        el.classList.add('renaming');
+      } else el.textContent = t.title;
+      el.addEventListener('click', () => { bridge.say({ kind: 'intent', intent: { kind: 'tab', place: t.place } }); });
+      return el;
+    });
+    const label = modeLabel(m);
+    const mode = document.createElement('div');
+    mode.className = 'mode';
+    mode.textContent = label ?? '';
+    mode.hidden = label === null;
+    bar.replaceChildren(...tabs, mode);
+    bar.hidden = layout === null;
   };
 
   /** The page laid out again: the bar, each pane in its cells, the lines between them. */
@@ -237,16 +284,15 @@ function start(bridge: PanesBridge, { bar, area: areaEl, stage, lines: linesEl, 
     if (a === null || c === null) return;
     // A layout that comes during a drag ends it: its line may be gone or moved.
     dragging?.cancel();
-    shown = layout === null ? { tabs: [], panes: [], lines: [] } : pageView(layout, focus, a);
-    // The bar: a tab each, the shown one marked.
-    bar.replaceChildren(...shown.tabs.map((t) => {
-      const el = document.createElement('div');
-      el.className = t.shown ? 'tab shown' : 'tab';
-      el.textContent = t.title;
-      el.addEventListener('click', () => { bridge.say({ kind: 'intent', intent: { kind: 'tab', place: t.place } }); });
-      return el;
-    }));
-    bar.hidden = layout === null;
+    // Resize mode's steps are shown before they are written, and once written until the layout
+    // comes back with them: the boxes and lines move, and the terminals keep the size their
+    // programs have.
+    const m = keys.mode;
+    const steps = m.kind === 'resize' && m.steps.length > 0 && focus?.pane === m.pane ? m.steps : null;
+    const real = layout === null ? { tabs: [], panes: [], lines: [] } : pageView(layout, focus, a);
+    const drawn = layout === null ? null : steps !== null && focus !== null ? previewResize(layout, focus, steps, a).layout : (written?.layout ?? null);
+    shown = drawn === null ? real : pageView(drawn, focus, a);
+    drawBar();
     // Each pane in its cells; the page's one pane over the whole area until the layout comes.
     const placed = layout === null ? (solo === null ? [] : [{ pane: solo.pane, x: 0, y: 0, cols: a.cols, rows: a.rows, focused: true }]) : shown.panes;
     for (const p of placed) {
@@ -257,6 +303,8 @@ function start(bridge: PanesBridge, { bar, area: areaEl, stage, lines: linesEl, 
         boxes.set(p.pane, b);
       }
       b.rect = { x: p.x, y: p.y, cols: p.cols, rows: p.rows };
+      const r = layout === null ? p : (real.panes.find((x) => x.pane === p.pane) ?? p);
+      b.size = { cols: r.cols, rows: r.rows };
       b.el.dataset.pane = String(p.pane);
       const s = b.el.style;
       s.left = `${String(p.x * c.w)}px`;
@@ -390,7 +438,6 @@ function start(bridge: PanesBridge, { bar, area: areaEl, stage, lines: linesEl, 
   };
 
   const pressed = (k: KeyPress) => {
-    if (dragging !== null && k.key === 'Escape') { dragging.cancel(); return; }
     const b = focused();
     const plain = k.key === 'Enter' && !k.shift && !k.ctrl && !k.alt && !k.meta;
     // The session gone, and nothing shown: Return lets the view go.
@@ -407,12 +454,55 @@ function start(bridge: PanesBridge, { bar, area: areaEl, stage, lines: linesEl, 
     const detail: unknown = (ev as CustomEvent<unknown>).detail;
     if (typeof detail !== 'string') return;
     const m = JSON.parse(detail) as { data?: unknown; paste?: unknown; key?: KeyPress };
-    const { data, paste: pasted } = m;
-    const b = focused();
-    if (typeof pasted === 'string') b?.term.paste(pasted);
-    else if (typeof data === 'string') typed(() => { b?.term.input(data, true); });
-    else if (m.key !== undefined) pressed(m.key);
+    const i: PageInput | null = typeof m.paste === 'string' ? { kind: 'paste', text: m.paste }
+      : typeof m.data === 'string' ? { kind: 'text', text: m.data } : m.key !== undefined ? { kind: 'key', key: m.key } : null;
+    if (i !== null) take(i);
   });
+
+  /** An input as the program's: a paste, text, or a key press as the program asked for keys. */
+  const pass = (i: PageInput) => {
+    const b = focused();
+    if (i.kind === 'paste') b?.paste(i.text);
+    else if (i.kind === 'text') typed(() => { b?.term.input(i.text, true); });
+    else pressed(i.key);
+  };
+  /** An input from the key input: the prefix's and its modes' first (`PageKeys`), else the program's. */
+  const take = (i: PageInput) => {
+    if (dragging !== null && i.kind === 'key' && i.key.key === 'Escape') { dragging.cancel(); return; }
+    // The session gone: Return lets the view go, and no mode is left to start.
+    if (over) { pass(i); return; }
+    const was = keys.mode;
+    const dos = keys.take(i, {
+      focus: layout === null ? null : focus,
+      resizes: (pane, steps) => (layout === null || area === null || focus?.pane !== pane ? [] : previewResize(layout, focus, steps, area).steps),
+    });
+    for (const d of dos) carry(d, i);
+    if (keys.mode !== was) modeChanged();
+  };
+  const carry = (d: PageKeyDo, i: PageInput) => {
+    const b = focused();
+    switch (d.do) {
+      case 'pass': pass(i); break;
+      case 'write': if (b !== null && !b.view.closes) typed(() => { b.term.input(d.data, true); }); break;
+      case 'intent':
+        // Resize mode's steps stay on the page until the layout comes back with them.
+        if (d.intent.kind === 'resizes' && layout !== null && area !== null && focus !== null) holdWritten(previewResize(layout, focus, d.intent.steps, area).layout);
+        bridge.say({ kind: 'intent', intent: d.intent });
+        break;
+      case 'scroll':
+        if (b === null) break;
+        if ('lines' in d) b.term.scrollLines(d.lines);
+        else if ('pages' in d) b.term.scrollPages(d.pages);
+        else if (d.to === 'top') b.term.scrollToTop();
+        else b.term.scrollToBottom();
+        break;
+    }
+  };
+  /** The bar says the mode; resize mode's steps move the boxes; the key element follows a rename. */
+  const modeChanged = () => {
+    if (cell !== null && area !== null) place(); else drawBar();
+    placeInput();
+  };
 
   // The key input has the keys, in its own element: no xterm.js textarea ever gets one. When an
   // xterm.js asks for focus the input element takes it, and the focused pane's xterm.js hears
@@ -430,6 +520,8 @@ function start(bridge: PanesBridge, { bar, area: areaEl, stage, lines: linesEl, 
       if (ev.target instanceof Element && ev.target.id === keyInputNames.element) {
         hasKeys = type === 'focus';
         focusInput();
+        // A prefix left waiting (⌃Space, then another window) would take a key typed later.
+        if (type === 'blur' && keys.mode.kind === 'prefix') { keys.reset(); modeChanged(); }
       }
     }, true);
   }
@@ -444,7 +536,22 @@ function start(bridge: PanesBridge, { bar, area: areaEl, stage, lines: linesEl, 
   };
   /** The input element on the focused pane's cursor, in the terminal's font: an input method's candidates come up there. */
   const placeInput = () => {
-    const el = input(), b = focused(), screen = b?.el.querySelector('.xterm-screen');
+    // Renaming: on the end of the name being typed, in the bar's font.
+    const draft = keys.mode.kind === 'rename' ? bar.querySelector('.tab.renaming .draft') : null;
+    const key = input();
+    if (draft !== null && key !== null) {
+      const r = draft.getBoundingClientRect(), s = key.style, cs = getComputedStyle(bar);
+      s.left = `${String(r.right)}px`;
+      s.top = `${String(bar.getBoundingClientRect().top)}px`;
+      s.height = s.lineHeight = cs.height;
+      s.fontFamily = cs.fontFamily;
+      s.fontSize = cs.fontSize;
+      s.color = palette().text;
+      // An input method's word covers the tabs after it rather than mix with their names.
+      s.background = cs.backgroundColor;
+      return;
+    }
+    const el = key, b = focused(), screen = b?.el.querySelector('.xterm-screen');
     if (el === null || b === null || screen === null || screen === undefined) return;
     const r = screen.getBoundingClientRect();
     const cw = r.width / b.term.cols, ch = r.height / b.term.rows;
@@ -481,9 +588,11 @@ function start(bridge: PanesBridge, { bar, area: areaEl, stage, lines: linesEl, 
     const { term } = b;
     term.onData((data) => { say(b, data, false); });
     term.onBinary((data) => { say(b, data, true); });
-    // Main's paste (`pageCalls.paste`) is the person's too.
+    // Main's paste (`pageCalls.paste`: a test's pasteboard, the paths of dropped files) is the
+    // person's too, and goes through the prefix and its modes as ⌘V does.
     const paste = term.paste.bind(term);
-    term.paste = (text) => { typed(() => { paste(text); }); };
+    b.paste = (text) => { typed(() => { paste(text); }); };
+    term.paste = (text) => { take({ kind: 'paste', text }); };
     term.attachCustomKeyEventHandler(() => false);
     if (term.textarea !== undefined) term.textarea.focus = (options?: FocusOptions) => { input()?.focus(options); };
     term.onRender(() => { if (b === focused()) placeInput(); });
@@ -585,6 +694,12 @@ function start(bridge: PanesBridge, { bar, area: areaEl, stage, lines: linesEl, 
         layout = e.layout;
         focus = e.focus;
         waiting = null;
+        dropWritten();
+        {
+          // A mode whose tab or pane is no longer the focus ends; a pane scrolled goes back down.
+          const left = keys.follow(focus);
+          if (left?.kind === 'scroll') boxes.get(left.pane)?.term.scrollToBottom();
+        }
         // The page's one pane, measured with but never fed, becomes the focused one's. One fed
         // already (as the session's first pane, with no session's channel) keeps its pane.
         if (solo !== null && solo.pane === 0 && focus !== null && !boxes.has(focus.pane) && boxes.size === 1) {
@@ -606,11 +721,18 @@ function start(bridge: PanesBridge, { bar, area: areaEl, stage, lines: linesEl, 
         over = true;
         for (const b of all()) paneEvent(b, { kind: 'gone' });
         stripPage();
+        // Nothing is left for a mode to act on.
+        if (keys.mode.kind !== 'typing') { keys.reset(); modeChanged(); }
         return;
       case 'waiting':
         waiting = e.text;
         stripPage();
         return;
+      case 'note': {
+        const b = focused();
+        if (b !== null) paneEvent(b, { kind: 'refused', what: 'intent', why: '', text: e.text });
+        return;
+      }
     }
   });
 
@@ -631,6 +753,7 @@ function start(bridge: PanesBridge, { bar, area: areaEl, stage, lines: linesEl, 
     area: () => area,
     cell: () => cell,
     sizes: () => [...sizes],
+    mode: () => modeLabel(keys.mode),
     text: (pane) => {
       const t = boxes.get(pane)?.term;
       if (t === undefined) return null;

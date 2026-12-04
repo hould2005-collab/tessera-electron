@@ -4,7 +4,8 @@
 // and colours; the window's size becomes the program's; and the program's end is shown, seen,
 // and let go with Return. Then (step 6, commit 4) a session's tabs and splits: the bar, panes
 // side by side each the size of its cells, a click and a dragged line, the app quit and started
-// again with the same tabs, and panes that end. Nothing is pasted: no pasteboard is touched.
+// again with the same tabs, and panes that end; and (commit 5) the keys: ⌃Space and one key,
+// rename, scroll and resize. Nothing is pasted: no pasteboard is touched.
 
 import { execFileSync } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
@@ -31,7 +32,7 @@ interface PanesWindow {
     view: PaneView; kitty: KittyKeys; renderer: () => string;
     shown: () => Shown[]; tabs: () => { title: string; shown: boolean }[]; lines: () => PageLine[];
     area: () => { cols: number; rows: number } | null; cell: () => { w: number; h: number } | null; text: (pane: number) => string | null;
-    sizes: () => { cols: number; rows: number }[];
+    sizes: () => { cols: number; rows: number }[]; mode: () => string | null;
   };
 }
 let t: TestApp | undefined;
@@ -462,4 +463,178 @@ test('a pane that ends with a status stays with it until Return; one that ends w
   await until('hold let it go', () => !listed().some((x) => x.name === name), 20_000);
   await page.keyboard.press('Enter').catch(() => undefined);
   await until('the view gone', async () => (await views()).list.length === 0, 20_000);
+});
+
+// MARK: The keys (step 6, commit 5)
+
+const prefix = () => page.keyboard.press('Control+Space');
+const mode = () => page.evaluate(() => (window as unknown as PanesWindow).__panes?.mode() ?? null);
+/** ⌃Space, then one key: text as typed, or a key by its name. */
+const after = async (k: string) => {
+  await prefix();
+  await until('the prefix waits', async () => (await mode()) === '⌃Space', 10_000);
+  if (k.length === 1) await page.keyboard.type(k); else await page.keyboard.press(k);
+};
+const focusedRect = async () => (await shownPanes()).find((p) => p.focused);
+const viewport = () => page.evaluate(() => {
+  const b = (window as unknown as PanesWindow).term?.buffer.active;
+  return b === undefined ? null : { top: b.viewportY, base: b.baseY };
+});
+
+test('⌃Space, then % or ": a pane to the right or below; the bar says the prefix while it waits', async () => {
+  test.setTimeout(120_000);
+  await dispatch({ kind: 'newSession', host: MAC, folder: '~/proj' });
+  name = (await app()).selected;
+  page = await panesPage();
+  await live();
+  await until('a prompt', async () => (await text()).includes('zm$'), 20_000);
+  await prefix();
+  await until('the prefix in the bar', async () => (await page.locator('#bar .mode').textContent()) === '⌃Space', 10_000);
+  await page.keyboard.type('%');
+  await sized(2);
+  expect([await mode(), await page.locator('#bar .mode').isVisible()]).toEqual([null, false]);
+  const right = await focusedRect();
+  expect(right?.x).toBeGreaterThan(0);
+  await after('"');
+  const three = await sized(3);
+  // The new pane is under the one that was focused.
+  const below = three.find((p) => p.focused);
+  expect([below?.x, below?.y]).toEqual([right?.x, (below?.y ?? 0) > 0 ? below?.y : -1]);
+});
+
+test('the moves: the arrows and h j k l, o, z, } and {, ! and c, n, p and 1–9, and ⌘ keys too', async () => {
+  test.setTimeout(120_000);
+  const from = (await focusedRect())?.pane;
+  await after('k');
+  await until('the pane above', async () => (await focusedRect())?.pane !== from && (await focusedRect())?.y === 0, 10_000);
+  await after('h');
+  await until('the left pane', async () => (await focusedRect())?.x === 0, 10_000);
+  const leftPane = (await focusedRect())?.pane;
+  await after('ArrowRight');
+  await until('a right pane', async () => ((await focusedRect())?.x ?? 0) > 0, 10_000);
+  await after('o');
+  await until('the next pane', async () => (await focusedRect())?.pane !== undefined, 10_000);
+  // Zoomed: the focused pane over the whole area; again, the tab as it was.
+  await after('z');
+  await until('zoomed', async () => (await shownPanes()).length === 1, 10_000);
+  await sized(1);
+  await after('z');
+  await sized(3);
+  // The left pane moved on, and back.
+  await page.locator(`.pane[data-pane="${String(leftPane)}"]`).click();
+  await until('the left pane focused', async () => (await focusedRect())?.pane === leftPane, 10_000);
+  await after('}');
+  await until('moved on', async () => ((await focusedRect())?.x ?? 0) > 0, 10_000);
+  await after('{');
+  await until('moved back', async () => (await focusedRect())?.x === 0, 10_000);
+  // Broken out into a tab of its own, then a new tab.
+  await after('!');
+  await until('its own tab', async () => JSON.stringify(await bar()) === JSON.stringify([{ title: '1', shown: false }, { title: '2', shown: true }]), 10_000);
+  await after('c');
+  await until('a third tab', async () => (await bar()).length === 3 && (await bar())[2]?.shown === true, 20_000);
+  await after('p');
+  await until('the second', async () => (await bar())[1]?.shown === true, 10_000);
+  await after('n');
+  await until('the third', async () => (await bar())[2]?.shown === true, 10_000);
+  await after('1');
+  await until('the first', async () => (await bar())[0]?.shown === true, 10_000);
+  // ⇧⌘], as for zellij: main takes it before the page. Playwright's keys don't reach main's
+  // before-input-event; the view's own input event does.
+  await a().app.evaluate(() => {
+    const tt = (globalThis as unknown as { tesseraTest: TesseraTest }).tesseraTest;
+    const v = tt.window.win.contentView.children.flatMap((c) => ('webContents' in c ? [c as Electron.WebContentsView] : []))
+      .find((c) => c.webContents.getURL().endsWith('/panes.html'));
+    v?.webContents.sendInputEvent({ type: 'keyDown', keyCode: ']', modifiers: ['meta', 'shift'] });
+  });
+  await until('the second by ⇧⌘]', async () => (await bar())[1]?.shown === true, 10_000);
+  await after('1');
+  await until('the first again', async () => (await bar())[0]?.shown === true, 10_000);
+  await sized(2);
+});
+
+test("⌃Space twice writes NUL to the program; any other key leaves the prefix and isn't written", async () => {
+  await type('cat -v');
+  await page.waitForTimeout(300);
+  await prefix();
+  await prefix();
+  await page.keyboard.press('Enter');
+  await until('NUL, as cat shows it', async () => (await text()).includes('^@'), 20_000);
+  expect(await mode()).toBeNull();
+  await after('x');
+  await until('the prefix left', async () => (await mode()) === null, 10_000);
+  await type('y');
+  await until('y read', async () => /^y$/m.test(await text()), 20_000);
+  expect(await text()).not.toMatch(/^xy$/m);
+  await page.keyboard.press('Control+D');
+  await until('the shell back', async () => (await text()).trimEnd().endsWith('zm$'), 20_000);
+});
+
+test('rename: ⌃Space , then a name in the bar, where the key element is; Return keeps it, Esc leaves the old one', async () => {
+  await after(',');
+  await until('renaming', async () => (await mode()) === 'Rename', 10_000);
+  // The key element sits in the bar, at the end of the name being typed.
+  const keyBox = await page.locator('#zm-input').boundingBox();
+  const barBox = await page.locator('#bar').boundingBox();
+  expect(keyBox !== null && barBox !== null && keyBox.y >= barBox.y - 1 && keyBox.y < barBox.y + barBox.height).toBe(true);
+  await page.keyboard.type('logs');
+  await until('the draft shown', async () => (await page.locator('#bar .tab.renaming').textContent()) === 'logs', 10_000);
+  await page.keyboard.press('Enter');
+  await until('named', async () => (await bar())[0]?.title === 'logs', 10_000);
+  expect(await mode()).toBeNull();
+  await after(',');
+  await page.keyboard.type('zzz');
+  await page.keyboard.press('Escape');
+  await until('renaming left', async () => (await mode()) === null, 10_000);
+  expect((await bar())[0]?.title).toBe('logs');
+});
+
+test('scroll: ⌃Space [ then the page keys, g and G move the view, and nothing is typed; q leaves at the bottom', async () => {
+  await type('seq 1 300');
+  await until('the numbers', async () => /^300$/m.test(await text()), 20_000);
+  await after('[');
+  await until('scrolling', async () => (await mode()) === 'Scroll', 10_000);
+  await page.keyboard.press('PageUp');
+  await until('a screen up', async () => { const v = await viewport(); return v !== null && v.top < v.base; }, 10_000);
+  await page.keyboard.type('g');
+  await until('the top', async () => (await viewport())?.top === 0, 10_000);
+  await page.keyboard.type('x');
+  await page.keyboard.type('G');
+  await until('the bottom', async () => { const v = await viewport(); return v !== null && v.top === v.base; }, 10_000);
+  await page.keyboard.press('PageUp');
+  await page.keyboard.type('q');
+  await until('scroll left, at the bottom', async () => { const v = await viewport(); return (await mode()) === null && v !== null && v.top === v.base; }, 10_000);
+  await type('echo $((6*7))');
+  await until('42', async () => /^42$/m.test(await text()), 20_000);
+  expect(await text()).not.toContain('xecho');
+});
+
+test('resize: ⌃Space r then the arrows move the border on the page; Return writes it, once, to hold', async () => {
+  const before = await sized(2);
+  const top = before.find((p) => p.y === 0);
+  if (top === undefined) throw new Error('no top pane');
+  await page.locator(`.pane[data-pane="${String(top.pane)}"]`).click();
+  await until('the top focused', async () => (await focusedRect())?.pane === top.pane, 10_000);
+  await after('r');
+  await until('resizing', async () => (await mode()) === 'Resize', 10_000);
+  await page.keyboard.press('ArrowDown');
+  await page.keyboard.press('ArrowDown');
+  await until('moved on the page', async () => (await focusedRect())?.rows === top.rows + 2, 10_000);
+  // Not written yet: hold's pane is as it was, and so is the terminal its program draws for.
+  const held = () => listed().find((x) => x.name === name)?.panes.find((p) => p.id === top.pane)?.rows;
+  expect(held()).toBe(top.rows);
+  await page.waitForTimeout(300);
+  expect((await focusedRect())?.termRows).toBe(top.rows);
+  await page.keyboard.press('Enter');
+  await until('written', () => held() === top.rows + 2, 10_000);
+  expect(await mode()).toBeNull();
+  await sized(2);
+});
+
+test('a move the layout refuses is said over the pane: ⌃Space ! on a tab of one pane', async () => {
+  await after('2');
+  await until('the second tab', async () => (await bar())[1]?.shown === true, 10_000);
+  await sized(1);
+  await after('!');
+  await until('the note', async () => (await state())?.strip === 'This tab has one pane.', 10_000);
+  expect((await bar()).length).toBe(3);
 });

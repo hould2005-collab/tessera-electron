@@ -1447,6 +1447,24 @@ sizes) and in `test/core`. Not tried:
   cut at 10×3; the fallback with no session's channel, where the page's one pane keeps its
   pane when the layout comes.
 
+From M7 step 6, commit 5 (the keys, first half): checked in the app on This Mac with
+Playwright (`test/e2e/hold-view.spec.ts`: ⌃Space % and ", each move after the prefix, ⇧⌘]
+sent as the view's own input event, NUL through `cat -v`, a key that leaves the prefix,
+rename, scroll by the page keys and g G, resize written to hold only on Return, the note of
+⌃Space ! on a tab of one pane) and in `test/core/page-keys.test.ts`. Not tried:
+- **By hand:** an input method's candidates while renaming, where the key element sits in
+  the bar; how the mode's label and the renamed tab look in Day and Night; a real keyboard's
+  ⌃Space (the e2e's keys are Playwright's), and on a layout where % or " are other keys.
+- **Resize mode** with Esc, with h j k l, and down a column: the e2e uses ↓ and Return; the
+  rest is Vitest's. A layout coming from another Mac while steps wait is drawn over by the
+  steps, and never tried.
+- **Scroll mode** while output keeps coming; ⌃C and Esc to leave (the e2e uses q).
+- **From the review's fixes** (Vitest's, not the e2e's): a held ⌃Space; a mode ended by a
+  click on another tab or pane, or by another Mac's move; the prefix left when the window
+  loses focus; a dropped file's path while renaming; the layout written drawn until it comes
+  back; the mode said before the layout comes. The e2e checks that the terminal keeps its
+  rows while resize mode moves its box.
+
 From the review of commit 3 (the fixes after it): what a host does when it isn't reached is
 checked only against a stand-in host (`test/host/hold-holder.test.ts`) and in the decisions
 (`test/core`). Not tried:

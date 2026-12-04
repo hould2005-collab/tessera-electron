@@ -106,6 +106,15 @@ Known problems and work not started, most useful first. Take an item off when it
   longer uses it: it goes from `package.json` and the lock file with the next change to the
   dependencies.
 
+- **A ⌘ key doesn't end the prefix** (M7 step 6, commit 5). The ⌘ keys never reach the
+  page's keys (main takes the moves, and the key input sends no ⌘ chord), so ⌃Space and then
+  ⇧⌘] shows the next tab with the prefix still waiting there for one key. Leaving the window
+  ends it. Main could tell the page a move it took.
+
+- **A key held after the prefix is typed by its repeats** (M7 step 6, commit 5), as in tmux
+  and zellij: ⌃Space and a held `n` shows the next tab, then types `nnn` into it. The text
+  from the key input says nothing of a repeat; a held ⌃Space is told apart, by its key press.
+
 - **Two machines of different systems that share a home folder write `bin/hold` over each
   other** (M7 step 5, commit 3; reasoned, not seen). The binary has one name whatever the
   system, so on an NFS home a Linux arm64 host and a Linux x86_64 one each find the other's,

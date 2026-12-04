@@ -11,6 +11,7 @@ import { keyBytes, type KeyPress } from './keys';
 import { legacyBytes, type KeyModes } from './pane-bytes';
 import type { PaneEvent } from './pane-feed';
 import type { Direction } from './pane-layout';
+import { maxResizeSteps } from './page-keys';
 import type { PageIntent, SessionEvent } from './session-layout';
 
 /** The IPC channels of the panes preload, beside the terminal preload's `values`, `message` and `drop`. */
@@ -96,7 +97,17 @@ export function pageIntent(body: unknown): PageIntent | null {
       if (!isDir(b.dir) || !count(b.cells, 0xffff) || (b.pane !== undefined && !paneId(b.pane))) return null;
       return paneId(b.pane) ? { kind: 'resize', dir: b.dir, cells: b.cells, pane: b.pane } : { kind: 'resize', dir: b.dir, cells: b.cells };
     }
-    case 'rename': return typeof b.name === 'string' && b.name.length <= 1024 ? { kind: 'rename', name: b.name } : null;
+    case 'rename': return paneId(b.tab) && typeof b.name === 'string' && b.name.length <= 1024 ? { kind: 'rename', tab: b.tab, name: b.name } : null;
+    case 'resizes': {
+      if (!paneId(b.pane) || !Array.isArray(b.steps) || b.steps.length === 0 || b.steps.length > maxResizeSteps) return null;
+      const steps: { dir: Direction; cells: number }[] = [];
+      for (const s of b.steps as unknown[]) {
+        const x = (typeof s === 'object' && s !== null ? s : {}) as Record<string, unknown>;
+        if (!isDir(x.dir) || !count(x.cells, 0xffff)) return null;
+        steps.push({ dir: x.dir, cells: x.cells });
+      }
+      return { kind: 'resizes', pane: b.pane, steps };
+    }
     default: return null;
   }
 }

@@ -709,7 +709,7 @@ describe("a session's tabs and panes", () => {
     await until(() => t.events.includes('live 120x40'));
     // Another Mac puts 1 and 2 side by side; before this app hears of it, it names its tab.
     w.sim.write('proj', JSON.stringify({ v: 1, tabs: [{ id: 1, name: '', root: { axis: 'row', parts: [{ share: 1, node: { pane: 1 } }, { share: 1, node: { pane: 2 } }] } }, { id: 2, name: '', root: { pane: 3 } }], focus: null }));
-    t.handle.session.intent({ kind: 'rename', name: 'mine' });
+    t.handle.session.intent({ kind: 'rename', tab: 1, name: 'mine' });
     await until(() => w.sim.stale === 1);
     const name = () => (JSON.parse(w.sim.layouts.get('proj')?.blob ?? '{}') as { tabs?: { name: string }[] }).tabs?.[0]?.name;
     await until(() => (kept(w)?.rev ?? 0) >= 2 && name() === 'mine');

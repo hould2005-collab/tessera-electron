@@ -14,7 +14,7 @@ How Tessera 1.0 is built. 0.2's behaviour, which 1.0 matches, is in
 | M4 | Switch: the standard profile, install and rollback, checks by hand | on `feat/m4` ([M4-PLAN.md](M4-PLAN.md)): settings in UserDefaults (step 1); the standard profile in a packaged build (step 2); the build, install and rollback, and the packaged e2e (step 3); the owner's notes for the switch, [SWITCH.md](SWITCH.md) (step 4) |
 | M5 | Codex and agy GUI | on `feat/m5` ([M5-PLAN.md](M5-PLAN.md)): the checks it rests on, with the real Codex and a stand-in model (step 0); the conversation and Codex's events, in `src/core` (step 1); the Codex connection: JSON-RPC, the client, starting `codex app-server` on a host (step 2); one link a host, reconnecting (step 3); the tabs in the store, and attention (step 4); the conversation's view, page and preload (step 5); the tabs in the sidebar, menus and palette (step 6); the `tessera` verbs for conversations (step 7); agy over ACP: its events, client and stand-in, one link for both agents (step 8); the docs (step 9). Left: the checks by hand ([TESTING.md](TESTING.md)), and the merges into `main` |
 | M6 | The conversations beside the agents' own apps | on `feat/m6` ([M6-PLAN.md](M6-PLAN.md)), from `feat/m5`: all seven steps built, 1 (the queue), 2 (Start Again), 3 (the plan in view), 4 (a turn's changes), 5 (the sidebar line), 6 (⌘Return on the approval bar) and 7 (reads and searches together); `check`, `e2e`, `test:host`, `e2e:packaged` and `check:hosts` (Docker through OrbStack) pass here |
-| M7 | The terminal's tabs, panes and keys become Tessera's | on `feat/m7` ([M7-PLAN.md](M7-PLAN.md)), from `feat/m6`: ⌘ keys for zellij's tabs and panes (step 1); ⌃Space and one key, as in tmux (step 2); the holder interface, with zellij behind it (step 3); a prototype of two holders, tmux's control mode and `hold`, and `hold` chosen (step 4); `Host` split into the connection and a `ZellijHolder` (step 5, commit 1); `hold` built at `hold/` (commit 2); `hold` shipped in the app, written on hosts on connect, and its sessions listed, started and ended, behind `TESSERA_HOLDER=hold` in the dev and test profiles (commit 3: nothing shows them yet); the app's end of `hold link`, one a host, and writing to a hold pane (commit 4a); a hold session shown in the app's own terminal page, xterm.js 6.0 (commit 4b); a headless terminal in the app for every hold pane, with hold's standby attach and protocol 2 (commit 5); Day and Night, asked for beside them. Step 6, tabs and splits for hold sessions: the layout in `src/core` (commit 1); hold's protocol 3, with a pane's place, `F` and unknown frames refused (commit 2); the holder keeps each session's layout on a channel of its own, and a page is fed the focused pane (commit 3); the page shows a tab bar and the shown tab's panes, a click focuses a pane, a dragged line resizes, and the ⌘ moves work on hold sessions (commit 4) |
+| M7 | The terminal's tabs, panes and keys become Tessera's | on `feat/m7` ([M7-PLAN.md](M7-PLAN.md)), from `feat/m6`: ⌘ keys for zellij's tabs and panes (step 1); ⌃Space and one key, as in tmux (step 2); the holder interface, with zellij behind it (step 3); a prototype of two holders, tmux's control mode and `hold`, and `hold` chosen (step 4); `Host` split into the connection and a `ZellijHolder` (step 5, commit 1); `hold` built at `hold/` (commit 2); `hold` shipped in the app, written on hosts on connect, and its sessions listed, started and ended, behind `TESSERA_HOLDER=hold` in the dev and test profiles (commit 3: nothing shows them yet); the app's end of `hold link`, one a host, and writing to a hold pane (commit 4a); a hold session shown in the app's own terminal page, xterm.js 6.0 (commit 4b); a headless terminal in the app for every hold pane, with hold's standby attach and protocol 2 (commit 5); Day and Night, asked for beside them. Step 6, tabs and splits for hold sessions: the layout in `src/core` (commit 1); hold's protocol 3, with a pane's place, `F` and unknown frames refused (commit 2); the holder keeps each session's layout on a channel of its own, and a page is fed the focused pane (commit 3); the page shows a tab bar and the shown tab's panes, a click focuses a pane, a dragged line resizes, and the ⌘ moves work on hold sessions (commit 4); ⌃Space and its modes in the page, rename, scroll and resize (commit 5) |
 
 Parts below marked *(planned)* aren't built yet.
 
@@ -745,7 +745,7 @@ emulator. The protocol's own text is at the top of `hold/main.go` and `hold/link
   the manifest's size and sha256 (the Linux ones keep them); what the app checks on a host
   is the length of the file it sends and the build id the binary says.
 
-## The app's own terminal page *(M7 step 5, commit 4b: one hold pane in xterm.js 6.0; step 6, commit 4: tabs and splits)*
+## The app's own terminal page *(M7 step 5, commit 4b: one hold pane in xterm.js 6.0; step 6, commit 4: tabs and splits; commit 5: the prefix and its modes)*
 
 A hold session has no web server to draw it. Its view loads `panes.html`, a page of the app's
 own (`src/renderer/panes.ts`, with `src/preload/panes.ts`): a tab bar, and an xterm.js 6.0 for
@@ -837,6 +837,41 @@ each pane of the shown tab, with the webgl and unicode11 addons. The page's deci
     program has left it, by going in and out again, as they wait there for its way back. A
     full reset (`ESC c`) clears them in both.
   - ⌥ is Meta and ⌘←, ⌘→, ⌘⌫ are the line edits, as before. The ⌘ keys are the window's.
+- **The page's own keys** (`PageKeys`, `src/core/page-keys.ts`): step 2's prefix, moved from
+  zellij's `config.kdl` into the page. Every key press, text and paste goes through it before
+  the program's keys; most of its keys come as text, since `%` is a different key on the next
+  keyboard.
+  - **⌃Space, then one key**, and back to typing by itself: c, n, p and 1–9 for tabs, % and "
+    to split, the arrows and h j k l to focus, o, z, { and }, ! to break the pane out. Each is
+    a `PageIntent`, as a click is. ⌃Space twice writes NUL to the program; a held one is one
+    press (its repeats are dropped). Anything else (another key, an input method's word, a
+    paste, Return, Esc) leaves and isn't written, so a stray ⌃Space costs one key, and no key
+    closes anything. The key input losing focus (another window, another view) leaves it too.
+  - **Pastes are keys here too:** ⌘V, and main's paste (`pageCalls.paste`: a test's
+    pasteboard, a dropped file's path), go through the prefix and its modes before the
+    program.
+  - **The mode** is said at the bar's right while it isn't typing: "⌃Space", "Rename",
+    "Scroll", "Resize", even before the layout comes. A mode (rename, scroll, resize) starts
+    only once the layout is known, and keeps the tab or pane it began on: when the focus
+    leaves it (a click, another Mac, a pane ending) the mode ends, its draft or steps dropped,
+    and a pane scrolled goes back down. Rename and resize name that tab or pane in the intent,
+    and main finds it in the layout it writes, wherever its focus is by then.
+  - **"," renames the shown tab** in the bar: the name starts empty, as zellij's did; typing
+    and pasting add to it (a paste's lines become spaces), Backspace takes a character off,
+    Return or ⌃C keeps it, Esc leaves the old one. The key element moves to the end of the
+    draft in the bar while it does, so an input method's candidates show there.
+  - **"[" is scroll mode:** the arrows, the page keys, Home and End, j k g G move the focused
+    pane's view, and nothing is typed. Esc, q, Return or ⌃C leave it at the bottom.
+  - **"r" is resize mode:** the arrows and h j k l move the focused pane's border that way, a
+    cell at a time, on the page only (`previewResize`: a step the layout refuses is dropped
+    as it is made). The boxes and lines move; each terminal keeps the size its program has
+    (`Box.size`, the layout's, against `Box.rect`, where it is drawn). Esc or Return writes
+    them once, as one layout (`resizes`, at most 256 steps after merging), so hold and the
+    other Macs see one change; the page draws that layout until the layout comes back, or a
+    second if it doesn't (a refusal says nothing).
+  - **A refused move is said** over the focused pane, as a note (`refusedIntent`: "This tab
+    has one pane.", "No room for that here.", …); one the person can do nothing about (no
+    page yet) is only logged. The ⌘ moves' alert takes its reason from the same function.
 - **Looks:** `terminalLook`'s font, size and colours, Night's or Day's as
   `prefers-color-scheme` says, followed live; Unicode 11 widths; 50,000 lines kept above the
   screen. WebGL draws; when its context is lost the addon is let go and xterm.js draws with

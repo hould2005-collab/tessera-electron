@@ -23,6 +23,8 @@ export interface KeyPress {
   ctrl: boolean;
   alt: boolean;
   meta: boolean;
+  /** A key held down, said again. */
+  repeat?: boolean;
 }
 
 const modifierKeys = new Set(['Shift', 'Control', 'Alt', 'AltGraph', 'Meta', 'CapsLock', 'Fn', 'FnLock', 'Hyper', 'Super', 'NumLock', 'ScrollLock', 'Symbol', 'SymbolLock']);

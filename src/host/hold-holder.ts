@@ -43,7 +43,7 @@ import {
 import { holdColours, isSync, maxWrite, openedPane, paneOf, refusal, sessionInfo, toHold, type Frame, type HoldColours, type HoldPane } from '../core/hold-frames';
 import { paneIn, tabOf, type Area, type PanePlace } from '../core/pane-layout';
 import {
-  focusedFromForeground, intentDo, layoutNotOurs, moveIntent, pageSpots, placed, sessionChannelTries, triesAfter, type KeptFocus, type PageIntent, type SessionEvent, type SessionHandle,
+  focusedFromForeground, intentDo, moveIntent, pageSpots, placed, refusedIntent, sessionChannelTries, triesAfter, type KeptFocus, type PageIntent, type SessionEvent, type SessionHandle,
 } from '../core/session-layout';
 import { holdKill, holdLink, holdList, holdNew } from '../core/hold-scripts';
 import { moveFailed, type TerminalMove } from '../core/terminal-moves';
@@ -869,7 +869,7 @@ export class HoldHolder implements SessionHolder {
   terminalMove(session: string, move: TerminalMove): Promise<Outcome> {
     const page = [...this.pages].find((p) => p.session === session)?.page;
     const why = page === undefined ? 'no page' : page.intent(moveIntent(move));
-    return Promise.resolve(why === null ? null : moveFailed(session, why === 'no page' ? 'its terminal isn\'t open yet' : why));
+    return Promise.resolve(why === null ? null : moveFailed(session, refusedIntent(why).reason));
   }
   moveBusy(): boolean { return false; }
 
@@ -886,7 +886,7 @@ export class HoldHolder implements SessionHolder {
     switch (d.do) {
       case 'layout': {
         const c = m.intent(d.intent);
-        return c.ok ? null : refused(c.why === layoutNotOurs ? 'its layout is a newer Tessera\'s' : c.why);
+        return c.ok ? null : refused(c.why);
       }
       case 'focus': m.setFocus(d.focus); return null;
       case 'open': void this.openPane(ch, d.place, d.size); return null;

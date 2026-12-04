@@ -13,12 +13,13 @@
 import { agentInCommand } from './agents';
 import { exitStatus, layoutOf, openedPane, paneOf, refusal, sessionInfo, toHold, type Frame, type HoldPane, type PaneForeground } from './hold-frames';
 import {
-  allPanes, breakPane, close, flatLayout, focusToward, movePane, nextPane, panesOf, readLayout, reconcile, rects, rename, resize, split, tabAt, tabBeside, tabOf,
+  allPanes, breakPane, close, flatLayout, focusToward, movePane, nextPane, paneIn, panesOf, readLayout, reconcile, rects, rename, resize, split, tabAt, tabBeside, tabOf,
   zoom, withFocusHint, writeLayout, type Area, type Change, type Direction, type Focus, type Layout, type PanePlace,
 } from './pane-layout';
 import type { PaneEvent } from './pane-feed';
 import type { TerminalMove } from './terminal-moves';
 import { pageView, termSize } from './page-panes';
+import { previewResize, type ResizeStep } from './page-keys';
 import type { FocusedPane } from './transfer';
 import type { PaneSpot } from './viewer';
 
@@ -285,6 +286,8 @@ export type SessionEvent =
   | { kind: 'pane'; pane: number; e: PaneEvent }
   /** Nothing is fed yet, and why: the connection, or hold, isn't there. */
   | { kind: 'waiting'; text: string }
+  /** Something the page asked was refused: said over the focused pane for a while. */
+  | { kind: 'note'; text: string }
   /** The session has gone: nothing more comes. */
   | { kind: 'gone' };
 
@@ -302,8 +305,8 @@ export interface SessionHandle {
   /** The end of replay `gen` of a pane has been shown to the person. */
   seen(pane: number, gen: number): void;
   modes(pane: number, m: { bracketed: boolean; appCursor: boolean }): void;
-  /** Something the person asked of the session's tabs and panes. */
-  intent(i: PageIntent): void;
+  /** Something the person asked of the session's tabs and panes: why it was refused, or null. */
+  intent(i: PageIntent): string | null;
   stop(): void;
 }
 
@@ -323,7 +326,10 @@ export type PageIntent =
   | { kind: 'zoom' }
   /** The focused pane's border, or (`pane`) another's: a line dragged. */
   | { kind: 'resize'; dir: Direction; cells: number; pane?: number }
-  | { kind: 'rename'; name: string };
+  /** Resize mode's steps on the pane it began on, written once (`previewResize`). */
+  | { kind: 'resizes'; pane: number; steps: ResizeStep[] }
+  /** The tab the rename began on. */
+  | { kind: 'rename'; tab: number; name: string };
 
 /** A move on the ⌘ keys (`TerminalMove`, step 1), as the page's intent for a hold session. */
 export function moveIntent(m: TerminalMove): PageIntent {
@@ -395,7 +401,19 @@ export function intentDo(i: PageIntent, l: Layout, f: Focus | null, area: Area, 
       const keep = (c: Change): Change => (c.ok && i.pane !== undefined ? { ...c, focus: null } : c);
       return layout((x) => keep(resize(x, of, i.dir, i.cells, area)));
     }
-    case 'rename': return layout((x) => rename(x, f, i.name));
+    // On the pane and the tab they began on, in the layout as it is when written, wherever the
+    // focus is now, and leaving it there.
+    case 'resizes': return layout((x) => {
+      const t = tabOf(x, i.pane);
+      if (t === undefined) return { ok: false, why: 'gone' };
+      return { ok: true, layout: previewResize(x, { tab: t.id, pane: i.pane }, i.steps, area).layout, focus: null };
+    });
+    case 'rename': return layout((x) => {
+      const t = x.tabs.find((y) => y.id === i.tab);
+      if (t === undefined) return { ok: false, why: 'gone' };
+      const c = rename(x, { tab: t.id, pane: paneIn(t) }, i.name);
+      return c.ok ? { ...c, focus: null } : c;
+    });
   }
 }
 
@@ -489,6 +507,22 @@ export function pageStep(f: PageFacts): PageStep {
  * gone, and what the page shows of its end stays there until the session's end is said.
  */
 export function layoutTold(l: Layout): boolean { return allPanes(l).length > 0; }
+
+/**
+ * An intent refused (`intentDo`, the layout's `Change`), for the person: `reason` ends a ⌘
+ * move's failure (`moveFailed`), `note` is the page's line (null: it did nothing worth saying).
+ */
+export function refusedIntent(why: string): { reason: string; note: string | null } {
+  switch (why) {
+    case 'too small': return { reason: 'too small', note: 'No room for that here.' };
+    case 'too deep': return { reason: 'too many splits', note: 'Too many splits in this tab.' };
+    case 'alone': return { reason: 'one pane in the tab', note: 'This tab has one pane.' };
+    case layoutNotOurs: return { reason: "its layout is a newer Tessera's", note: "This session's layout is a newer Tessera's: it isn't changed here." };
+    case 'no page': return { reason: "its terminal isn't open yet", note: null };
+    case 'no layout yet': return { reason: "its layout isn't known yet", note: "The session's layout isn't known yet." };
+    default: return { reason: why, note: null };
+  }
+}
 
 /** What a page's session does when the feed of its pane says it has gone. */
 export function paneGoneStep(o: { gaveUp: boolean; noChannel: boolean }): 'session gone' | 'wait' {
