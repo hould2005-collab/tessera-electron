@@ -529,9 +529,10 @@ The model:
 - **New panes** run the session's first pane's command (its shell) in the session's folder,
   as step 1's moves start them in zellij. A split or a resize that would leave a pane under
   10×3 is refused.
-- **An ended pane** in a layout stays in its place with its status, and is seen (`k`) when
-  Return is pressed in it, not when it is shown, so it doesn't go from under someone reading
-  it. Whether a program that ended with 0 closes its pane by itself is asked below.
+- **An ended pane.** One whose program ended with 0 is seen (`k`) at once, and its pane
+  closes, as a shell's `exit` does (the owner's choice, below). One that ended otherwise
+  stays in its place with its status, and is seen when Return is pressed in it, not when it
+  is shown, so it doesn't go from under someone reading it.
 - **Geometry.** Focus by direction and the neighbour a resize moves come from the tree and its
   shares, decided in `src/core` with no DOM. Paths on screen go by pane: the page's request
   for a row's paths names its pane, and they are tried in that pane's folder first. For hold,
@@ -548,6 +549,14 @@ Commits:
    tab, zoom, resize by a cell, rename, a tab by its place, next and previous tab, each with
    the smallest pane), `reconcile` with pane places, and the geometry. Vitest only; nothing
    calls it yet.
+   - **As built:** `src/core/pane-layout.ts`, `test/core/pane-layout.test.ts`.
+     ARCHITECTURE.md, "A hold session's tabs and panes". A closed pane's space goes to the
+     part before it; the focus to the pane nearest it there, or to the tab before. A tab's
+     name is cut by characters as the eye counts them (graphemes).
+     - After the review: what an intent writes is always read back (shares at a mean of 1,
+       nesting at most 32, tab ids in range, no zoom on a tab of one pane; a Vitest case runs
+       600 intents); `reconcile` with no layout places panes as their maker does; a small
+       pane may grow on a smaller page; the neighbour is never the pane itself.
 2. **hold: protocol 3.** `N`'s place, kept with its tag in the pane's info; `F`, answered
    with each pane's foreground process group (`TIOCGPGRP` on the PTY), its command and its
    current folder (Linux from `/proc`; macOS from `proc_pidinfo` through `syscall`, as hold
@@ -579,31 +588,31 @@ Commits:
    ⌃Space twice writes NUL to the program; anything else, an input method's text included,
    leaves and is not written; no key closes anything. "," renames the tab in the bar, the
    key element moving there while it does. "[" is scroll mode: the arrows, the page keys, g
-   and G move the focused pane's view, Esc, q or Enter leave, and `e` and `c` as asked
-   below. "r" resizes the focused pane with the arrows until Esc or Enter. e2e for each.
+   and G move the focused pane's view, Esc, q or Enter leave; `e` opens the scrollback in
+   an editor in a new pane, and `c` copies the last command's output where the shell marks
+   its prompts (OSC 133). "r" resizes the focused pane with the arrows until Esc or Enter. e2e for each.
 6. **Beside the terminal.** Plain URLs and paths on screen with xterm.js's link provider
    (underline, click, right-click menu, hover previews, Open File's list). The rules for a
    row's targets are written again in `src/core` for the page, and a Vitest case in
    `test/shims` runs the shim's and these on the same rows, until step 9 takes the shim. The
    path request names its pane. Files dropped or pasted go to the focused pane, as
-   `focusedPane` says. Search in scroll mode ("/", then n and N), with the package the owner
-   chooses. Copy as Plain Text reads the selection. e2e.
+   `focusedPane` says. Search in scroll mode ("/", then n and N), with
+   `@xterm/addon-search` 0.16.0, added here. Copy as Plain Text reads the selection. e2e.
 
 Each commit has one adversarial review of its diff before it lands, as in step 5.
 
-To ask the owner before commit 4:
-- **Where the tabs are.** A bar of one line at the top of the page (recommended: as zellij's
-  bar was, and the sidebar keeps sessions only), or as rows under the session in the sidebar.
-- **Search.** `@xterm/addon-search` 0.16.0 (npm's `latest`, 839 KB unpacked, made for
-  xterm.js 6.0), a download to add for commit 6 (recommended); or a search of our own over
-  xterm.js's buffer, which marks a match by selecting it. Plain URLs need no package:
+Asked of the owner on 2026-12-04, and chosen:
+- **Where the tabs are:** a bar of one line at the top of the page ("Bar at top of page"),
+  as zellij's bar was; the sidebar keeps sessions only.
+- **Search:** `@xterm/addon-search` 0.16.0 (npm's `latest`, 839 KB unpacked, made for
+  xterm.js 6.0), added in commit 6 ("Add addon-search"). Plain URLs need no package:
   xterm.js's link provider takes them.
-- **A program that ended with 0.** Its pane closes by itself, as a shell's `exit` does in
-  zellij and tmux (recommended); or every ended pane stays with its status until Return.
-- **Scroll mode's `e` and `c`.** zellij's scroll mode opened the scrollback in an editor
-  (`e`) and copied the last command's output (`c`, which needs the shell to mark its
-  prompts). Keep `e` (recommended: the headless terminal has the scrollback, and the app can
-  open it in a new pane's editor), keep both, or drop both.
+- **A program that ended with 0** closes its pane by itself, as a shell's `exit` does in
+  zellij and tmux ("Close if it ended with 0"); one that ended otherwise stays with its
+  status until Return.
+- **Scroll mode keeps both `e` and `c`** ("Keep both"): `e` opens the scrollback in an
+  editor in a new pane, from the headless terminal's buffer; `c` copies the last command's
+  output, for shells that mark their prompts (OSC 133).
 
 ### 7. `tessera` and the agents on the new kind (drawn up before it starts)
 ### 8. New sessions of either kind, side by side; e2e and Docker host checks (drawn up before it starts)

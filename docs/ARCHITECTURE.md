@@ -856,6 +856,44 @@ keeps bytes, not screens, so the app keeps a terminal for every hold pane itself
   moves, not lines. It stays for step 6, where a page could start from a headless
   terminal's screen.
 
+## A hold session's tabs and panes *(M7 step 6: commit 1, the layout, called by nothing yet)*
+
+hold keeps a layout blob for each session; the app writes it (`src/core/pane-layout.ts`).
+- **The layout is the session's; focus is each app's.** It has a version and lists tabs, each
+  an id, a name ('' until named: the bar shows its place), a tree of splits whose leaves are
+  hold's pane ids, each part's share, and a zoomed pane; and the last focus, as a hint for a
+  page that first opens the session. Which tab and pane a window shows (`Focus`) is the
+  app's own, as zellij kept a focus per client.
+- **Read with care** (`readLayout`): nothing written yet; a newer form (shown flat, never
+  written over); this form, checked (ids, each pane once, shares between 10⁻⁶ and 10⁶,
+  nesting at most 32 deep; a split of one part is that part; a zoom or focus on a pane not
+  there, or a zoom of a tab's only pane, is none; names cut to 64 characters without control
+  characters); or broken, made again from the panes. `writeLayout` gives nothing over hold's
+  64 KB, nor a layout of no tabs.
+- **What is written is what is read.** A split's shares are kept at a mean of 1 to six places
+  (`normal`) whenever they change, so none drifts out of range; no intent nests splits deeper
+  than 32, or makes a tab id past 2³²−1, or keeps a zoom on a tab of one pane. A Vitest case
+  runs 600 intents and reads each result back.
+- **Intents** are pure functions of the layout and the app's focus (`Change`): a new tab,
+  a split right or down, close, focus by direction or to the next pane, move a pane back or
+  on, break a pane into its own tab, zoom, resize a border by cells as tmux does (the side
+  asked, so the pane grows, else the other side), rename, a tab by its place, the next or
+  previous tab. An unchanged layout is the same object, so nothing is written for it. A
+  split or a resize that would leave a pane under 10×3 (`usablePane`) and smaller than it was
+  is refused: a Mac whose page is smaller than the writer's may still make a small pane
+  bigger. A closed pane's focus goes to the pane nearest it in the part that took its space.
+- **Geometry** is the tree's: each pane's cells tile the tab (`rects`, the remainders to the
+  largest fractions), and the pane next to one is the one that touches it on that side and
+  shares most of its length.
+- **`reconcile`** fits a layout to hold's panes: one gone goes (its space to the part before
+  it), one new goes where its place says (`PanePlace`: beside a pane, right or down, or a
+  tab of its own), else in a tab of its own, in the order of the ids. Every Mac does the
+  same, so one that hears of another's new pane before its layout shows what the other will
+  write; with no layout written, it starts from a tab for each pane placed nowhere else. A
+  place that would nest too deep is a tab of its own. `reconcile` doesn't check sizes: on a
+  page too small for a layout, `rects` gives panes under 10×3, even of no cells, and the page
+  decides what to draw (commit 4).
+
 ## The app's state *(M2: the rules are in `src/core`, the store in `src/app`)*
 
 - **`state.json`** (`src/core/state-file.ts`): the hosts and each one's remembered folders,
