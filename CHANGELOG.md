@@ -118,6 +118,12 @@ Versions before 1.0 were built in Swift. Their changes are in that repository's 
   for sessions started after.
 
 ### Changed
+- Keys for going between sessions and agents, by how often they are used: ⌘↓ and ⌘↑ the next
+  and previous session in the sidebar (from a terminal or the sidebar; in a conversation's box
+  and the viewer they still move the cursor), ⌘] and ⌘[ the next and previous agent or
+  conversation under the session (new; also in the Session menu and `:next-agent`), ⌥⌘[ and
+  ⌥⌘] back and forward through the sessions you looked at, and ⌃1–⌃9 the terminal's tab by
+  its place. ⌥⌘↓, ⌥⌘↑ and ⌥⌘1–9 do nothing now.
 - The keyboard shortcuts (⌘/) are listed by group: sessions, agents and conversations, a
   conversation, the terminal's tabs and panes, ⌃Space, files and the viewer, the window, and
   the palette. Typing a group's name lists all of it.

@@ -192,3 +192,33 @@ describe('a drop in the sidebar', () => {
     expect(S.dropIntents(row(MAC, 'a'), { kind: 'hosts', index: 0 }, s)).toEqual([]);
   });
 });
+
+describe('⌘] ⌘[: the lines under a session in turn', () => {
+  const lines = (shown: number[]) => [1, 2, -1, -2].map((paneID) => ({ paneID, shown: shown.includes(paneID) }));
+  test('from the one on screen to the next and back, round from the end', () => {
+    expect(S.agentStep(lines([1]), 1, null)).toBe(2);
+    expect(S.agentStep(lines([2]), 1, null)).toBe(-1);
+    // A conversation on screen: from its line.
+    expect(S.agentStep(lines([-1]), 1, null)).toBe(-2);
+    expect(S.agentStep(lines([-2]), 1, null)).toBe(1);
+    expect(S.agentStep(lines([1]), -1, null)).toBe(-2);
+    expect(S.agentStep(lines([-1]), -1, null)).toBe(2);
+  });
+  test('none on screen (a shell tab): the first, or going back the last', () => {
+    expect(S.agentStep(lines([]), 1, null)).toBe(1);
+    expect(S.agentStep(lines([]), -1, null)).toBe(-2);
+  });
+  test('agents split in one tab: the one last gone to is where a step goes on from', () => {
+    expect(S.agentStep(lines([1, 2]), 1, null)).toBe(2);
+    expect(S.agentStep(lines([1, 2]), 1, 2)).toBe(-1);
+    expect(S.agentStep(lines([1, 2]), -1, 2)).toBe(1);
+    // One that has gone since, or isn't on screen now, doesn't count.
+    expect(S.agentStep(lines([1, 2]), 1, 9)).toBe(2);
+    expect(S.agentStep(lines([1, 2]), 1, -1)).toBe(2);
+  });
+  test('nowhere to go: no lines, or only the one on screen', () => {
+    expect(S.agentStep([], 1, null)).toBeNull();
+    expect(S.agentStep([{ paneID: 3, shown: true }], 1, null)).toBeNull();
+    expect(S.agentStep([{ paneID: 3, shown: false }], -1, null)).toBe(3);
+  });
+});

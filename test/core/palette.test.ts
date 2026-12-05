@@ -179,7 +179,7 @@ describe('folders after :new', () => {
 describe('"?" and the looks', () => {
   test('keys, filtered by what they do', () => {
     expect(P.rows(world(), state('?'))).toHaveLength(P.shortcuts.length);
-    expect(show(P.rows(world(), state('? sidebar')))).toEqual(['key ⌘1 … ⌘9', 'key ⌥⌘↓  ⌥⌘↑', 'key ⌃⌘S']);
+    expect(show(P.rows(world(), state('? sidebar')))).toEqual(['key ⌘1 … ⌘9', 'key ⌘↓  ⌘↑', 'key ⌃⌘S']);
     expect(P.submit(world(), state('?'), [])).toEqual({ kind: 'close' });
   });
   test('by group, in the groups\' order, each group named over its first row; a group\'s name finds all of it', () => {
@@ -316,6 +316,7 @@ describe("the menus' actions in the palette", () => {
     [/^view\.appearance\./, (id) => `:appearance ${id.split('.')[2] ?? ''}`],
     [/^session\.last$/, ':last'], [/^session\.back$/, ':back'], [/^session\.forward$/, ':forward'],
     [/^session\.nextWaiting$/, ':waiting'], [/^session\.markAllSeen$/, ':seen'],
+    [/^session\.nextAgent$/, ':next-agent'], [/^session\.previousAgent$/, ':previous-agent'],
     [/\.newTab\.(claude|codex|agy)$/, (id) => `:${id.split('.').pop() ?? ''}`],
     [/\.newConversation\./, (id) => `:${id.split('.').pop() ?? ''}-chat`],
     [/^session\.showTerminal$/, ':terminal'],

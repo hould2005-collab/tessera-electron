@@ -77,7 +77,7 @@ export function paletteCommands(tabAgent: string | null): PaletteCommand[] {
     // The Terminal menu's moves, on the selected session's terminal.
     cmd('next-tab', "Next tab in the session's terminal", { keys: '⇧⌘]' }),
     cmd('previous-tab', "Previous tab in the session's terminal", { aliases: ['prev-tab'], keys: '⇧⌘[' }),
-    cmd('tab', "The terminal's tab by its place", { keys: '⌥⌘1 … ⌥⌘9', argument: { kind: 'choice', values: tabPlaces } }),
+    cmd('tab', "The terminal's tab by its place", { keys: '⌃1 … ⌃9', argument: { kind: 'choice', values: tabPlaces } }),
     cmd('shell', "New tab with a shell, in the session's folder", { aliases: ['new-tab'], keys: '⌥⌘T' }),
     cmd('split', 'New pane with a shell, to the right or below', { keys: '⌘D  ⇧⌘D', argument: { kind: 'choice', values: ['right', 'down'] } }),
     cmd('focus', 'Focus the pane that way', { keys: '⌃⌘← → ↑ ↓', argument: { kind: 'choice', values: directions } }),
@@ -88,10 +88,12 @@ export function paletteCommands(tabAgent: string | null): PaletteCommand[] {
     cmd('waiting', 'Go to the next agent waiting on you', { aliases: ['j'], keys: '⌘J' }),
     cmd('seen', 'Clear every finished and failed agent', { aliases: ['dismiss', 'clear'], keys: '⌥⌘J' }),
     cmd('last', 'Back to the session before this one', { keys: '⌃⇥' }),
-    cmd('back', 'Back through the sessions you looked at', { keys: '⌘[' }),
-    cmd('forward', 'Forward again', { keys: '⌘]' }),
-    cmd('next', 'Next session in the sidebar', { keys: '⌥⌘↓' }),
-    cmd('previous', 'Previous session in the sidebar', { aliases: ['prev'], keys: '⌥⌘↑' }),
+    cmd('back', 'Back through the sessions you looked at', { keys: '⌥⌘[' }),
+    cmd('forward', 'Forward again', { keys: '⌥⌘]' }),
+    cmd('next', 'Next session in the sidebar', { keys: '⌘↓' }),
+    cmd('previous', 'Previous session in the sidebar', { aliases: ['prev'], keys: '⌘↑' }),
+    cmd('next-agent', 'Next agent or conversation in this session', { keys: '⌘]' }),
+    cmd('previous-agent', 'Previous agent or conversation in this session', { aliases: ['prev-agent'], keys: '⌘[' }),
     cmd('sidebar', 'Show or hide the sidebar', { keys: '⌃⌘S' }),
     cmd('viewer', 'Show or hide the viewer', { keys: '⌘\\' }),
     cmd('fill', 'The viewer fills the window, or stops', { keys: '⇧⌘\\' }),
@@ -126,14 +128,15 @@ export const shortcuts: readonly Shortcut[] = ([
     ['⇧⌘P', 'Run a command (or type : in ⌘K)'],
     ['⌘1 … ⌘9', 'Session by its place in the sidebar (hold ⌘ to see the numbers)'],
     ['⌃⇥', 'Back to the session before this one; again to return'],
-    ['⌥⌘↓  ⌥⌘↑', 'Next / previous session in the sidebar'],
-    ['⌘[  ⌘]', 'Back / forward through the sessions you looked at'],
+    ['⌘↓  ⌘↑', 'Next / previous session in the sidebar (from a terminal or the sidebar)'],
+    ['⌥⌘[  ⌥⌘]', 'Back / forward through the sessions you looked at'],
     ['⌘N', 'New session in a folder'],
     ['⇧⌘N', 'Add a host'],
     ['⇧⌘R', 'Reconnect the host'],
   ]],
   ['Agents and conversations', [
     ['⌘J', 'Next agent waiting on you (again: the one after)'],
+    ['⌘]  ⌘[', 'Next / previous agent or conversation in this session'],
     ['⌥⌘J', 'Clear every finished and failed agent'],
     ['⌘T', 'New tab with the agent you last started (or one this host has)'],
     ['⇧⌘T', 'New tab with another agent'],
@@ -145,7 +148,7 @@ export const shortcuts: readonly Shortcut[] = ([
   ]],
   ['Terminal tabs and panes', [
     ['⇧⌘]  ⇧⌘[', "Next / previous tab in the session's terminal"],
-    ['⌥⌘1 … ⌥⌘9', "The terminal's tab by its place"],
+    ['⌃1 … ⌃9', "The terminal's tab by its place"],
     ['⌥⌘T', "New tab with a shell, in the session's folder"],
     ['⌘D  ⇧⌘D', 'New pane to the right / below'],
     ['⌃⌘← → ↑ ↓', 'Focus the pane that way'],
@@ -565,6 +568,8 @@ export function paletteRun(s: Snapshot, name: string, arg: string): PaletteRun {
     case 'forward': return intent({ kind: 'forward' });
     case 'next': return intent({ kind: 'neighbour', delta: 1 });
     case 'previous': return intent({ kind: 'neighbour', delta: -1 });
+    case 'next-agent': return intent({ kind: 'agentStep', delta: 1 });
+    case 'previous-agent': return intent({ kind: 'agentStep', delta: -1 });
     case 'sidebar': return intent({ kind: 'sidebar', hidden: !s.settings.sidebarHidden });
     case 'viewer': return viewer('toggle');
     case 'fill': return viewer('fill');

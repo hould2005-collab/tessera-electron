@@ -585,8 +585,9 @@ the one check that needs macOS's tar (sending files into a folder) is skipped; a
   - `sidebar-order.spec.ts`, with This Mac's remembered folders and no session: a row
     dragged above another in the window, and one dragged into Favourites, are in the
     settings (`SessionOrder`, `FavoriteSessions`), and the app started again with those
-    settings shows the same. ⌘1–9 and the neighbours (⌥⌘↑↓), the menu bar's items clicked as
-    macOS clicks them, go by that order, Favourites first.
+    settings shows the same. ⌘1–9 and the neighbours (⌘↑↓), the menu bar's items clicked as
+    macOS clicks them, go by that order, Favourites first; so do ⌘↓ ⌘↑ pressed on the window's
+    page, and ⌥⌘[ ⌥⌘] go back and forward.
   - `quit.spec.ts`, with This Mac, checked right after the quit and before `close` stops
     zellij: the web login token the app made (its name in state.json), listed by `zellij web
     --list-tokens` while it ran, is gone; its `tessera` socket (`mac.sock` in the test HOME)
@@ -1721,6 +1722,14 @@ network change are checked by calling `wake`, not by sleeping a real Mac.
 From the palette's commands for the menus: none run from the keyboard in the app. The moves
 were run through the store on the app's own page only, not on zellij's page (the same
 `terminalMove`); `:install`, `:full-access` and `:remove-host` only as intents in Vitest.
+
+From the keys moved by how often they are used, with real keys: ⌘↓ ⌘↑ in a terminal of
+zellij's page and of the app's own (the e2e sends them to the window's page only), and left to
+the cursor in a conversation's box and the viewer (Vitest only); ⌘] ⌘[ through a session's
+agents in panes, split in one tab, and its conversations (the store was tried with
+conversations only); ⌃1–⌃9 with Mission Control's "Switch to Desktop" keys turned on, which
+would take them first; ⌥⌘[ ⌥⌘] on a layout where ⌥ and the bracket keys type other
+characters.
 
 From the key input, with real keys:
 - Squirrel's text, punctuation and candidates, in Chromium. The e2e stands in for it with

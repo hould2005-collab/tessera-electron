@@ -32,7 +32,7 @@ describe('the menu bar', () => {
     const terminal = some(M.menuBar(s).find((m) => m.id === 'terminal'));
     expect(titles(terminal.items)).toEqual(['Next Tab', 'Previous Tab', 'Tab by Place', 'New Shell Tab', '—', 'Split Right', 'Split Down', 'Focus Pane']);
     expect(byID(s, 'terminal.nextTab')).toMatchObject({ accelerator: 'Shift+Cmd+]', shownOnly: true, enabled: true, intent: { kind: 'terminalMove', move: { kind: 'nextTab' } } });
-    expect(byID(s, 'terminal.tab.4')).toMatchObject({ accelerator: 'Alt+Cmd+4', intent: { kind: 'terminalMove', move: { kind: 'tabAt', place: 4 } } });
+    expect(byID(s, 'terminal.tab.4')).toMatchObject({ accelerator: 'Ctrl+4', intent: { kind: 'terminalMove', move: { kind: 'tabAt', place: 4 } } });
     expect(byID(s, 'terminal.focus.up')).toMatchObject({ accelerator: 'Ctrl+Cmd+Up', intent: { kind: 'terminalMove', move: { kind: 'focus', direction: 'up' } } });
     expect(M.allItems(terminal.items).every((it) => it.submenu !== undefined || it.shownOnly === true)).toBe(true);
     for (const r of [ref(MAC, '~/zm-viewer-test'), ref(GPU, '~/code/api'), null]) {
@@ -55,6 +55,17 @@ describe('the menu bar', () => {
     expect(byID(s, 'edit.paste')).toMatchObject({ accelerator: 'Cmd+V', main: 'paste' });
     expect(byID(s, 'file.closeWindow')).toMatchObject({ accelerator: 'Cmd+W', main: 'closeWindow' });
     expect(byID(s, 'session.last')).toMatchObject({ accelerator: 'Ctrl+Tab', shownOnly: true });
+  });
+  test('the session keys: ⌥⌘[ ⌥⌘] and ⌘↑ ⌘↓ caught by main, ⌘[ ⌘] the menu\'s', () => {
+    expect(byID(s, 'session.back')).toMatchObject({ accelerator: 'Alt+Cmd+[', shownOnly: true, intent: { kind: 'back' } });
+    expect(byID(s, 'session.forward')).toMatchObject({ accelerator: 'Alt+Cmd+]', shownOnly: true, intent: { kind: 'forward' } });
+    expect(byID(s, 'session.next')).toMatchObject({ accelerator: 'Cmd+Down', shownOnly: true, intent: { kind: 'neighbour', delta: 1 } });
+    expect(byID(s, 'session.previous')).toMatchObject({ accelerator: 'Cmd+Up', shownOnly: true, intent: { kind: 'neighbour', delta: -1 } });
+    expect(byID(s, 'session.nextAgent')).toMatchObject({ accelerator: 'Cmd+]', enabled: true, intent: { kind: 'agentStep', delta: 1 } });
+    expect(byID(s, 'session.previousAgent')).toMatchObject({ accelerator: 'Cmd+[', enabled: true, intent: { kind: 'agentStep', delta: -1 } });
+    expect(byID(s, 'session.nextAgent').shownOnly).toBeUndefined();
+    // A session with nothing under it, or none chosen.
+    for (const r of [ref(MAC, '~/zm-viewer-test'), null]) expect(byID(world({ selection: r }), 'session.nextAgent').enabled).toBe(false);
   });
   test('the sidebar and the viewer say what they will do', () => {
     expect(byID(s, 'view.sidebar').title).toBe('Hide Sidebar');

@@ -124,7 +124,7 @@ export class ConversationView {
       if (this.shown !== null && tabKey(tab) === this.shown.key) this.later();
     });
     d.window.win.contentView.addChildView(this.view, 0);
-    d.window.addView(this.view);
+    d.window.addView(this.view, 'conversation');
     d.window.onLayout((l, s) => { this.place(l, s); });
     this.load();
   }

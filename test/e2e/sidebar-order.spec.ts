@@ -1,6 +1,6 @@
 // Favourites and the dragged order in the real app: dragged in the window's sidebar, kept in
 // the settings (FavoriteSessions, SessionOrder), and the same after a restart; ⌘1–9 and the
-// neighbours (⌥⌘↑↓), through the menu bar's items, follow it. The rows are This Mac's
+// neighbours (⌘↑↓), through the menu bar's items and the keys, follow it. The rows are This Mac's
 // remembered folders; no session runs.
 
 import { randomUUID } from 'node:crypto';
@@ -76,11 +76,25 @@ test('a dragged order and a favourite are kept in the settings, and are the same
   await expect(host(q).locator('.session')).toHaveCount(2);
   expect(await rows(favourites(q))).toEqual(['b']);
   expect(await rows(host(q))).toEqual(['c', 'a']);
-  // ⌘1–9 and ⌥⌘↑↓ go by the sidebar's order: Favourites first.
+  // ⌘1–9 and ⌘↑↓ go by the sidebar's order: Favourites first.
   const at = async (id: string, path: string) => { expect(await press(id)).toBe(true); await expect.poll(selected).toBe(nameForDisplayPath(path)); };
   await at('session.place.1', '~/b');
   await at('session.place.3', '~/a');
   await at('session.previous', '~/c');
   await at('session.next', '~/a');
   await at('session.place.2', '~/c');
+  // The keys themselves, from the window's page, where main takes them (`appKey`); ⌥⌘[ ⌥⌘]
+  // by the keys' place, back and forward through the sessions looked at.
+  const key = (keyCode: string, modifiers: ('meta' | 'alt')[]) => a().app.evaluate((_e, k) => {
+    (globalThis as unknown as { tesseraTest: { window: { win: Electron.BrowserWindow } } }).tesseraTest.window.win.webContents
+      .sendInputEvent({ type: 'keyDown', keyCode: k.keyCode, modifiers: k.modifiers });
+  }, { keyCode, modifiers });
+  await key('Down', ['meta']);
+  await expect.poll(selected).toBe(nameForDisplayPath('~/a'));
+  await key('Up', ['meta']);
+  await expect.poll(selected).toBe(nameForDisplayPath('~/c'));
+  await key('[', ['meta', 'alt']);
+  await expect.poll(selected).toBe(nameForDisplayPath('~/a'));
+  await key(']', ['meta', 'alt']);
+  await expect.poll(selected).toBe(nameForDisplayPath('~/c'));
 });

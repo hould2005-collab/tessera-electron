@@ -1,6 +1,6 @@
 // What the sidebar shows (0.2's SidebarText, ElapsedText and the rows' words) and its order:
 // favourites first, then each host's sessions in the order the person dragged them, then the
-// ones never placed, in 0.2's order. ⌘1–9, ⌥⌘↑↓, the palette and `tessera` follow this order.
+// ones never placed, in 0.2's order. ⌘1–9, ⌘↑↓, the palette and `tessera` follow this order.
 
 import { isTabPane } from './agent-tabs';
 import { agentTitle, type AgentState } from './agents';
@@ -11,6 +11,22 @@ import { parseRecent, refKey, sameRef, type SessionItem, type SessionRef, type S
 /** The agents listed under a session: its panes while it runs, its agent tabs always (a tab needs the host, not zellij). */
 export const sessionAgents = (row: Pick<SessionRow, 'item' | 'agents'>): AgentRow[] =>
   row.item.status === 'running' ? row.agents : row.agents.filter((a) => isTabPane(a.paneID));
+
+/**
+ * ⌘] ⌘[: the line under a session after (or before) the one on screen, round from the end; the
+ * first (or last) when none is on screen. Agents split in one tab are all on screen: the one
+ * last stepped to (`last`) counts as the one there, so a step goes on past it. null when there
+ * is no other line to go to.
+ */
+export function agentStep(lines: readonly Pick<AgentRow, 'paneID' | 'shown'>[], delta: 1 | -1, last: number | null): number | null {
+  const n = lines.length;
+  if (n === 0) return null;
+  const shown = lines.flatMap((a, i) => (a.shown ? [i] : []));
+  const at = shown.find((i) => lines[i]?.paneID === last) ?? shown[0];
+  if (at === undefined) return lines[delta > 0 ? 0 : n - 1]?.paneID ?? null;
+  const to = (at + delta + n) % n;
+  return to === at ? null : lines[to]?.paneID ?? null;
+}
 
 /** A click on a session's row: the selected one, showing an agent tab, goes back to its terminal. */
 export function sessionClick(row: Pick<SessionRow, 'ref' | 'shownTab'>, selected: boolean): Intent {

@@ -15,6 +15,7 @@ import { agents as installable, zellijVersion } from './host-setup';
 import { lastPathComponent, standardizingPath } from './ns-path';
 import { appearanceTitles, appearances } from './appearance';
 import { previewModeTitles, previewModes } from './path-preview';
+import { sessionAgents } from './sidebar';
 import { fontDeltas, menuHost, type SessionRef } from './store-rules';
 import type { PaneDirection, TerminalMove } from './terminal-moves';
 
@@ -133,6 +134,7 @@ const favouriteItem = (ref: SessionRef, on: boolean, prefix: string): MenuItem =
 
 export function menuBar(s: Snapshot): TopMenu[] {
   const sel = s.selection === null ? undefined : rowOf(s, s.selection);
+  const agentLines = sel === undefined ? 0 : sessionAgents(sel).length;
   const status = sel?.item.status ?? null;
   const v = s.viewer;
   const mh = menuHost(s.hosts, s.selection?.host ?? null);
@@ -196,13 +198,16 @@ export function menuBar(s: Snapshot): TopMenu[] {
       item('session.goTo', 'Go to…', { accelerator: 'Cmd+K', intent: { kind: 'palette', seed: '' } }),
       item('session.runCommand', 'Run Command…', { accelerator: 'Shift+Cmd+P', intent: { kind: 'palette', seed: ':' } }),
       'separator',
-      // ⌃⇥ is caught before the terminal sees it (`keys`); shown here to be found.
+      // ⌃⇥, ⌥⌘[ ⌥⌘] and ⌘↑ ⌘↓ are caught before the page sees them (`appKey`), the brackets by
+      // their place; shown here to be found.
       item('session.last', 'Last Session', { accelerator: 'Ctrl+Tab', shownOnly: true, intent: { kind: 'lastSession' } }),
-      item('session.back', 'Back', { accelerator: 'Cmd+[', intent: { kind: 'back' } }),
-      item('session.forward', 'Forward', { accelerator: 'Cmd+]', intent: { kind: 'forward' } }),
+      item('session.back', 'Back', { accelerator: 'Alt+Cmd+[', shownOnly: true, intent: { kind: 'back' } }),
+      item('session.forward', 'Forward', { accelerator: 'Alt+Cmd+]', shownOnly: true, intent: { kind: 'forward' } }),
       'separator',
       item('session.nextWaiting', 'Next Agent Waiting on You', { accelerator: 'Cmd+J', enabled: s.waiting.length > 0, intent: { kind: 'nextWaiting' } }),
       item('session.markAllSeen', 'Clear Finished Agents', { accelerator: 'Alt+Cmd+J', intent: { kind: 'markAllSeen' } }),
+      item('session.nextAgent', 'Next Agent in Session', { accelerator: 'Cmd+]', enabled: agentLines > 0, intent: { kind: 'agentStep', delta: 1 } }),
+      item('session.previousAgent', 'Previous Agent in Session', { accelerator: 'Cmd+[', enabled: agentLines > 0, intent: { kind: 'agentStep', delta: -1 } }),
       item('session.newTab', `New ${tabTitle} Tab`, { accelerator: 'Cmd+T', enabled: !noSelection, intent: { kind: 'newTabWithLastAgent' } }),
       item('session.newAgentTab', 'New Agent Tab…', { accelerator: 'Shift+Cmd+T', enabled: !noSelection, intent: { kind: 'palette', seed: ':agent ' } }),
       item('session.newAgentTabMenu', 'New Agent Tab', { enabled: !noSelection, submenu: s.selection === null ? [] : newAgentTabItems(s.selection, 'session') }),
@@ -213,8 +218,8 @@ export function menuBar(s: Snapshot): TopMenu[] {
         ...(s.selection === null || shownTab === null ? {} : { intent: { kind: 'closeAgentTab', tab: { host: s.selection.host, session: s.selection.name, number: shownTab } } }),
       }),
       'separator',
-      item('session.next', 'Next Session in Sidebar', { accelerator: 'Alt+Cmd+Down', intent: { kind: 'neighbour', delta: 1 } }),
-      item('session.previous', 'Previous Session in Sidebar', { accelerator: 'Alt+Cmd+Up', intent: { kind: 'neighbour', delta: -1 } }),
+      item('session.next', 'Next Session in Sidebar', { accelerator: 'Cmd+Down', shownOnly: true, intent: { kind: 'neighbour', delta: 1 } }),
+      item('session.previous', 'Previous Session in Sidebar', { accelerator: 'Cmd+Up', shownOnly: true, intent: { kind: 'neighbour', delta: -1 } }),
       item('session.byPlace', 'Session by Place', { submenu: [1, 2, 3, 4, 5, 6, 7, 8, 9].map((i) =>
         item(`session.place.${String(i)}`, `Session ${String(i)}`, { accelerator: `Cmd+${String(i)}`, intent: { kind: 'selectIndex', index: i - 1 } })) }),
       'separator',
@@ -253,7 +258,7 @@ export function menuBar(s: Snapshot): TopMenu[] {
 }
 
 /**
- * The terminal's own moves (M7): zellij's tabs and panes on ⌘ keys. Main catches the keys by
+ * The terminal's own moves (M7): its tabs and panes on ⌘ keys, and ⌃1–9. Main catches the keys by
  * their place on the keyboard (`terminalMoveKey`), so the menu only shows them.
  */
 function terminalItems(running: boolean): MenuEntry[] {
@@ -264,7 +269,7 @@ function terminalItems(running: boolean): MenuEntry[] {
     move('nextTab', 'Next Tab', 'Shift+Cmd+]', { kind: 'nextTab' }),
     move('previousTab', 'Previous Tab', 'Shift+Cmd+[', { kind: 'previousTab' }),
     item('terminal.tabByPlace', 'Tab by Place', { enabled: running, submenu: [1, 2, 3, 4, 5, 6, 7, 8, 9].map((i) =>
-      move(`tab.${String(i)}`, `Tab ${String(i)}`, `Alt+Cmd+${String(i)}`, { kind: 'tabAt', place: i })) }),
+      move(`tab.${String(i)}`, `Tab ${String(i)}`, `Ctrl+${String(i)}`, { kind: 'tabAt', place: i })) }),
     move('newTab', 'New Shell Tab', 'Alt+Cmd+T', { kind: 'newTab' }),
     'separator',
     move('splitRight', 'Split Right', 'Cmd+D', { kind: 'split', direction: 'right' }),

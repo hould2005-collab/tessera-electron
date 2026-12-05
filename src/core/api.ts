@@ -187,6 +187,8 @@ export type Intent =
   | { kind: 'open'; ref: SessionRef }
   | { kind: 'back' } | { kind: 'forward' } | { kind: 'lastSession' }
   | { kind: 'neighbour'; delta: number }
+  /** ⌘] ⌘[: the next or previous agent or conversation under the selected session (`agentStep`). */
+  | { kind: 'agentStep'; delta: 1 | -1 }
   | { kind: 'selectIndex'; index: number }
   | { kind: 'newSession'; host: string; folder: string }
   | { kind: 'start'; ref: SessionRef }

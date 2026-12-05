@@ -1220,7 +1220,7 @@ hold keeps a layout blob for each session; the app writes it (`src/core/pane-lay
   - **Favourites and the order you set** are settings, `FavoriteSessions` and `SessionOrder`,
     "host-uuid\tname" lines as `RecentSessions` is, not `state.json`. 0.2 keeps settings it
     doesn't know, so a rollback and a return (M4) lose neither. A deleted session, a forgotten
-    folder and a removed host leave both lists. ⌘1–9, ⌥⌘↑↓, the palette and `tessera`'s rows
+    folder and a removed host leave both lists. ⌘1–9, ⌘↑↓, the palette and `tessera`'s rows
     follow the sidebar's order (`src/core/sidebar.ts`): favourites, then each host's rows in
     the order dragged, then those never placed, in 0.2's order. Moving a favourite leaves the
     ones not shown now (a host offline) where they were.
@@ -1442,9 +1442,17 @@ tests:
   clicks reach what is under it. Both are transparent where they draw nothing.
 - **`keys.ts`:** `before-input-event` on every page and view of the window runs `appKey`: ⌃⇥,
   ⌘=, Esc while the viewer fills the window, and ⌘ held alone for 450 ms, which shows the rows'
-  ⌘1–9 hints until ⌘ comes up or the window loses focus.
+  ⌘1–9 hints until ⌘ comes up or the window loses focus. ⌥⌘[ ⌥⌘] (back and forward) by
+  `code`, since ⌥ changes what `key` types and so what a menu's key equivalent would match.
+  ⌘↓ ⌘↑ (the next and previous session) only from a terminal or the window's page, which has
+  no text to edit: the window says which kind each page and view is (`eachContents`), and in
+  the viewer, a conversation and the overlay they stay the cursor's. Their menu items are
+  `shownOnly`. ⌘] ⌘[ are the Session menu's own: the next and previous line under the selected
+  session (`agentStep` in `src/core/sidebar.ts`), its agents' panes and its conversations in
+  the sidebar's order, round from the end, from the line on screen (with agents split in one
+  tab, the one last stepped to).
 - **`terminal-moves.ts`** (M7 step 1): the terminal's tabs and panes on ⌘ keys, so zellij stays
-  locked. `terminalMoveKey` in `appKey` takes ⇧⌘] ⇧⌘[, ⌥⌘1–9 and ⌃⌘ arrows by `code` (⇧ and ⌥
+  locked. `terminalMoveKey` in `appKey` takes ⇧⌘] ⇧⌘[, ⌃1–9 and ⌃⌘ arrows by `code` (⇧ and ⌥
   change what `key` types), and ⌥⌘T ⌘D ⇧⌘D by their letter, as the menu does (by `code` only
   where ⌥ changed it). Held down, a tab or pane isn't made per repeat: the repeat is dropped,
   since on macOS the menu's item would take it otherwise. The Terminal menu shows them

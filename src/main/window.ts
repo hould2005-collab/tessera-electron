@@ -6,6 +6,7 @@ import { join } from 'node:path';
 import { BrowserWindow, screen, type WebContents, type WebContentsView } from 'electron';
 import type { Settings } from '../app/platform';
 import type { Snapshot } from '../core/api';
+import type { KeyFrom } from '../core/app-keys';
 import type { PageKind } from '../core/app-page';
 import { windowTitle } from '../core/detail';
 import { layout, type Layout, type LayoutInput } from '../core/layout';
@@ -29,6 +30,9 @@ function samePage(a: string, b: string): boolean {
   }
 }
 
+/** The views in the window, beside the app's pages. */
+export type ViewKind = 'terminal' | 'viewer' | 'conversation';
+
 export const appPreload = (): string => join(import.meta.dirname, '../preload/app.cjs');
 
 export class AppWindow {
@@ -49,7 +53,9 @@ export class AppWindow {
   private modal: WebContents | null = null;
   /** The transfer panel's size for a snapshot (`Overlays`). */
   cornerSize: (s: Snapshot) => { width: number; height: number } | null = () => null;
-  private readonly contentsHooks: ((wc: WebContents) => void)[] = [];
+  private readonly contentsHooks: ((wc: WebContents, kind: KeyFrom) => void)[] = [];
+  /** What each view is, for the keys (`appKey`). */
+  private readonly viewKind = new Map<WebContents, ViewKind>();
   private saveTimer: NodeJS.Timeout | null = null;
 
   /** `appKitFrames`: 0.2's saved frames, read from its UserDefaults (the standard profile's). */
@@ -84,7 +90,7 @@ export class AppWindow {
   /** One of the app's own pages: no navigating away, no new windows, and focus followed. */
   addPage(wc: WebContents, page: PageKind): void {
     this.pages.set(wc, page);
-    for (const f of this.contentsHooks) f(wc);
+    for (const f of this.contentsHooks) f(wc, page);
     // Only the page itself, as when Vite reloads it in `npm run dev`.
     wc.on('will-navigate', (e) => { if (!samePage(e.url, wc.getURL())) e.preventDefault(); });
     wc.setWindowOpenHandler(() => ({ action: 'deny' }));
@@ -99,12 +105,13 @@ export class AppWindow {
   }
 
   /** A view (a terminal, the viewer): focus it gets comes back to it when the window becomes key again. */
-  addView(view: WebContentsView): void {
+  addView(view: WebContentsView, kind: ViewKind): void {
     const wc = view.webContents;
     this.viewOf.set(wc, view);
-    for (const f of this.contentsHooks) f(wc);
+    this.viewKind.set(wc, kind);
+    for (const f of this.contentsHooks) f(wc, kind);
     wc.on('focus', () => { this.focusOwner = wc; this.lastView = wc; });
-    wc.once('destroyed', () => { this.viewOf.delete(wc); if (this.lastView === wc) this.lastView = null; });
+    wc.once('destroyed', () => { this.viewOf.delete(wc); this.viewKind.delete(wc); if (this.lastView === wc) this.lastView = null; });
   }
 
   /**
@@ -169,9 +176,10 @@ export class AppWindow {
   }
 
   /** For every page and view of the window, those there now and those to come (keys). */
-  eachContents(f: (wc: WebContents) => void): void {
+  eachContents(f: (wc: WebContents, kind: KeyFrom) => void): void {
     this.contentsHooks.push(f);
-    for (const wc of this.pages.keys()) f(wc);
+    for (const [wc, page] of this.pages) f(wc, page);
+    for (const [wc, kind] of this.viewKind) f(wc, kind);
   }
 
   get current(): Snapshot | null { return this.snapshot; }

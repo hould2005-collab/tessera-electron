@@ -249,7 +249,7 @@ export class TerminalPool implements Terminals {
       }
     });
     this.win?.win.contentView.addChildView(view, 0);
-    this.win?.addView(view);
+    this.win?.addView(view, 'terminal');
     this.fit(v);
     this.load(v);
     return v;

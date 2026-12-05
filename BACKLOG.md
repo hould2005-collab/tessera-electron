@@ -13,6 +13,11 @@ Known problems and work not started, most useful first. Take an item off when it
   finds the test's processes still running. The tests themselves pass. The stand-in agent the
   other cases use, or a `codex` stand-in on the test's PATH, would keep the real one out.
 
+- **`terminals.spec.ts`'s Day and Night test fails on a Mac in Dark mode.** Its first step
+  asks for night, which the pages already draw, so the wait for the look ends at once and the
+  settings file is read before the app has written it (`Appearance` undefined). Waiting for the
+  setting as well as the look, or starting from day, would do.
+
 - **A path or an address that wraps onto the next row is cut at the row's end** (M7 step 6,
   commit 6a). The rules read one row at a time, as the shim's do on zellij's page: a long
   path or URL printed across two rows is two targets, and only the first row's part may be
