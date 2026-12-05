@@ -663,6 +663,9 @@ the one check that needs macOS's tar (sending files into a folder) is skipped; a
     asked for the kitty keyboard protocol, one in application cursor mode (below);
   - typed text and an input method's text (Chromium's own, through CDP) arrive once, and what
     is being composed not at all; Esc while composing is the input method's;
+  - Chromium is told where the cursor is as it moves, with nothing composed (what the
+    preload's world gives its EditContext, read through CDP: `edit-bounds.ts`); the app's
+    own page has the same check after a click in the other pane (`hold-view.spec.ts`);
   - text committed ahead of its key, while another key is down (what Squirrel does, and what
     0.2 lost), arrives once;
   - a paste is bracketed when the program asked;
@@ -1710,7 +1713,14 @@ network change are checked by calling `wake`, not by sleeping a real Mac.
 From the key input, with real keys:
 - Squirrel's text, punctuation and candidates, in Chromium. The e2e stands in for it with
   Chromium's own input method events and Squirrel's order as 0.2 saw it;
-- where the candidate window comes up (on the cursor);
+- where the candidate window comes up (on the cursor). The e2e checks only what the key
+  input tells Chromium (`edit-bounds.ts`, read in the preload's world): that it follows the
+  cursor down rows and along one in zellij's page, and to the other pane on the app's own
+  page, with nothing composed. Not tried with a real input method: the first letter of a
+  word after the cursor has moved (another row, pane, tab or session, a scroll, the window
+  resized), in Squirrel and the system's Pinyin; and a program that hides the cursor and
+  draws its own (Claude Code, Codex), where the candidates follow the terminal's cursor
+  wherever the program left it;
 - ⌥ with a dead key (⌥E, ⌥U): whether Chromium gives its keydown to the key input or to the
   input method (keyCode 229, and then it starts é);
 - vim, less and Claude Code with real keys.

@@ -23,6 +23,7 @@ import type { TerminalPool } from '../../src/main/terminals';
 import type { ViewerView } from '../../src/main/viewer';
 import type { AppWindow } from '../../src/main/window';
 import { launchApp, printLogsOnFailure, type TestApp } from './app';
+import { editBounds, sameCaret } from './edit-bounds';
 import { until } from './throwaway-zellij';
 
 const MAC = randomUUID().toUpperCase();
@@ -417,6 +418,25 @@ test('a click focuses a pane; the line dragged moves the border, here and in hol
   await drag((now[0]?.cols ?? 0) - (total - 10));
   await until('back', async () => (await shownPanes())[0]?.cols === now[0]?.cols, 20_000);
   await sized(2);
+});
+
+test("the input method is told the focused pane's cursor, before anything is composed: a click in the other pane moves it there", async () => {
+  const b = await editBounds(page);
+  const cursorIn = (pane: number) => page.evaluate((p) => {
+    const t = (window as unknown as PanesWindow).term, s = document.querySelector(`.pane[data-pane="${String(p)}"] .xterm-screen`)?.getBoundingClientRect();
+    if (t === undefined || s === undefined) return null;
+    const c = t.buffer.active;
+    return { x: s.left + c.cursorX * (s.width / t.cols), y: s.top + (c.cursorY + c.baseY - c.viewportY) * (s.height / t.rows) };
+  }, pane);
+  for (const pane of [right, left]) {
+    await b.forget();
+    await page.locator(`.pane[data-pane="${String(pane)}"]`).click();
+    await until('the pane focused', async () => (await focusedPane()) === pane, 10_000);
+    await until(`told the cursor in pane ${String(pane)}`, async () => {
+      const told = await b.told(), c = await cursorIn(pane);
+      return told !== null && c !== null && sameCaret(told, await b.element()) && Math.abs(told.y - c.y) < 1 && told.x >= c.x && told.x - c.x < 2;
+    }, 10_000);
+  }
 });
 
 test('a new tab: shown alone in the bar\'s second place; the first again from the bar, its panes as they were', async () => {

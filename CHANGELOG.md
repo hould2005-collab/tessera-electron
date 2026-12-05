@@ -138,6 +138,9 @@ Versions before 1.0 were built in Swift. Their changes are in that repository's 
   command claimed to come from somewhere else.
 
 ### Fixed
+- An input method's candidates come up at the cursor as a word starts. They sometimes came
+  up where the last word had been typed, far off after the cursor had gone to another row,
+  pane or tab, until the word was typed again.
 - zellij's setup screen ("Welcome to Zellij") no longer floats over a new session, taking the
   keyboard, on a host where it was never approved.
 - Downloading a folder from a host no longer sometimes says “Couldn't write the data”
