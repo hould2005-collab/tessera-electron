@@ -46,6 +46,7 @@ import { callerSocket } from '../core/socket-paths';
 import { HostAgentLink } from '../host/agent-link';
 import { CommandServer } from '../host/command-server';
 import { Host, type HostDeps, type HostEvents, type HostTiming } from '../host/host';
+import type { OlderDev } from '../host/dev-data';
 import { installZellij, runOnce } from '../host/installs';
 import { macRelay } from '../host/relay';
 import { appLogs, type Logs } from '../host/logs';
@@ -76,6 +77,8 @@ export interface StoreOptions {
   agentLink?: (host: Host, kind: AgentKind) => AgentLink;
   /** Tessera's own holder is switched on, with its binaries in this folder (`HostDeps.hold`); main decides it with the profile. */
   hold?: { binaries: string } | null;
+  /** The dev profile's older data versions, for each host to end what they left there (`HostDeps.olderDev`). */
+  olderDev?: OlderDev | null;
   /** Makes a host; tests give a stand-in. */
   host?: (config: HostConfig, deps: HostDeps, events: HostEvents) => Host;
 }
@@ -488,6 +491,7 @@ export class Store {
       installLog: this.logs.install, downloads: this.p.downloads, timing: this.o.timing,
       note: (line) => { this.note(line); },
       hold: this.o.hold ?? null,
+      olderDev: this.o.olderDev ?? null,
     };
     if (!isLocal(c)) {
       const socket = this.hostSocket(c);

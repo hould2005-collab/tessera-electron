@@ -62,6 +62,15 @@ export function configText(h: HostSide): string {
  */
 export const preferredShell: string = preferredShellSh;
 
+// zellij in a home of its own (`zellijHome`) starts its panes in bin/shell, which gives them
+// the real HOME back. config.kdl's `env` can't: zellij applies it to its own server as well,
+// which then keeps its sessions in the real HOME's cache.
+const paneShellCheck = `case "$HOME" in *[\\"\\\\]*) echo "config.kdl can't hold a home folder with a quote or a backslash in its path." >&2; exit 5 ;; esac
+`;
+const paneShellLine = (h: HostSide): string =>
+  `  printf '\\n// zellij has a home of its own (bin/zellij); its panes start in bin/shell, which gives them yours.\\ndefault_shell "%s"\\n' "$HOME/${paneShell(h)}"
+`;
+
 /**
  * Writes the config (needs SH from `preferredShell`) and sets C to its path. The file is
  * replaced only when it differs: sessions reload their config when it changes.
@@ -69,15 +78,64 @@ export const preferredShell: string = preferredShellSh;
 export function writeConfig(h: HostSide): string {
   return `C="$HOME/${configFile(h)}"
 mkdir -p "$HOME/${h.folder}" || { echo "Couldn't create ~/${h.folder}" >&2; exit 5; }
-{
+${h.zellijHome === true ? paneShellCheck : ''}{
 cat <<'ZM_CONFIG_END'
 ${configText(h)}
 ZM_CONFIG_END
   printf '\\n// Written by %s.\\n' ${shq(h.writtenBy)}
-  if [ -n "$SH" ]; then printf '\\n// This host has zsh, so panes start in it.\\ndefault_shell "%s"\\n' "$SH"; fi
-} > "$C.$$" || { echo "Couldn't write $C" >&2; exit 5; }
+${h.zellijHome === true ? paneShellLine(h) : `  if [ -n "$SH" ]; then printf '\\n// This host has zsh, so panes start in it.\\ndefault_shell "%s"\\n' "$SH"; fi
+`}} > "$C.$$" || { echo "Couldn't write $C" >&2; exit 5; }
 if cmp -s "$C.$$" "$C" 2>/dev/null; then rm -f "$C.$$"; else mv -f "$C.$$" "$C" || exit 5; fi
 `;
+}
+
+/** zellij's own home, for a profile with `zellijHome`. */
+export const zellijHomeFolder = (h: HostSide): string => `${h.folder}/zellij`;
+/** What runs zellij in its own home, for a profile with `zellijHome`. */
+export const zellijWrapper = (h: HostSide): string => `${binFolder(h)}/zellij`;
+/** The shell zellij starts in its panes, for a profile with `zellijHome`. */
+export const paneShell = (h: HostSide): string => `${binFolder(h)}/shell`;
+
+/**
+ * `bin/zellij`: the zellij at `real`, in its own home in `home`'s host folder. XDG_CACHE_HOME
+ * and XDG_DATA_HOME go too: on Linux they come before HOME for where zellij keeps sessions and
+ * tokens.
+ */
+export function zellijWrapperText(h: HostSide, home: string, real: string): string {
+  return `#!/bin/sh
+# zellij with a home of its own, for this build of Tessera: its sessions, the ones that ended
+# and its login tokens are kept there, never with yours. Tessera writes this file each time it
+# connects.
+HOME=${shq(`${home}/${zellijHomeFolder(h)}`)}; export HOME
+unset XDG_CACHE_HOME XDG_DATA_HOME
+exec ${shq(real)} "$@"
+`;
+}
+
+/**
+ * `bin/shell`: the shell of that zellij's panes, with the real HOME. SHELL is what
+ * `preferredShell` set where zellij was started; zellij leaves it as it is.
+ */
+export function paneShellText(home: string): string {
+  return `#!/bin/sh
+# The shell of this build of Tessera's zellij panes: zellij has a home of its own (bin/zellij),
+# and its panes get yours back. Tessera writes this file each time it connects.
+HOME=${shq(home)}; export HOME
+case "\${SHELL:-}" in ''|*/shell) SHELL=/bin/sh; export SHELL ;; esac
+exec "$SHELL" "$@"
+`;
+}
+
+/** Writes `bin/zellij` and `bin/shell` (`zellijWrapperText`, `paneShellText`), and zellij's home. */
+export function writeZellijHome(h: HostSide, home: string, real: string): string {
+  const write = (file: string, text: string) => `W="$HOME/${file}"
+cat > "$W.$$" <<'ZM_ZELLIJ_END' || { echo "Couldn't write $W" >&2; exit 5; }
+${text}ZM_ZELLIJ_END
+chmod 755 "$W.$$" || exit 5
+if cmp -s "$W.$$" "$W" 2>/dev/null; then rm -f "$W.$$"; else mv -f "$W.$$" "$W" || exit 5; fi
+`;
+  return `mkdir -p "$HOME/${binFolder(h)}" "$HOME/${zellijHomeFolder(h)}" && chmod 700 "$HOME/${zellijHomeFolder(h)}" || { echo "Couldn't create ~/${zellijHomeFolder(h)}" >&2; exit 5; }
+${write(zellijWrapper(h), zellijWrapperText(h, home, real))}${write(paneShell(h), paneShellText(home))}`;
 }
 
 /**

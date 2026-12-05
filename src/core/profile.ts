@@ -35,10 +35,12 @@ export interface Profile {
    */
   hostZellijSocketDir: string | null;
   /**
-   * Which ended sessions are shown. zellij keeps them in a cache that every socket folder
-   * shares (docs/TESTING.md, Spike A), so dev and test show only those they started.
+   * zellij runs with a home of its own, `zellij/` in the host folder (`bin/zellij`), and its
+   * panes' shells with the real one (`bin/shell`) (dev). zellij keeps its sessions, the ones that ended and its login
+   * tokens under HOME, which every socket folder shares, and on a Mac no other variable moves
+   * them (docs/TESTING.md, Spike A).
    */
-  endedSessions: 'all' | 'own';
+  zellijHome: boolean;
 }
 
 function macFolders(home: string, tmp: string, name: string): Profile['folders'] {
@@ -70,25 +72,36 @@ export function standardProfile(home: string, tmp: string): Profile {
     webPort: null,
     zellijSocketDir: null,
     hostZellijSocketDir: null,
-    endedSessions: 'all',
+    zellijHome: false,
   };
 }
 
 /**
- * `npm run dev`. Its zellij socket folder is in the temp folder, as zellij's own is: a socket's
- * path (folder, `contract_version_1/`, session name) must fit in 104 bytes.
+ * The dev profile's data version. Each has folders of its own, on this Mac and on hosts, and a
+ * zellij of its own, so a new one starts empty: the dev app never reads an older one's data but
+ * its hosts (`seededState`), and ends what an older one left (dev-spaces.ts). Raised with a
+ * change that an older dev app's data can't take (AGENTS.md, rule 11).
  */
-export function devProfile(home: string, tmp: string): Profile {
+export const devDataVersion = 1;
+
+/**
+ * `npm run dev`, at a data version (`devDataVersion`; 0 is the one from before there were
+ * versions, which had no zellij home). Its zellij socket folder is in the temp folder, as
+ * zellij's own is: a socket's path (folder, `contract_version_1/`, session name) must fit in
+ * 104 bytes.
+ */
+export function devProfile(home: string, tmp: string, version = devDataVersion): Profile {
+  const n = version === 0 ? '' : String(version);
   return {
     name: 'dev',
     bundleId: 'local.zellij-manager.dev',
-    folders: macFolders(home, tmp, 'ZellijManager-dev'),
+    folders: macFolders(home, tmp, version === 0 ? 'ZellijManager-dev' : `ZellijManager-dev-${n}`),
     downloads: `${home}/Downloads`,
-    hostFolder: '.config/zellij-manager-dev',
+    hostFolder: version === 0 ? '.config/zellij-manager-dev' : `.config/zellij-manager-dev-${n}`,
     webPort: 8182,
-    zellijSocketDir: `${trimSlash(tmp)}/zm-dev`,
-    hostZellijSocketDir: 'zm-dev',
-    endedSessions: 'own',
+    zellijSocketDir: `${trimSlash(tmp)}/zm-dev${n}`,
+    hostZellijSocketDir: `zm-dev${n}`,
+    zellijHome: version > 0,
   };
 }
 
@@ -104,7 +117,8 @@ export function testProfile(root: string, webPort: number): Profile {
     webPort,
     zellijSocketDir: `${r}/zellij`,
     hostZellijSocketDir: 'zm-test',
-    endedSessions: 'own',
+    // Its own HOME on this Mac (`Launch.home`), and throwaway hosts: its suites call zellij as is.
+    zellijHome: false,
   };
 }
 
@@ -112,6 +126,8 @@ export function testProfile(root: string, webPort: number): Profile {
 export interface HostSide {
   folder: string;
   webPort: number | null;
+  /** `Profile.zellijHome`; left out, false. */
+  zellijHome?: boolean;
   /** Written into config.kdl, so `grep "Written by"` on a host says which build it has. */
   writtenBy: string;
   /** The host's zellij can't switch between Day and Night: config.kdl keeps to Night (`configText`). */
@@ -121,7 +137,7 @@ export interface HostSide {
 export function hostSide(p: Profile, writtenBy: string): HostSide {
   // The scripts put the folder inside double quotes.
   if (!/^[A-Za-z0-9._/-]+$/.test(p.hostFolder)) throw new Error(`host folder ${p.hostFolder} needs quoting`);
-  return { folder: p.hostFolder, webPort: p.webPort, writtenBy };
+  return { folder: p.hostFolder, webPort: p.webPort, zellijHome: p.zellijHome, writtenBy };
 }
 
 /** The `tessera` socket on this Mac. */

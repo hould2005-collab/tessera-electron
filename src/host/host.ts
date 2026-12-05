@@ -18,6 +18,7 @@ import { editorFolder, editorFrom, editorLine, editorName, editorProbe, editorTa
 import { afterWake, Connection, isReady, type HostState } from '../core/connection';
 import { isLocal, sshTarget, type HostConfig } from '../core/host-config';
 import { cp, open, realpath } from 'node:fs/promises';
+import { cleanSpacesScript, olderSpacesScript, parseOlderSpaces, removedVersions } from '../core/dev-spaces';
 import { hostZellijEnvironment, listFolders, probe, resolveFolder } from '../core/host-scripts';
 import { agentInstalled } from '../core/installs';
 import { agentLaunch, agentPrograms, agentTools, parseAgentTools } from '../core/agent-launch';
@@ -48,6 +49,7 @@ import { installZellij, runOnce } from './installs';
 import type { LogFile } from './logs';
 import { macRelay, type Relay } from './relay';
 import { fetchInto, sendItems, type PasteItem, type Progress, type Spawn, type TransferJob } from './transfers';
+import type { OlderDev } from './dev-data';
 import { defaultTimeoutMs, run, start, stopGroup, type PipedChild } from './process';
 import type { ChildProcess } from 'node:child_process';
 import { SSHMaster, sshPath } from './ssh-master';
@@ -93,6 +95,12 @@ export interface HostDeps {
    * zellij alone.
    */
   hold?: { binaries: string } | null;
+  /**
+   * The dev profile's older data versions (dev-spaces.ts): what they left on this host is
+   * ended and removed as it first connects, before zellij's web server starts, which may need
+   * their port. Unset or null for the other profiles.
+   */
+  olderDev?: OlderDev | null;
 }
 
 /** What a host tells the store. */
@@ -149,6 +157,8 @@ export class Host implements HostSessions {
   private readonly zellij: ZellijHolder;
   /** Tessera's own holder, where it is switched on. */
   private readonly hold: HoldHolder | null;
+  /** What older dev data versions left here has been ended, on this run of the app. */
+  private olderDevEnded = false;
   /** The holders of this host's sessions, zellij first. */
   private readonly holders: ReadonlyMap<HolderKind, SessionHolder>;
   /** Their lists as one, and whose each name has been. */
@@ -301,6 +311,10 @@ export class Host implements HostSessions {
     this.zsh = kv.zsh ?? '';
     const none = this.zellij.probed(kv);
     if (none !== null) { this.fail(flow, none); return; }
+    if (this.deps.olderDev != null && !this.olderDevEnded) {
+      await this.endOlderDev(this.deps.olderDev, (text) => this.step(flow, text));
+      if (!live()) return;
+    }
 
     const zellij = await this.zellij.connect({ live, step: (text) => this.step(flow, text) });
     if (zellij.kind === 'over') return;
@@ -317,6 +331,23 @@ export class Host implements HostSessions {
     await this.refreshTools();
     if (!live()) return;
     await this.refreshEditor();
+  }
+
+  /**
+   * Ends and removes what older dev data versions left here. Not done (and tried at the next
+   * connect) when the host doesn't answer; the connect goes on either way.
+   */
+  private async endOlderDev(o: OlderDev, step: (text: string) => boolean): Promise<void> {
+    const found = await this.run(olderSpacesScript(o.current, o.keep), { timeoutMs: 30_000, rerun: true });
+    if (!succeeded(found)) return;
+    const spaces = parseOlderSpaces(found.stdout);
+    if (spaces.length > 0) {
+      if (!step('Ending what older dev versions left')) return;
+      const r = await this.run(cleanSpacesScript(spaces, this.zellij.found, this.isLocal ? { tmp: o.tmp } : null), { timeoutMs: 90_000 });
+      if (!succeeded(r)) { this.deps.log(`${this.name}: couldn't end what older dev data versions left: ${summary(r)}`); return; }
+      this.deps.log(`${this.name}: ended and removed what dev data versions ${removedVersions(r.stdout).join(', ')} left`);
+    }
+    this.olderDevEnded = true;
   }
 
   /**

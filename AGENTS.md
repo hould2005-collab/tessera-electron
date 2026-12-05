@@ -44,10 +44,13 @@ Each `src` folder has its own tsconfig, and `eslint.config.js` sets which folder
 - Hosts: `npm run test:host` (zellij on this Mac, in a test's own HOME and socket folder) and
   `npm run check:hosts` (Docker hosts through OrbStack, and shellcheck). Both are needed from
   M2 on, as well as `npm run check`.
-- Run the dev app: `npm run dev`. It uses the dev profile: its own zellij, folders and port.
+- Run the dev app: `npm run dev`. It uses the dev profile: its own zellij (in a home of its
+  own), folders and port, named with the dev data version (rule 11).
   `TESSERA_HOLDER=hold npm run dev` starts new sessions in hold (dev and test profiles only;
   nothing shows them yet: M7 step 5).
-- Which zellij a profile sees: `ZELLIJ_SOCKET_DIR=<its socket folder> zellij list-sessions`.
+- Which zellij a profile sees: `ZELLIJ_SOCKET_DIR=<its socket folder> zellij list-sessions`. The
+  dev profile's, through its own home: `ZELLIJ_SOCKET_DIR="${TMPDIR%/}/zm-dev1"
+  ~/.config/zellij-manager-dev-1/bin/zellij list-sessions`.
 - CI (`.github/workflows/ci.yml`) runs `check`, `test:host`, `e2e` and `e2e:packaged` on a macOS runner, and
   `check:hosts` on Linux, where Docker is, on every push and pull request. Every job sets Go
   up from `hold/go.mod`, and those that run hosts or build the app run `scripts/hold.sh` first.
@@ -64,8 +67,9 @@ Each `src` folder has its own tsconfig, and `eslint.config.js` sets which folder
    - a problem found but not fixed: `BACKLOG.md`;
    - something checked only partly: "Not yet checked by hand" in `docs/TESTING.md`.
 4. Put decisions in `src/core` as functions with Vitest cases, and keep `src/main` and `src/renderer` thin. 0.2's hand-found bugs were app-layer decisions that no check could reach.
-5. Hosts: the app installs nothing on a host except these, in the profile's config folder (`~/.config/zellij-manager` for the standard profile, `~/.config/zellij-manager-dev` for dev):
+5. Hosts: the app installs nothing on a host except these, in the profile's config folder (`~/.config/zellij-manager` for the standard profile, `~/.config/zellij-manager-dev-<n>` for dev):
    - `config.kdl` and `bin/tessera`, which it writes on every connect;
+   - for dev only, `bin/zellij`, `bin/shell` and `zellij/` (zellij's own home), which it writes on every connect;
    - `bin/hold`, which it writes when the build id there differs from the app's;
    - a socket in `sockets/` while connected;
    - hold's sockets in `hold/`, which stay while its sessions run.
@@ -80,9 +84,17 @@ Each `src` folder has its own tsconfig, and `eslint.config.js` sets which folder
 7. Profiles:
    - **standard** keeps 0.2's identity: bundle id `local.zellij-manager`, the `ZellijManager` folders, port 8082 and `mac.sock`. Settings, permissions and host configs depend on them. Only release builds use it.
    - **dev** and **test** have their own zellij socket folder, folders and ports. Development and tests use these, so they never touch the user's sessions, nor the Swift app's web server, `config.kdl` or `mac.sock`.
+   - dev's zellij also has a home of its own, so its sessions, ended ones and tokens are never mixed with the user's.
 8. Don't commit build products: `node_modules/`, `out/`, `dist/`, `test-results/`.
 9. Try changes in the dev profile, not in the user's sessions.
    - Connect a real ssh host only with the user's OK.
    - Close what you open.
    - Say what you couldn't try.
 10. Text in the app is plain and short. Comments say why, not what.
+11. The dev profile's data carries a version, `devDataVersion` in `src/core/profile.ts`: its folders on this Mac and on hosts and its zellij socket folders are named with it. Raise it in the commit that makes the dev app unable to use what an older build left:
+    - the format of state.json or the settings;
+    - the files the app writes in the host folder, or what they mean;
+    - hold's protocol, where a new build can't talk to an older one's servers;
+    - anything else a build reads back from these folders.
+
+    A dev app at a new version takes its hosts from the newest older one. It ends and removes what older versions left, on this Mac as it starts and on each host as it connects; never a newer version's, nor one whose app is running. A change that still reads the old data keeps the version.

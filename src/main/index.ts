@@ -10,11 +10,12 @@ import { DefaultsSettings } from '../app/defaults-settings';
 import { FileSettings } from '../app/file-settings';
 import { Store } from '../app/store';
 import { localEnvironment } from '../core/environment';
-import { chooseProfile, macSocket, type Launch } from '../core/profile';
+import { chooseProfile, devDataVersion, macSocket, type Launch } from '../core/profile';
 import { standardConflict } from '../core/standard-conflict';
 import { buildStamp, infoPlistString, parseBuildInfo, type BuildInfo } from '../core/build-info';
 import { holdBinaries } from '../core/hold';
 import { appKitFrameKeys } from '../core/window-frame';
+import { startDevData } from '../host/dev-data';
 import { runningExecutables, socketAnswers } from '../host/standard-check';
 import { ConversationView } from './conversation-view';
 import { connectPages } from './ipc';
@@ -106,6 +107,8 @@ async function start(): Promise<void> {
     if (problem !== null) fail(problem);
   }
   const env = { ...localEnvironment(process.env, launch.home, profile.zellijSocketDir ?? undefined), HOME: launch.home };
+  // Before the store reads state.json and connects: older dev data versions (dev-spaces.ts).
+  const olderDev = profile.name === 'dev' ? await startDevData({ profile, current: devDataVersion, home: launch.home, tmp: tmpdir(), env, log }) : null;
   const stamp = buildStamp(buildInfo(), app.getVersion(), profile.name);
   app.setAboutPanelOptions({ applicationName: 'Tessera', ...stamp.about });
   try {
@@ -113,6 +116,7 @@ async function start(): Promise<void> {
       profile, platform, env, isolated: launch.ssh, home: launch.home, writtenBy: stamp.writtenBy, appVersion: app.getVersion(),
       // The switch is the profile's (`chooseProfile`): the standard one never has it.
       hold: launch.holder === 'hold' ? { binaries: holdBinaries({ packaged: app.isPackaged, resources: process.resourcesPath, main: import.meta.dirname }) } : null,
+      olderDev,
     });
   } catch (e) {
     fail(`Tessera couldn't start: ${e instanceof Error ? e.message : String(e)}`);

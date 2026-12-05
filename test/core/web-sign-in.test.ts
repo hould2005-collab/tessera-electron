@@ -58,7 +58,7 @@ describe("a profile's zellij socket folder on ssh hosts", () => {
 
   test('dev and test have their own, in /tmp, per user', () => {
     expect(hostZellijEnvironment(devProfile('/h', '/tmp'))).toBe(
-      'ZELLIJ_SOCKET_DIR=/tmp/zm-dev-$(id -u); export ZELLIJ_SOCKET_DIR\nmkdir -m 700 "$ZELLIJ_SOCKET_DIR" 2>/dev/null || true\n');
+      'ZELLIJ_SOCKET_DIR=/tmp/zm-dev1-$(id -u); export ZELLIJ_SOCKET_DIR\nmkdir -m 700 "$ZELLIJ_SOCKET_DIR" 2>/dev/null || true\n');
     expect(hostZellijEnvironment(testProfile('/t', 9))).toContain('/tmp/zm-test-$(id -u)');
   });
 

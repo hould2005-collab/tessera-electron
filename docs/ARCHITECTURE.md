@@ -72,7 +72,7 @@ A profile fixes everything that touches the outside world: the bundle id, the fo
 | Profile | Used by | Settings |
 |---|---|---|
 | `standard` | releases | 0.2's: `local.zellij-manager`, `ZellijManager` folders, `~/.config/zellij-manager`, port 8082, `mac.sock`, zellij's default socket folder |
-| `dev` | `npm run dev` | `local.zellij-manager.dev`, `ZellijManager-dev` folders, `~/.config/zellij-manager-dev`, port 8182, its own zellij socket folder |
+| `dev` | `npm run dev` | `local.zellij-manager.dev`, `ZellijManager-dev-<n>` folders, `~/.config/zellij-manager-dev-<n>`, port 8182, its own zellij socket folder (`zm-dev<n>`) and zellij home; `<n>` is the dev data version |
 | test | tests | temp folders and free ports, per test |
 
 Every command the app runs on this Mac gets `localEnvironment` (`src/core/environment.ts`):
@@ -83,7 +83,8 @@ Every command the app runs on this Mac gets `localEnvironment` (`src/core/enviro
 So a dev app started from inside a zellij pane can't act on that session.
 
 They are defined in `src/core/profile.ts`. What the host scripts need from a profile is its
-`HostSide`: the host folder, the web port, and the "Written by" stamp.
+`HostSide`: the host folder, the web port, the "Written by" stamp, and whether zellij has a
+home of its own.
 
 **The holder switch** (M7 step 5). `TESSERA_HOLDER=hold` starts new sessions in Tessera's own
 holder. It is read where the profile is decided (`chooseProfile`, into `Launch.holder`), for
@@ -95,13 +96,51 @@ again: main gives the store the folder of hold's binaries (`holdBinaries`:
 makes a `HoldHolder`. Without it nothing of hold runs.
 
 zellij shares some things between socket folders (Spike A):
-- **Ended sessions.** zellij keeps them in its cache folder, which every socket folder sees. So
-  the dev profile lists, restarts and deletes only the ended sessions it started.
+- **Ended sessions.** zellij keeps them in its cache folder, which every socket folder sees: a
+  folder lists the others' by their id. So the dev profile's zellij has a home of its own, and
+  with it a cache.
 - **Login tokens.** These are shared too, and zellij picks their names. So each profile revokes
   only the tokens it made, by name.
 
+**The dev profile's zellij has a home of its own** (`Profile.zellijHome`). On every host, This
+Mac included, the app writes `bin/zellij` in the dev host folder as it finds zellij
+(`writeZellijHome`), and runs zellij only through it (`ZellijHolder.zellijPath`). It runs the
+host's zellij with HOME set to the host folder's `zellij/`, and XDG_CACHE_HOME and
+XDG_DATA_HOME unset: on Linux those come before HOME. So dev's sessions, the ones that ended,
+and its tokens are never mixed with the user's, in either direction.
+- Its panes start in `bin/shell`, the dev config's `default_shell`, which sets HOME back to the
+  real one and runs `$SHELL` (zsh, as `preferredShell` set it). config.kdl's `env { HOME }`
+  can't do this: zellij applies `env` to the process that starts its server too, and the
+  server then keeps its sessions in the real HOME's cache.
+- A command pane (`zellij run`) is started by zellij's server, so it has zellij's home. The app
+  opens none: its panes are shells, and agents are typed into them.
+- The path goes in config.kdl, so a home folder with `"` or `\` in it fails the dev profile's
+  connect with that.
+- The config also turns off zellij's setup screen: zellij offers it until it is approved in
+  zellij's own data folder, which is new here.
+
+**Dev data versions** (`devDataVersion` in `profile.ts`, `src/core/dev-spaces.ts`,
+`src/host/dev-data.ts`). Every place the dev profile keeps data carries a number:
+`ZellijManager-dev-<n>` on this Mac, `~/.config/zellij-manager-dev-<n>` on hosts, the zellij
+socket folders `zm-dev<n>`. It is raised by hand when a build can't use what an older one left
+(AGENTS.md, rule 11), so a dev build never meets data it doesn't understand. Version 0 is the
+dev profile from before versions: `ZellijManager-dev`, `zellij-manager-dev`, `zm-dev`.
+- As it starts, a dev app at version n with no state.json of its own takes the hosts of the
+  newest older version's, without their login tokens (that version's zellij made them).
+- Then it removes the older versions' folders on this Mac. As each host connects, This Mac
+  included, it ends what they left there: hold's servers (SIGTERM, from their own `hold list`),
+  zellij's sessions and web server (with that version's `bin/zellij`, or the host's zellij for
+  version 0). Then it removes their host folder and socket folder.
+- A newer version is never touched, nor an older one whose app is running (its `mac.sock`
+  answered when this one started).
+- On a host it runs once per app run (`Host.olderDevEnded`), after zellij is found and before
+  the web server starts, and shows as "Ending what older dev versions left". Where it fails it
+  is tried again at the next connect.
+- Version 0's zellij had the user's home, so what it left in zellij's cache (its ended
+  sessions) and data folder (its login token) stays there.
+
 **On a host.** The dev and test profiles set the host's `ZELLIJ_SOCKET_DIR` to a folder of
-their own, `/tmp/zm-dev-<uid>` or `/tmp/zm-test-<uid>`, in front of every script
+their own, `/tmp/zm-dev<n>-<uid>` or `/tmp/zm-test-<uid>`, in front of every script
 (`hostZellijEnvironment`). `ensureWebServer` stops a web server that isn't the app's with
 `web --stop`, which stops every web server in the socket folder, the user's 0.2 one included.
 So a dev or test profile that finds a web server on its port in another socket folder fails
@@ -546,7 +585,7 @@ first), 98 for `web_server_bus`. Test roots are under `/tmp/zmT.*` for this reas
     a host they leave one for everything else, and an idle one closes when a run needs its
     session.
   - On an ssh host, the dev and test profiles run zellij with a socket folder of their own,
-    `/tmp/zm-dev-<uid>` or `/tmp/zm-test-<uid>`: every script there starts with
+    `/tmp/zm-dev<n>-<uid>` or `/tmp/zm-test-<uid>`: every script there starts with
     `hostZellijEnvironment`. The standard profile uses zellij's own, as 0.2 does.
 - **Sessions and agents** (`ZellijHolder` behind `Host`, with the decisions in `src/core/host-sessions.ts`):
   - A folder typed by the user is made canonical by the host's own `cd && pwd`, and a session

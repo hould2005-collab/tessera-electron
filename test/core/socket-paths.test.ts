@@ -17,7 +17,7 @@ describe('socket paths', () => {
     expect(sp.controlPath(testProfile(testRoot, 9000), id)).toBe('/tmp/zmT.AbC123/temp/ssh/1a2b3c4d');
   });
   test("a host's socket on this Mac: in hosts/, where the Mac's own tessera doesn't look", () => {
-    expect(sp.callerSocket(devProfile(mac.home, mac.tmp), '/Users/me', id)).toBe('/Users/me/.config/zellij-manager-dev/sockets/hosts/1a2b3c4d.sock');
+    expect(sp.callerSocket(devProfile(mac.home, mac.tmp), '/Users/me', id)).toBe('/Users/me/.config/zellij-manager-dev-1/sockets/hosts/1a2b3c4d.sock');
   });
   test("zellij's socket folder: the profile's, or zellij's own", () => {
     expect(sp.zellijSocketFolder(standardProfile(mac.home, mac.tmp), mac.tmp, 501)).toBe('/var/folders/xy/abcdefghij0123456789abcdefghij/T/zellij-501');

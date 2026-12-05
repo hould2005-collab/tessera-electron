@@ -7,6 +7,12 @@ Known problems and work not started, most useful first. Take an item off when it
 
 ## Found in 1.0
 
+- **`npm run test:host` fails on a Mac with Codex 0.173** (`sessions.test.ts`). Its agent tab
+  types `codex` into a shell in the test's HOME, and that Codex starts an app-server daemon of
+  its own (`~/.codex/packages/app-server-daemon`) that outlives the session, so the harness
+  finds the test's processes still running. The tests themselves pass. The stand-in agent the
+  other cases use, or a `codex` stand-in on the test's PATH, would keep the real one out.
+
 - **A path or an address that wraps onto the next row is cut at the row's end** (M7 step 6,
   commit 6a). The rules read one row at a time, as the shim's do on zellij's page: a long
   path or URL printed across two rows is two targets, and only the first row's part may be

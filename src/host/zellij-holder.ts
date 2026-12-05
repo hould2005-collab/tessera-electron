@@ -14,6 +14,7 @@ import { isReady, PollHealth } from '../core/connection';
 import { agentsAfterPoll, sameAgents, sessionStatus, type NewTab, type Outcome, type PaneWatch, type SessionHolder, type SessionStatus, type TerminalView, type WatchEnd } from '../core/holder';
 import { createSession, deleteSession, ensureWebServer, freshToken, killSession, listSessions, revokeToken, shareSession, themeScript, waitForClient } from '../core/host-scripts';
 import { agentPoll, agentPollSupported, agentsDue, attachCommand, clientCount, hiddenClientCommand, zellijAttach } from '../core/host-sessions';
+import { writeZellijHome, zellijWrapper } from '../core/host-setup';
 import { zellijOutdated } from '../core/installs';
 import { keysScript, writeScript } from '../core/pane-keys';
 import { ScreenFrames, watchExit, watchScript } from '../core/pane-watch';
@@ -90,7 +91,10 @@ const failed = (message: string): Connected => ({ kind: 'failed', message });
 
 export class ZellijHolder implements SessionHolder {
   readonly holder = 'zellij';
+  /** What runs zellij: the one the probe found, or `bin/zellij` where the profile gives zellij a home of its own. */
   zellijPath = '';
+  /** The zellij the probe found. */
+  private realZellij = '';
   version = '';
   /** Why this host has no zellij the app can use, or null. */
   zellijProblem: string | null = null;
@@ -133,8 +137,19 @@ export class ZellijHolder implements SessionHolder {
     this.version = kv.version ?? '';
     this.zellijProblem = zellijProblem(kv, this.host.name);
     if (this.zellijProblem !== null) { this.zellijPath = ''; return this.zellijProblem; }
-    this.zellijPath = kv.zellij ?? '';
+    this.realZellij = kv.zellij ?? '';
+    const own = this.host.side.zellijHome === true;
+    if (own && this.host.home === '') { this.zellijPath = ''; return `Could not find the home folder on ${this.host.name}.`; }
+    this.zellijPath = own ? `${this.host.home}/${zellijWrapper(this.host.side)}` : this.realZellij;
     return null;
+  }
+
+  /** The zellij the probe found ('' before, or when there is none). */
+  get found(): string { return this.realZellij; }
+
+  /** Writes `bin/zellij` and `bin/shell` first, where zellij has a home of its own: the web server is the first thing that runs it. */
+  private get ownHome(): string {
+    return this.host.side.zellijHome === true ? writeZellijHome(this.side, this.host.home, this.realZellij) : '';
   }
 
   /** The web server, the tunnel to it, signing in, and the first list of the sessions. */
@@ -142,7 +157,7 @@ export class ZellijHolder implements SessionHolder {
     const host = this.host;
     if (!flow.step('Starting the zellij web server')) return over;
     // Safe to send again: it starts the server only when none answers.
-    let web = await host.run(ensureWebServer(this.side, this.zellijPath, this.web), { timeoutMs: 25_000, rerun: true });
+    let web = await host.run(this.ownHome + ensureWebServer(this.side, this.zellijPath, this.web), { timeoutMs: 25_000, rerun: true });
     if (!flow.live()) return over;
     let server = parseWebProcess(web.stdout);
     if (server === null) return failed(succeeded(web) ? "Could not read the zellij web server's environment." : summary(web));
@@ -150,7 +165,7 @@ export class ZellijHolder implements SessionHolder {
     if (problem !== null) return failed(problem);
     if (!server.canReuse) {
       // Not sent again: it stops a server, and would then find the new one.
-      web = await host.run(ensureWebServer(this.side, this.zellijPath, server, true), { timeoutMs: 35_000 });
+      web = await host.run(this.ownHome + ensureWebServer(this.side, this.zellijPath, server, true), { timeoutMs: 35_000 });
       if (!flow.live()) return over;
       server = parseWebProcess(web.stdout);
       if (server?.canReuse !== true) return failed(succeeded(web) ? "The zellij web server didn't start with Tessera's config." : summary(web));

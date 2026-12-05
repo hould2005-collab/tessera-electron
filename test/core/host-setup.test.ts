@@ -1,5 +1,5 @@
 import { spawnSync } from 'node:child_process';
-import { existsSync, mkdtempSync, readFileSync, rmSync, statSync } from 'node:fs';
+import { existsSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { homedir, tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterAll, describe, expect, test } from 'vitest';
@@ -7,7 +7,7 @@ import { agentLaunch } from '../../src/core/agent-launch';
 import { localEnvironment } from '../../src/core/environment';
 import * as hs from '../../src/core/host-scripts';
 import * as setup from '../../src/core/host-setup';
-import { chooseProfile, devProfile, hostSide, macSocket, standardProfile, testProfile, type HostSide, type Profile } from '../../src/core/profile';
+import { chooseProfile, devDataVersion, devProfile, hostSide, macSocket, standardProfile, testProfile, type HostSide, type Profile } from '../../src/core/profile';
 import { shSyntaxError } from './sh-syntax';
 
 const std = hostSide(standardProfile('/Users/me', '/tmp/'), 'Tessera 1.0.0 (build 1)');
@@ -26,13 +26,27 @@ describe('profiles', () => {
     const a = outside(s), b = outside(d);
     expect(b.filter((x) => a.includes(x))).toEqual([]);
   });
-  test("dev's socket folder is in the temp folder", () => { expect(d.zellijSocketDir).toBe(`${tmp}zm-dev`); });
+  test("dev's socket folder is in the temp folder", () => { expect(d.zellijSocketDir).toBe(`${tmp}zm-dev${String(devDataVersion)}`); });
   test('a session socket in it is no longer than in zellij\'s own', () => {
-    // zellij's own on macOS: $TMPDIR/zellij-<uid>/
-    expect(`${d.zellijSocketDir ?? ''}/`.length).toBeLessThanOrEqual(`${tmp}zellij-501/`.length);
+    // zellij's own on macOS: $TMPDIR/zellij-<uid>/; a version takes up to two digits.
+    expect(`${devProfile(home, tmp, 99).zellijSocketDir ?? ''}/`.length).toBeLessThanOrEqual(`${tmp}zellij-501/`.length);
   });
-  test('dev and test show only the ended sessions they started', () => {
-    expect([s.endedSessions, d.endedSessions, testProfile('/t', 9).endedSessions]).toEqual(['all', 'own', 'own']);
+  test('each dev data version has its own folders, here and on hosts', () => {
+    const at = (v: number) => devProfile(home, tmp, v);
+    expect([at(2).folders.support, at(2).folders.temp, at(2).hostFolder, at(2).zellijSocketDir, at(2).hostZellijSocketDir, macSocket(at(2), home)]).toEqual([
+      '/Users/me/Library/Application Support/ZellijManager-dev-2', `${tmp}ZellijManager-dev-2`, '.config/zellij-manager-dev-2',
+      `${tmp}zm-dev2`, 'zm-dev2', '/Users/me/.config/zellij-manager-dev-2/sockets/mac.sock']);
+    const outside = (p: Profile) => [...Object.values(p.folders), p.hostFolder, p.zellijSocketDir, p.hostZellijSocketDir];
+    expect(outside(at(1)).filter((x) => outside(at(2)).includes(x))).toEqual([]);
+    expect(outside(at(1)).filter((x) => outside(at(11)).includes(x))).toEqual([]);
+  });
+  test('version 0 is the dev profile from before versions, with no zellij home of its own', () => {
+    const old = devProfile(home, tmp, 0);
+    expect([old.folders.support, old.hostFolder, old.zellijSocketDir, old.hostZellijSocketDir, old.zellijHome])
+      .toEqual(['/Users/me/Library/Application Support/ZellijManager-dev', '.config/zellij-manager-dev', `${tmp}zm-dev`, 'zm-dev', false]);
+  });
+  test('only dev gives zellij a home of its own', () => {
+    expect([s.zellijHome, d.zellijHome, testProfile('/t', 9).zellijHome, hostSide(d, 'x').zellijHome]).toEqual([false, true, false, true]);
   });
   test('the profile at launch: dev unless packaged; test needs its folder and port', () => {
     const o = { home, tmp, packaged: false };
@@ -111,11 +125,11 @@ describe('host setup: the parts that need no host', () => {
     for (const h of [std, dev]) expect(Buffer.byteLength(setup.socketPath(h, '/home/a-rather-long-user-name', '1a2b3c4d'))).toBeLessThan(104);
   });
   test("dev's tessera command looks in dev's sockets", () => {
-    expect(setup.cliScript(dev)).toContain('d="$HOME/.config/zellij-manager-dev/sockets"');
+    expect(setup.cliScript(dev)).toContain('d="$HOME/.config/zellij-manager-dev-1/sockets"');
     expect(setup.cliScript(dev)).not.toContain('{{');
   });
   test("dev's terminals find dev's tessera first", () => {
-    expect(setup.terminalEnvironment(dev)).toContain('export PATH="$HOME/.config/zellij-manager-dev/bin:$PATH"');
+    expect(setup.terminalEnvironment(dev)).toContain('export PATH="$HOME/.config/zellij-manager-dev-1/bin:$PATH"');
   });
 });
 
@@ -135,6 +149,7 @@ const scripts = (h: HostSide, label: string): [string, string][] => ([
   ['write-tessera', setup.writeCLI(h)],
   ['prepare-socket', setup.prepareSocket('/h/a b/.config/zellij-manager/sockets/1a2b3c4d.sock')],
   ['config', setup.preferredShell + setup.writeConfig(h)],
+  ['zellij-wrapper', setup.writeZellijHome(h, "/h/a b'c", "/opt/z $(x)/zellij")],
   ['install-zellij', setup.installZellij],
   ['install-zellij-input', setup.installZellijFromInput('x86_64-unknown-linux-musl', '0'.repeat(64))],
   ...setup.agents.map((a): [string, string] => [`install-${a.command}`, setup.installAgent(h, a)]),
@@ -158,7 +173,13 @@ describe.each([['standard', std], ['dev', dev]] as const)('the %s config, writte
 
   test('written', () => { expect(write(h)).toBe(0); });
   test('as is', () => { expect(readFileSync(file, 'utf8').startsWith(`${setup.configText(h)}\n`)).toBe(true); });
-  test('starts zsh', () => { expect(readFileSync(file, 'utf8').endsWith('default_shell "/bin/zsh"\n')).toBe(true); });
+  test('starts zsh: through bin/shell where zellij has a home of its own', () => {
+    const text = readFileSync(file, 'utf8');
+    if (h.zellijHome === true) expect(text).toContain(`\ndefault_shell "${home}/${setup.paneShell(h)}"\n`);
+    else expect(text).toContain('\ndefault_shell "/bin/zsh"\n');
+    // zellij would apply it to its own server too.
+    expect(text).not.toContain('\nenv {');
+  });
   test('says which build wrote it', () => { expect(readFileSync(file, 'utf8')).toContain(`\n// Written by ${h.writtenBy}.\n`); });
   test('sessions start locked', () => { expect(readFileSync(file, 'utf8')).toContain('\ndefault_mode "locked"\n'); });
   test('a locked client has a way out', () => {
@@ -233,5 +254,46 @@ describe('the prefix', () => {
     expect(toNormal.length).toBeGreaterThan(0);
     const ours = binds(config, mode);
     for (const k of toNormal) expect(action(k, ours), `${mode} ${k}`).toMatch(/SwitchToMode "locked";$/);
+  });
+});
+
+// bin/zellij and bin/shell: zellij in a home of its own, run here with stand-ins that say what
+// they were given.
+describe('the dev zellij, in its own home', () => {
+  const home = mkdtempSync(join(tmpdir(), 'zm-home-'));
+  afterAll(() => { rmSync(home, { recursive: true, force: true }); });
+  const real = join(home, "real zellij's");
+  writeFileSync(real, '#!/bin/sh\nprintf \'%s|%s|%s|%s\\n\' "$HOME" "${XDG_CACHE_HOME-unset}" "${XDG_DATA_HOME-unset}" "$*"\n', { mode: 0o755 });
+  const write = () => spawnSync('/bin/sh', ['-c', setup.writeZellijHome(dev, home, real)], { env: { HOME: home, PATH: '/usr/bin:/bin' } }).status;
+  test('written, and not again when unchanged', async () => {
+    expect(write()).toBe(0);
+    const before = statSync(join(home, setup.zellijWrapper(dev))).mtimeMs;
+    await new Promise((r) => setTimeout(r, 1100));
+    expect(write()).toBe(0);
+    expect(statSync(join(home, setup.zellijWrapper(dev))).mtimeMs).toBe(before);
+  });
+  test('runs the real zellij with its own home, and none of the XDG folders that come before it', () => {
+    const r = spawnSync(join(home, setup.zellijWrapper(dev)), ['list-sessions', 'a b'], {
+      env: { HOME: home, PATH: '/usr/bin:/bin', XDG_CACHE_HOME: '/c', XDG_DATA_HOME: '/d' }, encoding: 'utf8',
+    });
+    expect(r.stdout).toBe(`${home}/${setup.zellijHomeFolder(dev)}|unset|unset|list-sessions a b\n`);
+    expect(statSync(join(home, setup.zellijHomeFolder(dev))).mode & 0o777).toBe(0o700);
+  });
+  test("bin/shell starts SHELL with the real home", () => {
+    const shell = join(home, 'a shell');
+    writeFileSync(shell, '#!/bin/sh\nprintf \'%s|%s\\n\' "$HOME" "$*"\n', { mode: 0o755 });
+    const r = spawnSync(join(home, setup.paneShell(dev)), ['-l', 'x y'], { env: { HOME: '/elsewhere', PATH: '/usr/bin:/bin', SHELL: shell }, encoding: 'utf8' });
+    expect(r.stdout).toBe(`${home}|-l x y\n`);
+  });
+  test('bin/shell never starts itself', () => {
+    const own = join(home, setup.paneShell(dev));
+    const r = spawnSync(own, ['-c', 'echo "$HOME $SHELL"'], { env: { HOME: '/elsewhere', PATH: '/usr/bin:/bin', SHELL: own }, encoding: 'utf8' });
+    expect(r.stdout).toBe(`${home} /bin/sh\n`);
+  });
+  test("a home with a quote can't go in config.kdl, so nothing is written", () => {
+    const odd = join(home, 'a"b');
+    const r = spawnSync('/bin/sh', ['-c', setup.preferredShell + setup.writeConfig(dev)], { env: { HOME: odd, PATH: '/usr/bin:/bin' }, encoding: 'utf8' });
+    expect(r.status).toBe(5);
+    expect(existsSync(join(odd, setup.configFile(dev)))).toBe(false);
   });
 });

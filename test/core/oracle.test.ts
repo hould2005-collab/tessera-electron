@@ -296,13 +296,17 @@ keybinds {
 const keysNow = /\/\/ Every client starts locked[\s\S]*?\nkeybinds \{\n[\s\S]*?\n\}\n/;
 const themesNow = /\/\/ Night and Day: [\s\S]*?\ntheme_light "alucard-velvet"\n/;
 const dayTheme = / {4}\/\/ Alucard Velvet, for Day:[\s\S]*?\n {4}alucard-velvet \{\n[\s\S]*?\n {4}\}\n/;
-const config02 = setup.standardConfig.replace(keysNow, () => keys02).replace(themesNow, () => 'theme "dracula-velvet"\n').replace(dayTheme, '');
+const setupScreenNow = /\/\/ No tip, release notes or setup screen floating[\s\S]*?\nshow_setup_screen false\n/;
+const setupScreen02 = '// No tip or release notes floating over a new session (they also take the keyboard).\nshow_startup_tips false\nshow_release_notes false\n';
+const config02 = setup.standardConfig.replace(keysNow, () => keys02).replace(themesNow, () => 'theme "dracula-velvet"\n').replace(dayTheme, '')
+  .replace(setupScreenNow, () => setupScreen02);
 
 describe("the scripts that carry 1.0's config.kdl", () => {
-  test('only its keys and Day are new', () => {
+  test('only its keys, Day and the setup screen are new', () => {
     expect(keysNow.test(setup.standardConfig)).toBe(true);
     expect(themesNow.test(setup.standardConfig)).toBe(true);
     expect(dayTheme.test(setup.standardConfig)).toBe(true);
+    expect(setupScreenNow.test(setup.standardConfig)).toBe(true);
     expect(config02).not.toBe(setup.standardConfig);
   });
   test.each(cases.filter((c) => c.fn === 'writeConfig' || c.fn === 'createSession').map((c) => [c.fn, c] as const))(

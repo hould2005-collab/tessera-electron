@@ -8,6 +8,7 @@ import { afterAll, expect, test } from 'vitest';
 import { agentLaunch, agentTools } from '../../src/core/agent-launch';
 import * as agents from '../../src/core/agents';
 import * as cli from '../../src/core/cli';
+import * as ds from '../../src/core/dev-spaces';
 import * as hold from '../../src/core/hold-scripts';
 import * as hs from '../../src/core/host-scripts';
 import * as setup from '../../src/core/host-setup';
@@ -23,6 +24,7 @@ const z = '/home/zm/.local/bin/zellij', s = "it's x";
 // export for a mistake (SC2089).
 const previous = { pid: 42, canReuse: false, environment: { ZELLIJ_SOCKET_DIR: '/tmp/a b' } };
 const scripts: Record<string, string> = {};
+const devSide = hostSide(devProfile('/h', '/tmp'), 'Tessera dev');
 for (const [label, side] of [['standard', hostSide(standardProfile('/h', '/tmp'), 'Tessera')], ['dev', hostSide(devProfile('/h', '/tmp'), 'Tessera dev')]] as const) {
   Object.assign(scripts, Object.fromEntries(Object.entries({
     ensureWebServer: hs.ensureWebServer(side, z), ensureWebServerReplacing: hs.ensureWebServer(side, z, previous, true),
@@ -50,6 +52,10 @@ Object.assign(scripts, {
   keys: pk.keysScript(z, s, 2, ['Ctrl c', 'Enter']), typeChars: pk.typeScript(z, s, 2, 'x'), write: pk.writeScript(z, s, 2, Uint8Array.of(27, 255)),
   watch: pw.watchScript(z, s, 2, true),
   hostZellijEnvironment: hs.hostZellijEnvironment(devProfile('/h', '/tmp')) + hs.listSessions(z),
+  writeZellijHome: setup.writeZellijHome(devSide, '/home/zm', z), zellijWrapper: setup.zellijWrapperText(devSide, '/home/zm', z),
+  paneShell: setup.paneShellText('/home/zm'), olderDevSpaces: ds.olderSpacesScript(3, [1]),
+  cleanDevSpaces: ds.cleanSpacesScript([{ version: 0, holdServers: [12] }, { version: 2, holdServers: [] }], z, null),
+  cleanDevSpacesHere: ds.cleanSpacesScript([{ version: 1, holdServers: [] }], null, { tmp: '/var/folders/x/T/' }),
 });
 for (const f of ['scripts/build.sh', 'scripts/release.sh', 'scripts/hold.sh']) scripts[f] = readFileSync(join(import.meta.dirname, '../..', f), 'utf8');
 

@@ -105,9 +105,12 @@ ui {
 }
 session_indicator false
 
-// No tip or release notes floating over a new session (they also take the keyboard).
+// No tip, release notes or setup screen floating over a new session (they also take the
+// keyboard). zellij offers its setup screen until it is approved in zellij's own data folder,
+// which the dev profile's zellij has fresh (bin/zellij).
 show_startup_tips false
 show_release_notes false
+show_setup_screen false
 
 plugins {
     about location="zellij:about"

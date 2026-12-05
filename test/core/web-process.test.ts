@@ -69,8 +69,9 @@ describe('the server a profile may use', () => {
     expect(W.webProblem(env(), dev, true, 8182)).toBe("Port 8182 has another zellij's web server (its sockets are in zellij's own folder).");
   });
   test("dev and test, on a host: only one in /tmp/<the profile's>-<uid>", () => {
-    expect(W.webProblem(env('/tmp/zm-dev-1000'), dev, false, 8182)).toBeNull();
-    for (const dir of ['/tmp/zm-dev-1000x', '/tmp/zm-dev', '/tmp/zellij-1000', '/var/tmp/zm-dev-1000']) {
+    expect(W.webProblem(env('/tmp/zm-dev1-1000'), dev, false, 8182)).toBeNull();
+    // An older dev data version's server (/tmp/zm-dev-1000) is another zellij's too.
+    for (const dir of ['/tmp/zm-dev1-1000x', '/tmp/zm-dev1', '/tmp/zm-dev-1000', '/tmp/zm-dev2-1000', '/tmp/zellij-1000', '/var/tmp/zm-dev1-1000']) {
       expect(W.webProblem(env(dir), dev, false, 8182)).not.toBeNull();
     }
     expect(W.webProblem(env(), dev, false, 8182)).not.toBeNull();

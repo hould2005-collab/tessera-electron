@@ -184,6 +184,14 @@ ported, their checks move here.
       byte: they differ by the script alone. `ensureWebServer` then reads the server's
       process, which 0.2's doesn't: up to there it is 0.2's with 1.0's script. 0.2 and 1.0 each write their own script on every
       connect, so which one a host has follows the app that last connected (M4).
+  - **Dev data versions and dev's zellij home** (`dev-spaces.test.ts`, `host-setup.test.ts`):
+    the older versions found in Application Support; the hosts a new version takes, without
+    tokens; the scripts that find and end older versions, run in a HOME of the test's own with
+    stand-ins for hold and zellij (a kept, the current and a newer version untouched; a hold
+    server ended with SIGTERM; version 0 ended with the host's zellij). `bin/zellij` runs the
+    real zellij with its own home and no XDG folders, and isn't rewritten when unchanged;
+    `bin/shell` starts `$SHELL` with the real home, and never itself; a home with a quote stops
+    the dev config. All under `sh -n` and `dash -n`, and shellcheck in `check:hosts`.
   - **The web server's environment** (`web-process.test.ts`): what `ensureWebServer` prints,
     read back, and the ways it is refused (a key outside the five, `ZELLIJ_SOCK_DIR`, one
     twice, no environment at all, a bad pid); the exports and unsets under sh and dash, with
@@ -295,6 +303,12 @@ sessions and web server are stopped, its port and 8082 are checked, and its root
   is read with `lsof` and `ps eww`, and Open in Terminal uses it. A server someone started on
   the profile's port in another socket folder is refused with its folder named, and left
   running.
+- **The dev profile's zellij home** (`dev-home.test.ts`, the test profile with `zellijHome` on):
+  version 0 made in the test's HOME (a hold session, a zellij session and its web server);
+  connecting ends them all and removes its folders, with the step shown; zellij runs through
+  `bin/zellij` and its login token is in its own home, not the test HOME's; a new session's
+  shell has the real home, a command pane zellij's; zellij's session index is in its own home,
+  and the test HOME's cache gets none.
 - **Sessions and agents** (`sessions.test.ts`, the suite in `test/support/sessions-suite.ts`
   that `check:hosts` runs on Debian and Alpine too): a folder found and listed, a session for
   it started, quit (no longer listed as running once Quit returns) and deleted; an agent found by the poll and needing you, then marked seen;
@@ -699,7 +713,9 @@ ports 8191 and 8192. Results:
   folder shares it.
   - A fresh folder lists other folders' ended sessions, by id.
   - Deleting an ended session in its own folder removes it everywhere.
-  - So the dev profile lists only the ended sessions it started (`endedSessions: 'own'`).
+  - So the dev profile's zellij has a home of its own, and with it a cache (ARCHITECTURE.md,
+    Profiles). The first plan, listing only the ended sessions dev started, was never built:
+    the dev app showed the user's ended sessions by id.
 - **Changed: login tokens are shared.** A token made in one folder is listed by the user's
   zellij. zellij 0.46.1 picks token names itself. So the dev profile revokes only the tokens it
   made, by name.
@@ -1219,6 +1235,19 @@ compile it failed and left the last build in `out/hold`. shellcheck passes on it
 
 ## Not yet checked by hand
 
+The dev data versions and dev's zellij home (ARCHITECTURE.md, Profiles), checked only by
+`dev-spaces.test.ts` and `test/thismac/dev-home.test.ts`:
+- The dev app itself, moving from version 0 to 1 with its real folders: its hosts taken,
+  `ZellijManager-dev` and `~/.config/zellij-manager-dev` removed, the old web server on 8182
+  stopped so the new one can start.
+- On a real ssh host: neither the cleanup nor `bin/zellij` and `bin/shell` were tried there.
+  check:hosts has the scripts under shellcheck, not run on Debian or Alpine.
+- An older dev app started after this one has started is not seen as running, and its folders
+  on hosts are removed as they connect. A hold server that didn't answer `hold list` is left
+  running.
+- In dev panes XDG_CACHE_HOME and XDG_DATA_HOME are unset, unless the shell's own files set
+  them.
+
 From M4, the switch, which only the owner's Mac can show (this one has no 0.2 and no
 `local.zellij-manager` defaults, and nothing runs with that bundle id here):
 - 0.2's settings read by 1.0 in the standard profile: the sidebar's width and whether it is
@@ -1339,7 +1368,7 @@ From M7 step 5, commit 3 (hold shipped and installed): everything above ran on t
   over the first's on every connect), a home with no room or `noexec`, a host with SELinux,
   and one whose `uname -m` is none of the five.
 - **macOS on a Mac other than this one:** a hold written into the real `~/.config`
-  (`zellij-manager-dev`) by the dev app, and whether Gatekeeper or a managed Mac refuses to
+  (`zellij-manager-dev-<n>`) by the dev app, and whether Gatekeeper or a managed Mac refuses to
   run a binary the app wrote there. Here it ran from a test HOME under `/tmp`.
 - **A session through a host's restart or the Mac's sleep**, and one left running for days.
 - **With the dev app:** `TESSERA_HOLDER=hold npm run dev` was never run (the brief for this

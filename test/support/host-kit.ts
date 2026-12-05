@@ -56,6 +56,8 @@ export interface KitOptions {
   downloads?: Fetch;
   /** Tessera's own holder switched on, as `TESSERA_HOLDER=hold` does, with the binaries scripts/hold.sh built, or another folder's. */
   hold?: boolean | { binaries: string };
+  /** The dev profile's older data versions, to end on connect (`HostDeps.olderDev`). */
+  olderDev?: HostDeps['olderDev'];
 }
 
 /** out/hold, which scripts/hold.sh builds: the suites that switch hold on need it first. */
@@ -89,6 +91,7 @@ export function hostKit(o: KitOptions): Kit {
     downloads: o.downloads ?? noDownloads,
     timing: { pollMs: o.pollMs ?? 4000 },
     hold: o.hold === true ? { binaries: builtHold().binaries } : o.hold === undefined || o.hold === false ? null : o.hold,
+    olderDev: o.olderDev ?? null,
   };
   const config: HostConfig = {
     id: randomUUID().toUpperCase(), name: o.kind === 'local' ? 'This Mac' : (o.target ?? 'host'), kind: o.kind,
