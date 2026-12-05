@@ -59,6 +59,7 @@ while IFS= read -r line; do
   case "$line" in
     size) printf 'size:%s\\n' "$(stty size)" ;;
     ask) stty -echo; printf '\\033[6n'; read -r at; stty echo; printf 'at:%s\\n' "$(printf '%s' "$at" | tr -d '\\033')" ;;
+    status) stty -echo; printf '\\033]7501;?\\033\\\\'; read -r st; stty echo; printf 'status:%s\\n' "$(printf '%s' "$st" | tr -d '\\033\\\\')" ;;
     keys) printf '\\033[>1u' ;;
     nokeys) printf '\\033[<u' ;;
     bye) exit 0 ;;
@@ -210,6 +211,11 @@ test("the terminal answers what the program asks, live; keys go in the form the 
   await page.waitForTimeout(300);
   await page.keyboard.press('Enter');
   await until('the answer said', async () => /at:\[\d+;\d+R/.test(await text()), 20_000);
+  // OSC 7501's question, which xterm.js doesn't know: answered as zellij answers it (M7 step 7).
+  await type('status');
+  await page.waitForTimeout(300);
+  await page.keyboard.press('Enter');
+  await until('the states said', async () => (await text()).includes('status:]7501;?:states=idle,working'), 20_000);
   // Asked for nothing, Shift+Return is Return.
   await page.keyboard.type('plain');
   await page.keyboard.press('Shift+Enter');

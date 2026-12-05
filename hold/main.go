@@ -43,6 +43,7 @@
 //	  'r'  resize: uint16 cols, uint16 rows (the pane's driver)
 //	  'c'  closes a pane: its program is hung up, and it goes when that has ended (driver)
 //	  'k'  has seen that the pane ended: it goes (driver)
+//	  'm'  the pane has been seen: hold notes when, in its facts (driver)
 //	server → client
 //	  'S'  after the hello: the session's JSON (as `hold list` prints it)
 //	  'L'  the layout: uint32 revision, then the blob. After 'S', on 'G', and to all when set.
@@ -57,12 +58,17 @@
 //	  'd'  one byte: 1, this client is now the pane's driver; 0, it no longer is
 //	  'x'  the pane's program ended: its status as text. The pane stays until seen.
 //	  'g'  the pane has gone
+//	  's'  what the pane's program says of itself changed: its facts, JSON as in the pane's
+//	       "attention" (attention.go). At most one each 200 ms a pane, as they are by then.
 //	  'e'  refused: JSON {what, why}
 //
 // A frame the server doesn't know is refused ('E' or 'e', "unknown"), not dropped.
 //
-// 'n', 'x' and 'g' go to every client of the session; 'z' and 'o' to those
-// attached to the pane.
+// 'n', 'x', 'g' and 's' go to every client of the session; 'z' and 'o' to
+// those attached to the pane.
+//
+// While no driver is attached to a pane, hold answers its program's DA1, DSR 5,
+// colour queries (with the colours the app last gave) and OSC 7501's "?".
 package main
 
 import (
@@ -86,7 +92,9 @@ import (
 
 // protocol changes when a frame's meaning does (2: an attach may be a standby, which a server
 // of 1 would take as a driver's; 3: a pane keeps its tag and place, 'F', and a frame not known
-// is refused, where 2 dropped it). build is set by scripts/hold.sh.
+// is refused, where 2 dropped it). A frame added changes no other's meaning, and an older
+// peer refuses it or passes it over, so 3 also has 'm' and 's' (M7 step 7). build is set by
+// scripts/hold.sh.
 const protocol = 3
 
 var build = "dev"

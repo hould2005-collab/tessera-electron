@@ -33,6 +33,10 @@ export interface SimPane {
   place: unknown;
   /** What 'F' says it has in front. */
   front: { pgid: number; name: string; folder: string };
+  /** What its program said of itself, as hold's JSON says it (M7 step 7); null for a server older than that, which refuses 'm'. */
+  attention: Record<string, unknown> | null;
+  /** How many times a client said it was seen ('m'). */
+  looked: number;
 }
 
 export interface SimHold {
@@ -47,6 +51,8 @@ export interface SimHold {
   end(session: string, id: number, status: number): void;
   /** The pane goes ('g'), and the session with its last. */
   gone(session: string, id: number): void;
+  /** What its program said of itself changes: every client of the session hears it ('s'). */
+  facts(session: string, id: number, f: Record<string, unknown>): void;
   /** The link's process dies. */
   kill(status?: number): void;
   /** How many times the link was started, and whether one runs now. */
@@ -102,7 +108,10 @@ export function simHold(): SimHold {
   let conns = new Map<number, { session: string; greeted: boolean; attached: Set<number> }>();
   const emit = (bytes: Uint8Array) => { const t = to; setImmediate(() => { if (t === to) t?.data(bytes); }); };
   const note = (type: string, channel: number, why = '') => { emit(onChannel(0, frame(type, cat(u32(channel), utf8Encode(why))))); };
-  const info = (p: SimPane) => ({ id: p.id, command: p.command, folder: p.folder, cols: p.cols, rows: p.rows, ended: p.ended, status: p.ended ? p.status : null, ...(p.tag === '' ? {} : { tag: p.tag }), ...(p.place === null ? {} : { place: p.place }) });
+  const info = (p: SimPane) => ({
+    id: p.id, command: p.command, folder: p.folder, cols: p.cols, rows: p.rows, ended: p.ended, status: p.ended ? p.status : null,
+    ...(p.tag === '' ? {} : { tag: p.tag }), ...(p.place === null ? {} : { place: p.place }), ...(p.attention === null ? {} : { attention: p.attention }),
+  });
   const layoutFrame = (session: string) => {
     const l = sim.layouts.get(session) ?? { rev: 0, blob: '' };
     return frame('L', cat(u32(l.rev), utf8Encode(l.blob)));
@@ -197,7 +206,7 @@ export function simHold(): SimHold {
       pane.driver = f.channel;
       send(paneFrame('d', pane.id, Uint8Array.of(1)));
     };
-    const names: Record<string, string> = { a: 'attach', d: 'drive', i: 'input', r: 'resize', c: 'close', k: 'seen' };
+    const names: Record<string, string> = { a: 'attach', d: 'drive', i: 'input', r: 'resize', c: 'close', k: 'seen', ...(p?.attention === null ? {} : { m: 'looked' }) };
     if (names[f.type] === undefined) { sim.unknown.push(f.type); refuse(`'${f.type}'`, 'unknown'); return; }
     if (p === undefined) {
       if (!(sim.mute && about.pane === noPane)) refuse(names[f.type] ?? '', 'no pane');
@@ -228,6 +237,10 @@ export function simHold(): SimHold {
         all(c.session, paneFrame('g', p.id));
         if (panes.length === 0) drop(c.session);
         return;
+      case 'm':
+        p.looked += 1;
+        if (p.attention !== null) { p.attention = { ...p.attention, seen: Date.now() }; all(c.session, paneFrame('s', p.id, json(p.attention))); }
+        return;
       case 'k':
         if (!p.ended) { refuse('seen', 'running'); return; }
         panes.splice(panes.indexOf(p), 1);
@@ -248,7 +261,7 @@ export function simHold(): SimHold {
   }
 
   const newPane = (id: number, more: Partial<SimPane> = {}): SimPane =>
-    ({ id, history: '', input: '', cols: 80, rows: 24, ended: false, status: 0, driver: null, standby: [], full: false, command: ['/bin/zsh'], folder: '/p', tag: '', place: null, front: { pgid: 100 + id, name: 'zsh', folder: '/p' }, ...more });
+    ({ id, history: '', input: '', cols: 80, rows: 24, ended: false, status: 0, driver: null, standby: [], full: false, command: ['/bin/zsh'], folder: '/p', tag: '', place: null, front: { pgid: 100 + id, name: 'zsh', folder: '/p' }, attention: { reports: [] }, looked: 0, ...more });
   /** hold's ids aren't used again, in a session. */
   const lastId = new Map<string, number>();
   const next = (session: string) => {
@@ -339,6 +352,11 @@ export function simHold(): SimHold {
     },
     close: (channel, why) => {
       if (forget(channel)) note('-', channel, why);
+    },
+    facts: (session, id, f) => {
+      const p = sim.pane(session, id);
+      p.attention = { reports: [], ...f };
+      all(session, paneFrame('s', id, json(p.attention)));
     },
     gone: (session, id) => {
       const panes = sim.sessions.get(session) ?? [];

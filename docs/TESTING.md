@@ -844,8 +844,9 @@ result changed the M2 plan where it says so.
     --create-background`) is dropped; a second later it works (BACKLOG.md).
   - A session killed before zellij saved it isn't listed as ended: it is gone.
   - The OSC 7501 forms tried (`state=working;app=claude`, `working`, JSON) changed nothing in
-    `list-panes`; the tests use a notification instead. Which form agents send is still to
-    find out.
+    `list-panes`; the tests use a notification instead. Found in M7 step 7, in zellij's source
+    and Codex's: the pairs are joined by `:`, not `;` (`state=working:app=codex`), with `msg`
+    and `title` in base64 (ARCHITECTURE.md, hold).
   - `zellij web --stop` once left the server answering for 5 s on This Mac, in the test
     profile's socket folder. The test stops it again when that happens. `ensureWebServer`
     stops a web server that isn't the app's the same way (BACKLOG.md).
@@ -1052,6 +1053,10 @@ may be. Run on 2026-12-03 with Go 1.26.3: on This Mac; as a Linux arm64 test bin
 which reported nothing. Since step 6, commit 2, that Linux run is a test of `check:hosts`
 (`test/hosts/hold-go.test.ts`: built for the machine's own architecture, read-only in the
 container), so CI's Linux job runs it; it is where `F`'s `/proc` side is checked.
+Since M7 step 7, `hold/attention_test.go` has what panes' programs say of themselves: OSC
+7501 read as zellij reads it (`TestStatusReports`), titles, notices and the bell in `S`,
+`n` and `s`, `m`, the 200 ms, an OSC over 4 KB, the reports dropped when the shell takes the
+terminal back (`set -m`) or the program ends, and `OSC 7501 ; ?` answered with BEL or ST.
 
 What the prototype found, and where it stands:
 
@@ -1543,6 +1548,28 @@ tab (the first tab's screens kept while hidden, with no WebGL). Not tried:
 - **Another Mac** driving a hidden tab's pane, then the tab shown here.
 - **By hand:** a font step while a tab is hidden, then the tab shown (measured then); a tab
   of more than 16 panes.
+
+From M7 step 7 (the agents in hold sessions): checked with stand-ins, never with the real
+agents. A stand-in in `sh` asks `OSC 7501 ; ?`, reads the answer, reports as Codex does and
+rings the bell: on a real hold with the app's headless terminal answering
+(`test/thismac/hold-link.test.ts`: working, done, seen, the bell needs you until seen), and
+in the app (`test/e2e/hold-agents.spec.ts`: its row, "finished" and "needs you" posted,
+badged and waiting, ⌘J to it, the bell answered by being on screen; and in
+`hold-view.spec.ts`, the page's answer to a stand-in that asks). The rest against the
+stand-in hold (`test/host/hold-panes.test.ts`) and in Vitest (`test/core/hold-agents.test.ts`,
+`attention.test.ts`). Not tried:
+- **The real Codex and Claude Code in a hold pane,** on This Mac and over ssh: Codex's row
+  as it works, asks and ends; whether Claude Code reports once answered (its question's
+  timing against its DA1, and whether it reads an answer ended with ST when it asked with
+  BEL: the page and the headless terminal answer with ST, BACKLOG.md); Claude Code named by
+  the program in front (`front`) before it reports.
+- **Two Macs on one session:** a bell looked at on one taken off the other's sidebar (`m`
+  sets hold's `seen` for both).
+- **A program that sets its title many times a second** (Claude Code's glyph): that `s` comes
+  at most every 200 ms, as the Go test checks, and that the app does nothing with an `s` that
+  changes no row, as the host test checks; not timed in the app.
+- **By hand:** the rows and notices as they look; Dock badge and Notification Center (the
+  test profile records them).
 
 From the review of commit 3 (the fixes after it): what a host does when it isn't reached is
 checked only against a stand-in host (`test/host/hold-holder.test.ts`) and in the decisions

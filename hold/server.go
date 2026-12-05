@@ -63,7 +63,7 @@ type refusal struct {
 
 var frameNames = map[byte]string{
 	'C': "colours", 'L': "layout", 'N': "open", 'F': "foreground",
-	'a': "attach", 'd': "drive", 'i': "input", 'r': "resize", 'c': "close", 'k': "seen",
+	'a': "attach", 'd': "drive", 'i': "input", 'r': "resize", 'c': "close", 'k': "seen", 'm': "looked",
 }
 
 // frameName is what a refusal calls a frame: one not known by its letter.
@@ -536,7 +536,7 @@ func (s *server) handlePane(c *client, t byte, id uint32, body []byte) {
 		c.send(paneFrame('e', id, jsonOf(refusal{What: frameName(t), Why: why})))
 	}
 	switch {
-	case !strings.ContainsRune("adirck", rune(t)):
+	case !strings.ContainsRune("adirckm", rune(t)):
 		refuse("unknown")
 	case pn == nil:
 		refuse("no pane")
@@ -552,6 +552,8 @@ func (s *server) handlePane(c *client, t byte, id uint32, body []byte) {
 		} else {
 			pn.hangup()
 		}
+	case t == 'm':
+		pn.markSeen()
 	case t == 'k':
 		if pn.ended {
 			s.forget(pn)

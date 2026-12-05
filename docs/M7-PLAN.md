@@ -814,7 +814,8 @@ Asked of the owner on 2026-12-04, and chosen:
 
 ### 7. `tessera` and the agents on the new kind
 The agents' part drawn up on 2026-12-05, first, because the owner found a Codex in a hold
-session with no row in the sidebar and no notices. `tessera`'s part (its verbs from a hold
+session with no row in the sidebar and no notices; built the same day on
+`feat/m7-hold-agents` (ARCHITECTURE.md, "A hold session's agents"). `tessera`'s part (its verbs from a hold
 pane, which has `TESSERA_SESSION` and `TESSERA_PANE`) is drawn up after it. As in steps 5 and
 6, nothing a user sees changes until step 8.
 
@@ -879,7 +880,7 @@ Frames (the protocol stays 3):
 
 In the app:
 - `src/core/hold-frames.ts`: `HoldPane.attention` (`PaneFacts`), `factsOf` for `s`,
-  `toHold.markSeen`.
+  `toHold.looked` (`toHold.seen` is already `k`, an end seen).
 - `src/core/hold-agents.ts`, pure:
   - `paneAttention(facts, pane)`: the state as zellij's attention picks it, from the reports
     (the root's, raised by a blocked or error under it), the notice, the bell, and an exit
@@ -901,14 +902,17 @@ In the app:
   too).
 - `AgentPane.seenAnswers`: a needs-you that being looked at answers (a notice or the bell).
   `Attention` asks the holder to mark it seen when it is on screen or clicked, as it does a
-  finish. zellij's are false: its own terminal's view clears them, and its `mark-pane-seen`
-  would also hide a blocked agent's needs-you (TESTING.md).
+  finish. zellij's have none: its own terminal's view clears them, and its `mark-pane-seen`
+  would also hide a blocked agent's needs-you (TESTING.md). Found while building it: such a
+  needs-you dismissed uncovers the finish under it, seen with it, which `Attention` would have
+  posted again; it passes over a change from one to a state that isn't news.
 - The query `OSC 7501 ; ?` answered by the page (`src/renderer/panes.ts`) and the headless
   terminal (`src/host/pane-mirror.ts`) with `src/core`'s answer, only while they answer the
   program.
 
 Tests:
-- Go, `TestAttention` in `hold/hold_test.go`: a stand-in in a pane prints each form of report,
+- Go, `hold/attention_test.go` (`TestStatusReports`, `TestAttention`, `TestAttentionFront`,
+  `TestStatusQuery`): a stand-in in a pane prints each form of report,
   a title, OSC 9, 777 and 99, and a BEL. The facts in `S`, `n` and `s`; `m`; the 200 ms;
   `OSC 7501 ; ?` answered with no driver and not with one; a working report gone when the
   shell takes the terminal back (`set -m`) and when the program ends; an OSC over 4 KB passed

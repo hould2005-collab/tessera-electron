@@ -19,6 +19,7 @@ function world(kept?: KeptFocus) {
   const sent: string[] = [];
   const refused: string[] = [];
   const opened: number[] = [];
+  const told: number[] = [];
   let changes = 0;
   const s = new SessionLayout({
     send: (frames) => {
@@ -29,6 +30,7 @@ function world(kept?: KeptFocus) {
       }
     },
     changed: () => { changes += 1; },
+    facts: (p) => { told.push(p); },
     opened: (p) => { opened.push(p.id); },
     refused: (what, why, tag) => { refused.push(`${what} ${why}${tag === '' ? '' : ` ${tag}`}`); },
   }, kept);
@@ -38,6 +40,7 @@ function world(kept?: KeptFocus) {
     opened: (id: number, more: Record<string, unknown> = {}) => { s.frame(asFrame(paneFrame('n', id, j(pane(id, more))))); },
     ended: (id: number, status: number) => { s.frame(asFrame(paneFrame('x', id, utf8Encode(String(status))))); },
     gone: (id: number) => { s.frame(asFrame(paneFrame('g', id))); },
+    facts: (id: number, f: unknown) => { s.frame(asFrame(paneFrame('s', id, j(f)))); },
     stale: () => { s.frame(asFrame(frame('E', j({ what: 'layout', why: 'stale' })))); },
     /** hold takes the app's last write: every client hears it, at the next revision. */
     takes: () => {
@@ -47,7 +50,7 @@ function world(kept?: KeptFocus) {
       s.frame(asFrame(frame('L', Uint8Array.from([...u32(Number(rev) + 1), ...utf8Encode(blob.join(' '))]))));
     },
   };
-  return { s, hold, sent, refused, opened, changes: () => changes };
+  return { s, hold, sent, refused, opened, told, changes: () => changes };
 }
 
 const shape = (l: L.Layout) => l.tabs.map((t) => panesOf(t.root));
@@ -62,6 +65,21 @@ const written = (sent: string[]) => sent.filter((x) => x.startsWith('L ')).map((
 const splitRight = (f: L.Focus | null, id: number) => (l: L.Layout) => L.split(l, f, 'right', id, { cols: 120, rows: 40 });
 
 describe("a hold session's layout, from its channel", () => {
+  test("a pane's facts: from 'S' and 'n', then each 's'; the agents are told, the pages aren't", () => {
+    const w = world();
+    const f = { title: 'codex', reports: [{ state: 'working', app: 'codex', at: 1 }] };
+    w.hold.session(pane(1, { attention: f }), pane(2));
+    w.hold.layout(0, null);
+    w.hold.opened(3, { attention: { reports: [] } });
+    expect([1, 2, 3].map((id) => w.s.panes.get(id)?.attention?.title ?? null)).toEqual(['codex', null, '']);
+    const changes = w.changes();
+    w.hold.facts(1, { ...f, bell: 9 });
+    // One that isn't facts, or of a pane hold hasn't said, changes nothing.
+    w.hold.facts(1, { title: 'x' });
+    w.hold.facts(9, f);
+    expect([w.s.panes.get(1)?.attention?.bell, w.told, w.changes() - changes]).toEqual([9, [1], 0]);
+  });
+
   test('with none written: a tab a pane, the first focused, and nothing written', () => {
     const w = world();
     w.hold.session(pane(1), pane(2));
@@ -360,7 +378,7 @@ describe("a page's session", () => {
   });
 
   test("what runs in front: an agent, a shell or a program, in its folder, else the pane's", () => {
-    const p = { ...pane(3), folder: '/home', tag: '', place: null };
+    const p = { ...pane(3), folder: '/home', tag: '', place: null, attention: null };
     expect(focusedFromForeground(p, { id: 3, pgid: 9, name: 'claude', folder: '/w' })).toEqual({ id: 3, kind: 'agent', cwd: '/w', command: 'claude' });
     expect(focusedFromForeground(p, { id: 3, pgid: 9, name: '-zsh', folder: '' })).toEqual({ id: 3, kind: 'shell', cwd: '/home', command: '-zsh' });
     expect(focusedFromForeground(p, { id: 3, pgid: 9, name: '', folder: '' })).toEqual({ id: 3, kind: 'program', cwd: '/home', command: null });

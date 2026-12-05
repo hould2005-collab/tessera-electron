@@ -96,6 +96,34 @@ describe('attention', () => {
     expect(at.badge([h])).toBe(0);
   });
 
+  test("a needs-you that being looked at answers (a hold pane's bell or notice) is marked seen; an agent's ask isn't", () => {
+    const at = new Attention();
+    const bell = agent(1, 'needsYou', { seenAnswers: true });
+    const out = polls(at, [{ agents: [agent(1, 'working'), agent(2, 'working')] }, { agents: [bell, agent(2, 'needsYou')] }]);
+    expect(out[1]?.post.map((n) => [n.paneID, n.title, n.body])).toEqual([[1, 'Claude needs you', 'Waiting for your input.'], [2, 'Claude needs you', 'Waiting for your input.']]);
+    const h = host([bell, agent(2, 'needsYou')]);
+    expect(at.sweep([h], looking(1))).toEqual({ post: [], withdraw: [attentionKey('H1', bell)], markSeen: [{ host: 'H1', session, paneID: 1 }] });
+    // Asked once; a click still withdraws it.
+    expect(at.markSeen('H1', bell)).toEqual({ post: [], withdraw: [attentionKey('H1', bell)], markSeen: [] });
+    expect(at.markSeen('H1', agent(2, 'needsYou')).markSeen).toEqual([]);
+    // Seen already: nothing to ask.
+    expect(new Attention().markSeen('H1', { ...bell, seen: true }).markSeen).toEqual([]);
+  });
+
+  test('a bell over a finish, dismissed: the finish under it, seen with it, is no news again', () => {
+    const at = new Attention();
+    const done = agent(1, 'done', { message: 'All green' });
+    const out = polls(at, [
+      { agents: [agent(1, 'working')] }, { agents: [done] }, { agents: [agent(1, 'needsYou', { seenAnswers: true })] },
+      { agents: [{ ...done, seen: true, attentionNews: false }] },
+    ]);
+    expect(out.map((o) => o.post.map((n) => n.title))).toEqual([[], ['Claude finished'], ['Claude needs you'], []]);
+    expect(at.shownState('H1', done)).toBe('idle');
+    // zellij's needs-you (no seenAnswers) going to done is still a finish.
+    const z = polls(new Attention(), [{ agents: [agent(1, 'needsYou')] }, { agents: [{ ...done, attentionNews: false }] }]);
+    expect(z[1]?.post.map((n) => n.title)).toEqual(['Claude finished']);
+  });
+
   test('a needs-you on screen withdraws its notice each time it is looked at', () => {
     const at = new Attention();
     polls(at, [{ agents: [agent(1, 'working')] }, { agents: [agent(1, 'needsYou')] }]);

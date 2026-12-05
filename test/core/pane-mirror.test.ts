@@ -2,7 +2,7 @@
 // program, and the screens read from it, from a real @xterm/headless terminal.
 import { Terminal } from '@xterm/headless';
 import { describe, expect, test } from 'vitest';
-import { colourAnswer, goneEnd, MirrorView, screenDump } from '../../src/core/pane-mirror';
+import { colourAnswer, goneEnd, MirrorView, screenDump, statusQueryAnswer } from '../../src/core/pane-mirror';
 
 const night = { fg: 'rgb:f8f8/f8f8/f2f2', bg: 'rgb:2828/2a2a/3636', cursor: 'rgb:f8f8/f8f8/f2f2' };
 
@@ -42,6 +42,12 @@ test("OSC 10, 11 and 12 asked: the app's colours; anything else isn't answered",
   // One OSC for several: each in turn, as far as 12.
   expect(colourAnswer(10, '?;?', night)).toBe('\x1b]10;rgb:f8f8/f8f8/f2f2\x1b\\\x1b]11;rgb:2828/2a2a/3636\x1b\\');
   expect(colourAnswer(12, '?;?', night)).toBe('\x1b]12;rgb:f8f8/f8f8/f2f2\x1b\\');
+});
+
+test("OSC 7501's \"?\": the states and kinds, as zellij and hold answer; a report isn't answered", () => {
+  expect(statusQueryAnswer('?')).toBe('\x1b]7501;?:states=idle,working,done,blocked,error:kinds=permission,question,auth\x1b\\');
+  expect(statusQueryAnswer(' ? ')).toBe(statusQueryAnswer('?'));
+  expect([statusQueryAnswer('state=working'), statusQueryAnswer('??'), statusQueryAnswer('')]).toEqual([null, null, null]);
 });
 
 test('a watch on a pane whose terminal went: as the list says, lost while it still has the pane', () => {

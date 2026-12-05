@@ -33,6 +33,7 @@ describe('encoding', () => {
     expect([...F.toHold.resize(3, 300, 50)]).toEqual([0x72, 0, 0, 0, 8, 0, 0, 0, 3, 1, 44, 0, 50]);
     expect([...F.toHold.take(1)]).toEqual([0x64, 0, 0, 0, 4, 0, 0, 0, 1]);
     expect([...F.toHold.seen(1)][0]).toBe(0x6b);
+    expect([...F.toHold.looked(2)]).toEqual([0x6d, 0, 0, 0, 4, 0, 0, 0, 2]);
     expect([...F.toHold.close(1)][0]).toBe(0x63);
     expect([...F.toHold.layout()]).toEqual([0x47, 0, 0, 0, 0]);
     expect(JSON.parse(body(F.toHold.open({ tag: 't1', cmd: ['/bin/zsh'], dir: '/x y', cols: 80, rows: 24 })))).toEqual({ tag: 't1', cmd: ['/bin/zsh'], dir: '/x y', cols: 80, rows: 24 });
@@ -128,8 +129,8 @@ describe('what comes back', () => {
       { id: 1, command: ['/bin/zsh', '-l'], folder: '/p', cols: 80, rows: 24, ended: false, status: null }, { command: [] },
     ] }));
     expect(s).toEqual({ name: 'proj', folder: '/p', panes: [
-      { id: 1, command: ['/bin/zsh', '-l'], folder: '/p', cols: 80, rows: 24, ended: false, status: null, tag: '', place: null },
-      { id: 3, command: ['/bin/zsh'], folder: '/p/x', cols: 90, rows: 30, ended: true, status: 2, tag: '', place: null },
+      { id: 1, command: ['/bin/zsh', '-l'], folder: '/p', cols: 80, rows: 24, ended: false, status: null, tag: '', place: null, attention: null },
+      { id: 3, command: ['/bin/zsh'], folder: '/p/x', cols: 90, rows: 30, ended: true, status: 2, tag: '', place: null, attention: null },
     ] });
     expect([F.sessionInfo(j({ name: 'x' })), F.sessionInfo(utf8Encode('['))]).toEqual([null, null]);
     expect(F.openedPane(j({ id: 4, command: ['sh'], tag: 'tab-1' }))).toMatchObject({ id: 4, tag: 'tab-1', command: ['sh'], place: null });
@@ -138,6 +139,26 @@ describe('what comes back', () => {
     expect([{ tab: true }, { of: 0, dir: 'right' }, { of: 4, dir: 'up' }, 'right', null].map((place) => F.openedPane(j({ id: 5, place }))?.place)).toEqual([{ tab: true }, null, null, null, null]);
     expect(F.refusal(j({ what: 'input', why: 'full' }))).toEqual({ what: 'input', why: 'full', tag: '' });
     expect(F.refusal(utf8Encode('?'))).toEqual({ what: '', why: '', tag: '' });
+  });
+  test("a pane's facts (M7 step 7): in its JSON from a server that keeps them, and in 's'", () => {
+    const facts = {
+      title: '✳ Fix it', front: 'codex', bell: 5, seen: 4, ended: 0,
+      reports: [{ state: 'working', app: 'codex', at: 1 }, { id: 'build/test', state: 'blocked', kind: 'permission', msg: 'Run it?', title: 'Tests', at: 2 }, { id: 'x' }],
+      notice: { title: 'Codex', at: 3 },
+    };
+    const want = {
+      title: '✳ Fix it', front: 'codex', bell: 5, seen: 4, ended: 0, notice: { title: 'Codex', body: '', at: 3 },
+      reports: [
+        { id: '', state: 'working', app: 'codex', kind: '', msg: '', title: '', at: 1 },
+        { id: 'build/test', state: 'blocked', app: '', kind: 'permission', msg: 'Run it?', title: 'Tests', at: 2 },
+      ],
+    };
+    expect(F.openedPane(j({ id: 4, attention: facts }))?.attention).toEqual(want);
+    // An older server says none; hold's own JSON leaves out what is empty.
+    expect(F.openedPane(j({ id: 4 }))?.attention).toBeNull();
+    expect(F.readFacts({ reports: [] })).toEqual({ title: '', reports: [], notice: null, bell: 0, front: '', seen: 0, ended: 0 });
+    expect(F.factsOf(j(facts))).toEqual(want);
+    expect([F.factsOf(j({ title: 'x' })), F.factsOf(j({ reports: [1] })), F.factsOf(utf8Encode('{'))]).toEqual([null, null, null]);
   });
   test("'F': what each running pane has in front; one without an id or group is passed over", () => {
     expect(F.foregrounds(j([{ id: 1, pgid: 700, name: 'vim', folder: '/p/x y' }, { id: 2, pgid: 9 }, { pgid: 3 }, { id: 4 }]))).toEqual([

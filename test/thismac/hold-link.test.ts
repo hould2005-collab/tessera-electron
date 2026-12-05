@@ -243,6 +243,50 @@ describe("hold's link on This Mac", () => {
     expect(await kit.host.killSession(s)).toBeNull();
   });
 
+  test("an agent in a hold pane (M7 step 7): asked, it is answered; then listed working, done, and needing you at the bell, until seen", async () => {
+    const s = await fresh('agent');
+    // A stand-in for Codex or Claude Code: it asks OSC 7501's "?" as Claude Code does, and
+    // reports only once answered (the app's headless terminal answers: no page shows the pane).
+    const answer = '\x1b]7501;?:states=idle,working,done,blocked,error:kinds=permission,question,auth\x1b\\';
+    const b64 = (t: string) => Buffer.from(t).toString('base64');
+    const report = (body: string) => `printf '\\033]7501;${body}\\033\\\\'`;
+    expect(sh(`cat > "$HOME/agent.sh" <<'EOF'
+stty -echo -icanon min 0 time 50
+printf '\\033]7501;?\\033\\\\'
+a=$(dd bs=1 count=${String(answer.length)} 2>/dev/null)
+stty sane
+case $a in
+*states=idle,working*) ${report(`state=working:app=codex:msg=${b64('Reading')}`)} ;;
+*) ${report(`state=error:app=codex:msg=${b64('not answered')}`)} ;;
+esac
+read x
+${report(`state=done:app=codex:msg=${b64('All done')}`)}
+read x
+printf '\\a'
+read x
+EOF`).ok).toBe(true);
+    const agent = () => kit.host.agents.get(s)?.[0];
+    expect(await kit.host.send(s, 1, 'sh "$HOME/agent.sh"', true)).toBeNull();
+    await kit.until(() => agent()?.state === 'working' || agent()?.state === 'failed', 15_000);
+    expect(agent()).toMatchObject({ session: s, paneID: 1, agent: 'codex', state: 'working', message: 'Reading' });
+    expect(await kit.host.writeBytes(s, 1, utf8Encode('\r'))).toBeNull();
+    await kit.until(() => agent()?.state === 'done', 10_000);
+    expect(agent()).toMatchObject({ message: 'All done', seen: false, attentionNews: true });
+    await kit.host.markSeen(s, 1);
+    await kit.until(() => agent()?.seen === true, 10_000);
+    expect(agent()).toMatchObject({ state: 'done', attentionNews: false });
+    expect(await kit.host.writeBytes(s, 1, utf8Encode('\r'))).toBeNull();
+    await kit.until(() => agent()?.state === 'needsYou', 10_000);
+    expect(agent()).toMatchObject({ seen: false, seenAnswers: true, attentionNews: true });
+    await kit.host.markSeen(s, 1);
+    await kit.until(() => agent()?.state === 'done', 10_000);
+    // The agent ends; then the session.
+    expect(await kit.host.writeBytes(s, 1, utf8Encode('\r'))).toBeNull();
+    expect(await kit.host.send(s, 1, 'echo over', true)).toBeNull();
+    expect(await kit.host.killSession(s)).toBeNull();
+    await kit.until(() => !kit.host.agents.has(s), 10_000);
+  });
+
   test("a session's layout on a real hold: a new tab and a split written with their revision, each pane's place kept, and 'F' read from macOS", async () => {
     const s = await fresh('tabs');
     const info = () => listed().find((x) => x.name === s) ?? {};

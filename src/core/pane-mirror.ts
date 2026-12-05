@@ -83,6 +83,15 @@ export function colourAnswer(osc: number, data: string, colours: HoldColours): s
   return out === '' ? null : out;
 }
 
+/**
+ * The answer to OSC 7501's "?" (`OSC 7501 ; ?`), as zellij 0.46.1 gives it and hold does while
+ * no terminal drives the pane: the states and kinds a program may report. Claude Code reports
+ * them only to a terminal that answers. Null for anything else.
+ */
+export function statusQueryAnswer(data: string): string | null {
+  return data.trim() === '?' ? '\x1b]7501;?:states=idle,working,done,blocked,error:kinds=permission,question,auth\x1b\\' : null;
+}
+
 // MARK: Screens
 
 /** The part of xterm.js's buffer a screen is read from (`IBuffer`, `IBufferLine`, `IBufferCell`). */

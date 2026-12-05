@@ -11,7 +11,7 @@
 // other.
 
 import { agentInCommand } from './agents';
-import { exitStatus, layoutOf, openedPane, paneOf, refusal, sessionInfo, toHold, type Frame, type HoldPane, type PaneForeground } from './hold-frames';
+import { exitStatus, factsOf, layoutOf, openedPane, paneOf, refusal, sessionInfo, toHold, type Frame, type HoldPane, type PaneForeground } from './hold-frames';
 import {
   allPanes, breakPane, close, flatLayout, focusToward, movePane, nextPane, paneIn, panesOf, readLayout, reconcile, rects, rename, resize, split, tabAt, tabBeside, tabOf,
   zoom, zoomOn, withFocusHint, writeLayout, type Area, type Change, type Direction, type Focus, type Layout, type PanePlace,
@@ -32,6 +32,8 @@ export interface SessionLayoutOut {
   send(frames: readonly Uint8Array[]): void;
   /** What the app shows of the session changed: its layout, its panes or the focus. */
   changed(): void;
+  /** What a pane's program said of itself changed ('s'): nothing shown on the page did. */
+  facts(pane: number): void;
   /**
    * A pane an 'N' opened, with its tag: as 'n' says it, or as 'S' lists it to a channel that
    * attached after it opened.
@@ -204,6 +206,16 @@ export class SessionLayout {
           this.panes.delete(p.pane);
         }
         break;
+      }
+      case 's': {
+        // Not a change of the layout: the agents are made again, the pages aren't.
+        const p = paneOf(f.payload);
+        const had = p === null ? undefined : this.panes.get(p.pane);
+        const facts = p === null ? null : factsOf(p.body);
+        if (p === null || had === undefined || facts === null) return;
+        this.panes.set(p.pane, { ...had, attention: facts });
+        this.out.facts(p.pane);
+        return;
       }
       case 'E': {
         const r = refusal(f.payload);

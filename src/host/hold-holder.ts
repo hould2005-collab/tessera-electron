@@ -27,11 +27,12 @@
 // which keeps its layout and hears its panes open, end and go; a pane that opens gets its
 // headless terminal at once. A page's session (`session`) is fed the focused pane.
 //
-// What later steps bring answers plainly that it isn't there yet, and never throws: the
-// terminal's moves (step 6, commit 4), the agents (step 7).
+// The agents (step 7) are made from what that channel hears of each pane's program (its
+// facts, `src/core/hold-agents.ts`), again whenever it hears more.
 
 import { randomBytes } from 'node:crypto';
 import type { AgentPane } from '../core/agents';
+import { holdAgents } from '../core/hold-agents';
 import type { Result } from '../core/cli';
 import { succeeded, summary, transportFailed } from '../core/command-result';
 import { isReady, PollHealth } from '../core/connection';
@@ -49,7 +50,7 @@ import { editorCommand, removeScrollbackScript, sessionShell, scrollbackFileScri
 import { termSize } from '../core/page-panes';
 import { holdKill, holdLink, holdList, holdNew } from '../core/hold-scripts';
 import { moveFailed, type TerminalMove } from '../core/terminal-moves';
-import { sessionStatus, type NewTab, type Outcome, type PaneWatch, type SessionHolder, type SessionStatus, type TerminalView, type WatchEnd } from '../core/holder';
+import { sameAgents, sessionStatus, type NewTab, type Outcome, type PaneWatch, type SessionHolder, type SessionStatus, type TerminalView, type WatchEnd } from '../core/holder';
 import { namedKeyBytes, pasteBytes } from '../core/pane-bytes';
 import { otherPane, PaneFeed, type FeedWrite, type PaneEvent } from '../core/pane-feed';
 import { goneEnd, watchEveryMs } from '../core/pane-mirror';
@@ -148,8 +149,8 @@ const mirrorKey = (session: string, pane: number): string => `${session}\n${Stri
 export class HoldHolder implements SessionHolder {
   readonly holder = 'hold';
   live: HoldSession[] = [];
-  /** Step 7 brings them. */
-  readonly agents: ReadonlyMap<string, readonly AgentPane[]> = new Map();
+  /** By session: made from its channel's word, kept while the channel is away (`agentsNow`). */
+  agents: ReadonlyMap<string, readonly AgentPane[]> = new Map();
   state: HoldState = 'unknown';
   /** What the host's `bin/hold` says of itself, once a check has found or written one. */
   version: HoldVersion | null = null;
@@ -346,6 +347,7 @@ export class HoldHolder implements SessionHolder {
         host.log(`${host.name}: no hold here: ${r.message}`);
         // Said even when it had none: the host then knows this holder has answered.
         this.live = [];
+        this.agents = new Map();
         host.events.listed();
         break;
       case 'unreached':
@@ -388,6 +390,8 @@ export class HoldHolder implements SessionHolder {
     }
     // A page waiting for a channel the list didn't make (no other page, or none made for all) makes it now.
     this.updatePages();
+    // A session no longer running takes its agents with it: the host tells the change with the list.
+    this.agents = this.madeAgents();
     this.host.events.listed();
     return true;
   }
@@ -417,6 +421,7 @@ export class HoldHolder implements SessionHolder {
     if (succeeded(r) && this.state !== 'ready' && this.status(name) !== 'closed') {
       // No list is made now: the one kept says so itself.
       this.live = this.live.filter((s) => s.name !== name);
+      this.agents = this.madeAgents();
       this.host.events.listed();
     }
     return succeeded(r) || (this.state === 'ready' && listed && this.status(name) === 'closed') ? null : summary(r);
@@ -456,11 +461,40 @@ export class HoldHolder implements SessionHolder {
         scrollback: (pane, ask, area) => this.pageScrollback(session, pane, ask, area),
         // Its session may have ended with it: the list says so now, not at the next poll.
         gone: () => { void this.refreshSessions(); },
-        stopped: () => { this.pages.delete(entry); },
+        stopped: () => { this.pages.delete(entry); this.agentsNow(true); },
       }, event),
     };
     this.pages.add(entry);
+    // Its tab is now on screen (`shownTabs`).
+    this.agentsNow(true);
     return entry.page;
+  }
+
+  /**
+   * The agents, made again: each running session's from its channel once hold has said the
+   * session and its layout there; one whose channel hasn't (the link down) keeps what it had.
+   * Told when they changed; else, for `shown` (what is on screen may have: the focus, a page),
+   * told as a poll that found nothing new, so what is on screen is cleared, as zellij's poll does.
+   */
+  private agentsNow(shown: boolean): void {
+    const next = this.madeAgents();
+    if (!sameAgents(this.agents, next)) {
+      this.agents = next;
+      this.host.events.agentsChanged();
+    } else if (shown) {
+      this.host.events.agentsPolled();
+    }
+  }
+
+  private madeAgents(): Map<string, readonly AgentPane[]> {
+    const next = new Map<string, readonly AgentPane[]>();
+    for (const s of this.live) {
+      if (s.exited) continue;
+      const m = this.sessions.get(s.name)?.model;
+      const agents = m?.ready === true ? holdAgents(s.name, m.panes, m.layout, m.focus) : this.agents.get(s.name) ?? [];
+      if (agents.length > 0) next.set(s.name, agents);
+    }
+    return next;
   }
 
   /**
@@ -476,7 +510,11 @@ export class HoldHolder implements SessionHolder {
       send: (channel, frames) => { this.link.send(channel, frames); },
       detach: (channel) => { this.link.detach(channel); },
       now: () => this.host.now(),
-      changed: () => { for (const p of this.pages) if (p.session === session) p.page.update(); },
+      changed: () => {
+        for (const p of this.pages) if (p.session === session) p.page.update();
+        this.agentsNow(true);
+      },
+      facts: () => { this.agentsNow(false); },
       opened: (p) => {
         // Answered by the app's terminal from its first question, not by hold's few answers.
         if (this.o.mirrorAll !== false && !p.ended) this.mirror(session, p.id);
@@ -848,8 +886,10 @@ export class HoldHolder implements SessionHolder {
     });
   }
 
+  /** Shows the pane, and marks it seen, as zellij's focus does. */
   focus(session: string, tab: number, pane: number): Promise<void> {
     this.sessionChannel(session)?.want(() => ({ tab, pane }));
+    this.looked(session, pane);
     return Promise.resolve();
   }
 
@@ -888,9 +928,17 @@ export class HoldHolder implements SessionHolder {
     return focusedFromForeground(pane, front?.find((x) => x.id === pane.id));
   }
 
-  // MARK: Not there yet
+  /** hold notes when, in the pane's facts: a finish, a notice or the bell before it is no longer news, on any Mac. */
+  markSeen(session: string, pane: number): Promise<void> {
+    this.looked(session, pane);
+    return Promise.resolve();
+  }
 
-  markSeen(): Promise<void> { return Promise.resolve(); }
+  /** 'm', to a server that keeps facts: one older than step 7 would refuse it. */
+  private looked(session: string, pane: number): void {
+    const ch = this.sessions.get(session);
+    if (ch?.model.panes.get(pane)?.attention != null) ch.send([toHold.looked(pane)]);
+  }
 
   // MARK: The page's intents
 

@@ -6,7 +6,7 @@
 // lowercase type is about one pane, and its payload starts with the pane's id (uint32). On the
 // link every frame has its channel (uint32) before it; channel 0 is the link's own.
 
-import { asBool, asInt, asObject, asObjects, asString, parseJSON } from './json';
+import { asBool, asInt, asNumber, asObject, asObjects, asString, parseJSON } from './json';
 import { readPlace, type PanePlace } from './pane-layout';
 import { utf8Decode, utf8Encode } from './utf8';
 
@@ -141,6 +141,8 @@ export const toHold = {
   close: (pane: number): Uint8Array => paneFrame('c', pane),
   /** The pane's end has been seen: it goes. */
   seen: (pane: number): Uint8Array => paneFrame('k', pane),
+  /** The pane has been looked at: hold notes when, in its facts (`PaneFacts.seen`). */
+  looked: (pane: number): Uint8Array => paneFrame('m', pane),
 };
 
 export const toLink = {
@@ -244,6 +246,65 @@ export interface HoldPane {
   tag: string;
   /** Where the 'N' that opened it said it goes: null for the first pane, or one hold of protocol 3 didn't open. */
   place: PanePlace | null;
+  /** What its program said of itself; null from a server older than M7 step 7, which keeps none. */
+  attention: PaneFacts | null;
+}
+
+/** An OSC 7501 report, the last of its id, as hold keeps it (hold/attention.go). */
+export interface PaneReport {
+  /** "" for a report with no id: the program's whole work. "build/test" is a part of "build". */
+  id: string;
+  /** idle, working, done, blocked or error. */
+  state: string;
+  /** The program that says it ("codex"); "" when it doesn't. */
+  app: string;
+  /** permission, question or auth, for blocked; "" otherwise. */
+  kind: string;
+  msg: string;
+  title: string;
+  at: number;
+}
+
+/**
+ * What a pane's program said of itself, as hold keeps it (M7 step 7): its OSC 7501 reports,
+ * its title, its last notification (OSC 9, 777 or 99), the bell, the name of the program in
+ * front, and when the pane was last looked at (`toHold.looked`) and when its program ended.
+ * Times are ms since 1970 on the host's clock; 0 for never.
+ */
+export interface PaneFacts {
+  title: string;
+  reports: PaneReport[];
+  notice: { title: string; body: string; at: number } | null;
+  bell: number;
+  front: string;
+  seen: number;
+  ended: number;
+}
+
+/** A pane's facts, from its JSON's `attention` or an 's'; null for what isn't them. */
+export function readFacts(v: unknown): PaneFacts | null {
+  const o = asObject(v);
+  const reports = asObjects(o?.reports);
+  if (o === null || reports === null) return null;
+  const n = asObject(o.notice);
+  const at = (x: unknown) => asNumber(x) ?? 0;
+  return {
+    title: asString(o.title) ?? '',
+    reports: reports.flatMap((r) => {
+      const state = asString(r.state);
+      return state === null ? [] : [{
+        id: asString(r.id) ?? '', state, app: asString(r.app) ?? '', kind: asString(r.kind) ?? '',
+        msg: asString(r.msg) ?? '', title: asString(r.title) ?? '', at: at(r.at),
+      }];
+    }),
+    notice: n === null ? null : { title: asString(n.title) ?? '', body: asString(n.body) ?? '', at: at(n.at) },
+    bell: at(o.bell), front: asString(o.front) ?? '', seen: at(o.seen), ended: at(o.ended),
+  };
+}
+
+/** 's': a pane's facts changed. */
+export function factsOf(body: Uint8Array): PaneFacts | null {
+  return readFacts(parseJSON(utf8Decode(body)));
 }
 
 function paneInfo(o: Record<string, unknown>): HoldPane | null {
@@ -253,6 +314,7 @@ function paneInfo(o: Record<string, unknown>): HoldPane | null {
     id, command: Array.isArray(o.command) ? (o.command as unknown[]).filter((c): c is string => typeof c === 'string') : [],
     folder: asString(o.folder) ?? '', cols: asInt(o.cols) ?? 0, rows: asInt(o.rows) ?? 0,
     ended: asBool(o.ended) ?? false, status: asInt(o.status), tag: asString(o.tag) ?? '', place: readPlace(o.place),
+    attention: readFacts(o.attention),
   };
 }
 

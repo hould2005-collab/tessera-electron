@@ -14,7 +14,7 @@ How Tessera 1.0 is built. 0.2's behaviour, which 1.0 matches, is in
 | M4 | Switch: the standard profile, install and rollback, checks by hand | on `feat/m4` ([M4-PLAN.md](M4-PLAN.md)): settings in UserDefaults (step 1); the standard profile in a packaged build (step 2); the build, install and rollback, and the packaged e2e (step 3); the owner's notes for the switch, [SWITCH.md](SWITCH.md) (step 4) |
 | M5 | Codex and agy GUI | on `feat/m5` ([M5-PLAN.md](M5-PLAN.md)): the checks it rests on, with the real Codex and a stand-in model (step 0); the conversation and Codex's events, in `src/core` (step 1); the Codex connection: JSON-RPC, the client, starting `codex app-server` on a host (step 2); one link a host, reconnecting (step 3); the tabs in the store, and attention (step 4); the conversation's view, page and preload (step 5); the tabs in the sidebar, menus and palette (step 6); the `tessera` verbs for conversations (step 7); agy over ACP: its events, client and stand-in, one link for both agents (step 8); the docs (step 9). Left: the checks by hand ([TESTING.md](TESTING.md)), and the merges into `main` |
 | M6 | The conversations beside the agents' own apps | on `feat/m6` ([M6-PLAN.md](M6-PLAN.md)), from `feat/m5`: all seven steps built, 1 (the queue), 2 (Start Again), 3 (the plan in view), 4 (a turn's changes), 5 (the sidebar line), 6 (⌘Return on the approval bar) and 7 (reads and searches together); `check`, `e2e`, `test:host`, `e2e:packaged` and `check:hosts` (Docker through OrbStack) pass here |
-| M7 | The terminal's tabs, panes and keys become Tessera's | on `feat/m7` ([M7-PLAN.md](M7-PLAN.md)), from `feat/m6`: ⌘ keys for zellij's tabs and panes (step 1); ⌃Space and one key, as in tmux (step 2); the holder interface, with zellij behind it (step 3); a prototype of two holders, tmux's control mode and `hold`, and `hold` chosen (step 4); `Host` split into the connection and a `ZellijHolder` (step 5, commit 1); `hold` built at `hold/` (commit 2); `hold` shipped in the app, written on hosts on connect, and its sessions listed, started and ended, behind `TESSERA_HOLDER=hold` in the dev and test profiles (commit 3: nothing shows them yet); the app's end of `hold link`, one a host, and writing to a hold pane (commit 4a); a hold session shown in the app's own terminal page, xterm.js 6.0 (commit 4b); a headless terminal in the app for every hold pane, with hold's standby attach and protocol 2 (commit 5); Day and Night, asked for beside them. Step 6, tabs and splits for hold sessions: the layout in `src/core` (commit 1); hold's protocol 3, with a pane's place, `F` and unknown frames refused (commit 2); the holder keeps each session's layout on a channel of its own, and a page is fed the focused pane (commit 3); the page shows a tab bar and the shown tab's panes, a click focuses a pane, a dragged line resizes, and the ⌘ moves work on hold sessions (commit 4); ⌃Space and its modes in the page, rename, scroll and resize (commit 5); links and paths on the page (commit 6a); the other tabs' panes kept attached, so a tab is shown at once |
+| M7 | The terminal's tabs, panes and keys become Tessera's | on `feat/m7` ([M7-PLAN.md](M7-PLAN.md)), from `feat/m6`: ⌘ keys for zellij's tabs and panes (step 1); ⌃Space and one key, as in tmux (step 2); the holder interface, with zellij behind it (step 3); a prototype of two holders, tmux's control mode and `hold`, and `hold` chosen (step 4); `Host` split into the connection and a `ZellijHolder` (step 5, commit 1); `hold` built at `hold/` (commit 2); `hold` shipped in the app, written on hosts on connect, and its sessions listed, started and ended, behind `TESSERA_HOLDER=hold` in the dev and test profiles (commit 3: nothing shows them yet); the app's end of `hold link`, one a host, and writing to a hold pane (commit 4a); a hold session shown in the app's own terminal page, xterm.js 6.0 (commit 4b); a headless terminal in the app for every hold pane, with hold's standby attach and protocol 2 (commit 5); Day and Night, asked for beside them. Step 6, tabs and splits for hold sessions: the layout in `src/core` (commit 1); hold's protocol 3, with a pane's place, `F` and unknown frames refused (commit 2); the holder keeps each session's layout on a channel of its own, and a page is fed the focused pane (commit 3); the page shows a tab bar and the shown tab's panes, a click focuses a pane, a dragged line resizes, and the ⌘ moves work on hold sessions (commit 4); ⌃Space and its modes in the page, rename, scroll and resize (commit 5); links and paths on the page (commit 6a); the other tabs' panes kept attached, so a tab is shown at once. Step 7: the agents in hold sessions, from what each pane's program says of itself (OSC 7501, its title, notices and the bell), with the same rows and notices as zellij's; `tessera` on hold sessions still to come |
 
 Parts below marked *(planned)* aren't built yet.
 
@@ -409,7 +409,8 @@ first), 98 for `web_server_bus`. Test roots are under `/tmp/zmT.*` for this reas
     - `view` is `{ kind: 'panes' }`, never null: the app's own page ("The app's own terminal
       page") needs nothing from the host to load, and says itself when there is no link.
     - What later steps bring answers that it isn't there yet (`notYet`) and never throws:
-      the agents are empty, and the moves say so. `screen` and `watch` read the app's
+      the moves say so. The agents come from each session's channel (step 7, "A hold
+      session's agents"). `screen` and `watch` read the app's
       headless terminals (commit 5, below). `clientCount` is the connections hold lists for the
       session; there is nothing to share.
   - **hold on a host** (`src/host/hold-install.ts`, decisions in `src/core/hold.ts`, scripts in
@@ -728,8 +729,29 @@ emulator. The protocol's own text is at the top of `hold/main.go` and `hold/link
     hears so.
 - **One driver per pane.** The newest driver to attach is the pane's driver: only its input
   and resizes are taken, and its terminal answers the program's queries. The one before is
-  told (`d`), and can take the pane back. While a pane has no driver, hold answers DA1, DSR 5
-  and OSC 10, 11 and 12 (with the colours a driver last gave) itself; not DSR 6 (BACKLOG.md).
+  told (`d`), and can take the pane back. While a pane has no driver, hold answers DA1, DSR 5,
+  OSC 10, 11 and 12 (with the colours a driver last gave) and OSC 7501's `?` itself; not
+  DSR 6 (BACKLOG.md).
+- **What each pane's program says of itself** (M7 step 7, `hold/attention.go`): hold keeps it
+  for the app's agents, and decides nothing (`facts`, in the pane's JSON as `attention`, and in
+  `s` to every client when it changes, at most every 200 ms a pane, the latest). Times are ms
+  since 1970 on the host's clock.
+  - `reports`: the OSC 7501 reports (`state=working:app=codex:msg=<base64>`), read and checked
+    as zellij 0.46.1 reads them, so a program says the same to either; one zellij would refuse
+    is passed over. The last of each id, at most 8, the oldest going first; `clear` takes an id
+    and those under it, or all. A report the same as its id's last keeps that one's time, so a
+    repeat isn't news.
+  - `title` (OSC 0 or 2, at most 256 bytes); `notice`, the last OSC 9 (not ConEmu's), 777
+    `notify` or 99 (kitty's, its chunks joined); `bell`, when a BEL last rang outside a string.
+  - `front`: the name of the program in front, read when the terminal's foreground group
+    differs from the last (one `TIOCGPGRP` at each read of output). A working or blocked report
+    goes when the group that sent it is no longer in front, or the program ends (`ended`), so
+    an agent killed before its `clear` leaves no "working" behind.
+  - `seen`: when a driver last said it looked at the pane (`m`; an observer is refused).
+  - hold reads at most 4,096 bytes of an OSC, zellij's limit; a longer one is passed over.
+  - Protocol 3 still: a server of this step with an older app says `s`, which the app passes
+    over; an older server refuses `m`, so the app sends it only for a pane whose JSON has
+    `attention`. `devDataVersion` stays.
 - **A standby driver** (`a` with `standby`, the app's headless terminal) drives a pane only
   while nothing else does, and never sets its size or forces a redraw. When a pane's driver
   goes, hold gives the pane to its oldest standby client (`d`), so a terminal still answers
@@ -759,7 +781,7 @@ emulator. The protocol's own text is at the top of `hold/main.go` and `hold/link
 - **`hold list -d DIR`** prints one JSON line per session: `name`, `folder`, `created`,
   `protocol`, `build`, `pid`, `socket`, `layoutRev`, `clients`, and `panes` (each `id`,
   `command`, `folder`, `pid`, `cols`, `rows`, `ended`, `status`, `tag` and `place` where its
-  `N` gave them, and counters). It asks every
+  `N` gave them, `attention`, and counters). It asks every
   server at once, each with 5 s to answer, so one that is stuck costs 5 s, not 5 s each. A
   socket whose server is there but didn't answer is a line too: `{"socket":…,"answering":false}`,
   so the app can tell slow from gone. It removes only sockets nobody listens on.
@@ -860,7 +882,8 @@ addon too, and the others are kept hidden. The page's decisions are
     (`PaneView.answers`). Parser hooks stop xterm.js's answer otherwise: device attributes,
     status and cursor reports, mode requests, the window reports, the colours (OSC 4, 10, 11,
     12 with `?`), DECRQSS and XTVERSION. A replay holds every question the program ever
-    asked; answered again they would be typed into it.
+    asked; answered again they would be typed into it. The page answers OSC 7501's `?` as
+    zellij does (`statusQueryAnswer`, step 7), which xterm.js doesn't know.
   - **What goes to the program** is told apart at its source. Keys and pastes pass through
     xterm.js inside a call the page makes, so they are the person's and go on even during a
     replay (the feed keeps them until it ends). What xterm.js sends by itself (an answer, a
@@ -1041,8 +1064,9 @@ keeps bytes, not screens, so the app keeps a terminal for every hold pane itself
   it the pane's driver only while no page drives the pane, and gives the pane back to it when
   the page lets go. It answers only while it drives, and only past a replay (`MirrorView`,
   kept in the order xterm.js parses the output, as the page's `PaneView`): DSR 6 and what
-  xterm.js answers itself, kitty's `CSI ? u` (`KittyKeys`), and OSC 10, 11 and 12 with the
-  app's colours (`colourAnswer`), which xterm.js answers only where it draws. It never sets
+  xterm.js answers itself, kitty's `CSI ? u` (`KittyKeys`), OSC 10, 11 and 12 with the
+  app's colours (`colourAnswer`), which xterm.js answers only where it draws, and OSC 7501's
+  `?` (`statusQueryAnswer`, step 7). It never sets
   the pane's size, never takes the pane to answer, and a paused one takes nothing.
 - **Not as planned:** the plan had the page's terminal or a headless one for a pane, not
   both. Here the headless terminal stays attached under a page, so nothing switches in the
@@ -1169,6 +1193,49 @@ hold keeps a layout blob for each session; the app writes it (`src/core/pane-lay
   taken in the order asked. `terminalMove` (the ⌘ moves) is the page's intent for hold
   (`moveIntent`), on the session's page; a refusal (too small, no page yet) is said as a
   zellij move's failure is (`moveFailed`).
+
+## A hold session's agents *(M7 step 7)*
+
+zellij's agents come from its attention (`list-panes --json --all`, every 2 s). hold's come
+from what each pane's program says of itself, as hold keeps it ("hold"), read as zellij reads
+the same, so an agent is one row, with the same notices, in a session of either kind.
+- **`PaneFacts`** (`src/core/hold-frames.ts`): `HoldPane.attention`, read from the pane's JSON
+  in `S` and `n` (null from a server older than step 7), and from `s` (`factsOf`). The
+  session's channel keeps them in `SessionLayout.panes`; an `s` tells the holder
+  (`SessionLayoutOut.facts`) and updates no page.
+- **`paneAttention`** (`src/core/hold-agents.ts`) resolves them as zellij's `AttentionTracker`
+  does: each source a candidate; those of the past (a done or error report, a notice, the
+  bell, an exit other than 0) hidden once the pane was seen after them; the most urgent of the
+  rest (needs you, failed, done, working), the first of equals. The reports' candidate is the
+  report of no id, raised by a part under it that is blocked or failed (`decidingReport`).
+  With none, the latest report's state, as no news. It gives what `parsePanes` gives for
+  zellij: `state`, `message` (the report's `msg`, else zellij's text for it; a notice's body or
+  title; none for the bell, so the app says what it waits for), `kind`, `seen`, `changedAt`
+  and `attentionNews`.
+- **`holdAgents`**: an `AgentPane` for each pane in the app's layout whose program is an agent:
+  by its latest report's `app`, else its command, its title (`agentInTitle`), or the program in
+  front (Claude Code's title names its task, not itself). Its tab is the layout's (id, place,
+  name); `focused` is the app's focus; the topic is its title's, then `labeled`.
+- **`HoldHolder.agents`** are made again whenever a session's channel hears of its panes, its
+  layout, a pane's facts or a new focus, and whenever a page opens or closes or the list
+  changes: each running session's from its channel once that has said the session and the
+  layout; one whose channel hasn't (the link down) keeps what it had. `agentsChanged` when they
+  differ (`sameAgents`); else, for a change of what is on screen (the focus, a page), the poll
+  with nothing new (`agentsPolled`), so the store clears what is now shown, as after zellij's
+  poll. An `s` that changes nothing tells nothing: Claude Code turns its title's glyph ten
+  times a second.
+- **Seen.** `markSeen` and `focus` send `m` on the session's channel, to a server that keeps
+  facts; hold notes when, and every Mac's app reads it. A needs-you from a notice or the bell
+  is answered by being looked at (`AgentPane.seenAnswers`): `Attention` asks the holder to mark
+  it seen when it is on screen or clicked, as it does a finish. zellij's have no
+  `seenAnswers`: its terminal's view clears them, and its `mark-pane-seen` would also hide a
+  blocked agent's ask.
+- **Claude Code asks first.** It sends `OSC 7501 ; ?` before a DA1 and reports only to a
+  terminal that answers in time. zellij answers; so do hold while no terminal drives the pane,
+  and the app's terminals while they drive (`statusQueryAnswer`, with ST).
+- **Not yet:** zellij's other sources (output not yet seen, a pane gone quiet, a command's end
+  from OSC 133), a report's `progress`, OSC 7's folder (BACKLOG.md). A session an older hold
+  started has no agents until it is started again.
 
 ## The app's state *(M2: the rules are in `src/core`, the store in `src/app`)*
 

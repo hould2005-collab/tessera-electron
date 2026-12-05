@@ -17,6 +17,7 @@ import { palettes } from '../core/appearance';
 import type { KeyPress } from '../core/keys';
 import { maxWrite } from '../core/hold-frames';
 import { refusedText, type PaneEvent } from '../core/pane-feed';
+import { statusQueryAnswer } from '../core/pane-mirror';
 import { drawnEvery, drawnEveryMs, KittyKeys, noteMs, pageLine, paneKeyBytes, paneScrollback, PaneView, usablePane, type PageDo, type PanesBridge } from '../core/pane-page';
 import { dragCells, lineDrag, lineRange, pageView, termSize, type PageLine, type PageView } from '../core/page-panes';
 import { modeLabel, PageKeys, previewResize, type PageInput, type PageKeyDo } from '../core/page-keys';
@@ -685,6 +686,12 @@ function start(bridge: PanesBridge, { bar, area: areaEl, stage, lines: linesEl, 
     P.registerCsiHandler({ prefix: '=', final: 'u' }, (p) => { b.kitty.set(alt(b), n(p[0], 0), n(p[1], 1)); return true; });
     P.registerCsiHandler({ prefix: '?', final: 'u' }, () => {
       if (b.view.answers) bridge.say({ kind: 'typed', pane: b.pane, data: b.kitty.report(alt(b)), binary: false, answer: true });
+      return true;
+    });
+    // An agent asks it before it reports what it does (M7 step 7), as zellij answers.
+    P.registerOscHandler(7501, (d) => {
+      const a = statusQueryAnswer(d);
+      if (a !== null && b.view.answers) bridge.say({ kind: 'typed', pane: b.pane, data: a, binary: false, answer: true });
       return true;
     });
     // A full reset (ESC c) is the keyboard's too; xterm.js does the rest.

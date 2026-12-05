@@ -24,6 +24,8 @@ export interface SessionChannelOut {
   now(): number;
   /** The layout, the panes or the focus changed, or the channel came or went with the link. */
   changed(): void;
+  /** What a pane's program said of itself changed. */
+  facts(): void;
   opened(pane: HoldPane): void;
   refused(what: string, why: string, tag: string): void;
   /**
@@ -54,6 +56,7 @@ export class SessionChannel {
         }
         out.changed();
       },
+      facts: () => { out.facts(); },
       opened: (p) => { out.opened(p); },
       refused: (what, why, tag) => { out.refused(what, why, tag); },
     }, kept);

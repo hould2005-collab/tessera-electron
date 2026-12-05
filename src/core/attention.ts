@@ -34,7 +34,7 @@ export interface AttentionOut {
   post: Notice[];
   /** Notice keys to take back from Notification Center. */
   withdraw: string[];
-  /** Panes zellij should mark seen, so its own marks (and the next launch) agree. */
+  /** Panes their holder should mark seen, so its own marks (and the next launch) agree. */
   markSeen: { host: string; session: string; paneID: number }[];
 }
 
@@ -115,6 +115,8 @@ export class Attention {
         continue;
       }
       if (was.state === a.state || watching) continue;
+      // A bell or a notice looked at uncovers what was under it, looked at already: no news.
+      if (was.seenAnswers === true && !a.attentionNews) continue;
       switch (a.state) {
         case 'needsYou':
           out.post.push(notice(h, a, `${agentTitle(a.agent)} needs you`, a.message === '' ? defaultAsk(a.kind) : a.message));
@@ -167,7 +169,8 @@ export class Attention {
   private clear(host: string, a: AgentPane, out: AttentionOut): void {
     const k = attentionKey(host, a);
     if (this.unseen.delete(k) || a.state === 'needsYou') out.withdraw.push(k);
-    if ((a.state === 'done' || a.state === 'failed') && !a.seen && !this.askedSeen.has(k)) {
+    const answered = a.state === 'needsYou' && a.seenAnswers === true;
+    if ((a.state === 'done' || a.state === 'failed' || answered) && !a.seen && !this.askedSeen.has(k)) {
       this.askedSeen.add(k);
       out.markSeen.push({ host, session: a.session, paneID: a.paneID });
     }

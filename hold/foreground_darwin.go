@@ -29,14 +29,21 @@ func cString(b []byte) string {
 	return string(b)
 }
 
-// processOf reads a process's name and current folder with proc_pidinfo.
-func processOf(pid int) (name, folder string) {
+// nameOf reads a process's name with proc_pidinfo. It asks no file system,
+// so it is read with the session's lock held.
+func nameOf(pid int) (name string) {
 	var bsd [bsdInfoSize]byte
 	if procInfo(pid, procPidTBSDInfo, bsd[:]) {
 		if name = cString(bsd[64:96]); name == "" {
 			name = cString(bsd[48:64])
 		}
 	}
+	return name
+}
+
+// processOf reads a process's name and current folder with proc_pidinfo.
+func processOf(pid int) (name, folder string) {
+	name = nameOf(pid)
 	var vp [vnodePathSize]byte
 	if procInfo(pid, procPidVnodePath, vp[:]) {
 		folder = cString(vp[152 : 152+1024])

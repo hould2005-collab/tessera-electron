@@ -43,6 +43,8 @@ function world(o: { jobMs?: number; mirrorAll?: boolean } = {}) {
   const written: string[] = [];
   /** The host's clock, in ms. */
   const clock = { ms: 2000 };
+  /** How many times the holder said its agents changed, and polled with nothing new. */
+  const agentsTold = { changed: 0, polled: 0 };
   const host: HolderHost = {
     name: 'box', isLocal: false, side: hostSide(devProfile('/Users/me', '/tmp/'), 'x'), home: '/home/zm',
     get state() { return state.now; },
@@ -62,7 +64,7 @@ function world(o: { jobMs?: number; mirrorAll?: boolean } = {}) {
       return new Promise((r) => setTimeout(r, Math.min(ms, 20)));
     },
     log: (l) => { log.push(l); },
-    events: { listed: () => undefined, agentsChanged: () => undefined, agentsPolled: () => undefined },
+    events: { listed: () => undefined, agentsChanged: () => { agentsTold.changed += 1; }, agentsPolled: () => { agentsTold.polled += 1; } },
   };
   const holder = new HoldHolder(host, { binaries, system: () => 'Linux aarch64', pollMs: 15, ...o });
   open.push(holder);
@@ -83,7 +85,7 @@ function world(o: { jobMs?: number; mirrorAll?: boolean } = {}) {
     const draws = { on: true };
     return { events, handle, draws, take: () => events.splice(0), seen: () => { handle.seen(gen); } };
   };
-  return { sim, holder, log, state, terminal, sleeps, written, older, clock, listed: () => listed };
+  return { sim, holder, log, state, terminal, sleeps, written, older, clock, agentsTold, listed: () => listed };
 }
 
 /** hold ready and its link up, with a session `proj` of one pane. */
@@ -930,5 +932,78 @@ describe("a session's tabs and panes", () => {
     await until(() => t.events.includes('live 80x24'));
     t.handle.session.intent({ kind: 'close' });
     await until(() => w.sim.closed.includes(1) && t.handle.pane === 2);
+  });
+});
+
+describe("a session's agents (M7 step 7)", () => {
+  const rows = (h: HoldHolder) => (h.agents.get('proj') ?? []).map((a) => `${String(a.paneID)} ${a.agent} ${a.state}${a.message === '' ? '' : ` ${a.message}`}${a.focused ? ' focused' : ''}`);
+  const working = { title: 'proj', reports: [{ state: 'working', app: 'codex', msg: 'Reading files', at: 1000 }] };
+
+  test("from what each pane's program said, in the session's word and then in 's'; told when they change", async () => {
+    const w = world();
+    w.sim.add('proj', { attention: working });
+    w.sim.sessions.get('proj')?.push({ ...w.sim.pane('proj', 1), id: 2, attention: { reports: [] } });
+    w.holder.ready(() => true);
+    await until(() => rows(w.holder).length === 1);
+    expect(rows(w.holder)).toEqual(['1 codex working Reading files focused']);
+    const told = w.agentsTold.changed;
+    w.sim.facts('proj', 2, { title: '✳ Fix the sidebar', front: 'claude', bell: 2000 });
+    await until(() => rows(w.holder).length === 2);
+    expect(rows(w.holder)).toEqual(['1 codex working Reading files focused', '2 claude needsYou']);
+    expect(w.holder.agents.get('proj')?.[1]).toMatchObject({ tabID: 2, tabPosition: 1, topic: 'Fix the sidebar', seenAnswers: true, changedAt: 2000 });
+    expect(w.agentsTold.changed).toBe(told + 1);
+    // The same said again is no news.
+    w.sim.facts('proj', 2, { title: '✳ Fix the sidebar', front: 'claude', bell: 2000 });
+    w.sim.output('proj', 1, 'x');
+    await until(() => w.sim.channels().length > 0);
+    expect(w.agentsTold.changed).toBe(told + 1);
+  });
+
+  test("seen, from a click or the screen, and focused: 'm' to hold, which answers the bell", async () => {
+    const w = world();
+    w.sim.add('proj', { attention: { reports: [], title: '✳ Claude Code', bell: 1500 } });
+    w.holder.ready(() => true);
+    await until(() => rows(w.holder).length === 1);
+    expect(rows(w.holder)).toEqual(['1 claude needsYou focused']);
+    await w.holder.markSeen('proj', 1);
+    await until(() => rows(w.holder)[0] === '1 claude idle focused');
+    expect(w.sim.pane('proj', 1).looked).toBe(1);
+    await w.holder.focus('proj', 1, 1);
+    await until(() => w.sim.pane('proj', 1).looked === 2);
+  });
+
+  test('a page shown is a poll with nothing new, so what is now on screen is cleared', async () => {
+    const w = world();
+    w.sim.add('proj', { attention: working });
+    w.holder.ready(() => true);
+    await until(() => rows(w.holder).length === 1);
+    const polled = w.agentsTold.polled;
+    const t = w.terminal('proj');
+    t.handle.ready(80, 24);
+    await until(() => w.agentsTold.polled > polled);
+    expect(w.holder.shownTabs('proj')).toEqual(new Set([1]));
+  });
+
+  test("kept while the link is down, gone with the session; none from a server older than step 7, which isn't sent 'm'", async () => {
+    const w = world();
+    w.sim.add('proj', { attention: working });
+    w.holder.ready(() => true);
+    await until(() => rows(w.holder).length === 1);
+    w.sim.kill(1);
+    await until(() => !w.holder.linkUp);
+    expect(rows(w.holder)).toHaveLength(1);
+    await until(() => w.holder.linkUp);
+    w.sim.gone('proj', 1);
+    await w.holder.refreshSessions();
+    await until(() => w.holder.agents.size === 0);
+    w.sim.add('old', { attention: null, command: ['codex'] });
+    await w.holder.refreshSessions();
+    await until(() => w.holder.shownTabs('old') !== undefined);
+    expect(w.holder.agents.size).toBe(0);
+    // Not sent: hold of protocol 3 before step 7 would refuse it.
+    await w.holder.markSeen('old', 1);
+    await w.holder.focus('old', 1, 1);
+    await w.holder.refreshSessions();
+    expect([w.sim.pane('old', 1).looked, w.sim.unknown]).toEqual([0, []]);
   });
 });

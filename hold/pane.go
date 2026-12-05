@@ -69,6 +69,13 @@ type pane struct {
 	input  chan []byte
 	queued atomic.Int64
 
+	// What the program says of itself (attention.go).
+	facts                          facts
+	fpgid                          int       // the foreground group at the last read
+	telling                        bool      // the facts go out when tellEvery has passed
+	toldAt                         time.Time // when they last went out
+	kittyID, kittyTitle, kittyBody string    // an OSC 99 notice still coming in parts
+
 	closing  bool // asked to close: it goes when it has ended, unseen
 	ended    bool
 	status   int
@@ -105,6 +112,7 @@ type paneInfo struct {
 	Answered  int             `json:"answered"`
 	Tag       string          `json:"tag,omitempty"`
 	Place     json.RawMessage `json:"place,omitempty"`
+	Attention facts           `json:"attention"`
 }
 
 const (
@@ -158,8 +166,10 @@ func (s *server) start(spec paneSpec, id uint32) (*pane, error) {
 		cols: spec.Cols, rows: spec.Rows, startCols: spec.Cols, startRows: spec.Rows,
 		trim: newParser(), cur: newParser(), clients: map[*client]bool{}, midSeq: map[*client]bool{},
 		input: make(chan []byte, 1024), dead: make(chan struct{}), over: make(chan struct{}), readDone: make(chan struct{}),
+		facts: newFacts(),
 	}
 	p.cur.query = p.answer
+	p.cur.told, p.cur.bell = p.told, p.rang
 	return p, nil
 }
 
@@ -176,7 +186,7 @@ func (p *pane) info() paneInfo {
 		ID: p.id, Command: p.cmd.Args, Folder: p.dir, Pid: p.cmd.Process.Pid, Cols: p.cols, Rows: p.rows,
 		Ended: p.ended, Clients: len(p.clients), Driven: p.driver != nil,
 		Alt: p.cur.alt, KeptBytes: p.kept, Trimmed: p.dropped > 0, Answered: p.answered,
-		Tag: p.tag, Place: p.place,
+		Tag: p.tag, Place: p.place, Attention: p.facts,
 	}
 	if p.ended {
 		i.Status = &p.status
@@ -197,6 +207,7 @@ func (p *pane) read() {
 					close(p.drew)
 					p.drew = nil
 				}
+				p.front() // before the output, which its reports came from
 				p.cur.feed(data)
 				p.hist = append(p.hist, record{'o', data})
 				p.kept += n
@@ -270,6 +281,7 @@ func (p *pane) wait() {
 	s.mu.Lock()
 	p.ended, p.status = true, status
 	close(p.over)
+	p.noteEnd()
 	s.all(paneFrame('x', p.id, []byte(fmt.Sprint(status))))
 	// Kept, with its output and status, until a driver has seen it: the app
 	// may be away. Unless the app asked for the end.
@@ -328,6 +340,10 @@ func (p *pane) answer(q string) {
 		reply = "\x1b[?62;22c"
 	case "dsr5":
 		reply = "\x1b[0n" // the terminal is fine
+	case "7501": // what OSC 7501 says, as zellij answers: Claude Code reports only to a terminal that answers
+		reply = "\x1b]7501;" + statusAnswer + "\x1b\\"
+	case "7501bel":
+		reply = "\x1b]7501;" + statusAnswer + "\x07"
 	default: // an OSC's number: the colours the app last gave
 		if p.s.colours[q] == "" {
 			return

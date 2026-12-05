@@ -11,7 +11,7 @@ import headless from '@xterm/headless';
 import type { IMarker, Terminal } from '@xterm/headless';
 import type { HoldColours } from '../core/hold-frames';
 import type { PaneEvent } from '../core/pane-feed';
-import { colourAnswer, mirrorScrollback, MirrorView, screenDump } from '../core/pane-mirror';
+import { colourAnswer, mirrorScrollback, MirrorView, screenDump, statusQueryAnswer } from '../core/pane-mirror';
 import { KittyKeys } from '../core/pane-page';
 import { lastOutput, markKind, placeAt, rangeText, type MarkKind } from '../core/scrollback';
 import { utf8Encode } from '../core/utf8';
@@ -77,6 +77,12 @@ export class PaneMirror {
         return a !== null;
       });
     }
+    // Asked by an agent before it reports what it does (M7 step 7), as zellij answers it.
+    P.registerOscHandler(7501, (data) => {
+      const a = statusQueryAnswer(data);
+      if (a !== null) this.answer(a);
+      return true;
+    });
   }
 
   private answer(data: string): void {

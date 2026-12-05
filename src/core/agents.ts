@@ -30,6 +30,12 @@ export interface AgentPane {
   kind: string | null;
   /** zellij's own "the person has looked at this pane since it changed". */
   seen: boolean;
+  /**
+   * Its needs-you is one that being looked at answers (a notice or the bell, in a hold
+   * session): marked seen when on screen or clicked, as a finish is. Absent for zellij's, whose
+   * own terminal clears them, and whose mark-seen would also hide a blocked agent's.
+   */
+  seenAnswers?: boolean;
   focused: boolean;
   cwd: string | null;
   /** When zellij last saw its state change, in ms since 1970 (null when it doesn't say). */

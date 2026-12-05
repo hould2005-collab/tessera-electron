@@ -15,7 +15,7 @@ type parser struct {
 	utf    int    // continuation bytes a UTF-8 character still needs
 	c2     bool   // the last byte was 0xC2, which starts a C1 control's two bytes
 	osc    bool   // the string being read is an OSC, which BEL also ends
-	str    []byte // an OSC's first bytes: enough for a colour query
+	str    []byte // an OSC's first bytes: enough for a colour query, or all of one told
 	params []byte // a CSI's parameter and intermediate bytes
 	inter  []byte // an escape sequence's intermediate bytes
 
@@ -38,6 +38,11 @@ type parser struct {
 	altAt int64 // n when the alternate screen was last switched on
 
 	query func(q string) // a query the holder may answer itself: da1, dsr5, or an OSC's number
+	// told hears each OSC of at most maxOSC bytes, whole, and whether BEL
+	// ended it; bell hears the bell. Only the parser that reads all output
+	// has them (attention.go).
+	told func(osc string, bel bool)
+	bell func()
 }
 
 const (
@@ -49,6 +54,10 @@ const (
 )
 
 const maxQuery = 32
+
+// maxOSC is the longest OSC told (zellij's limit for OSC 7501): a longer one
+// is passed over.
+const maxOSC = 4096
 
 // maxKittyStack is how deep a screen's stack of keyboard flags goes; the
 // oldest entry goes first, as in kitty.
@@ -104,6 +113,7 @@ func (p *parser) step(b byte) {
 		if b == 0x1b {
 			p.st = stEsc
 		} else {
+			p.rang(b)
 			p.lead(b)
 		}
 	case stEsc:
@@ -122,6 +132,7 @@ func (p *parser) step(b byte) {
 			p.st = stGround
 			p.lead(b)
 		case b < 0x20: // ESC again, or a control that runs without ending the sequence
+			p.rang(b)
 		default:
 			switch b {
 			case '=':
@@ -148,6 +159,8 @@ func (p *parser) step(b byte) {
 		case cancel || b >= 0x80:
 			p.st = stGround
 			p.lead(b)
+		case b < 0x20:
+			p.rang(b)
 		case b >= 0x30 && b <= 0x7e:
 			// ESC ( F and its like designate a character set: ( ) * + for
 			// G0 to G3, and - . / for G1 to G3 again.
@@ -166,6 +179,7 @@ func (p *parser) step(b byte) {
 			p.st = stGround
 			p.lead(b)
 		case b < 0x20:
+			p.rang(b)
 		case b <= 0x3f:
 			if len(p.params) < 64 {
 				p.params = append(p.params, b)
@@ -179,17 +193,32 @@ func (p *parser) step(b byte) {
 		// one-byte escape sequence.
 		switch {
 		case b == 0x1b:
-			p.oscEnd()
+			p.oscEnd(false)
 			p.st = stEsc
 		case b == 0x07 && p.osc:
-			p.oscEnd()
+			p.oscEnd(true)
 			p.st = stGround
 		case cancel:
 			p.st = stGround
-		case p.osc && len(p.str) <= maxQuery:
+		case p.osc && len(p.str) <= p.strLimit():
 			p.str = append(p.str, b)
 		}
 	}
+}
+
+// rang tells the bell: a BEL that runs as a control, not one that ends a string.
+func (p *parser) rang(b byte) {
+	if b == 0x07 && p.bell != nil {
+		p.bell()
+	}
+}
+
+// strLimit is how much of an OSC is kept: past it, the OSC is passed over.
+func (p *parser) strLimit() int {
+	if p.told != nil {
+		return maxOSC
+	}
+	return maxQuery
 }
 
 // lead notes how many more bytes the character that b starts has.
@@ -206,9 +235,12 @@ func (p *parser) lead(b byte) {
 
 // c1 is a C1 control, b being its code: 0x80 to 0x9f.
 func (p *parser) c1(b byte) {
-	if p.st == stStr && p.osc && b == 0x9c && len(p.str) > 0 {
-		p.str = p.str[:len(p.str)-1] // the 0xC2
-		p.oscEnd()
+	if p.st == stStr && p.osc && b == 0x9c {
+		// The 0xC2, unless the string was already past what is kept.
+		if n := len(p.str); n > 0 && n <= p.strLimit() && p.str[n-1] == 0xC2 {
+			p.str = p.str[:n-1]
+		}
+		p.oscEnd(false)
 	}
 	switch b {
 	case 0x9b:
@@ -222,10 +254,16 @@ func (p *parser) c1(b byte) {
 	}
 }
 
-// oscEnd looks for a colour query: OSC 10, 11 or 12 with "?". "10;?;?" asks
-// for 10 and 11.
-func (p *parser) oscEnd() {
-	if !p.osc || p.query == nil || len(p.str) > maxQuery {
+// oscEnd tells the OSC, and looks for a colour query: OSC 10, 11 or 12 with
+// "?". "10;?;?" asks for 10 and 11.
+func (p *parser) oscEnd(bel bool) {
+	if !p.osc {
+		return
+	}
+	if p.told != nil && len(p.str) <= maxOSC {
+		p.told(string(p.str), bel)
+	}
+	if p.query == nil || len(p.str) > maxQuery {
 		return
 	}
 	f := strings.Split(string(p.str), ";")
