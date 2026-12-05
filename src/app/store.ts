@@ -727,7 +727,7 @@ export class Store {
       case 'editFile': problem = await this.editTyped(r.input); break;
       case 'move':
         // The terminal has to be in sight for a move: the palette goes first.
-        if (this.overlay === before) { this.overlay = null; this.changed(); }
+        if (before?.kind === 'palette' && this.overlay === before) { this.overlay = null; this.changed(); }
         await this.terminalMove(r.move, false);
         return null;
     }

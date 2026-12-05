@@ -238,6 +238,9 @@ describe("the overlay's questions (a host that isn't connected)", () => {
     // Asked again with no palette up, it closes nothing.
     expect(await s.ask({ kind: 'run', command: 'sidebar', argument: '' })).toBeNull();
     expect(s.snapshot().overlay).toEqual({ kind: 'newSession', host: H1 });
+    // A move neither: no session runs, so it is refused, and the sheet stays.
+    expect(await s.ask({ kind: 'run', command: 'next-tab', argument: '' })).toBe('No running session chosen.');
+    expect(s.snapshot().overlay).toEqual({ kind: 'newSession', host: H1 });
   });
   test("New Session and Open File keep their sheet up with the host's problem; nothing to list or see", async () => {
     const { s } = await store({ state: twoHosts });
