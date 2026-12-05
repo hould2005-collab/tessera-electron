@@ -39,6 +39,9 @@ ported, their checks move here.
     must give the same intent (a move as `terminalMove`, an agent's command as `newAgentTab`),
     or be listed as left out with why. The e2e runs `:tab 2` and `:previous-tab` with the
     palette up on the app's own page (`hold-view.spec.ts`): the move is made once it has gone.
+    "?" lists the shortcuts in their groups' order, each group named over its first row, and
+    a group's name finds the group; the demo's palette shows the eight headings
+    (`overlays.spec.ts`).
   - **Agent tabs' conversations (M5)** (`conversation`, `codex-events`, `conversation-text`):
     step 0's recordings of the real app-server replayed through the adapter (a turn streamed, a
     command approved and one declined, an interrupt, the process killed mid-turn and

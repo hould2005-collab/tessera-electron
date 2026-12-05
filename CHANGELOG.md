@@ -118,6 +118,9 @@ Versions before 1.0 were built in Swift. Their changes are in that repository's 
   for sessions started after.
 
 ### Changed
+- The keyboard shortcuts (⌘/) are listed by group: sessions, agents and conversations, a
+  conversation, the terminal's tabs and panes, ⌃Space, files and the viewer, the window, and
+  the palette. Typing a group's name lists all of it.
 - ⇧⌘P (⌘K, then :) has what the menus have: the Terminal menu's moves (`:next-tab`,
   `:previous-tab`, `:tab 3`, `:shell`, `:split right`, `:focus left`), a command for each
   conversation (`:codex-chat`, `:agy-chat`) as well as `:chat`, and the Host menu's

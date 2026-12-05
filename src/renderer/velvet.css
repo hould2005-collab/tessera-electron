@@ -304,6 +304,8 @@ html.demo-under { background: var(--background); }
 .p-detail { font-size: 12.5px; color: var(--dim); }
 .p-mono { font: 13.5px var(--mono); }
 .p-folder { color: var(--comment); }
+.palette-group { flex: none; font-size: 11px; font-weight: 600; color: var(--comment); padding: 10px 10px 3px; }
+.palette-group:first-child { padding-top: 2px; }
 .p-keys { width: 130px; padding-left: 10px; flex: none; }
 .p-what { font-size: 13px; }
 .tag {

@@ -118,6 +118,9 @@ test.describe('the palette', () => {
     await expect(palette()).toHaveValue('?');
     await expect(d.page.locator('.mode-chip')).toHaveText('Keys');
     await expect(rows().first()).toContainText('⌘K');
+    // By group, each named over its first row.
+    await expect(d.page.locator('.palette-group').first()).toHaveText('Sessions');
+    await expect(d.page.locator('.palette-group')).toHaveCount(8);
     await d.page.keyboard.press('Enter');
     expect(await d.sent()).toEqual([close]);
 

@@ -3,7 +3,7 @@
 // access, a paste). Main shows the view while any of these is up and gives it the keys; the
 // decisions are in core (palette, sheets, overlays), and the store answers what needs a host.
 
-import { useEffect, useRef, useState } from 'react';
+import { Fragment, useEffect, useRef, useState } from 'react';
 import type { HostCheck, Intent, ScreenPath, Snapshot } from '../core/api';
 import { isReady } from '../core/connection';
 import { zellijInstallNote } from '../core/detail';
@@ -218,14 +218,20 @@ function Palette({ page, seed }: { page: Page; seed: string }): React.JSX.Elemen
       <div className="rule" />
       {problem !== null && <div className="palette-problem selectable">{problem}</div>}
       <div className="palette-list" ref={listRef} role="listbox" aria-label="Results">
-        {list.map((r, i) => (
-          <div key={P.rowID(r)} data-row={i} role="option" aria-selected={i === st.highlighted}
-            className={`palette-row${i === st.highlighted ? ' highlighted' : ''}`}
-            onMouseDown={(e) => { e.preventDefault(); }}
-            onClick={() => { setPick({ highlighted: i, moved: true }); go({ ...st, highlighted: i, moved: true }); }}>
-            <PaletteRowView s={s} row={r} text={text} />
-          </div>
-        ))}
+        {list.map((r, i) => {
+          const heading = P.groupHeading(list, i);
+          return (
+            <Fragment key={P.rowID(r)}>
+              {heading !== null && <div className="palette-group" role="presentation">{heading}</div>}
+              <div data-row={i} role="option" aria-selected={i === st.highlighted}
+                className={`palette-row${i === st.highlighted ? ' highlighted' : ''}`}
+                onMouseDown={(e) => { e.preventDefault(); }}
+                onClick={() => { setPick({ highlighted: i, moved: true }); go({ ...st, highlighted: i, moved: true }); }}>
+                <PaletteRowView s={s} row={r} text={text} />
+              </div>
+            </Fragment>
+          );
+        })}
         {list.length === 0 && <div className="palette-empty">{P.emptyNote(text)}</div>}
       </div>
       <div className="rule" />

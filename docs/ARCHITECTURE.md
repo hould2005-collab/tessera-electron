@@ -1263,6 +1263,11 @@ tests:
     command for each agent (`:codex-chat`, `:agy-chat`), beside `:chat`. The Host menu's
     (`:install`, `:full-access`, `:setup-prompt copy` or `edit`, `:remove-host`) act on the
     host the Host menu does, and ask first where the menu does.
+  - "?" (⌘/, Help ▸ Keyboard Shortcuts) lists the shortcuts by group (`shortcutGroups`:
+    sessions, agents and conversations, a conversation's box, the terminal's tabs and panes,
+    the ⌃Space prefix, files and the viewer, the window, the palette), each group named over
+    its first row (`groupHeading`). A group's name finds the whole group (`? terminal`), by
+    the start of its words, not fuzzily.
   - Left out: Go to's own (⌘K, ⇧⌘P, New Agent Tab…), Session by Place (⌘1–9 and Go to), New
     Session on a host (`:new name:~/x`), Open and Show an agent (Go to), one agent's Dismiss
     (`:seen` clears them all), and what main does itself rather than the store: Paste into

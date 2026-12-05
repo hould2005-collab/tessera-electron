@@ -111,47 +111,78 @@ export function paletteCommands(tabAgent: string | null): PaletteCommand[] {
   ];
 }
 
-/** For "?": every shortcut, the palette's own keys last. */
-export const shortcuts: readonly { keys: string; what: string }[] = [
-  { keys: '⌘K', what: 'Go to a session, folder or agent' },
-  { keys: '⇧⌘P', what: 'Run a command (or type : in ⌘K)' },
-  { keys: '⌃⇥', what: 'Back to the session before this one; again to return' },
-  { keys: '⌘[  ⌘]', what: 'Back / forward through the sessions you looked at' },
-  { keys: '⌘J', what: 'Next agent waiting on you (again: the one after)' },
-  { keys: '⌥⌘J', what: 'Clear every finished and failed agent' },
-  { keys: '⌘T', what: 'New tab with the agent you last started (or one this host has)' },
-  { keys: '⇧⌘T', what: 'New tab with another agent' },
-  { keys: '⇧⌘]  ⇧⌘[', what: "Next / previous tab in the session's terminal" },
-  { keys: '⌥⌘1 … ⌥⌘9', what: "The terminal's tab by its place" },
-  { keys: '⌥⌘T', what: "New tab with a shell, in the session's folder" },
-  { keys: '⌘D  ⇧⌘D', what: 'New pane to the right / below' },
-  { keys: '⌃⌘← → ↑ ↓', what: 'Focus the pane that way' },
-  { keys: '⌃Space', what: 'Then one key, as in tmux; twice sends ⌃Space on, any other key does nothing' },
-  { keys: '⌃Space c  n  p  1…9', what: 'New tab, next / previous tab, a tab by its place' },
-  { keys: '⌃Space %  "  ← → ↑ ↓  h j k l  o', what: 'New pane to the right / below, focus a pane, the next pane' },
-  { keys: '⌃Space z  {  }  !', what: 'Zoom the pane, move it back / on, into a tab of its own' },
-  { keys: '⌃Space ,  [  r', what: 'Rename the tab, scroll, resize (esc: back)' },
-  { keys: '⌃⇧G', what: "zellij's own keys (⌃P, ⌃T…) on or off in this session; its bar shows which" },
-  { keys: '⌥⌘↓  ⌥⌘↑', what: 'Next / previous session in the sidebar' },
-  { keys: '⌘1 … ⌘9', what: 'Session by its place in the sidebar (hold ⌘ to see the numbers)' },
-  { keys: '⌘N', what: 'New session in a folder' },
-  { keys: '⇧⌘N', what: 'Add a host' },
-  { keys: '⌘O', what: 'Open a file in the viewer' },
-  { keys: '⌘\\', what: 'Show or hide the viewer' },
-  { keys: '⇧⌘\\', what: 'The viewer fills the window (esc: back)' },
-  { keys: '⌃⌘S', what: 'Show or hide the sidebar' },
-  { keys: '⌘+  ⌘-  ⌘0', what: 'Terminal font size' },
-  { keys: '⇧⌘R', what: 'Reconnect the host' },
-  { keys: '⌥⌘V', what: "Paste files or a picture into the session's folder" },
-  { keys: '⌥⇧⌘V', what: 'Paste files as paths' },
-  { keys: '⏎  ⇧⏎', what: 'In a conversation: send, or queue while it works / a new line' },
-  { keys: 'esc  ⌘.', what: 'In a conversation: stop the turn' },
-  { keys: '⌘⏎', what: "In a conversation's box, with nothing typed in it: Approve Once" },
-  { keys: '⌘/', what: 'This list' },
-  { keys: '↑ ↓  ⌃P ⌃N', what: 'In the palette: move' },
-  { keys: '⇥', what: 'In the palette: complete' },
-  { keys: '⏎  esc', what: 'In the palette: go or run / close' },
-];
+/** The groups "?" lists the shortcuts in, in this order. */
+export const shortcutGroups = [
+  'Sessions', 'Agents and conversations', 'In a conversation', 'Terminal tabs and panes', 'Terminal: ⌃Space, then a key',
+  'Files and the viewer', 'The window', 'In the palette',
+] as const;
+export type ShortcutGroup = (typeof shortcutGroups)[number];
+export interface Shortcut { keys: string; what: string; group: ShortcutGroup }
+
+/** For "?": every shortcut, by group. */
+export const shortcuts: readonly Shortcut[] = ([
+  ['Sessions', [
+    ['⌘K', 'Go to a session, folder or agent'],
+    ['⇧⌘P', 'Run a command (or type : in ⌘K)'],
+    ['⌘1 … ⌘9', 'Session by its place in the sidebar (hold ⌘ to see the numbers)'],
+    ['⌃⇥', 'Back to the session before this one; again to return'],
+    ['⌥⌘↓  ⌥⌘↑', 'Next / previous session in the sidebar'],
+    ['⌘[  ⌘]', 'Back / forward through the sessions you looked at'],
+    ['⌘N', 'New session in a folder'],
+    ['⇧⌘N', 'Add a host'],
+    ['⇧⌘R', 'Reconnect the host'],
+  ]],
+  ['Agents and conversations', [
+    ['⌘J', 'Next agent waiting on you (again: the one after)'],
+    ['⌥⌘J', 'Clear every finished and failed agent'],
+    ['⌘T', 'New tab with the agent you last started (or one this host has)'],
+    ['⇧⌘T', 'New tab with another agent'],
+  ]],
+  ['In a conversation', [
+    ['⏎  ⇧⏎', 'Send, or queue while it works / a new line'],
+    ['esc  ⌘.', 'Stop the turn'],
+    ['⌘⏎', 'With nothing typed in the box: Approve Once'],
+  ]],
+  ['Terminal tabs and panes', [
+    ['⇧⌘]  ⇧⌘[', "Next / previous tab in the session's terminal"],
+    ['⌥⌘1 … ⌥⌘9', "The terminal's tab by its place"],
+    ['⌥⌘T', "New tab with a shell, in the session's folder"],
+    ['⌘D  ⇧⌘D', 'New pane to the right / below'],
+    ['⌃⌘← → ↑ ↓', 'Focus the pane that way'],
+    ['⌃⇧G', "zellij's own keys (⌃P, ⌃T…) on or off in this session; its bar shows which"],
+  ]],
+  ['Terminal: ⌃Space, then a key', [
+    ['⌃Space', 'Then one key, as in tmux; twice sends ⌃Space on, any other key does nothing'],
+    ['⌃Space c  n  p  1…9', 'New tab, next / previous tab, a tab by its place'],
+    ['⌃Space %  "  ← → ↑ ↓  h j k l  o', 'New pane to the right / below, focus a pane, the next pane'],
+    ['⌃Space z  {  }  !', 'Zoom the pane, move it back / on, into a tab of its own'],
+    ['⌃Space ,  [  r', 'Rename the tab, scroll, resize (esc: back)'],
+  ]],
+  ['Files and the viewer', [
+    ['⌘O', 'Open a file in the viewer'],
+    ['⌘\\', 'Show or hide the viewer'],
+    ['⇧⌘\\', 'The viewer fills the window (esc: back)'],
+    ['⌥⌘V', "Paste files or a picture into the session's folder"],
+    ['⌥⇧⌘V', 'Paste files as paths'],
+  ]],
+  ['The window', [
+    ['⌃⌘S', 'Show or hide the sidebar'],
+    ['⌘+  ⌘-  ⌘0', 'Terminal font size'],
+    ['⌘/', 'This list'],
+  ]],
+  ['In the palette', [
+    ['↑ ↓  ⌃P ⌃N', 'Move'],
+    ['⇥', 'Complete'],
+    ['⏎  esc', 'Go or run / close'],
+  ]],
+] as const satisfies readonly (readonly [ShortcutGroup, readonly (readonly [string, string])[]])[]).flatMap(([group, keys]) => keys.map(([k, what]) => ({ keys: k, what, group })));
+
+/** The group a row of "?" starts, shown over it: the first of each group listed. */
+export function groupHeading(list: readonly PaletteRow[], i: number): ShortcutGroup | null {
+  const r = list[i], before = list[i - 1];
+  if (r?.kind !== 'shortcut') return null;
+  return before?.kind === 'shortcut' && before.group === r.group ? null : r.group;
+}
 
 // MARK: Rows
 
@@ -161,7 +192,7 @@ export type PaletteRow =
   | { kind: 'command'; name: string }
   | { kind: 'choice'; value: string }
   | { kind: 'folder'; path: string }
-  | { kind: 'shortcut'; keys: string; what: string };
+  | { kind: 'shortcut'; keys: string; what: string; group: ShortcutGroup };
 
 export function rowID(r: PaletteRow): string {
   switch (r.kind) {
@@ -188,13 +219,19 @@ export function rows(s: Snapshot, st: PaletteState): PaletteRow[] {
   const input = parsePaletteInput(st.text);
   switch (input.mode) {
     case 'goTo': return goToRows(trimSpaces(input.query), s);
-    case 'help': return shortcuts.filter((k) => input.query === '' || fuzzyTerms(input.query, k.what, k.keys) !== null)
-      .map((k) => ({ kind: 'shortcut', keys: k.keys, what: k.what }));
+    case 'help': return shortcuts.filter((k) => input.query === '' || fuzzyTerms(input.query, k.what, k.keys) !== null || namesGroup(input.query, k.group))
+      .map((k) => ({ kind: 'shortcut', keys: k.keys, what: k.what, group: k.group }));
     case 'command': return commandRows(input, s, st);
   }
 }
 
 const trimSpaces = (s: string): string => s.replace(/^ +| +$/g, '');
+
+/** A group's name finds the whole group ("? terminal"): each word typed starts a word of it. Not fuzzy: a long name holds most letters in order. */
+function namesGroup(query: string, group: ShortcutGroup): boolean {
+  const words = lowercased(group).split(/[^\p{L}\p{N}]+/u);
+  return lowercased(query).split(' ').filter((w) => w !== '').every((w) => words.some((g) => g.startsWith(w)));
+}
 
 const findRow = (s: Snapshot, ref: SessionRef): SessionRow | undefined =>
   s.hosts.find((x) => x.id === ref.host)?.sessions.find((x) => x.ref.name === ref.name);

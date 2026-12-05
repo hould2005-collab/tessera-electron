@@ -179,8 +179,22 @@ describe('folders after :new', () => {
 describe('"?" and the looks', () => {
   test('keys, filtered by what they do', () => {
     expect(P.rows(world(), state('?'))).toHaveLength(P.shortcuts.length);
-    expect(show(P.rows(world(), state('? sidebar')))).toEqual(['key ⌥⌘↓  ⌥⌘↑', 'key ⌘1 … ⌘9', 'key ⌃⌘S']);
+    expect(show(P.rows(world(), state('? sidebar')))).toEqual(['key ⌘1 … ⌘9', 'key ⌥⌘↓  ⌥⌘↑', 'key ⌃⌘S']);
     expect(P.submit(world(), state('?'), [])).toEqual({ kind: 'close' });
+  });
+  test('by group, in the groups\' order, each group named over its first row; a group\'s name finds all of it', () => {
+    const order = P.shortcuts.map((k) => P.shortcutGroups.indexOf(k.group));
+    expect(order).toEqual([...order].sort((a, b) => a - b));
+    expect(new Set(P.shortcuts.map((k) => k.group))).toEqual(new Set(P.shortcutGroups));
+    const list = P.rows(world(), state('?'));
+    const headings = list.map((_, i) => P.groupHeading(list, i)).filter((h) => h !== null);
+    expect(headings).toEqual([...P.shortcutGroups]);
+    // Filtered: a group with no row left has no heading.
+    const some = P.rows(world(), state('? sidebar'));
+    expect(some.map((_, i) => P.groupHeading(some, i))).toEqual(['Sessions', null, 'The window']);
+    const terminal = P.rows(world(), state('? terminal tabs'));
+    expect(terminal.length).toBeGreaterThanOrEqual(P.shortcuts.filter((k) => k.group === 'Terminal tabs and panes').length);
+    expect(P.groupHeading(P.rows(world(), state(':')), 0)).toBeNull();
   });
   test('placeholder, mode and footer', () => {
     expect([P.modeLabel(''), P.modeLabel(':x'), P.modeLabel('?')]).toEqual(['Go to', 'Command', 'Keys']);
