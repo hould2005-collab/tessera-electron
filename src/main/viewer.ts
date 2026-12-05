@@ -79,7 +79,7 @@ export class ViewerView {
     wc.on('context-menu', (_e, p) => { this.linkMenu(p.linkURL); });
     // Under the overlays, as the terminals are.
     d.window.win.contentView.addChildView(this.view, 0);
-    d.window.addView(this.view);
+    d.window.addView(this.view, 'viewer');
     d.window.onLayout((l, s) => { this.place(l, s); });
   }
 

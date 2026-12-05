@@ -238,6 +238,9 @@ describe("the overlay's questions (a host that isn't connected)", () => {
     // Asked again with no palette up, it closes nothing.
     expect(await s.ask({ kind: 'run', command: 'sidebar', argument: '' })).toBeNull();
     expect(s.snapshot().overlay).toEqual({ kind: 'newSession', host: H1 });
+    // A move neither: no session runs, so it is refused, and the sheet stays.
+    expect(await s.ask({ kind: 'run', command: 'next-tab', argument: '' })).toBe('No running session chosen.');
+    expect(s.snapshot().overlay).toEqual({ kind: 'newSession', host: H1 });
   });
   test("New Session and Open File keep their sheet up with the host's problem; nothing to list or see", async () => {
     const { s } = await store({ state: twoHosts });
@@ -643,6 +646,22 @@ describe('agent tabs (M5)', () => {
     // One closed since (a notification racing the close): the session, as it was.
     await s.dispatch({ kind: 'focusAgent', host: H1, session: A, paneID: -5 });
     expect(row(s)?.shownTab).toBe(2);
+  });
+
+  test("⌘] ⌘[ go through the session's lines in turn, round from the end; with none to go to, a beep", async () => {
+    const { s, p } = await store({ state: twoHosts, tabs: [tab(), tab({ number: 2, threadId: 't2' })] });
+    await s.dispatch({ kind: 'agentStep', delta: 1 });
+    expect(p.rec.beeps).toBe(1);
+    await s.dispatch({ kind: 'select', ref: { host: H1, name: A } });
+    const shown = async (delta: 1 | -1) => { await s.dispatch({ kind: 'agentStep', delta }); return row(s)?.shownTab; };
+    expect(await shown(1)).toBe(1);
+    expect(await shown(1)).toBe(2);
+    expect(await shown(1)).toBe(1);
+    expect(await shown(-1)).toBe(2);
+    // From the terminal (no line on screen), going back: the last.
+    await s.dispatch({ kind: 'showAgentTab', ref: { host: H1, name: A }, number: null });
+    expect(await shown(-1)).toBe(2);
+    expect(p.rec.beeps).toBe(1);
   });
 
   test("the session menu's Open brings the terminal back; a shown tab that has gone isn't shown", async () => {

@@ -10,6 +10,7 @@ import { join } from 'node:path';
 import { _electron as electron, expect, test, type CDPSession, type ElectronApplication, type Page } from '@playwright/test';
 import { localEnvironment } from '../../src/core/environment';
 import { keyInputNames, terminalChannels } from '../../src/core/terminal-page';
+import { editBounds, sameCaret } from './edit-bounds';
 import { throwawayZellij, until, type Throwaway } from './throwaway-zellij';
 
 const SESSION = `zmkeys-${String(process.pid)}`;
@@ -149,6 +150,36 @@ test('text and an input method\'s text arrive once, the composing not at all', a
     await cdp.send('Input.dispatchKeyEvent', { type: 'keyUp', key: 'Escape', code: 'Escape', windowsVirtualKeyCode: 27 });
   });
   expect(got).toBe('hi 中文，');
+});
+
+// An input method asks where the caret is as it starts a composition, before the page hears of
+// it, so Chromium has to have been told already: told only while composing, the candidates came
+// up where the last composition had been.
+test('the input method is told where the cursor is as it moves, not only while composing', async () => {
+  const b = await editBounds(page, cdp);
+  const cursor = () => page.evaluate(() => {
+    const t = window.term, s = document.querySelector('#terminal .xterm-screen')?.getBoundingClientRect();
+    if (!t || !s) return null;
+    const c = t.buffer.active;
+    return { x: s.left + c.cursorX * (s.width / t.cols), y: s.top + (c.cursorY + c.baseY - c.viewportY) * (s.height / t.rows) };
+  });
+  const onCursor = async () => {
+    const told = await b.told(), c = await cursor();
+    return told !== null && c !== null && sameCaret(told, await b.element()) && Math.abs(told.y - c.y) < 1 && told.x >= c.x && told.x - c.x < 2;
+  };
+  // A composition, dropped: its place was told then.
+  await cdp.send('Input.imeSetComposition', { text: 'zhong', selectionStart: 5, selectionEnd: 5 });
+  await cdp.send('Input.imeSetComposition', { text: '', selectionStart: 0, selectionEnd: 0 });
+  await b.forget();
+  // The cursor goes down a few rows and along one, with nothing composed: Chromium hears where.
+  await page.keyboard.type("clear; printf 'a\\nb\\nc\\nd\\n'");
+  await page.keyboard.press('Enter');
+  await until('a few rows down', async () => (await screen()).some((r) => r.trim() === 'd'));
+  await until('told the cursor\'s place', onCursor);
+  const was = await b.told();
+  await page.keyboard.type('xyz');
+  await until('told it moved along', async () => (await onCursor()) && (await b.told())?.x !== was?.x);
+  await page.keyboard.press('Control+c');
 });
 
 // What 0.2 lost (xterm.js ignores text that comes while a key is down): Squirrel commits a key's

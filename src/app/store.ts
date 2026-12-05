@@ -106,6 +106,8 @@ export class Store {
   private confirmInstall: { host: string; agent: string | null } | null = null;
   private readonly attention = new Attention();
   private lastJump: string | null = null;
+  /** The line ⌘] ⌘[ last went to, in which session (`refKey`): agents split in one tab are all on screen. */
+  private lastStep: { session: string; paneID: number } | null = null;
   private lastAgent: string;
   private fontDelta: number;
   private previewMode: PreviewMode;
@@ -381,6 +383,7 @@ export class Store {
         if (to !== undefined) this.select(to);
         break;
       }
+      case 'agentStep': this.stepAgent(i.delta); break;
       case 'newSession': this.say(await this.newSession(i.host, i.folder)); break;
       case 'start': await this.startAndOpen(i.ref); break;
       case 'quit': this.say(await this.quitSession(i.ref)); break;
@@ -725,6 +728,11 @@ export class Store {
       }
       case 'openFile': problem = await this.openTyped(r.input); break;
       case 'editFile': problem = await this.editTyped(r.input); break;
+      case 'move':
+        // The terminal has to be in sight for a move: the palette goes first.
+        if (before?.kind === 'palette' && this.overlay === before) { this.overlay = null; this.changed(); }
+        await this.terminalMove(r.move, false);
+        return null;
     }
     // A command that brought up a sheet (or the palette again) leaves that up.
     if (problem === null && before?.kind === 'palette' && this.overlay === before) { this.overlay = null; this.changed(); }
@@ -1191,6 +1199,18 @@ export class Store {
     // closed since: the session, as it was, like a pane that has gone.
     else if (AT.isTabPane(paneID) && this.conversations.find({ host, session, number: AT.tabNumberOf(paneID) }) !== undefined) this.showTab({ host, name: session }, AT.tabNumberOf(paneID));
     else this.open({ host, name: session });
+  }
+
+  /** ⌘] ⌘[: the next or previous line under the selected session, its agents' panes and its conversations. */
+  private stepAgent(delta: 1 | -1): void {
+    const sel = this.selection;
+    const row = sel === null ? undefined : this.snapshot().hosts.find((h) => h.id === sel.host)?.sessions.find((r) => r.ref.name === sel.name);
+    if (sel === null || row === undefined) { this.p.beep(); return; }
+    const session = R.refKey(sel);
+    const to = S.agentStep(S.sessionAgents(row), delta, this.lastStep?.session === session ? this.lastStep.paneID : null);
+    if (to === null) { this.p.beep(); return; }
+    this.lastStep = { session, paneID: to };
+    this.jump(sel.host, sel.name, to);
   }
 
   /** ⌘J: the most urgent waiting agent; again, the next one. */

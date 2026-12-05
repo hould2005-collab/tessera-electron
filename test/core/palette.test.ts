@@ -1,6 +1,8 @@
 import { describe, expect, test } from 'vitest';
+import type { Intent } from '../../src/core/api';
+import * as M from '../../src/core/menus';
 import * as P from '../../src/core/palette';
-import { GPU, MAC, agent, ref, snapshot, some, world } from './snapshot-fixture';
+import { GPU, MAC, agent, host, ref, session, snapshot, some, world } from './snapshot-fixture';
 
 const state = (text: string, o: Partial<P.PaletteState> = {}): P.PaletteState => ({ text, highlighted: 0, moved: false, folders: null, ...o });
 const show = (rows: P.PaletteRow[]): string[] => rows.map((r) => {
@@ -177,8 +179,22 @@ describe('folders after :new', () => {
 describe('"?" and the looks', () => {
   test('keys, filtered by what they do', () => {
     expect(P.rows(world(), state('?'))).toHaveLength(P.shortcuts.length);
-    expect(show(P.rows(world(), state('? sidebar')))).toEqual(['key ⌥⌘↓  ⌥⌘↑', 'key ⌘1 … ⌘9', 'key ⌃⌘S']);
+    expect(show(P.rows(world(), state('? sidebar')))).toEqual(['key ⌘1 … ⌘9', 'key ⌘↓  ⌘↑', 'key ⌃⌘S']);
     expect(P.submit(world(), state('?'), [])).toEqual({ kind: 'close' });
+  });
+  test('by group, in the groups\' order, each group named over its first row; a group\'s name finds all of it', () => {
+    const order = P.shortcuts.map((k) => P.shortcutGroups.indexOf(k.group));
+    expect(order).toEqual([...order].sort((a, b) => a - b));
+    expect(new Set(P.shortcuts.map((k) => k.group))).toEqual(new Set(P.shortcutGroups));
+    const list = P.rows(world(), state('?'));
+    const headings = list.map((_, i) => P.groupHeading(list, i)).filter((h) => h !== null);
+    expect(headings).toEqual([...P.shortcutGroups]);
+    // Filtered: a group with no row left has no heading.
+    const some = P.rows(world(), state('? sidebar'));
+    expect(some.map((_, i) => P.groupHeading(some, i))).toEqual(['Sessions', null, 'The window']);
+    const terminal = P.rows(world(), state('? terminal tabs'));
+    expect(terminal.length).toBeGreaterThanOrEqual(P.shortcuts.filter((k) => k.group === 'Terminal tabs and panes').length);
+    expect(P.groupHeading(P.rows(world(), state(':')), 0)).toBeNull();
   });
   test('placeholder, mode and footer', () => {
     expect([P.modeLabel(''), P.modeLabel(':x'), P.modeLabel('?')]).toEqual(['Go to', 'Command', 'Keys']);
@@ -263,5 +279,147 @@ describe('running a command', () => {
   });
   test('every command has a way to run', () => {
     for (const c of P.paletteCommands('claude')) expect(P.paletteRun(at(life), c.name, '')).not.toEqual({ kind: 'problem', text: `No command “:${c.name}”.` });
+  });
+});
+
+describe("the menus' actions in the palette", () => {
+  const life = ref(MAC, '~/life-ops');
+  // A conversation shown, a file in the viewer, Antigravity on This Mac: every item has its intent.
+  const s = (() => {
+    const w = world({
+      selection: life,
+      viewer: { tabs: [{ id: 'v1', host: MAC, path: '/a.md', display: '/a.md', name: 'a.md', line: null, kind: 'markdown', preview: false }], current: 'v1', shown: true, filling: false, width: 560 },
+    });
+    const mac = some(w.hosts[0]);
+    w.hosts[0] = { ...mac, launches: { codex: true, agy: true }, zellijProblem: 'zellij not found', sessions: [{ ...some(mac.sessions[0]), shownTab: 2 }, ...mac.sessions.slice(1)] };
+    return w;
+  })();
+  /** What a palette command does, as the menu item's intent. */
+  const asIntent = (name: string, arg: string): Intent | P.PaletteRun => {
+    const r = P.paletteRun(s, name, arg);
+    switch (r.kind) {
+      case 'intent': return r.intent;
+      case 'move': return { kind: 'terminalMove', move: r.move };
+      case 'agentTab': return { kind: 'newAgentTab', ref: r.ref, command: r.command };
+      default: return r;
+    }
+  };
+  const p = (line: string): [string, string] => { const [n = '', ...a] = line.split(' '); return [n, a.join(' ')]; };
+  // Each menu item that does something: the palette's command for it, or why there is none.
+  const palette: [RegExp, string | ((id: string) => string)][] = [
+    [/^(file|ctx\.add)\.addHost$|^host\.addHost$/, ':host'],
+    [/^file\.newSession$/, ':new'],
+    [/^file\.openFile$/, ':open'],
+    [/^view\.sidebar$/, ':sidebar'], [/^view\.viewer$/, ':viewer'], [/^view\.fill$/, ':fill'],
+    [/^view\.fontBigger$/, ':font +'], [/^view\.fontSmaller$/, ':font -'], [/^view\.fontReset$/, ':font 0'],
+    [/^view\.previews\./, (id) => `:previews ${id.split('.')[2] ?? ''}`],
+    [/^view\.appearance\./, (id) => `:appearance ${id.split('.')[2] ?? ''}`],
+    [/^session\.last$/, ':last'], [/^session\.back$/, ':back'], [/^session\.forward$/, ':forward'],
+    [/^session\.nextWaiting$/, ':waiting'], [/^session\.markAllSeen$/, ':seen'],
+    [/^session\.nextAgent$/, ':next-agent'], [/^session\.previousAgent$/, ':previous-agent'],
+    [/\.newTab\.(claude|codex|agy)$/, (id) => `:${id.split('.').pop() ?? ''}`],
+    [/\.newConversation\./, (id) => `:${id.split('.').pop() ?? ''}-chat`],
+    [/^session\.showTerminal$/, ':terminal'],
+    [/^(session|ctx\.agent)\.close(Conversation)?$/, ':close'],
+    [/^session\.next$/, ':next'], [/^session\.previous$/, ':previous'],
+    [/\.favourite$/, ':favourite'], [/\.quit$/, ':quit'], [/\.delete$/, ':delete'],
+    [/^ctx\.session\.copyPath$/, ':copy-path'],
+    [/^terminal\.nextTab$/, ':next-tab'], [/^terminal\.previousTab$/, ':previous-tab'],
+    [/^terminal\.tab\.\d$/, (id) => `:tab ${id.split('.')[2] ?? ''}`],
+    [/^terminal\.newTab$/, ':shell'],
+    [/^terminal\.splitRight$/, ':split right'], [/^terminal\.splitDown$/, ':split down'],
+    [/^terminal\.focus\./, (id) => `:focus ${id.split('.')[2] ?? ''}`],
+    [/\.reconnect$/, ':reconnect'],
+    [/\.installZellij$/, ':install zellij'],
+    [/\.installAgent\./, (id) => `:install ${id.split('.').pop() ?? ''}`],
+    [/\.fullAccess$/, ':full-access'],
+    [/\.copySetupPrompt$/, ':setup-prompt copy'], [/\.editSetupPrompt$/, ':setup-prompt edit'],
+    [/^ctx\.host\.remove$/, ':remove-host'],
+    [/^help\.shortcuts$/, ':help'],
+  ];
+  const leftOut: [RegExp, string][] = [
+    [/^session\.(goTo|runCommand|newAgentTab)$/, 'the palette itself'],
+    [/^session\.newTab$/, "its agent's command, marked ⌘T"],
+    [/^session\.place\.\d$/, '⌘1–9, and Go to'],
+    [/^(host|ctx\.host|ctx\.add)\.newSession/, ':new takes the host as name:'],
+    [/^ctx\.session\.open$|^ctx\.agent\.show$/, 'Go to'],
+    [/^ctx\.agent\.dismiss$/, "one agent's: :seen clears them all"],
+  ];
+  const all = [
+    ...M.allItems(M.menuBar(s).flatMap((m) => m.items)),
+    ...M.allItems(M.sessionMenu(s, life)), ...M.allItems(M.hostMenu(s, MAC)), ...M.allItems(M.agentTabMenu(s, life)),
+    ...M.allItems(M.agentMenu(s, MAC, life.name, 2, 'inbox')), ...M.allItems(M.addMenu(s)),
+  ].filter((it) => it.intent !== undefined);
+  test.each(all.map((it) => [it.id, it] as const))('%s', (id, it) => {
+    const own = palette.find(([re]) => re.test(id));
+    if (own === undefined) {
+      expect(leftOut.some(([re]) => re.test(id)), `${id} has no palette command and no reason`).toBe(true);
+      return;
+    }
+    const line = typeof own[1] === 'string' ? own[1] : own[1](id);
+    expect(asIntent(...p(line.slice(1)))).toEqual(it.intent);
+  });
+});
+
+describe('the commands added for the menus', () => {
+  const life = ref(MAC, '~/life-ops');
+  const at = (r: { host: string; name: string } | null, o: Parameters<typeof world>[0] = {}) => world({ selection: r, ...o });
+  const all = P.paletteCommands('claude');
+  test('found by the agent, by "conversation", or by their names; the old short names still go', () => {
+    const s = at(life);
+    expect(show(P.rows(s, state(':codex'))).slice(0, 2)).toEqual([':codex', ':codex-chat']);
+    expect(P.resolve('antigravity-chat', all)?.name).toBe('agy-chat');
+    expect(show(P.rows(s, state(':conv')))).toEqual(expect.arrayContaining([':chat', ':codex-chat', ':agy-chat']));
+    expect(P.resolve('sp', all)?.name).toBe('split');
+    expect(P.resolve('sh', all)?.name).toBe('shell');
+    expect(P.resolve('new-tab', all)?.name).toBe('shell');
+    // Still: ":ed x" edits, ":nex" goes to the next session.
+    expect(P.submit(s, state(':ed a.md'), P.rows(s, state(':ed a.md')))).toEqual({ kind: 'run', command: 'edit', argument: 'a.md' });
+    expect(P.submit(s, state(':nex'), P.rows(s, state(':nex')))).toEqual({ kind: 'run', command: 'next', argument: '' });
+    expect(show(P.rows(s, state(':tab ')))).toHaveLength(9);
+    expect(show(P.rows(s, state(':focus ')))).toEqual(['=left', '=right', '=up', '=down']);
+  });
+  test('a conversation by its command: as :chat', () => {
+    expect(P.paletteRun(at(life), 'codex-chat', '')).toEqual({ kind: 'intent', intent: { kind: 'newConversation', ref: life, agent: 'codex' } });
+    expect(P.paletteRun(at(life), 'agy-chat', '')).toEqual({ kind: 'intent', intent: { kind: 'newConversation', ref: life, agent: 'agy' } });
+    expect(P.paletteRun(at(null), 'codex-chat', '')).toEqual({ kind: 'problem', text: P.problems.chooseSession });
+  });
+  test("the terminal's moves: on a running session, made once the palette has gone", () => {
+    expect(P.paletteRun(at(life), 'next-tab', '')).toEqual({ kind: 'move', move: { kind: 'nextTab' } });
+    expect(P.paletteRun(at(life), 'tab', '3')).toEqual({ kind: 'move', move: { kind: 'tabAt', place: 3 } });
+    expect(P.paletteRun(at(life), 'shell', '')).toEqual({ kind: 'move', move: { kind: 'newTab' } });
+    expect(P.paletteRun(at(life), 'split', 'down')).toEqual({ kind: 'move', move: { kind: 'split', direction: 'down' } });
+    expect(P.paletteRun(at(life), 'focus', 'up')).toEqual({ kind: 'move', move: { kind: 'focus', direction: 'up' } });
+    expect(P.paletteRun(at(life), 'tab', '0')).toEqual({ kind: 'problem', text: P.problems.tabPlace });
+    expect(P.paletteRun(at(life), 'split', 'left')).toEqual({ kind: 'problem', text: P.problems.split });
+    expect(P.paletteRun(at(life), 'focus', 'in')).toEqual({ kind: 'problem', text: P.problems.direction });
+    expect(P.paletteRun(at(ref(MAC, '~/zm-viewer-test')), 'shell', '')).toEqual({ kind: 'problem', text: P.problems.noRunning });
+    expect(P.paletteRun(at(null), 'next-tab', '')).toEqual({ kind: 'problem', text: P.problems.noRunning });
+  });
+  test("the host's: the selected session's host, or the only one", () => {
+    expect(P.paletteRun(at(null), 'full-access', '')).toEqual({ kind: 'problem', text: P.problems.chooseHost });
+    const one = snapshot({ hosts: [host(GPU, 'gpu', [session(GPU, '~/train')])] });
+    expect(P.paletteRun(one, 'full-access', '')).toEqual({ kind: 'intent', intent: { kind: 'askFullAccess', host: GPU } });
+    const on = snapshot({ hosts: [host(GPU, 'gpu', [], { fullAccess: true })] });
+    expect(P.paletteRun(on, 'full-access', '')).toEqual({ kind: 'intent', intent: { kind: 'setFullAccess', host: GPU, on: false } });
+    expect(P.paletteRun(at(ref(GPU, '~/train')), 'remove-host', '')).toEqual({ kind: 'intent', intent: { kind: 'askRemoveHost', host: GPU } });
+    // Editing the prompt is the app's: no host needed.
+    expect(P.paletteRun(at(null), 'setup-prompt', 'edit')).toEqual({ kind: 'intent', intent: { kind: 'editSetupPrompt' } });
+    expect(P.paletteRun(at(life), 'setup-prompt', 'copy')).toEqual({ kind: 'intent', intent: { kind: 'copySetupPrompt', host: MAC } });
+    expect(P.paletteRun(snapshot({ hosts: [host(GPU, 'gpu', [], { hasHome: false })] }), 'setup-prompt', 'copy')).toEqual({ kind: 'problem', text: P.problems.noHome });
+    expect(P.paletteRun(at(life), 'setup-prompt', '')).toEqual({ kind: 'problem', text: P.problems.setupPrompt });
+  });
+  test(':install asks first, and only for what the host lacks', () => {
+    const gpu = (o: Parameters<typeof host>[3]) => snapshot({ hosts: [host(GPU, 'gpu', [], o)] });
+    expect(P.paletteRun(at(life), 'install', 'agy')).toEqual({ kind: 'intent', intent: { kind: 'askInstall', host: MAC, agent: 'agy' } });
+    expect(P.paletteRun(at(life), 'install', 'Antigravity')).toEqual({ kind: 'intent', intent: { kind: 'askInstall', host: MAC, agent: 'agy' } });
+    expect(P.paletteRun(at(life), 'install', 'codex')).toEqual({ kind: 'problem', text: 'Codex is installed there.' });
+    expect(P.paletteRun(gpu({ tools: { claude: { kind: 'offPath', path: '/opt/claude' } } }), 'install', 'claude')).toEqual({ kind: 'problem', text: 'Claude Code is installed there, not on PATH.' });
+    expect(P.paletteRun(at(life), 'install', 'zellij')).toEqual({ kind: 'problem', text: P.problems.zellijThere });
+    expect(P.paletteRun(gpu({ zellijOutdated: true }), 'install', 'zellij')).toEqual({ kind: 'intent', intent: { kind: 'askInstall', host: GPU, agent: null } });
+    expect(P.paletteRun(gpu({ zellijProblem: 'none', canInstallZellij: false }), 'install', 'zellij')).toEqual({ kind: 'problem', text: P.problems.noZellijInstall });
+    expect(P.paletteRun(gpu({ installing: 'codex' }), 'install', 'agy')).toEqual({ kind: 'problem', text: P.problems.installing });
+    expect(P.paletteRun(gpu({ state: { kind: 'connecting', step: 'ssh' } }), 'install', 'agy')).toEqual({ kind: 'problem', text: P.problems.notConnected });
+    expect(P.paletteRun(at(life), 'install', 'vim')).toEqual({ kind: 'problem', text: P.problems.whatInstall });
   });
 });

@@ -10,16 +10,21 @@ describe('the keys', () => {
   test('⇧⌘] and ⇧⌘[ are the next and previous tab, by the key, whatever ⇧ types', () => {
     expect(terminalMoveKey(press('BracketRight', { shift: true, key: '}' }))).toEqual({ kind: 'nextTab' });
     expect(terminalMoveKey(press('BracketLeft', { shift: true, key: '{' }))).toEqual({ kind: 'previousTab' });
-    // ⌘[ and ⌘] stay Back and Forward.
+    // ⌘[ and ⌘] are the session's agents', ⌥⌘[ and ⌥⌘] Back and Forward.
     expect(terminalMoveKey(press('BracketRight'))).toBeNull();
     expect(terminalMoveKey(press('BracketLeft'))).toBeNull();
+    expect(terminalMoveKey(press('BracketLeft', { alt: true, key: '“' }))).toBeNull();
   });
-  test('⌥⌘1–9 is a tab by its place, though ⌥ makes ⌥1 "¡"; ⌘1–9 stay the sidebar\'s', () => {
-    expect(terminalMoveKey(press('Digit1', { alt: true, key: '¡' }))).toEqual({ kind: 'tabAt', place: 1 });
-    expect(terminalMoveKey(press('Digit9', { alt: true }))).toEqual({ kind: 'tabAt', place: 9 });
-    expect(terminalMoveKey(press('Digit0', { alt: true }))).toBeNull();
+  test('⌃1–9 is a tab by its place, by the key; ⌘1–9 stay the sidebar\'s, and ⌥⌘1–9 are nothing now', () => {
+    const ctrl = { meta: false, control: true };
+    expect(terminalMoveKey(press('Digit1', { ...ctrl, key: '1' }))).toEqual({ kind: 'tabAt', place: 1 });
+    expect(terminalMoveKey(press('Digit9', ctrl))).toEqual({ kind: 'tabAt', place: 9 });
+    expect(terminalMoveKey(press('Digit0', ctrl))).toBeNull();
     expect(terminalMoveKey(press('Digit1'))).toBeNull();
-    expect(terminalMoveKey(press('Digit1', { alt: true, shift: true }))).toBeNull();
+    expect(terminalMoveKey(press('Digit1', { alt: true, key: '¡' }))).toBeNull();
+    expect(terminalMoveKey(press('Digit1', { ...ctrl, shift: true }))).toBeNull();
+    expect(terminalMoveKey(press('Digit1', { ...ctrl, alt: true }))).toBeNull();
+    expect(terminalMoveKey(press('Digit1', { control: true }))).toBeNull();
   });
   test('⌥⌘T a shell tab, though ⌥ makes T "†"; ⌘T and ⇧⌘T stay the agents\'', () => {
     expect(terminalMoveKey(press('KeyT', { alt: true, key: '†' }))).toEqual({ kind: 'newTab' });
@@ -35,26 +40,28 @@ describe('the keys', () => {
     expect(terminalMoveKey(press('KeyH', { key: 'd' }))).toEqual({ kind: 'split', direction: 'right' });
     expect(terminalMoveKey(press('KeyD', { key: 'e' }))).toBeNull();
   });
-  test('⌃⌘ and an arrow focus the pane that way; ⌥⌘↑↓ stay the sidebar\'s, ⌘← → the line\'s', () => {
+  test('⌃⌘ and an arrow focus the pane that way; ⌘↑↓ are the sidebar\'s, ⌘← → the line\'s', () => {
     expect(terminalMoveKey(press('ArrowLeft', { control: true }))).toEqual({ kind: 'focus', direction: 'left' });
     expect(terminalMoveKey(press('ArrowRight', { control: true }))).toEqual({ kind: 'focus', direction: 'right' });
     expect(terminalMoveKey(press('ArrowUp', { control: true }))).toEqual({ kind: 'focus', direction: 'up' });
     expect(terminalMoveKey(press('ArrowDown', { control: true }))).toEqual({ kind: 'focus', direction: 'down' });
-    expect(terminalMoveKey(press('ArrowUp', { alt: true }))).toBeNull();
+    expect(terminalMoveKey(press('ArrowUp'))).toBeNull();
     expect(terminalMoveKey(press('ArrowLeft'))).toBeNull();
   });
-  test('nothing without ⌘', () => {
+  test('nothing without ⌘, but ⌃ and a digit', () => {
     expect(terminalMoveKey(press('KeyD', { meta: false, key: 'd' }))).toBeNull();
     expect(terminalMoveKey(press('ArrowLeft', { meta: false, control: true }))).toBeNull();
   });
   test('main takes them; a key held down moves again but doesn\'t make a tab or pane per repeat', () => {
-    const off = { filling: false };
+    const off = { filling: false, from: 'terminal' } as const;
     expect(appKey(press('BracketRight', { shift: true }), off)).toEqual({ kind: 'intent', intent: { kind: 'terminalMove', move: { kind: 'nextTab' }, repeat: false } });
     expect(appKey(press('BracketRight', { shift: true, isAutoRepeat: true }), off)).toEqual({ kind: 'intent', intent: { kind: 'terminalMove', move: { kind: 'nextTab' }, repeat: true } });
     // Dropped, not let go on: the menu's item would make one.
     expect(appKey(press('KeyD', { key: 'd', isAutoRepeat: true }), off)).toEqual({ kind: 'dropped' });
     expect(appKey(press('KeyT', { alt: true, key: '†', isAutoRepeat: true }), off)).toEqual({ kind: 'dropped' });
     expect(appKey(press('KeyD', { key: 'd', type: 'keyUp' }), off)).toBeNull();
+    expect(appKey(press('Digit2', { meta: false, control: true, isAutoRepeat: true }), off))
+      .toEqual({ kind: 'intent', intent: { kind: 'terminalMove', move: { kind: 'tabAt', place: 2 }, repeat: true } });
   });
 });
 

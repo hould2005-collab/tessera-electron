@@ -118,6 +118,19 @@ Versions before 1.0 were built in Swift. Their changes are in that repository's 
   for sessions started after.
 
 ### Changed
+- Keys for going between sessions and agents, by how often they are used: ⌘↓ and ⌘↑ the next
+  and previous session in the sidebar (from a terminal or the sidebar; in a conversation's box
+  and the viewer they still move the cursor), ⌘] and ⌘[ the next and previous agent or
+  conversation under the session (new; also in the Session menu and `:next-agent`), ⌥⌘[ and
+  ⌥⌘] back and forward through the sessions you looked at, and ⌃1–⌃9 the terminal's tab by
+  its place. ⌥⌘↓, ⌥⌘↑ and ⌥⌘1–9 do nothing now.
+- The keyboard shortcuts (⌘/) are listed by group: sessions, agents and conversations, a
+  conversation, the terminal's tabs and panes, ⌃Space, files and the viewer, the window, and
+  the palette. Typing a group's name lists all of it.
+- ⇧⌘P (⌘K, then :) has what the menus have: the Terminal menu's moves (`:next-tab`,
+  `:previous-tab`, `:tab 3`, `:shell`, `:split right`, `:focus left`), a command for each
+  conversation (`:codex-chat`, `:agy-chat`) as well as `:chat`, and the Host menu's
+  (`:install`, `:full-access`, `:setup-prompt`, `:remove-host`).
 - A new agent tab opened from a menu or ⌘T is the one the session's terminal shows, also when
   the session wasn't shown yet.
 - The viewer's Edit opens your editor in a new tab of the session, not neovim in a floating
@@ -138,6 +151,9 @@ Versions before 1.0 were built in Swift. Their changes are in that repository's 
   command claimed to come from somewhere else.
 
 ### Fixed
+- An input method's candidates come up at the cursor as a word starts. They sometimes came
+  up where the last word had been typed, far off after the cursor had gone to another row,
+  pane or tab, until the word was typed again.
 - zellij's setup screen ("Welcome to Zellij") no longer floats over a new session, taking the
   keyboard, on a host where it was never approved.
 - Downloading a folder from a host no longer sometimes says “Couldn't write the data”

@@ -188,7 +188,7 @@ const reaches = (what: string, ok: (w: { tab: number; pane: number }) => boolean
   until(what, () => { const w = where(); return w !== null && ok(w); }, 15_000);
 let first: number | undefined;
 
-test("the terminal's moves on ⌘ keys: a shell tab, tabs by key and by place, a split, a pane by an arrow", async () => {
+test("the terminal's moves on ⌘ keys: a shell tab, tabs by key and by place (⌃1), a split, a pane by an arrow", async () => {
   const send = (input: Electron.KeyboardInputEvent) => a().app.evaluate((_e, input) => {
     const tt = (globalThis as unknown as { tesseraTest: TesseraTest }).tesseraTest;
     const wc = tt.window.win.contentView.children.flatMap((c) => ('webContents' in c ? [(c as Electron.WebContentsView).webContents] : []))[0];
@@ -203,7 +203,7 @@ test("the terminal's moves on ⌘ keys: a shell tab, tabs by key and by place, a
   await reaches('the previous tab', (w) => w.tab === 1);
   await send({ type: 'keyDown', keyCode: ']', modifiers: ['meta', 'shift'] });
   await reaches('the next tab', (w) => w.tab === 2);
-  await send({ type: 'keyDown', keyCode: '1', modifiers: ['meta', 'alt'] });
+  await send({ type: 'keyDown', keyCode: '1', modifiers: ['control'] });
   await reaches('the first tab by its place', (w) => w.tab === 1 && w.pane === first);
   await send({ type: 'keyDown', keyCode: 'D', modifiers: ['meta'] });
   await reaches('a pane to the right, focused', (w) => w.tab === 1 && w.pane !== first);

@@ -9,14 +9,15 @@ import { launchable } from './agents';
 import type { AgentRow, HostRow, Intent, SessionRow, Snapshot } from './api';
 import { conversationAgent } from './cli';
 import { isReady } from './connection';
-import { conversationAgents } from './conversation';
+import { agentTitles, conversationAgents, type AgentKind } from './conversation';
 import * as F from './folder-completion';
 import { fuzzyScore, fuzzyTerms, parsePaletteInput, resolveCommandName, type PaletteInput } from './navigation';
 import { appearances } from './appearance';
 import { previewModes } from './path-preview';
 import { displayPathForName } from './session-name';
 import { leaf, sessionAgents, sidebarRefs, title } from './sidebar';
-import { hostAndPath, refKey, sameRef, type SessionItem, type SessionRef } from './store-rules';
+import { hostAndPath, menuHost, refKey, sameRef, type SessionItem, type SessionRef } from './store-rules';
+import type { PaneDirection, TerminalMove } from './terminal-moves';
 import { count, lowercased, trimWhitespace } from './text';
 
 export type PaletteArgument =
@@ -44,6 +45,14 @@ const cmd = (name: string, summary: string, o: Partial<PaletteCommand> = {}): Pa
 
 export const names = (c: PaletteCommand): string[] => [c.name, ...c.aliases];
 
+/** `:codex-chat` and the like: a conversation with that agent, as the menus' New Codex Conversation. */
+const chatCommand = (a: AgentKind): string => `${a}-chat`;
+const tabPlaces = ['1', '2', '3', '4', '5', '6', '7', '8', '9'] as const;
+const directions: readonly PaneDirection[] = ['left', 'right', 'up', 'down'];
+/** What `:install` installs: zellij, or an agent by its command or its name. */
+const installs = ['zellij', ...launchable.map((a) => a.command)];
+const installNamed = (typed: string): string | null => launchable.find((a) => lowercased(a.title) === lowercased(trimSpaces(typed)))?.command ?? null;
+
 /** Every command, in the order ":" lists them. `tabAgent` is the one ⌘T starts. */
 export function paletteCommands(tabAgent: string | null): PaletteCommand[] {
   return [
@@ -57,8 +66,21 @@ export function paletteCommands(tabAgent: string | null): PaletteCommand[] {
     })),
     cmd('agent', 'New agent tab in this session', { keys: '⇧⌘T', argument: { kind: 'choice', values: launchable.map((a) => a.command) } }),
     cmd('chat', "New conversation with Codex or Antigravity in this session's folder", { aliases: ['conversation'], argument: { kind: 'choice', values: conversationAgents, named: conversationAgent } }),
+    ...conversationAgents.map((a) => {
+      const t = lowercased(agentTitles[a]);
+      return cmd(chatCommand(a), `New ${agentTitles[a]} conversation in this session's folder`, {
+        aliases: [`${a}-conversation`, ...(t === a ? [] : [`${t}-chat`, `${t}-conversation`])],
+      });
+    }),
     cmd('terminal', "Back to this session's terminal from a conversation", { aliases: ['term'] }),
     cmd('close', 'Close the conversation shown (the agent keeps it)'),
+    // The Terminal menu's moves, on the selected session's terminal.
+    cmd('next-tab', "Next tab in the session's terminal", { keys: '⇧⌘]' }),
+    cmd('previous-tab', "Previous tab in the session's terminal", { aliases: ['prev-tab'], keys: '⇧⌘[' }),
+    cmd('tab', "The terminal's tab by its place", { keys: '⌃1 … ⌃9', argument: { kind: 'choice', values: tabPlaces } }),
+    cmd('shell', "New tab with a shell, in the session's folder", { aliases: ['new-tab'], keys: '⌥⌘T' }),
+    cmd('split', 'New pane with a shell, to the right or below', { keys: '⌘D  ⇧⌘D', argument: { kind: 'choice', values: ['right', 'down'] } }),
+    cmd('focus', 'Focus the pane that way', { keys: '⌃⌘← → ↑ ↓', argument: { kind: 'choice', values: directions } }),
     cmd('quit', 'Quit this session (its programs end; the folder stays)', { aliases: ['q'] }),
     cmd('delete', 'Delete this session and forget its folder', { exact: true }),
     cmd('start', 'Start (or resume) this session', { aliases: ['resume'] }),
@@ -66,10 +88,12 @@ export function paletteCommands(tabAgent: string | null): PaletteCommand[] {
     cmd('waiting', 'Go to the next agent waiting on you', { aliases: ['j'], keys: '⌘J' }),
     cmd('seen', 'Clear every finished and failed agent', { aliases: ['dismiss', 'clear'], keys: '⌥⌘J' }),
     cmd('last', 'Back to the session before this one', { keys: '⌃⇥' }),
-    cmd('back', 'Back through the sessions you looked at', { keys: '⌘[' }),
-    cmd('forward', 'Forward again', { keys: '⌘]' }),
-    cmd('next', 'Next session in the sidebar', { keys: '⌥⌘↓' }),
-    cmd('previous', 'Previous session in the sidebar', { aliases: ['prev'], keys: '⌥⌘↑' }),
+    cmd('back', 'Back through the sessions you looked at', { keys: '⌥⌘[' }),
+    cmd('forward', 'Forward again', { keys: '⌥⌘]' }),
+    cmd('next', 'Next session in the sidebar', { keys: '⌘↓' }),
+    cmd('previous', 'Previous session in the sidebar', { aliases: ['prev'], keys: '⌘↑' }),
+    cmd('next-agent', 'Next agent or conversation in this session', { keys: '⌘]' }),
+    cmd('previous-agent', 'Previous agent or conversation in this session', { aliases: ['prev-agent'], keys: '⌘[' }),
     cmd('sidebar', 'Show or hide the sidebar', { keys: '⌃⌘S' }),
     cmd('viewer', 'Show or hide the viewer', { keys: '⌘\\' }),
     cmd('fill', 'The viewer fills the window, or stops', { keys: '⇧⌘\\' }),
@@ -78,53 +102,90 @@ export function paletteCommands(tabAgent: string | null): PaletteCommand[] {
     cmd('appearance', 'Day, night, or as macOS is (system)', { aliases: ['theme'], argument: { kind: 'choice', values: appearances } }),
     cmd('reconnect', "Reconnect this session's host", { keys: '⇧⌘R' }),
     cmd('host', 'Add an ssh host or this Mac', { aliases: ['add-host'], keys: '⇧⌘N' }),
+    // The Host menu's, on the selected session's host (or the only host).
+    cmd('install', 'Install zellij or an agent on this host (asks first)', { argument: { kind: 'choice', values: installs, named: installNamed } }),
+    cmd('full-access', 'Full Access for tessera on this host: on (asks first), or off'),
+    cmd('setup-prompt', 'The shell setup prompt: copy it for this host, or edit it', { argument: { kind: 'choice', values: ['copy', 'edit'] } }),
+    cmd('remove-host', 'Remove this host (asks first)'),
     cmd('copy-path', "Copy this session's folder path", { aliases: ['yank'] }),
     cmd('forget', 'Forget this folder (when no session runs in it)'),
     cmd('help', 'List the keyboard shortcuts', { aliases: ['keys'], keys: '⌘/' }),
   ];
 }
 
-/** For "?": every shortcut, the palette's own keys last. */
-export const shortcuts: readonly { keys: string; what: string }[] = [
-  { keys: '⌘K', what: 'Go to a session, folder or agent' },
-  { keys: '⇧⌘P', what: 'Run a command (or type : in ⌘K)' },
-  { keys: '⌃⇥', what: 'Back to the session before this one; again to return' },
-  { keys: '⌘[  ⌘]', what: 'Back / forward through the sessions you looked at' },
-  { keys: '⌘J', what: 'Next agent waiting on you (again: the one after)' },
-  { keys: '⌥⌘J', what: 'Clear every finished and failed agent' },
-  { keys: '⌘T', what: 'New tab with the agent you last started (or one this host has)' },
-  { keys: '⇧⌘T', what: 'New tab with another agent' },
-  { keys: '⇧⌘]  ⇧⌘[', what: "Next / previous tab in the session's terminal" },
-  { keys: '⌥⌘1 … ⌥⌘9', what: "The terminal's tab by its place" },
-  { keys: '⌥⌘T', what: "New tab with a shell, in the session's folder" },
-  { keys: '⌘D  ⇧⌘D', what: 'New pane to the right / below' },
-  { keys: '⌃⌘← → ↑ ↓', what: 'Focus the pane that way' },
-  { keys: '⌃Space', what: 'Then one key, as in tmux; twice sends ⌃Space on, any other key does nothing' },
-  { keys: '⌃Space c  n  p  1…9', what: 'New tab, next / previous tab, a tab by its place' },
-  { keys: '⌃Space %  "  ← → ↑ ↓  h j k l  o', what: 'New pane to the right / below, focus a pane, the next pane' },
-  { keys: '⌃Space z  {  }  !', what: 'Zoom the pane, move it back / on, into a tab of its own' },
-  { keys: '⌃Space ,  [  r', what: 'Rename the tab, scroll, resize (esc: back)' },
-  { keys: '⌃⇧G', what: "zellij's own keys (⌃P, ⌃T…) on or off in this session; its bar shows which" },
-  { keys: '⌥⌘↓  ⌥⌘↑', what: 'Next / previous session in the sidebar' },
-  { keys: '⌘1 … ⌘9', what: 'Session by its place in the sidebar (hold ⌘ to see the numbers)' },
-  { keys: '⌘N', what: 'New session in a folder' },
-  { keys: '⇧⌘N', what: 'Add a host' },
-  { keys: '⌘O', what: 'Open a file in the viewer' },
-  { keys: '⌘\\', what: 'Show or hide the viewer' },
-  { keys: '⇧⌘\\', what: 'The viewer fills the window (esc: back)' },
-  { keys: '⌃⌘S', what: 'Show or hide the sidebar' },
-  { keys: '⌘+  ⌘-  ⌘0', what: 'Terminal font size' },
-  { keys: '⇧⌘R', what: 'Reconnect the host' },
-  { keys: '⌥⌘V', what: "Paste files or a picture into the session's folder" },
-  { keys: '⌥⇧⌘V', what: 'Paste files as paths' },
-  { keys: '⏎  ⇧⏎', what: 'In a conversation: send, or queue while it works / a new line' },
-  { keys: 'esc  ⌘.', what: 'In a conversation: stop the turn' },
-  { keys: '⌘⏎', what: "In a conversation's box, with nothing typed in it: Approve Once" },
-  { keys: '⌘/', what: 'This list' },
-  { keys: '↑ ↓  ⌃P ⌃N', what: 'In the palette: move' },
-  { keys: '⇥', what: 'In the palette: complete' },
-  { keys: '⏎  esc', what: 'In the palette: go or run / close' },
-];
+/** The groups "?" lists the shortcuts in, in this order. */
+export const shortcutGroups = [
+  'Sessions', 'Agents and conversations', 'In a conversation', 'Terminal tabs and panes', 'Terminal: ⌃Space, then a key',
+  'Files and the viewer', 'The window', 'In the palette',
+] as const;
+export type ShortcutGroup = (typeof shortcutGroups)[number];
+export interface Shortcut { keys: string; what: string; group: ShortcutGroup }
+
+/** For "?": every shortcut, by group. */
+export const shortcuts: readonly Shortcut[] = ([
+  ['Sessions', [
+    ['⌘K', 'Go to a session, folder or agent'],
+    ['⇧⌘P', 'Run a command (or type : in ⌘K)'],
+    ['⌘1 … ⌘9', 'Session by its place in the sidebar (hold ⌘ to see the numbers)'],
+    ['⌃⇥', 'Back to the session before this one; again to return'],
+    ['⌘↓  ⌘↑', 'Next / previous session in the sidebar (from a terminal or the sidebar)'],
+    ['⌥⌘[  ⌥⌘]', 'Back / forward through the sessions you looked at'],
+    ['⌘N', 'New session in a folder'],
+    ['⇧⌘N', 'Add a host'],
+    ['⇧⌘R', 'Reconnect the host'],
+  ]],
+  ['Agents and conversations', [
+    ['⌘J', 'Next agent waiting on you (again: the one after)'],
+    ['⌘]  ⌘[', 'Next / previous agent or conversation in this session'],
+    ['⌥⌘J', 'Clear every finished and failed agent'],
+    ['⌘T', 'New tab with the agent you last started (or one this host has)'],
+    ['⇧⌘T', 'New tab with another agent'],
+  ]],
+  ['In a conversation', [
+    ['⏎  ⇧⏎', 'Send, or queue while it works / a new line'],
+    ['esc  ⌘.', 'Stop the turn'],
+    ['⌘⏎', 'With nothing typed in the box: Approve Once'],
+  ]],
+  ['Terminal tabs and panes', [
+    ['⇧⌘]  ⇧⌘[', "Next / previous tab in the session's terminal"],
+    ['⌃1 … ⌃9', "The terminal's tab by its place"],
+    ['⌥⌘T', "New tab with a shell, in the session's folder"],
+    ['⌘D  ⇧⌘D', 'New pane to the right / below'],
+    ['⌃⌘← → ↑ ↓', 'Focus the pane that way'],
+    ['⌃⇧G', "zellij's own keys (⌃P, ⌃T…) on or off in this session; its bar shows which"],
+  ]],
+  ['Terminal: ⌃Space, then a key', [
+    ['⌃Space', 'Then one key, as in tmux; twice sends ⌃Space on, any other key does nothing'],
+    ['⌃Space c  n  p  1…9', 'New tab, next / previous tab, a tab by its place'],
+    ['⌃Space %  "  ← → ↑ ↓  h j k l  o', 'New pane to the right / below, focus a pane, the next pane'],
+    ['⌃Space z  {  }  !', 'Zoom the pane, move it back / on, into a tab of its own'],
+    ['⌃Space ,  [  r', 'Rename the tab, scroll, resize (esc: back)'],
+  ]],
+  ['Files and the viewer', [
+    ['⌘O', 'Open a file in the viewer'],
+    ['⌘\\', 'Show or hide the viewer'],
+    ['⇧⌘\\', 'The viewer fills the window (esc: back)'],
+    ['⌥⌘V', "Paste files or a picture into the session's folder"],
+    ['⌥⇧⌘V', 'Paste files as paths'],
+  ]],
+  ['The window', [
+    ['⌃⌘S', 'Show or hide the sidebar'],
+    ['⌘+  ⌘-  ⌘0', 'Terminal font size'],
+    ['⌘/', 'This list'],
+  ]],
+  ['In the palette', [
+    ['↑ ↓  ⌃P ⌃N', 'Move'],
+    ['⇥', 'Complete'],
+    ['⏎  esc', 'Go or run / close'],
+  ]],
+] as const satisfies readonly (readonly [ShortcutGroup, readonly (readonly [string, string])[]])[]).flatMap(([group, keys]) => keys.map(([k, what]) => ({ keys: k, what, group })));
+
+/** The group a row of "?" starts, shown over it: the first of each group listed. */
+export function groupHeading(list: readonly PaletteRow[], i: number): ShortcutGroup | null {
+  const r = list[i], before = list[i - 1];
+  if (r?.kind !== 'shortcut') return null;
+  return before?.kind === 'shortcut' && before.group === r.group ? null : r.group;
+}
 
 // MARK: Rows
 
@@ -134,7 +195,7 @@ export type PaletteRow =
   | { kind: 'command'; name: string }
   | { kind: 'choice'; value: string }
   | { kind: 'folder'; path: string }
-  | { kind: 'shortcut'; keys: string; what: string };
+  | { kind: 'shortcut'; keys: string; what: string; group: ShortcutGroup };
 
 export function rowID(r: PaletteRow): string {
   switch (r.kind) {
@@ -161,13 +222,19 @@ export function rows(s: Snapshot, st: PaletteState): PaletteRow[] {
   const input = parsePaletteInput(st.text);
   switch (input.mode) {
     case 'goTo': return goToRows(trimSpaces(input.query), s);
-    case 'help': return shortcuts.filter((k) => input.query === '' || fuzzyTerms(input.query, k.what, k.keys) !== null)
-      .map((k) => ({ kind: 'shortcut', keys: k.keys, what: k.what }));
+    case 'help': return shortcuts.filter((k) => input.query === '' || fuzzyTerms(input.query, k.what, k.keys) !== null || namesGroup(input.query, k.group))
+      .map((k) => ({ kind: 'shortcut', keys: k.keys, what: k.what, group: k.group }));
     case 'command': return commandRows(input, s, st);
   }
 }
 
 const trimSpaces = (s: string): string => s.replace(/^ +| +$/g, '');
+
+/** A group's name finds the whole group ("? terminal"): each word typed starts a word of it. Not fuzzy: a long name holds most letters in order. */
+function namesGroup(query: string, group: ShortcutGroup): boolean {
+  const words = lowercased(group).split(/[^\p{L}\p{N}]+/u);
+  return lowercased(query).split(' ').filter((w) => w !== '').every((w) => words.some((g) => g.startsWith(w)));
+}
 
 const findRow = (s: Snapshot, ref: SessionRef): SessionRow | undefined =>
   s.hosts.find((x) => x.id === ref.host)?.sessions.find((x) => x.ref.name === ref.name);
@@ -444,6 +511,17 @@ export const problems = {
   noConversation: 'No conversation shown.',
   cantForget: 'Only a folder with no session can be forgotten.',
   whichFile: 'Which file?',
+  tabPlace: 'A place from 1 to 9.',
+  split: 'right or down',
+  direction: 'left, right, up or down',
+  chooseHost: 'Choose a session on that host first.',
+  notConnected: 'Not connected to that host.',
+  installing: 'Something is being installed there already.',
+  zellijThere: 'That host has zellij already.',
+  noZellijInstall: "zellij can't be installed on that host from here.",
+  whatInstall: 'zellij, or an agent: claude, codex or agy',
+  setupPrompt: 'copy or edit',
+  noHome: "That host's home isn't known yet.",
 } as const;
 
 /** What a command does: an intent, or one of the store's actions that answers a problem. */
@@ -453,6 +531,8 @@ export type PaletteRun =
   | { kind: 'agentTab'; ref: SessionRef; command: string }
   | { kind: 'openFile'; input: string }
   | { kind: 'editFile'; input: string }
+  /** A move in the session's terminal, made once the palette has gone (a move under it is refused). */
+  | { kind: 'move'; move: TerminalMove }
   | { kind: 'problem'; text: string };
 
 /** Runs `name` (a command's full name, from `submit`) with its argument, against the snapshot. */
@@ -463,6 +543,9 @@ export function paletteRun(s: Snapshot, name: string, arg: string): PaletteRun {
   const status = sel === null ? null : findSession(s, sel)?.item.status ?? null;
   const agentTab = (command: string): PaletteRun => (sel === null ? problem(problems.chooseSession) : { kind: 'agentTab', ref: sel, command });
   const viewer = (action: 'toggle' | 'fill'): PaletteRun => (s.viewer.tabs.length === 0 ? problem(problems.noViewer) : intent({ kind: 'viewer', action }));
+  const move = (m: TerminalMove): PaletteRun => (status === 'running' ? { kind: 'move', move: m } : problem(problems.noRunning));
+  const chat = conversationAgents.find((a) => chatCommand(a) === name);
+  if (chat !== undefined) return paletteRun(s, 'chat', chat);
   switch (name) {
     case 'new': {
       if (arg === '') return intent({ kind: 'sheet', sheet: 'newSession', host: null });
@@ -485,6 +568,8 @@ export function paletteRun(s: Snapshot, name: string, arg: string): PaletteRun {
     case 'forward': return intent({ kind: 'forward' });
     case 'next': return intent({ kind: 'neighbour', delta: 1 });
     case 'previous': return intent({ kind: 'neighbour', delta: -1 });
+    case 'next-agent': return intent({ kind: 'agentStep', delta: 1 });
+    case 'previous-agent': return intent({ kind: 'agentStep', delta: -1 });
     case 'sidebar': return intent({ kind: 'sidebar', hidden: !s.settings.sidebarHidden });
     case 'viewer': return viewer('toggle');
     case 'fill': return viewer('fill');
@@ -524,8 +609,48 @@ export function paletteRun(s: Snapshot, name: string, arg: string): PaletteRun {
       if (sel === null || shown === null) return problem(problems.noConversation);
       return intent(name === 'terminal' ? { kind: 'showAgentTab', ref: sel, number: null } : { kind: 'closeAgentTab', tab: { host: sel.host, session: sel.name, number: shown } });
     }
+    case 'next-tab': return move({ kind: 'nextTab' });
+    case 'previous-tab': return move({ kind: 'previousTab' });
+    case 'tab': return tabPlaces.some((p) => p === arg) ? move({ kind: 'tabAt', place: Number(arg) }) : problem(problems.tabPlace);
+    case 'shell': return move({ kind: 'newTab' });
+    case 'split': return arg === 'right' || arg === 'down' ? move({ kind: 'split', direction: arg }) : problem(problems.split);
+    case 'focus': {
+      const d = directions.find((x) => x === arg);
+      return d === undefined ? problem(problems.direction) : move({ kind: 'focus', direction: d });
+    }
+    case 'install': case 'full-access': case 'setup-prompt': case 'remove-host': return hostCommand(s, name, arg);
     case 'help': return intent({ kind: 'palette', seed: '?' });
     default:
       return launchable.some((a) => a.command === name) ? agentTab(name) : problem(`No command “:${name}”.`);
+  }
+}
+
+/** The Host menu's commands, on the host it acts on: the selected session's, or the only one. */
+function hostCommand(s: Snapshot, name: string, arg: string): PaletteRun {
+  const intent = (i: Intent): PaletteRun => ({ kind: 'intent', intent: i });
+  const problem = (text: string): PaletteRun => ({ kind: 'problem', text });
+  // Editing the prompt is the app's, not a host's.
+  if (name === 'setup-prompt' && arg === 'edit') return intent({ kind: 'editSetupPrompt' });
+  if (name === 'setup-prompt' && arg !== 'copy') return problem(problems.setupPrompt);
+  const h = menuHost(s.hosts, s.selection?.host ?? null);
+  if (h === null) return problem(problems.chooseHost);
+  switch (name) {
+    case 'setup-prompt': return h.hasHome ? intent({ kind: 'copySetupPrompt', host: h.id }) : problem(problems.noHome);
+    case 'full-access': return intent(h.fullAccess ? { kind: 'setFullAccess', host: h.id, on: false } : { kind: 'askFullAccess', host: h.id });
+    case 'remove-host': return intent({ kind: 'askRemoveHost', host: h.id });
+    default: {
+      const what = installs.find((x) => x === arg) ?? installNamed(arg);
+      if (what === null) return problem(problems.whatInstall);
+      if (h.installing !== null) return problem(problems.installing);
+      if (what === 'zellij') {
+        if (!h.canInstallZellij) return problem(problems.noZellijInstall);
+        return h.zellijProblem === null && !h.zellijOutdated ? problem(problems.zellijThere) : intent({ kind: 'askInstall', host: h.id, agent: null });
+      }
+      if (!isReady(h.state)) return problem(problems.notConnected);
+      const tool = h.tools[what], title = launchable.find((a) => a.command === what)?.title ?? what;
+      if (tool?.kind === 'onPath') return problem(`${title} is installed there.`);
+      if (tool?.kind === 'offPath') return problem(`${title} is installed there, not on PATH.`);
+      return intent({ kind: 'askInstall', host: h.id, agent: what });
+    }
   }
 }

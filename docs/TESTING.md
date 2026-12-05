@@ -34,6 +34,14 @@ ported, their checks move here.
       listed for Open File, and is the file the preview, a ⌘-click and the right-click menu
       take. A link to a web page still goes to the browser.
   - **Keys** (`test/core/keys.test.ts`): the bytes each key press sends.
+  - **The palette has what the menus have** (`palette.test.ts`): each item of the menu bar and
+    the session's, host's, agent's, + and add menus that has an intent is run as its command and
+    must give the same intent (a move as `terminalMove`, an agent's command as `newAgentTab`),
+    or be listed as left out with why. The e2e runs `:tab 2` and `:previous-tab` with the
+    palette up on the app's own page (`hold-view.spec.ts`): the move is made once it has gone.
+    "?" lists the shortcuts in their groups' order, each group named over its first row, and
+    a group's name finds the group; the demo's palette shows the eight headings
+    (`overlays.spec.ts`).
   - **Agent tabs' conversations (M5)** (`conversation`, `codex-events`, `conversation-text`):
     step 0's recordings of the real app-server replayed through the adapter (a turn streamed, a
     command approved and one declined, an interrupt, the process killed mid-turn and
@@ -577,8 +585,9 @@ the one check that needs macOS's tar (sending files into a folder) is skipped; a
   - `sidebar-order.spec.ts`, with This Mac's remembered folders and no session: a row
     dragged above another in the window, and one dragged into Favourites, are in the
     settings (`SessionOrder`, `FavoriteSessions`), and the app started again with those
-    settings shows the same. ⌘1–9 and the neighbours (⌥⌘↑↓), the menu bar's items clicked as
-    macOS clicks them, go by that order, Favourites first.
+    settings shows the same. ⌘1–9 and the neighbours (⌘↑↓), the menu bar's items clicked as
+    macOS clicks them, go by that order, Favourites first; so do ⌘↓ ⌘↑ pressed on the window's
+    page, and ⌥⌘[ ⌥⌘] go back and forward.
   - `quit.spec.ts`, with This Mac, checked right after the quit and before `close` stops
     zellij: the web login token the app made (its name in state.json), listed by `zellij web
     --list-tokens` while it ran, is gone; its `tessera` socket (`mac.sock` in the test HOME)
@@ -663,6 +672,9 @@ the one check that needs macOS's tar (sending files into a folder) is skipped; a
     asked for the kitty keyboard protocol, one in application cursor mode (below);
   - typed text and an input method's text (Chromium's own, through CDP) arrive once, and what
     is being composed not at all; Esc while composing is the input method's;
+  - Chromium is told where the cursor is as it moves, with nothing composed (what the
+    preload's world gives its EditContext, read through CDP: `edit-bounds.ts`); the app's
+    own page has the same check after a click in the other pane (`hold-view.spec.ts`);
   - text committed ahead of its key, while another key is down (what Squirrel does, and what
     0.2 lost), arrives once;
   - a paste is bracketed when the program asked;
@@ -1734,10 +1746,29 @@ From M2 step 3: a host's pages loading again after a reconnect is checked only a
 store gets (`reloadPages`); in the app's windows, it is under M3 step 3. Waking the Mac and a
 network change are checked by calling `wake`, not by sleeping a real Mac.
 
+From the palette's commands for the menus: none run from the keyboard in the app. The moves
+were run through the store on the app's own page only, not on zellij's page (the same
+`terminalMove`); `:install`, `:full-access` and `:remove-host` only as intents in Vitest.
+
+From the keys moved by how often they are used, with real keys: ⌘↓ ⌘↑ in a terminal of
+zellij's page and of the app's own (the e2e sends them to the window's page only), and left to
+the cursor in a conversation's box and the viewer (Vitest only); ⌘] ⌘[ through a session's
+agents in panes, split in one tab, and its conversations (the store was tried with
+conversations only); ⌃1–⌃9 with Mission Control's "Switch to Desktop" keys turned on, which
+would take them first; ⌥⌘[ ⌥⌘] on a layout where ⌥ and the bracket keys type other
+characters.
+
 From the key input, with real keys:
 - Squirrel's text, punctuation and candidates, in Chromium. The e2e stands in for it with
   Chromium's own input method events and Squirrel's order as 0.2 saw it;
-- where the candidate window comes up (on the cursor);
+- where the candidate window comes up (on the cursor). The e2e checks only what the key
+  input tells Chromium (`edit-bounds.ts`, read in the preload's world): that it follows the
+  cursor down rows and along one in zellij's page, and to the other pane on the app's own
+  page, with nothing composed. Not tried with a real input method: the first letter of a
+  word after the cursor has moved (another row, pane, tab or session, a scroll, the window
+  resized), in Squirrel and the system's Pinyin; and a program that hides the cursor and
+  draws its own (Claude Code, Codex), where the candidates follow the terminal's cursor
+  wherever the program left it;
 - ⌥ with a dead key (⌥E, ⌥U): whether Chromium gives its keydown to the key input or to the
   input method (keyCode 229, and then it starts é);
 - vim, less and Claude Code with real keys.

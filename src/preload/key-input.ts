@@ -50,6 +50,12 @@ function start(o: KeyInputOptions): void {
     ec.updateControlBounds(el.getBoundingClientRect());
     ec.updateSelectionBounds(caret());
   };
+  // Chromium keeps the last bounds it was told, and an input method asks for them as it starts
+  // a composition, before the page hears of it. Told only while composing, the candidates came
+  // up where the last composition had been: far off once the cursor had gone to another row,
+  // pane or tab. So they follow the element wherever the page moves it.
+  new MutationObserver(bounds).observe(el, { attributes: true, attributeFilter: ['style'] });
+  el.addEventListener('focus', bounds);
   const charRects = (start: number, end: number) => {
     const node = el.firstChild;
     const rects: DOMRect[] = [];

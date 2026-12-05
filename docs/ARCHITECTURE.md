@@ -180,6 +180,7 @@ first), 98 for `web_server_bus`. Test roots are under `/tmp/zmT.*` for this reas
   - The element sends to the page's world (`src/shims/key-input.ts`) as a `zm-input` event whose detail is a JSON string: typed input goes to `term.input`, a paste to `term.paste` (bracketed when the program asked).
   - xterm.js asking for focus gives it to the element, and xterm.js hears the element's focus come and go as its textarea's, so its cursor follows. zellij 0.46.1 doesn't turn on focus reports in its web client, so programs get none.
   - The element sits on the cursor, in the terminal's font and colours: an input method's candidates come up there, and what it is composing shows there.
+  - Chromium is told where the element is (the EditContext's control and selection bounds) whenever the page moves it, and as it takes the keys, not only while a word is being composed: an input method asks for the place as it starts a composition, before the page hears of it, and Chromium answers with the last place it was told. Told only while composing, the candidates came up where the last word had been. The app's own terminal page moves the same element (below), so it has the same fix.
 - **Files in the terminal** (`src/shims/terminal-extras.ts`). Each row gives one list of file targets, and the underline, the hover preview, a click, the right-click menu and Open File (`__zmScreenPaths`) all take theirs from it, so they agree on which file is under the mouse. 0.2 had a list for each and they disagreed.
   - A target is an OSC 8 link to a `file:` URI, whose label isn't read as words, or a name in the row's text, in this order: a quoted name, spaces and all; each word, whole, then its parts between Chinese punctuation (`：`, `（`, `。` and the like), so `见：docs/a.md。` finds `docs/a.md`; a name with spaces that ends in a known extension, up to eight words back, where a word starting `/`, `~/` or `./` starts it.
   - The page sends the targets as tokens; a link's carries `fileLink`, and main takes its path from the URI, with no line (`pathTokenFromFileURL`). Where targets overlap, the first that is a file wins.
@@ -1286,7 +1287,7 @@ the same, so an agent is one row, with the same notices, in a session of either 
   - **Favourites and the order you set** are settings, `FavoriteSessions` and `SessionOrder`,
     "host-uuid\tname" lines as `RecentSessions` is, not `state.json`. 0.2 keeps settings it
     doesn't know, so a rollback and a return (M4) lose neither. A deleted session, a forgotten
-    folder and a removed host leave both lists. ⌘1–9, ⌥⌘↑↓, the palette and `tessera`'s rows
+    folder and a removed host leave both lists. ⌘1–9, ⌘↑↓, the palette and `tessera`'s rows
     follow the sidebar's order (`src/core/sidebar.ts`): favourites, then each host's rows in
     the order dragged, then those never placed, in 0.2's order. Moving a favourite leaves the
     ones not shown now (a host offline) where they were.
@@ -1321,6 +1322,23 @@ tests:
   `run` query), the Go to, Command and Keys modes, the scoring, ⇥ completion and its ghost,
   folder completion after `:new`, what Return does, and the texts. New: `:edit` (`:e`, as in
   vim) opens a file in the host's editor; `:open` keeps the viewer. `:fill` and `:favourite`.
+  - What the menus do, the commands do too, and a case walks the menus to keep it so: every
+    item with an intent has its command, or is listed with why it has none (`palette.test.ts`).
+    The Terminal menu's moves (`:next-tab`, `:previous-tab`, `:tab 3`, `:shell`, `:split right`,
+    `:focus left`) come back as a `move`, which the store makes once the palette has gone: a
+    move under the palette is refused, as the terminal isn't in sight. A conversation has a
+    command for each agent (`:codex-chat`, `:agy-chat`), beside `:chat`. The Host menu's
+    (`:install`, `:full-access`, `:setup-prompt copy` or `edit`, `:remove-host`) act on the
+    host the Host menu does, and ask first where the menu does.
+  - "?" (⌘/, Help ▸ Keyboard Shortcuts) lists the shortcuts by group (`shortcutGroups`:
+    sessions, agents and conversations, a conversation's box, the terminal's tabs and panes,
+    the ⌃Space prefix, files and the viewer, the window, the palette), each group named over
+    its first row (`groupHeading`). A group's name finds the whole group (`? terminal`), by
+    the start of its words, not fuzzily.
+  - Left out: Go to's own (⌘K, ⇧⌘P, New Agent Tab…), Session by Place (⌘1–9 and Go to), New
+    Session on a host (`:new name:~/x`), Open and Show an agent (Go to), one agent's Dismiss
+    (`:seen` clears them all), and what main does itself rather than the store: Paste into
+    Current Folder and Paste as Paths, Close Window, the window's and the app's own items.
 - **`sheets.ts`:** Add Host's check of a new entry (the probe plus the host's own name; an
   entry whose home and hostname match another's gets a warning, since a program there could
   use both), New Session's folder field, and Open File's list of paths on screen.
@@ -1491,9 +1509,17 @@ tests:
   clicks reach what is under it. Both are transparent where they draw nothing.
 - **`keys.ts`:** `before-input-event` on every page and view of the window runs `appKey`: ⌃⇥,
   ⌘=, Esc while the viewer fills the window, and ⌘ held alone for 450 ms, which shows the rows'
-  ⌘1–9 hints until ⌘ comes up or the window loses focus.
+  ⌘1–9 hints until ⌘ comes up or the window loses focus. ⌥⌘[ ⌥⌘] (back and forward) by
+  `code`, since ⌥ changes what `key` types and so what a menu's key equivalent would match.
+  ⌘↓ ⌘↑ (the next and previous session) only from a terminal or the window's page, which has
+  no text to edit: the window says which kind each page and view is (`eachContents`), and in
+  the viewer, a conversation and the overlay they stay the cursor's. Their menu items are
+  `shownOnly`. ⌘] ⌘[ are the Session menu's own: the next and previous line under the selected
+  session (`agentStep` in `src/core/sidebar.ts`), its agents' panes and its conversations in
+  the sidebar's order, round from the end, from the line on screen (with agents split in one
+  tab, the one last stepped to).
 - **`terminal-moves.ts`** (M7 step 1): the terminal's tabs and panes on ⌘ keys, so zellij stays
-  locked. `terminalMoveKey` in `appKey` takes ⇧⌘] ⇧⌘[, ⌥⌘1–9 and ⌃⌘ arrows by `code` (⇧ and ⌥
+  locked. `terminalMoveKey` in `appKey` takes ⇧⌘] ⇧⌘[, ⌃1–9 and ⌃⌘ arrows by `code` (⇧ and ⌥
   change what `key` types), and ⌥⌘T ⌘D ⇧⌘D by their letter, as the menu does (by `code` only
   where ⌥ changed it). Held down, a tab or pane isn't made per repeat: the repeat is dropped,
   since on macOS the menu's item would take it otherwise. The Terminal menu shows them

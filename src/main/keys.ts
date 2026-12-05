@@ -1,5 +1,5 @@
 // Keys main takes before any page or the menu (`appKey`): `before-input-event` on every page and
-// view of the window, so they work whichever has focus.
+// view of the window, so they work whichever has focus; a few only where they aren't text's.
 
 import type { Store } from '../app/store';
 import { appKey, hintsAfterMs } from '../core/app-keys';
@@ -18,9 +18,9 @@ export function watchKeys(win: AppWindow, store: Store, log: (line: string) => v
     shown = false;
     dispatch({ kind: 'hints', shown: false });
   };
-  win.eachContents((wc) => {
+  win.eachContents((wc, from) => {
     wc.on('before-input-event', (e, input) => {
-      const a = appKey(input, { filling: win.current?.viewer.filling ?? false });
+      const a = appKey(input, { filling: win.current?.viewer.filling ?? false, from });
       if (a === null) return;
       switch (a.kind) {
         case 'intent': e.preventDefault(); done(); dispatch(a.intent); break;
