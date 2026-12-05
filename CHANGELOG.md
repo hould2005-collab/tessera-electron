@@ -118,6 +118,10 @@ Versions before 1.0 were built in Swift. Their changes are in that repository's 
   for sessions started after.
 
 ### Changed
+- ⇧⌘P (⌘K, then :) has what the menus have: the Terminal menu's moves (`:next-tab`,
+  `:previous-tab`, `:tab 3`, `:shell`, `:split right`, `:focus left`), a command for each
+  conversation (`:codex-chat`, `:agy-chat`) as well as `:chat`, and the Host menu's
+  (`:install`, `:full-access`, `:setup-prompt`, `:remove-host`).
 - A new agent tab opened from a menu or ⌘T is the one the session's terminal shows, also when
   the session wasn't shown yet.
 - The viewer's Edit opens your editor in a new tab of the session, not neovim in a floating

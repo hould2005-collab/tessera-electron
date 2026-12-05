@@ -1255,6 +1255,18 @@ tests:
   `run` query), the Go to, Command and Keys modes, the scoring, ⇥ completion and its ghost,
   folder completion after `:new`, what Return does, and the texts. New: `:edit` (`:e`, as in
   vim) opens a file in the host's editor; `:open` keeps the viewer. `:fill` and `:favourite`.
+  - What the menus do, the commands do too, and a case walks the menus to keep it so: every
+    item with an intent has its command, or is listed with why it has none (`palette.test.ts`).
+    The Terminal menu's moves (`:next-tab`, `:previous-tab`, `:tab 3`, `:shell`, `:split right`,
+    `:focus left`) come back as a `move`, which the store makes once the palette has gone: a
+    move under the palette is refused, as the terminal isn't in sight. A conversation has a
+    command for each agent (`:codex-chat`, `:agy-chat`), beside `:chat`. The Host menu's
+    (`:install`, `:full-access`, `:setup-prompt copy` or `edit`, `:remove-host`) act on the
+    host the Host menu does, and ask first where the menu does.
+  - Left out: Go to's own (⌘K, ⇧⌘P, New Agent Tab…), Session by Place (⌘1–9 and Go to), New
+    Session on a host (`:new name:~/x`), Open and Show an agent (Go to), one agent's Dismiss
+    (`:seen` clears them all), and what main does itself rather than the store: Paste into
+    Current Folder and Paste as Paths, Close Window, the window's and the app's own items.
 - **`sheets.ts`:** Add Host's check of a new entry (the probe plus the host's own name; an
   entry whose home and hostname match another's gets a warning, since a program there could
   use both), New Session's folder field, and Open File's list of paths on screen.

@@ -34,6 +34,11 @@ ported, their checks move here.
       listed for Open File, and is the file the preview, a ⌘-click and the right-click menu
       take. A link to a web page still goes to the browser.
   - **Keys** (`test/core/keys.test.ts`): the bytes each key press sends.
+  - **The palette has what the menus have** (`palette.test.ts`): each item of the menu bar and
+    the session's, host's, agent's, + and add menus that has an intent is run as its command and
+    must give the same intent (a move as `terminalMove`, an agent's command as `newAgentTab`),
+    or be listed as left out with why. The e2e runs `:tab 2` and `:previous-tab` with the
+    palette up on the app's own page (`hold-view.spec.ts`): the move is made once it has gone.
   - **Agent tabs' conversations (M5)** (`conversation`, `codex-events`, `conversation-text`):
     step 0's recordings of the real app-server replayed through the adapter (a turn streamed, a
     command approved and one declined, an interrupt, the process killed mid-turn and
@@ -1709,6 +1714,10 @@ the relay and a fake installer, and download nothing); the relay through Electro
 From M2 step 3: a host's pages loading again after a reconnect is checked only as the event the
 store gets (`reloadPages`); in the app's windows, it is under M3 step 3. Waking the Mac and a
 network change are checked by calling `wake`, not by sleeping a real Mac.
+
+From the palette's commands for the menus: none run from the keyboard in the app. The moves
+were run through the store on the app's own page only, not on zellij's page (the same
+`terminalMove`); `:install`, `:full-access` and `:remove-host` only as intents in Vitest.
 
 From the key input, with real keys:
 - Squirrel's text, punctuation and candidates, in Chromium. The e2e stands in for it with

@@ -9,14 +9,15 @@ import { launchable } from './agents';
 import type { AgentRow, HostRow, Intent, SessionRow, Snapshot } from './api';
 import { conversationAgent } from './cli';
 import { isReady } from './connection';
-import { conversationAgents } from './conversation';
+import { agentTitles, conversationAgents, type AgentKind } from './conversation';
 import * as F from './folder-completion';
 import { fuzzyScore, fuzzyTerms, parsePaletteInput, resolveCommandName, type PaletteInput } from './navigation';
 import { appearances } from './appearance';
 import { previewModes } from './path-preview';
 import { displayPathForName } from './session-name';
 import { leaf, sessionAgents, sidebarRefs, title } from './sidebar';
-import { hostAndPath, refKey, sameRef, type SessionItem, type SessionRef } from './store-rules';
+import { hostAndPath, menuHost, refKey, sameRef, type SessionItem, type SessionRef } from './store-rules';
+import type { PaneDirection, TerminalMove } from './terminal-moves';
 import { count, lowercased, trimWhitespace } from './text';
 
 export type PaletteArgument =
@@ -44,6 +45,14 @@ const cmd = (name: string, summary: string, o: Partial<PaletteCommand> = {}): Pa
 
 export const names = (c: PaletteCommand): string[] => [c.name, ...c.aliases];
 
+/** `:codex-chat` and the like: a conversation with that agent, as the menus' New Codex Conversation. */
+const chatCommand = (a: AgentKind): string => `${a}-chat`;
+const tabPlaces = ['1', '2', '3', '4', '5', '6', '7', '8', '9'] as const;
+const directions: readonly PaneDirection[] = ['left', 'right', 'up', 'down'];
+/** What `:install` installs: zellij, or an agent by its command or its name. */
+const installs = ['zellij', ...launchable.map((a) => a.command)];
+const installNamed = (typed: string): string | null => launchable.find((a) => lowercased(a.title) === lowercased(trimSpaces(typed)))?.command ?? null;
+
 /** Every command, in the order ":" lists them. `tabAgent` is the one ⌘T starts. */
 export function paletteCommands(tabAgent: string | null): PaletteCommand[] {
   return [
@@ -57,8 +66,21 @@ export function paletteCommands(tabAgent: string | null): PaletteCommand[] {
     })),
     cmd('agent', 'New agent tab in this session', { keys: '⇧⌘T', argument: { kind: 'choice', values: launchable.map((a) => a.command) } }),
     cmd('chat', "New conversation with Codex or Antigravity in this session's folder", { aliases: ['conversation'], argument: { kind: 'choice', values: conversationAgents, named: conversationAgent } }),
+    ...conversationAgents.map((a) => {
+      const t = lowercased(agentTitles[a]);
+      return cmd(chatCommand(a), `New ${agentTitles[a]} conversation in this session's folder`, {
+        aliases: [`${a}-conversation`, ...(t === a ? [] : [`${t}-chat`, `${t}-conversation`])],
+      });
+    }),
     cmd('terminal', "Back to this session's terminal from a conversation", { aliases: ['term'] }),
     cmd('close', 'Close the conversation shown (the agent keeps it)'),
+    // The Terminal menu's moves, on the selected session's terminal.
+    cmd('next-tab', "Next tab in the session's terminal", { keys: '⇧⌘]' }),
+    cmd('previous-tab', "Previous tab in the session's terminal", { aliases: ['prev-tab'], keys: '⇧⌘[' }),
+    cmd('tab', "The terminal's tab by its place", { keys: '⌥⌘1 … ⌥⌘9', argument: { kind: 'choice', values: tabPlaces } }),
+    cmd('shell', "New tab with a shell, in the session's folder", { aliases: ['new-tab'], keys: '⌥⌘T' }),
+    cmd('split', 'New pane with a shell, to the right or below', { keys: '⌘D  ⇧⌘D', argument: { kind: 'choice', values: ['right', 'down'] } }),
+    cmd('focus', 'Focus the pane that way', { keys: '⌃⌘← → ↑ ↓', argument: { kind: 'choice', values: directions } }),
     cmd('quit', 'Quit this session (its programs end; the folder stays)', { aliases: ['q'] }),
     cmd('delete', 'Delete this session and forget its folder', { exact: true }),
     cmd('start', 'Start (or resume) this session', { aliases: ['resume'] }),
@@ -78,6 +100,11 @@ export function paletteCommands(tabAgent: string | null): PaletteCommand[] {
     cmd('appearance', 'Day, night, or as macOS is (system)', { aliases: ['theme'], argument: { kind: 'choice', values: appearances } }),
     cmd('reconnect', "Reconnect this session's host", { keys: '⇧⌘R' }),
     cmd('host', 'Add an ssh host or this Mac', { aliases: ['add-host'], keys: '⇧⌘N' }),
+    // The Host menu's, on the selected session's host (or the only host).
+    cmd('install', 'Install zellij or an agent on this host (asks first)', { argument: { kind: 'choice', values: installs, named: installNamed } }),
+    cmd('full-access', 'Full Access for tessera on this host: on (asks first), or off'),
+    cmd('setup-prompt', 'The shell setup prompt: copy it for this host, or edit it', { argument: { kind: 'choice', values: ['copy', 'edit'] } }),
+    cmd('remove-host', 'Remove this host (asks first)'),
     cmd('copy-path', "Copy this session's folder path", { aliases: ['yank'] }),
     cmd('forget', 'Forget this folder (when no session runs in it)'),
     cmd('help', 'List the keyboard shortcuts', { aliases: ['keys'], keys: '⌘/' }),
@@ -444,6 +471,17 @@ export const problems = {
   noConversation: 'No conversation shown.',
   cantForget: 'Only a folder with no session can be forgotten.',
   whichFile: 'Which file?',
+  tabPlace: 'A place from 1 to 9.',
+  split: 'right or down',
+  direction: 'left, right, up or down',
+  chooseHost: 'Choose a session on that host first.',
+  notConnected: 'Not connected to that host.',
+  installing: 'Something is being installed there already.',
+  zellijThere: 'That host has zellij already.',
+  noZellijInstall: "zellij can't be installed on that host from here.",
+  whatInstall: 'zellij, or an agent: claude, codex or agy',
+  setupPrompt: 'copy or edit',
+  noHome: "That host's home isn't known yet.",
 } as const;
 
 /** What a command does: an intent, or one of the store's actions that answers a problem. */
@@ -453,6 +491,8 @@ export type PaletteRun =
   | { kind: 'agentTab'; ref: SessionRef; command: string }
   | { kind: 'openFile'; input: string }
   | { kind: 'editFile'; input: string }
+  /** A move in the session's terminal, made once the palette has gone (a move under it is refused). */
+  | { kind: 'move'; move: TerminalMove }
   | { kind: 'problem'; text: string };
 
 /** Runs `name` (a command's full name, from `submit`) with its argument, against the snapshot. */
@@ -463,6 +503,9 @@ export function paletteRun(s: Snapshot, name: string, arg: string): PaletteRun {
   const status = sel === null ? null : findSession(s, sel)?.item.status ?? null;
   const agentTab = (command: string): PaletteRun => (sel === null ? problem(problems.chooseSession) : { kind: 'agentTab', ref: sel, command });
   const viewer = (action: 'toggle' | 'fill'): PaletteRun => (s.viewer.tabs.length === 0 ? problem(problems.noViewer) : intent({ kind: 'viewer', action }));
+  const move = (m: TerminalMove): PaletteRun => (status === 'running' ? { kind: 'move', move: m } : problem(problems.noRunning));
+  const chat = conversationAgents.find((a) => chatCommand(a) === name);
+  if (chat !== undefined) return paletteRun(s, 'chat', chat);
   switch (name) {
     case 'new': {
       if (arg === '') return intent({ kind: 'sheet', sheet: 'newSession', host: null });
@@ -524,8 +567,48 @@ export function paletteRun(s: Snapshot, name: string, arg: string): PaletteRun {
       if (sel === null || shown === null) return problem(problems.noConversation);
       return intent(name === 'terminal' ? { kind: 'showAgentTab', ref: sel, number: null } : { kind: 'closeAgentTab', tab: { host: sel.host, session: sel.name, number: shown } });
     }
+    case 'next-tab': return move({ kind: 'nextTab' });
+    case 'previous-tab': return move({ kind: 'previousTab' });
+    case 'tab': return tabPlaces.some((p) => p === arg) ? move({ kind: 'tabAt', place: Number(arg) }) : problem(problems.tabPlace);
+    case 'shell': return move({ kind: 'newTab' });
+    case 'split': return arg === 'right' || arg === 'down' ? move({ kind: 'split', direction: arg }) : problem(problems.split);
+    case 'focus': {
+      const d = directions.find((x) => x === arg);
+      return d === undefined ? problem(problems.direction) : move({ kind: 'focus', direction: d });
+    }
+    case 'install': case 'full-access': case 'setup-prompt': case 'remove-host': return hostCommand(s, name, arg);
     case 'help': return intent({ kind: 'palette', seed: '?' });
     default:
       return launchable.some((a) => a.command === name) ? agentTab(name) : problem(`No command “:${name}”.`);
+  }
+}
+
+/** The Host menu's commands, on the host it acts on: the selected session's, or the only one. */
+function hostCommand(s: Snapshot, name: string, arg: string): PaletteRun {
+  const intent = (i: Intent): PaletteRun => ({ kind: 'intent', intent: i });
+  const problem = (text: string): PaletteRun => ({ kind: 'problem', text });
+  // Editing the prompt is the app's, not a host's.
+  if (name === 'setup-prompt' && arg === 'edit') return intent({ kind: 'editSetupPrompt' });
+  if (name === 'setup-prompt' && arg !== 'copy') return problem(problems.setupPrompt);
+  const h = menuHost(s.hosts, s.selection?.host ?? null);
+  if (h === null) return problem(problems.chooseHost);
+  switch (name) {
+    case 'setup-prompt': return h.hasHome ? intent({ kind: 'copySetupPrompt', host: h.id }) : problem(problems.noHome);
+    case 'full-access': return intent(h.fullAccess ? { kind: 'setFullAccess', host: h.id, on: false } : { kind: 'askFullAccess', host: h.id });
+    case 'remove-host': return intent({ kind: 'askRemoveHost', host: h.id });
+    default: {
+      const what = installs.find((x) => x === arg) ?? installNamed(arg);
+      if (what === null) return problem(problems.whatInstall);
+      if (h.installing !== null) return problem(problems.installing);
+      if (what === 'zellij') {
+        if (!h.canInstallZellij) return problem(problems.noZellijInstall);
+        return h.zellijProblem === null && !h.zellijOutdated ? problem(problems.zellijThere) : intent({ kind: 'askInstall', host: h.id, agent: null });
+      }
+      if (!isReady(h.state)) return problem(problems.notConnected);
+      const tool = h.tools[what], title = launchable.find((a) => a.command === what)?.title ?? what;
+      if (tool?.kind === 'onPath') return problem(`${title} is installed there.`);
+      if (tool?.kind === 'offPath') return problem(`${title} is installed there, not on PATH.`);
+      return intent({ kind: 'askInstall', host: h.id, agent: what });
+    }
   }
 }

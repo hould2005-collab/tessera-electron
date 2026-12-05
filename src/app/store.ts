@@ -725,6 +725,11 @@ export class Store {
       }
       case 'openFile': problem = await this.openTyped(r.input); break;
       case 'editFile': problem = await this.editTyped(r.input); break;
+      case 'move':
+        // The terminal has to be in sight for a move: the palette goes first.
+        if (this.overlay === before) { this.overlay = null; this.changed(); }
+        await this.terminalMove(r.move, false);
+        return null;
     }
     // A command that brought up a sheet (or the palette again) leaves that up.
     if (problem === null && before?.kind === 'palette' && this.overlay === before) { this.overlay = null; this.changed(); }

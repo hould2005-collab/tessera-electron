@@ -461,6 +461,20 @@ test('a new tab: shown alone in the bar\'s second place; the first again from th
   expect(await hiddenCanvases()).toEqual([0]);
 });
 
+test("the Terminal menu's moves from the palette (⇧⌘P): made once the palette has gone", async () => {
+  const run = (command: string, argument: string) => a().app.evaluate((_e, q) =>
+    (globalThis as unknown as { tesseraTest: TesseraTest }).tesseraTest.store.ask({ kind: 'run', ...q }), { command, argument });
+  const overlay = () => a().app.evaluate(() => (globalThis as unknown as { tesseraTest: TesseraTest }).tesseraTest.store.snapshot().overlay);
+  await dispatch({ kind: 'palette', seed: ':' });
+  expect(await run('tab', '2')).toBeNull();
+  expect(await overlay()).toBeNull();
+  await until('the second tab shown', async () => (await bar())[1]?.shown === true, 10_000);
+  await dispatch({ kind: 'palette', seed: ':' });
+  expect(await run('previous-tab', '')).toBeNull();
+  await until('the first again', async () => (await bar())[0]?.shown === true, 10_000);
+  await sized(2);
+});
+
 test('the app quits and starts again: the same tabs, and the same panes in the same cells', async () => {
   test.setTimeout(120_000);
   const tabs = (await bar()).map((x) => x.title);
