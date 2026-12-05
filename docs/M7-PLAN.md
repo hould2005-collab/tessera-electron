@@ -812,6 +812,123 @@ Asked of the owner on 2026-12-04, and chosen:
   editor in a new pane, from the headless terminal's buffer; `c` copies the last command's
   output, for shells that mark their prompts (OSC 133).
 
-### 7. `tessera` and the agents on the new kind (drawn up before it starts)
+### 7. `tessera` and the agents on the new kind
+The agents' part drawn up on 2026-12-05, first, because the owner found a Codex in a hold
+session with no row in the sidebar and no notices. `tessera`'s part (its verbs from a hold
+pane, which has `TESSERA_SESSION` and `TESSERA_PANE`) is drawn up after it. As in steps 5 and
+6, nothing a user sees changes until step 8.
+
+What the code sets:
+- The app's agents are `AgentPane`s by session (`SessionHolder.agents`), one map for a host's
+  holders (`mergeAgents`). `Attention` (`src/core/attention.ts`) turns their changes into
+  notices, the badge and Waiting on you, and asks the holder to mark seen a finish or a failure
+  the person has looked at. zellij's come from `list-panes --json --all` every 2 s, with zellij
+  0.46's attention. `HoldHolder.agents` is empty, and its `markSeen` does nothing.
+- How agents say what they do, read on 2026-12-05 in zellij 0.46.1's source and in the
+  agents' own builds:
+  - **OSC 7501**: pairs `key=value` joined by `:` (`state=blocked:app=codex:kind=permission`),
+    `msg` and `title` in base64. The states are idle, working, done, blocked and error;
+    `clear` takes the report back. `id` names a part of the work (`build/test`), whose blocked
+    or error raises the whole. TESTING.md's note from M2 step 4 tried `;` between the pairs,
+    which is why nothing changed then.
+  - **Codex** sends it whenever its output is a terminal: working, blocked with its kind, idle,
+    and `clear` as it exits.
+  - **Claude Code** (2.1.335) first asks `OSC 7501 ; ?` before a DA1, and reports only if the
+    terminal answers before the DA1's answer comes. zellij answers it; xterm.js and hold
+    don't, so in a hold pane Claude Code says nothing, and only its title ("✳ …") names it.
+  - **Notifications**: OSC 9, OSC 777 `notify`, OSC 99, and the bell. zellij takes each for
+    "needs you" until the pane is looked at.
+- hold's parser (`hold/vt.go`) reads all the output, and keeps an OSC's first 32 bytes, for the
+  colour queries.
+- Protocol 3 refuses a frame hold doesn't know (`e`, "unknown"), and the app passes over a
+  frame it doesn't know. A frame added each way changes no frame's meaning.
+
+The model: **hold keeps what each pane's program said; the app decides what it means**
+(AGENTS.md rule 4).
+- hold keeps for each pane, each with when it came (ms since 1970, the host's clock, as
+  zellij's are):
+  - `title`: the last OSC 0 or 2, at most 256 bytes.
+  - `reports`: the OSC 7501 reports, by id ("" for none), parsed and checked as zellij does
+    (a report zellij would refuse is passed over). A `clear` takes its id and those under it.
+    At most 8 ids, the oldest going first. A report the same as the last of its id keeps that
+    one's time, so a repeat isn't news.
+  - `notice`: the last OSC 9, 777 `notify` or 99, with its title and body; `bell`: when the
+    bell last rang (a BEL outside a string).
+  - `front`: the name of the program in front, read when the terminal's foreground group
+    (`TIOCGPGRP`, one ioctl at each read of output) differs from the last; its name only then.
+    The app names an agent by it when nothing else does.
+  - `seen`: when a driver last said the pane was seen (`m`).
+  - `ended`: when its program ended (its status is in the pane's JSON already).
+- A working or blocked report goes when the group that sent it is no longer in front, or the
+  program ends: an agent killed before its `clear` leaves no "working" behind (zellij drops
+  them when the shell takes the terminal back).
+- hold reads at most 4,096 bytes of an OSC (zellij's limit); a longer one is passed over.
+- hold answers `OSC 7501 ; ?` while no terminal drives the pane, as it answers DA1, with
+  zellij's answer (the states and kinds it knows). The app's terminals, the page's and the
+  headless one, answer it while they drive.
+
+Frames (the protocol stays 3):
+- The pane's JSON (`S`, `n`, `hold list`) gains `attention`, those facts.
+- `s`, to every client of the session: a pane's facts changed, as JSON. At most one each
+  200 ms a pane, the latest: Claude Code turns its title's glyph about ten times a second.
+- `m`, from a driver: the pane has been seen. hold notes when, and says `s`.
+- An app of this step with a server started before it: the server refuses `m` ("unknown",
+  logged) and says no facts, so that session's panes have no agents, as now, until it is
+  started again. An app from before with a server of this step passes `s` over. An older
+  build's servers can still be used, so `devDataVersion` stays (AGENTS.md rule 11).
+
+In the app:
+- `src/core/hold-frames.ts`: `HoldPane.attention` (`PaneFacts`), `factsOf` for `s`,
+  `toHold.markSeen`.
+- `src/core/hold-agents.ts`, pure:
+  - `paneAttention(facts, pane)`: the state as zellij's attention picks it, from the reports
+    (the root's, raised by a blocked or error under it), the notice, the bell, and an exit
+    other than 0. The most urgent wins (needs you, failed, done, working, as zellij orders
+    them). A notice, the bell, done, error and an exit drop out once seen after they came.
+    It gives `state`, `message`, `kind`, `seen`, `changedAt` and `attentionNews` as
+    `parsePanes` does for zellij.
+  - `holdAgents(session, layout, panes, focus)`: an `AgentPane` for each pane whose program is
+    an agent: by its reports' `app`, else its command, else its title (`agentInTitle`), else
+    `front`. Its tab is the layout's (id, place, name); `focused` is the app's focus;
+    `topic` comes from the title; then `labeled`.
+- `SessionLayout` keeps a pane's facts from `S`, `n` and `s`; `SessionChannel` tells the
+  holder.
+- `HoldHolder.agents`: made again from every session whose channel has said its session and
+  layout, when one changes. A session whose channel hasn't (the link down) keeps what it had
+  while it is listed running; one no longer listed running goes. `agentsChanged` when they
+  differ (`sameAgents`), else `agentsPolled`, so a tab shown on the page clears what is now on
+  screen, as zellij's poll does. `markSeen` and `focus` send `m` (zellij's `focus` marks seen
+  too).
+- `AgentPane.seenAnswers`: a needs-you that being looked at answers (a notice or the bell).
+  `Attention` asks the holder to mark it seen when it is on screen or clicked, as it does a
+  finish. zellij's are false: its own terminal's view clears them, and its `mark-pane-seen`
+  would also hide a blocked agent's needs-you (TESTING.md).
+- The query `OSC 7501 ; ?` answered by the page (`src/renderer/panes.ts`) and the headless
+  terminal (`src/host/pane-mirror.ts`) with `src/core`'s answer, only while they answer the
+  program.
+
+Tests:
+- Go, `TestAttention` in `hold/hold_test.go`: a stand-in in a pane prints each form of report,
+  a title, OSC 9, 777 and 99, and a BEL. The facts in `S`, `n` and `s`; `m`; the 200 ms;
+  `OSC 7501 ; ?` answered with no driver and not with one; a working report gone when the
+  shell takes the terminal back (`set -m`) and when the program ends; an OSC over 4 KB passed
+  over; a ninth id. `check:hosts` runs them in the Docker images, as now.
+- Vitest, `test/core`: the facts read from the JSON; `paneAttention` for each source and
+  their order, seen, an id raising the root, an exit; `holdAgents` (how an agent is named,
+  tabs, labels); `Attention` with `seenAnswers`; the query's answer.
+- Vitest, `test/host`, against the stand-in hold (`test/support/sim-hold.ts` gains `s` and
+  `m`): agents from a session's frames, `agentsChanged`, `markSeen` and `focus` sending `m`.
+- `test:host`, `test/thismac/hold-link.test.ts`: a real hold, and a stand-in agent in `sh`
+  that asks `OSC 7501 ; ?`, reads the answer, reports working and then done. The agent is
+  listed working, then done; `markSeen` makes it seen; a bell is needs you until seen.
+- e2e, with the switch on: the stand-in agent in a hold session no window shows. Its row in
+  the sidebar, "finished" posted, and a bell's "needs you" posted, badged and waiting.
+- Not checked by a test: the real Codex and Claude Code in a hold pane (TESTING.md, "Not yet
+  checked by hand").
+
+Left for later (BACKLOG.md): zellij's other sources of attention (output not yet seen, a pane
+gone quiet, a command's end from OSC 133), a report's `progress`, and OSC 7's folder.
+No CHANGELOG line: hold is in the dev and test profiles only, and nothing changes in a release.
+
 ### 8. New sessions of either kind, side by side; e2e and Docker host checks (drawn up before it starts)
 ### 9. zellij goes when nothing needs it (after the switch from 0.2)
