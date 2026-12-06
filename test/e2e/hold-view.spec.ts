@@ -10,7 +10,7 @@
 
 import { execFileSync } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
-import { existsSync, mkdirSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { expect, test, type Page } from '@playwright/test';
 import type { Terminal } from '@xterm/xterm';
@@ -19,6 +19,7 @@ import type { MenuEntry, MenuItem } from '../../src/core/menus';
 import type { KittyKeys, PaneView } from '../../src/core/pane-page';
 import type { PageLine } from '../../src/core/page-panes';
 import type { TerminalMove } from '../../src/core/terminal-moves';
+import { centredFrame, frameKey } from '../../src/core/window-frame';
 import type { TerminalPool } from '../../src/main/terminals';
 import type { ViewerView } from '../../src/main/viewer';
 import type { AppWindow } from '../../src/main/window';
@@ -166,9 +167,13 @@ const views = () => a().app.evaluate(() => {
   return { list, terminal: tt.window.layout().terminal };
 });
 
-/** Where the terminal is drawn and in what cells: what tells why a picture's size differs. */
+/** Where the window is and what the terminal is drawn in: what tells why a picture's size differs. */
 const geometry = async () => ({
-  window: await a().app.evaluate(() => (globalThis as unknown as { tesseraTest: TesseraTest }).tesseraTest.window.win.getContentSize()),
+  window: await a().app.evaluate(({ screen }) => {
+    const w = (globalThis as unknown as { tesseraTest: TesseraTest }).tesseraTest.window.win;
+    const bounds = w.getBounds();
+    return { content: w.getContentSize(), bounds, workArea: screen.getDisplayMatching(bounds).workArea };
+  }),
   views: (await views()).list.map((v) => v.bounds),
   page: await page.evaluate(() => {
     const area = document.getElementById('area');
@@ -176,6 +181,11 @@ const geometry = async () => ({
     return { area: [area?.clientWidth, area?.clientHeight], cell: core?._renderService?.dimensions?.css?.cell, dpr: window.devicePixelRatio };
   }),
 });
+/** The window's frame as the app kept it in its settings, if it did. */
+const savedFrame = (root: string): unknown => {
+  const f = join(root, 'support/settings.json');
+  return existsSync(f) ? (JSON.parse(readFileSync(f, 'utf8')) as Record<string, unknown>)[frameKey] : undefined;
+};
 
 let before: Awaited<ReturnType<typeof picture>> = null;
 
@@ -258,7 +268,18 @@ test('the app quits and starts again: the same text, cursor and colours', async 
   page = await panesPage();
   await live();
   await until('the replay drawn', async () => (await text()).includes('got:hello'), 20_000);
-  expect(await picture(), JSON.stringify({ before: drawn, after: await geometry() })).toEqual(before);
+  // The window opens where it was left. One never moved or resized has no frame kept, and is
+  // centred on the work area again, which CI's display has made 2 points taller on a second
+  // launch: 41 rows for 40. Put back to the size it had, it shows the same cells.
+  const saved = savedFrame(was.root), opened = await geometry();
+  const said = JSON.stringify({ saved, before: drawn, after: opened });
+  console.log(`the window before the restart and after: ${said}`);
+  expect(opened.window.bounds, said).toEqual(saved ?? centredFrame(opened.window.workArea));
+  if (JSON.stringify(opened.window.content) !== JSON.stringify(drawn.window.content)) {
+    await a().app.evaluate((_e, [w, h]) => { (globalThis as unknown as { tesseraTest: TesseraTest }).tesseraTest.window.win.setContentSize(w ?? 0, h ?? 0); }, drawn.window.content);
+    await until('the terminal the size it was', async () => { const s = await state(); return s?.cols === before?.cols && s?.rows === before?.rows; }, 10_000);
+  }
+  expect(await picture(), said).toEqual(before);
   // And it is the same program, still reading. The replay held its question about the cursor:
   // an answer to it now would be in front of this line.
   await type('again');
