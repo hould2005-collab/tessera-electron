@@ -82,7 +82,7 @@ export function standardProfile(home: string, tmp: string): Profile {
  * its hosts (`seededState`), and ends what an older one left (dev-spaces.ts). Raised with a
  * change that an older dev app's data can't take (AGENTS.md, rule 11).
  */
-export const devDataVersion = 1;
+export const devDataVersion = 2;
 
 /**
  * `npm run dev`, at a data version (`devDataVersion`; 0 is the one from before there were

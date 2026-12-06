@@ -11,12 +11,13 @@ import { commandResult, type CommandResult } from '../../src/core/command-result
 import * as holdCore from '../../src/core/hold';
 import type { HoldVersion } from '../../src/core/hold';
 import * as holdScripts from '../../src/core/hold-scripts';
-import { chooseProfile, chosenHolder, devProfile, hostSide, standardProfile } from '../../src/core/profile';
+import { chooseProfile, chosenHolder, devDataVersion, devProfile, hostSide, standardProfile } from '../../src/core/profile';
 import { shSyntaxError } from './sh-syntax';
 
 const hold = { ...holdCore, ...holdScripts };
 const dev = hostSide(devProfile('/Users/me', '/tmp/'), 'Tessera 1.0.0-dev');
 const std = hostSide(standardProfile('/Users/me', '/tmp/'), 'Tessera 1.0.0');
+const devFolder = `.config/zellij-manager-dev-${String(devDataVersion)}`;
 const carried = { build: '4dbdd0eefb4f9c96', protocol: 1 };
 
 describe('the switch', () => {
@@ -227,8 +228,8 @@ describe("hold's scripts", () => {
     '%s parses as sh and dash', (_label, s) => { expect(shSyntaxError(s)).toBeNull(); });
   test("in the profile's config folder: bin/hold, and the sockets in hold/", () => {
     expect([hold.holdPath(dev), hold.holdFolder(dev), hold.holdPath(std), hold.holdFolder(std)])
-      .toEqual(['.config/zellij-manager-dev-1/bin/hold', '.config/zellij-manager-dev-1/hold', '.config/zellij-manager/bin/hold', '.config/zellij-manager/hold']);
-    expect(hold.holdList(dev)).toBe('H="$HOME/.config/zellij-manager-dev-1/bin/hold"; D="$HOME/.config/zellij-manager-dev-1/hold"\n"$H" list -d "$D"');
+      .toEqual([`${devFolder}/bin/hold`, `${devFolder}/hold`, '.config/zellij-manager/bin/hold', '.config/zellij-manager/hold']);
+    expect(hold.holdList(dev)).toBe(`H="$HOME/${devFolder}/bin/hold"; D="$HOME/${devFolder}/hold"\n"$H" list -d "$D"`);
   });
   test('every value is quoted', () => {
     expect(hold.holdNew(dev, "n'm $x", "/a b/c'd")).toContain(`cd -- '/a b/c'\\''d' || exit 3`);
@@ -246,7 +247,7 @@ describe("hold's scripts", () => {
 describe.each(['/bin/sh', '/bin/dash'].filter((s) => existsSync(s)))('the install script under %s', (shell) => {
   const home = mkdtempSync(join(tmpdir(), 'zm-hold-'));
   afterAll(() => { rmSync(home, { recursive: true, force: true }); });
-  const bin = join(home, '.config/zellij-manager-dev-1/bin');
+  const bin = join(home, devFolder, 'bin');
   const standIn = (v: HoldVersion, mark = '') => `#!/bin/sh\n# ${mark}\necho '${hold.holdVersionLine(v)}'\n`;
   const run = (script: string, input = '') => {
     const r = spawnSync(shell, ['-c', script], { env: { HOME: home, PATH: '/usr/bin:/bin' }, input, encoding: 'utf8' });

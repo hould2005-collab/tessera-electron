@@ -1252,13 +1252,15 @@ compile it failed and left the last build in `out/hold`. shellcheck passes on it
 
 ## Not yet checked by hand
 
-The dev data versions and dev's zellij home (ARCHITECTURE.md, Profiles), checked only by
-`dev-spaces.test.ts` and `test/thismac/dev-home.test.ts`:
-- The dev app itself, moving from version 0 to 1 with its real folders: its hosts taken,
-  `ZellijManager-dev` and `~/.config/zellij-manager-dev` removed, the old web server on 8182
-  stopped so the new one can start.
-- On a real ssh host: neither the cleanup nor `bin/zellij` and `bin/shell` were tried there.
-  check:hosts has the scripts under shellcheck, not run on Debian or Alpine.
+The dev data versions and dev's zellij home (ARCHITECTURE.md, Profiles), checked by
+`dev-spaces.test.ts` and `test/thismac/dev-home.test.ts`. The owner's dev app went from version
+0 to 1 on This Mac and one ssh host (Linux): the hosts were taken, version 0's folders went on
+both, and the host's log says "ended and removed what dev data versions 0 left". Not yet seen:
+- The move from 1 to 2: version 1's hold sessions, on This Mac and a host, ended as it starts
+  and connects.
+- `bin/zellij` and `bin/shell` on an ssh host, looked at there: a shell pane's HOME, and
+  zellij's cache in its own home. check:hosts has the scripts under shellcheck, not run on
+  Debian or Alpine.
 - An older dev app started after this one has started is not seen as running, and its folders
   on hosts are removed as they connect. A hold server that didn't answer `hold list` is left
   running.

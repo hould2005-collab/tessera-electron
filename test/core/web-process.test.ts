@@ -2,7 +2,7 @@ import { spawn, spawnSync } from 'node:child_process';
 import { createServer, type AddressInfo } from 'node:net';
 import { describe, expect, test } from 'vitest';
 import { commandResult } from '../../src/core/command-result';
-import { devProfile, standardProfile, testProfile } from '../../src/core/profile';
+import { devDataVersion, devProfile, standardProfile, testProfile } from '../../src/core/profile';
 import { utf8Encode, base64Decode, base64Encode } from '../../src/core/utf8';
 import * as W from '../../src/core/web-process';
 
@@ -65,13 +65,14 @@ describe('the server a profile may use', () => {
   test("dev and test, on This Mac: only one in the profile's own socket folder", () => {
     expect(W.webProblem(env(dev.zellijSocketDir ?? ''), dev, true, 8182)).toBeNull();
     expect(W.webProblem(env(t.zellijSocketDir ?? ''), t, true, 8282)).toBeNull();
-    expect(W.webProblem(env('/tmp/zm-dev2'), dev, true, 8182)).toBe('Port 8182 has another zellij\'s web server (its sockets are in /tmp/zm-dev2).');
+    expect(W.webProblem(env('/tmp/zm-devx'), dev, true, 8182)).toBe('Port 8182 has another zellij\'s web server (its sockets are in /tmp/zm-devx).');
     expect(W.webProblem(env(), dev, true, 8182)).toBe("Port 8182 has another zellij's web server (its sockets are in zellij's own folder).");
   });
   test("dev and test, on a host: only one in /tmp/<the profile's>-<uid>", () => {
-    expect(W.webProblem(env('/tmp/zm-dev1-1000'), dev, false, 8182)).toBeNull();
-    // An older dev data version's server (/tmp/zm-dev-1000) is another zellij's too.
-    for (const dir of ['/tmp/zm-dev1-1000x', '/tmp/zm-dev1', '/tmp/zm-dev-1000', '/tmp/zm-dev2-1000', '/tmp/zellij-1000', '/var/tmp/zm-dev1-1000']) {
+    const n = devDataVersion;
+    expect(W.webProblem(env(`/tmp/zm-dev${String(n)}-1000`), dev, false, 8182)).toBeNull();
+    // Another dev data version's server (/tmp/zm-dev-1000 is version 0's) is another zellij's too.
+    for (const dir of [`/tmp/zm-dev${String(n)}-1000x`, `/tmp/zm-dev${String(n)}`, '/tmp/zm-dev-1000', `/tmp/zm-dev${String(n - 1)}-1000`, `/tmp/zm-dev${String(n + 1)}-1000`, '/tmp/zellij-1000', `/var/tmp/zm-dev${String(n)}-1000`]) {
       expect(W.webProblem(env(dir), dev, false, 8182)).not.toBeNull();
     }
     expect(W.webProblem(env(), dev, false, 8182)).not.toBeNull();

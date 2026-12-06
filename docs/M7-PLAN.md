@@ -876,7 +876,8 @@ Frames (the protocol stays 3):
 - An app of this step with a server started before it: the server refuses `m` ("unknown",
   logged) and says no facts, so that session's panes have no agents, as now, until it is
   started again. An app from before with a server of this step passes `s` over. An older
-  build's servers can still be used, so `devDataVersion` stays (AGENTS.md rule 11).
+  build's servers can still be used, but they give no agents, so `devDataVersion` went to 2
+  after this step (AGENTS.md rule 11).
 
 In the app:
 - `src/core/hold-frames.ts`: `HoldPane.attention` (`PaneFacts`), `factsOf` for `s`,

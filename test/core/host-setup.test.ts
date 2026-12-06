@@ -125,11 +125,11 @@ describe('host setup: the parts that need no host', () => {
     for (const h of [std, dev]) expect(Buffer.byteLength(setup.socketPath(h, '/home/a-rather-long-user-name', '1a2b3c4d'))).toBeLessThan(104);
   });
   test("dev's tessera command looks in dev's sockets", () => {
-    expect(setup.cliScript(dev)).toContain('d="$HOME/.config/zellij-manager-dev-1/sockets"');
+    expect(setup.cliScript(dev)).toContain(`d="$HOME/.config/zellij-manager-dev-${String(devDataVersion)}/sockets"`);
     expect(setup.cliScript(dev)).not.toContain('{{');
   });
   test("dev's terminals find dev's tessera first", () => {
-    expect(setup.terminalEnvironment(dev)).toContain('export PATH="$HOME/.config/zellij-manager-dev-1/bin:$PATH"');
+    expect(setup.terminalEnvironment(dev)).toContain(`export PATH="$HOME/.config/zellij-manager-dev-${String(devDataVersion)}/bin:$PATH"`);
   });
 });
 

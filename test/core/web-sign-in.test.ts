@@ -1,7 +1,7 @@
 import { execFileSync } from 'node:child_process';
 import { describe, expect, test } from 'vitest';
 import { hostZellijEnvironment } from '../../src/core/host-scripts';
-import { devProfile, standardProfile, testProfile } from '../../src/core/profile';
+import { devDataVersion, devProfile, standardProfile, testProfile } from '../../src/core/profile';
 import { fetchProblem, loginAnswer, loginBody, pagesNeedReload, sessionCookie } from '../../src/core/web-sign-in';
 import { shSyntaxError } from './sh-syntax';
 
@@ -58,7 +58,7 @@ describe("a profile's zellij socket folder on ssh hosts", () => {
 
   test('dev and test have their own, in /tmp, per user', () => {
     expect(hostZellijEnvironment(devProfile('/h', '/tmp'))).toBe(
-      'ZELLIJ_SOCKET_DIR=/tmp/zm-dev1-$(id -u); export ZELLIJ_SOCKET_DIR\nmkdir -m 700 "$ZELLIJ_SOCKET_DIR" 2>/dev/null || true\n');
+      `ZELLIJ_SOCKET_DIR=/tmp/zm-dev${String(devDataVersion)}-$(id -u); export ZELLIJ_SOCKET_DIR\nmkdir -m 700 "$ZELLIJ_SOCKET_DIR" 2>/dev/null || true\n`);
     expect(hostZellijEnvironment(testProfile('/t', 9))).toContain('/tmp/zm-test-$(id -u)');
   });
 

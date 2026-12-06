@@ -49,8 +49,8 @@ Each `src` folder has its own tsconfig, and `eslint.config.js` sets which folder
   `TESSERA_HOLDER=hold npm run dev` starts new sessions in hold (dev and test profiles only;
   nothing shows them yet: M7 step 5).
 - Which zellij a profile sees: `ZELLIJ_SOCKET_DIR=<its socket folder> zellij list-sessions`. The
-  dev profile's, through its own home: `ZELLIJ_SOCKET_DIR="${TMPDIR%/}/zm-dev1"
-  ~/.config/zellij-manager-dev-1/bin/zellij list-sessions`.
+  dev profile's, through its own home, `<n>` being `devDataVersion`:
+  `ZELLIJ_SOCKET_DIR="${TMPDIR%/}/zm-dev<n>" ~/.config/zellij-manager-dev-<n>/bin/zellij list-sessions`.
 - CI (`.github/workflows/ci.yml`) runs `check`, `test:host`, `e2e` and `e2e:packaged` on a macOS runner, and
   `check:hosts` on Linux, where Docker is, on every push and pull request. Every job sets Go
   up from `hold/go.mod`, and those that run hosts or build the app run `scripts/hold.sh` first.
@@ -94,7 +94,7 @@ Each `src` folder has its own tsconfig, and `eslint.config.js` sets which folder
 11. The dev profile's data carries a version, `devDataVersion` in `src/core/profile.ts`: its folders on this Mac and on hosts and its zellij socket folders are named with it. Raise it in the commit that makes the dev app unable to use what an older build left:
     - the format of state.json or the settings;
     - the files the app writes in the host folder, or what they mean;
-    - hold's protocol, where a new build can't talk to an older one's servers;
+    - hold's protocol, or what its server does: a session's server keeps the binary it started with, so a new build gets from an older one's servers only what they did then (step 7's agents came from no session that was already running);
     - anything else a build reads back from these folders.
 
     A dev app at a new version takes its hosts from the newest older one. It ends and removes what older versions left, on this Mac as it starts and on each host as it connects; never a newer version's, nor one whose app is running. A change that still reads the old data keeps the version.

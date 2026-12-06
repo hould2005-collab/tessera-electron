@@ -752,7 +752,8 @@ emulator. The protocol's own text is at the top of `hold/main.go` and `hold/link
   - hold reads at most 4,096 bytes of an OSC, zellij's limit; a longer one is passed over.
   - Protocol 3 still: a server of this step with an older app says `s`, which the app passes
     over; an older server refuses `m`, so the app sends it only for a pane whose JSON has
-    `attention`. `devDataVersion` stays.
+    `attention`. Such a session has no agents until it is started again, so `devDataVersion`
+    went to 2: the dev app ends version 1's sessions and starts without them.
 - **A standby driver** (`a` with `standby`, the app's headless terminal) drives a pane only
   while nothing else does, and never sets its size or forces a redraw. When a pane's driver
   goes, hold gives the pane to its oldest standby client (`d`), so a terminal still answers
