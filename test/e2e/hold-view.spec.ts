@@ -816,8 +816,10 @@ test("a path in a pane's own folder: underlined, ⇧-click opens it in the viewe
   mkdirSync(join(a().home, 'proj/sub'), { recursive: true });
   writeFileSync(join(a().home, 'proj/sub/deep.md'), 'one\ntwo\nthree\n');
   shell = (await focusedRect())?.pane ?? 0;
-  await type('cd sub; clear; echo see deep.md:2 and https://example.test/x');
-  await until('echoed', async () => /^see deep\.md:2/m.test(await text()), 20_000);
+  // Each on a row of its own: the pane is narrow once split (on CI's window, about 34 columns), and a
+  // word that wraps is cut at the row's end (BACKLOG).
+  await type('cd sub; clear; echo see deep.md:2; echo https://example.test/x');
+  await until('echoed', async () => /^see deep\.md:2$/m.test(await text()) && /^https:\/\/example\.test\/x$/m.test(await text()), 20_000);
   // A pane to its right, in the session's folder, takes the focus: the word is the left pane's, in its folder.
   await after('%');
   await sized(2);
