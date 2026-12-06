@@ -52,13 +52,15 @@ function place(version: number, local: { tmp: string } | null): Place {
  */
 export function olderSpacesScript(current: number, keep: readonly number[]): string {
   const base = place(0, null).folder;
-  return `for d in "$HOME/${base}" "$HOME/${base}"-*; do
+  // The kept versions as a word with a space on each side, so `case` finds " N " in it.
+  return `keep=' ${keep.map(String).join(' ')} '
+for d in "$HOME/${base}" "$HOME/${base}"-*; do
   [ -d "$d" ] || continue
   v=\${d##*/${base.slice(base.lastIndexOf('/') + 1)}}
   v=\${v#-}
   case "$v" in '') v=0 ;; *[!0-9]*|0*) continue ;; esac
   [ "$v" -lt ${String(current)} ] || continue
-  case ' ${keep.map(String).join(' ')} ' in *" $v "*) continue ;; esac
+  case "$keep" in *" $v "*) continue ;; esac
   printf 'older=%s\\n' "$v"
   if [ -x "$d/bin/hold" ] && [ -d "$d/hold" ]; then "$d/bin/hold" list -d "$d/hold" 2>/dev/null | sed "s/^/hold $v /"; fi
 done
