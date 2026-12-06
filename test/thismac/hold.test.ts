@@ -84,7 +84,10 @@ describe('hold on This Mac, switched on', () => {
     expect(h.agents.get(name)).toBeUndefined();
     // Writing to a pane came with the link (hold-link.test.ts).
     expect(await h.send(name, 1, ':', true)).toBeNull();
-    expect([await h.clientCount(name), await h.shareSession(name, 80, 24), await h.setTheme(name, false)]).toEqual([0, null, true]);
+    // Its terminals are the app's own connections (its channel, the pane's headless terminal), as
+    // the poll last listed them: none until a poll after they opened.
+    await expect.poll(() => h.clientCount(name), { timeout: 10_000 }).toBeGreaterThan(0);
+    expect([await h.shareSession(name, 80, 24), await h.setTheme(name, false)]).toEqual([null, true]);
     // A session's tabs came with its channel (step 6, commit 3): no page shows it, so no tab is
     // shown and no pane has a place on one; its focus is its first pane, a shell.
     await kit.until(() => h.shownTabs(name) !== undefined, 10_000);

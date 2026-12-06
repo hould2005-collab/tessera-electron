@@ -166,6 +166,17 @@ const views = () => a().app.evaluate(() => {
   return { list, terminal: tt.window.layout().terminal };
 });
 
+/** Where the terminal is drawn and in what cells: what tells why a picture's size differs. */
+const geometry = async () => ({
+  window: await a().app.evaluate(() => (globalThis as unknown as { tesseraTest: TesseraTest }).tesseraTest.window.win.getContentSize()),
+  views: (await views()).list.map((v) => v.bounds),
+  page: await page.evaluate(() => {
+    const area = document.getElementById('area');
+    const core = (window as unknown as { term?: { _core?: { _renderService?: { dimensions?: { css?: { cell?: { width: number; height: number } } } } } } }).term?._core;
+    return { area: [area?.clientWidth, area?.clientHeight], cell: core?._renderService?.dimensions?.css?.cell, dpr: window.devicePixelRatio };
+  }),
+});
+
 let before: Awaited<ReturnType<typeof picture>> = null;
 
 test("a new session is hold's, and the app's own page shows it at the terminal's place", async () => {
@@ -235,6 +246,7 @@ test('the app quits and starts again: the same text, cursor and colours', async 
   test.setTimeout(120_000);
   before = await picture();
   expect(before).not.toBeNull();
+  const drawn = await geometry();
   const was = a();
   await was.quit();
   // The session ran on without the app.
@@ -246,7 +258,7 @@ test('the app quits and starts again: the same text, cursor and colours', async 
   page = await panesPage();
   await live();
   await until('the replay drawn', async () => (await text()).includes('got:hello'), 20_000);
-  expect(await picture()).toEqual(before);
+  expect(await picture(), JSON.stringify({ before: drawn, after: await geometry() })).toEqual(before);
   // And it is the same program, still reading. The replay held its question about the cursor:
   // an answer to it now would be in front of this line.
   await type('again');

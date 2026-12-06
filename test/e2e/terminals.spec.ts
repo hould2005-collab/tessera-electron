@@ -279,7 +279,11 @@ test("Day and Night: the app's pages, the terminal's own colours and zellij's th
       return { theme: t.options.theme?.background, cell: cell?.isBgRGB() === true ? cell.getBgColor() : null, page: getComputedStyle(document.body).backgroundColor };
     }),
   });
-  const settings = () => JSON.parse(readFileSync(join(a().root, 'support/settings.json'), 'utf8')) as Record<string, unknown>;
+  // The settings are written a moment after a change (FileSettings), so they are waited for.
+  const settings = () => {
+    const f = join(a().root, 'support/settings.json');
+    return existsSync(f) ? JSON.parse(readFileSync(f, 'utf8')) as Record<string, unknown> : {};
+  };
   const night = { source: 'dark', window: 'rgb(40, 42, 54)', terminal: { theme: '#282a36', cell: 0x282a36, page: 'rgb(40, 42, 54)' } };
   const day = { source: 'light', window: 'rgb(255, 251, 235)', terminal: { theme: '#fffbeb', cell: 0xfffbeb, page: 'rgb(255, 251, 235)' } };
   for (const [value, look] of [['night', night], ['day', day], ['night', night]] as const) {
@@ -287,7 +291,7 @@ test("Day and Night: the app's pages, the terminal's own colours and zellij's th
     let now: Awaited<ReturnType<typeof looks>> | undefined;
     await until(`${value}: ${JSON.stringify(look)}`, async () => { now = await looks(); return JSON.stringify(now) === JSON.stringify(look); }, 20_000)
       .catch((e: unknown) => { throw new Error(`${String(e)}; drawn: ${JSON.stringify(now)}`); });
-    expect(settings().Appearance).toBe(value);
+    await expect.poll(() => settings().Appearance).toBe(value);
   }
 });
 

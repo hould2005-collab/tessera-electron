@@ -694,8 +694,16 @@ func TestExit(t *testing.T) {
 		t.Errorf("input for an ended pane: %v", r)
 	}
 	d.sendPane('k', 1, nil)
+	// The end's 's' goes out within tellEvery of the pane's last one, so it may
+	// come before the 'g' or not at all: the session may be gone first.
 	for _, c := range []*tclient{d, o, unattached} {
-		if all := c.rest(); len(all) != 1 || all[0].t != 'g' || all[0].id != 1 {
+		var all []fr
+		for _, f := range c.rest() {
+			if f.t != 's' {
+				all = append(all, f)
+			}
+		}
+		if len(all) != 1 || all[0].t != 'g' || all[0].id != 1 {
 			t.Errorf("after the 'k': %v", all)
 		}
 	}
