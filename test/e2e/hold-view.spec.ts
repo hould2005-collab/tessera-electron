@@ -70,8 +70,10 @@ while IFS= read -r line; do
 done
 `;
 
-// An editor that says which file it has and a line of it, and ends with 0 on Return.
+// An editor that says which file it has and a line of it, and ends with 0 on Return. The file's
+// path is also left in a file: on a narrow pane its line wraps.
 const editor = `#!/bin/sh
+printf '%s' "$1" > "$HOME/editor-file"
 printf 'editing %s\\n' "$1"
 printf 'found: %s\\n' "$(grep -m1 word-for-the "$1")"
 read -r _
@@ -268,9 +270,10 @@ test('the app quits and starts again: the same text, cursor and colours', async 
   page = await panesPage();
   await live();
   await until('the replay drawn', async () => (await text()).includes('got:hello'), 20_000);
-  // The window opens where it was left. One never moved or resized has no frame kept, and is
-  // centred on the work area again, which CI's display has made 2 points taller on a second
-  // launch: 41 rows for 40. Put back to the size it had, it shows the same cells.
+  // The window opens where it was left; one never moved or resized has no frame kept, and is
+  // centred on the work area again. On CI the first window of a launch has been 2 points lower
+  // than centring gives (642 for 644) and the second one not: 41 rows for 40. Put back to the
+  // size it had, it shows the same cells.
   const saved = savedFrame(was.root), opened = await geometry();
   const said = JSON.stringify({ saved, before: drawn, after: opened });
   console.log(`the window before the restart and after: ${said}`);
@@ -769,7 +772,8 @@ test("scroll mode's e: the scrollback in the editor the shell's rc file names, o
     return s.length === 1 && s[0]?.pane !== from && /^editing \//m.test(await text());
   }, 30_000);
   expect(await text()).toMatch(/^found: .*word-for-the-editor/m);
-  const path = /^editing (\S+)$/m.exec(await text())?.[1] ?? '';
+  const path = readFileSync(join(a().home, 'editor-file'), 'utf8');
+  expect(path).toMatch(/\/tessera-scrollback\.\w+$/);
   expect(existsSync(path)).toBe(true);
   await page.keyboard.press('Enter');
   await until('back on the pane it came from', async () => {

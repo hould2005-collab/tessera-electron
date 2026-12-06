@@ -65,9 +65,14 @@ test('Add Host checks This Mac and adds it; the overlay covers the window while 
   await until('the overlay', overlayShown);
   const v = await views();
   expect(v.overlay?.bounds).toEqual(v.layout.overlay);
-  // Only where macOS gives the window the keys can the overlay be seen to have them.
-  if (v.windowFocused) await until('the overlay has the keys', async () => (await views()).overlay?.focused === true);
-  else test.info().annotations.push({ type: 'not checked', description: "the window didn't have the keys" });
+  // Only where macOS gives the window the keys can the overlay be seen to have them, and macOS
+  // may take them away while it is waited for (CI's runner has).
+  let keys = v.windowFocused ? await views() : null;
+  if (keys !== null) {
+    await until('the overlay has the keys', async () => { keys = await views(); return keys.overlay?.focused === true || !keys.windowFocused; })
+      .catch((e: unknown) => { throw new Error(`${String(e)}: ${JSON.stringify(keys)}`); });
+  }
+  if (keys?.overlay?.focused !== true) test.info().annotations.push({ type: 'not checked', description: "the window didn't have the keys" });
 
   await overlay.getByRole('radio', { name: 'This Mac' }).click();
   await expect(overlay.getByLabel('Name')).toHaveAttribute('placeholder', 'This Mac');
