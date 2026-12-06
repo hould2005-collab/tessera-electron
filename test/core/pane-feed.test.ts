@@ -754,6 +754,19 @@ describe('a terminal that falls behind', () => {
     expect(f.take().sent).toEqual(['k 1']);
   });
 
+  test("the program ended as the terminal was paused, before the new channel's hello: the session says so, and it is attached at once", () => {
+    const f = attached();
+    for (let i = 0; i < 9; i++) f.pane('o', 1, new Uint8Array(512 << 10));
+    f.take();
+    // The end went to the clients there then: this channel has only the session's word for it.
+    f.session([{ id: 1, ended: true }]);
+    expect(f.take()).toEqual({ sent: ['a 1 {"cols":80,"rows":24,"redraw":"auto"}'], events: ['replay'] });
+    f.pane('o', 1, 'last words');
+    f.live(1, { ended: true });
+    f.pane('x', 1, '3');
+    expect(f.take().events).toEqual(['output last words', 'live 80x24 driver', 'ended 3']);
+  });
+
   test('the pane went while the terminal was behind: gone, and what it draws afterwards attaches nothing', () => {
     const f = attached();
     for (let i = 0; i < 9; i++) f.pane('o', 1, new Uint8Array(512 << 10));

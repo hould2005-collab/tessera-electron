@@ -358,7 +358,10 @@ first), 98 for `web_server_bus`. Test roots are under `/tmp/zmT.*` for this reas
         asked again at once.
       - **An end while behind.** A pane that ends while its terminal is cut off (above) is
         attached at once, so the replay holds the program's last output and the end comes
-        after it. One that goes meanwhile is `gone`, and nothing is attached afterwards.
+        after it. hold says an end only to the clients there then: one that came between the
+        old channel's close and the new one's hello is in the new channel's session word,
+        and is attached at once too. One that goes meanwhile is `gone`, and nothing is
+        attached afterwards.
     - **The app's own writes** (`writeBytes`, `typeText`, `keys`, `send`, and `newTab`'s
       line) go through the page that shows the pane when there is one (`PaneFeed.write`),
       which stays its driver: during a replay, and before the session has said which pane

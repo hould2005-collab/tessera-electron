@@ -537,8 +537,9 @@ export class PaneFeed {
     });
     if (pane === undefined) { this.end(); return; }
     this.pane = pane.id;
-    // Behind: the pane is attached when the terminal has caught up (`drawn`).
-    if (!this.paused) this.attach();
+    // Behind: the pane is attached when the terminal has caught up (`drawn`). One that ended
+    // before this channel was there, whose 'x' it won't hear, is attached now, as at 'x'.
+    if (!this.paused || pane.ended) this.attach();
   }
 
   private end(gaveUp = false): void {
