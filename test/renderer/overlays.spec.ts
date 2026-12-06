@@ -130,8 +130,10 @@ test.describe('the palette', () => {
     expect(await d.sent()).toEqual([close]);
 
     await show({ overlay: { kind: 'palette', seed: '', nonce: 1 } });
+    // Up before the click, or the click lands on a page without it.
+    await expect(palette()).toBeFocused();
     await d.page.mouse.click(40, 600);
-    expect(await d.sent()).toEqual([close]);
+    await expect.poll(() => d.sent()).toEqual([close]);
   });
 
   test('a new nonce starts it again with its seed', async () => {

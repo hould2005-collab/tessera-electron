@@ -19,7 +19,8 @@ const clients: CodexClient[] = [];
 
 afterEach(() => {
   for (const c of clients.splice(0)) c.close();
-  for (const d of dirs.splice(0)) rmSync(d, { recursive: true, force: true });
+  // A program just stopped may still be writing in its HOME: rm tries again (ENOTEMPTY).
+  for (const d of dirs.splice(0)) rmSync(d, { recursive: true, force: true, maxRetries: 10, retryDelay: 50 });
 });
 
 /**

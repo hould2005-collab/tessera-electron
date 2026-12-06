@@ -19,7 +19,8 @@ const dirs: string[] = [];
 const links: HostAgentLink[] = [];
 afterEach(() => {
   for (const l of links.splice(0)) l.close();
-  for (const d of dirs.splice(0)) rmSync(d, { recursive: true, force: true });
+  // A program just stopped may still be writing in its HOME: rm tries again (ENOTEMPTY).
+  for (const d of dirs.splice(0)) rmSync(d, { recursive: true, force: true, maxRetries: 10, retryDelay: 50 });
 });
 
 /** A HOME with the fake as `codex` (or none), keeping its threads in one file. */
