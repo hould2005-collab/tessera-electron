@@ -9,7 +9,7 @@ import { agentTitles, emptyConversation, runningTurn, type AgentKind, type Conve
 import { branchNote, editKey, editNote, rewindOffers, rewindProblems } from '../core/conversation-actions';
 import { conversationKey, findFieldKey, findLabel, findMatches, firstInView, stepMatch, turnJump, type FindPiece } from '../core/conversation-find';
 import { agentHTML, settledParts } from '../core/conversation-markdown';
-import { approvesOnce, askView, composerHint, fileHref, withUnsent, type ComposerKey, type ConversationBridge, type ConversationHead, type QueueAct } from '../core/conversation-page';
+import { approvesOnce, askView, composerHint, fileHref, withUnsent, type ComposerKey, type ConversationBridge, type ConversationHead, type ConversationUse, type QueueAct } from '../core/conversation-page';
 import { applyPatch } from '../core/conversation-patch';
 import { planLine, type PlanLine } from '../core/plan-line';
 import { turnChanges, type ChangedFile, type TurnChanges } from '../core/turn-changes';
@@ -127,6 +127,8 @@ function Shown({ head, conv, queue, bridge, stick }: {
   }, [bridge, tab, firstKey]);
   const send = useCallback((text: string) => { bridge.ask({ kind: 'send', tab, text }); }, [bridge, tab]);
   const interrupt = useCallback((via: 'key' | 'mouse') => { bridge.ask({ kind: 'interrupt', tab, via }); }, [bridge, tab]);
+  /** What the page did by itself, said to main to count. */
+  const used = useCallback((id: ConversationUse, via: 'key' | 'mouse') => { bridge.ask({ kind: 'used', tab, id, via }); }, [bridge, tab]);
   const acts = useMemo<TurnActs>(() => ({
     copy: (turn, item, block) => { bridge.ask({ kind: 'copy', tab, turn, item, block }); },
     branch: (turn) => { bridge.ask({ kind: 'branch', tab, turn }); },
@@ -153,12 +155,14 @@ function Shown({ head, conv, queue, bridge, stick }: {
     const el = scroller.current;
     if (el !== null && stick.current) el.scrollTop = el.scrollHeight;
   }, [conv, stick]);
-  const find = useFind(scroller, conv);
+  const find = useFind(scroller, conv, used);
   /** Away from the end: Jump to the End is offered. (What comes next stays at the end or not as `atEnd` finds it then.) */
   const [away, setAway] = useState(false);
   const toEnd = (): void => {
     const el = scroller.current;
-    if (el !== null) el.scrollTop = el.scrollHeight;
+    if (el === null) return;
+    el.scrollTop = el.scrollHeight;
+    used('conversation.jumpToEnd', 'mouse');
   };
 
   // ⌘F, ⌘G and ⇧⌘G, ⌥⌘↑ and ⌥⌘↓, wherever the keys are in the page.
@@ -170,22 +174,24 @@ function Shown({ head, conv, queue, bridge, stick }: {
       if (what === null) return;
       e.preventDefault();
       switch (what) {
-        case 'find': openFind(); break;
-        case 'findNext': case 'findPrevious': findStep(what === 'findPrevious'); break;
+        case 'find': openFind('key'); break;
+        case 'findNext': case 'findPrevious': findStep(what === 'findPrevious', 'key'); break;
         case 'previousTurn': case 'nextTurn': {
           const el = scroller.current;
           if (el === null) break;
           const top = el.getBoundingClientRect().top;
           const tops = [...el.querySelectorAll('.c-turn')].map((t) => t.getBoundingClientRect().top - top + el.scrollTop);
           const to = turnJump(tops, el.scrollTop, el.scrollHeight - el.clientHeight, what === 'nextTurn');
-          if (to !== null) el.scrollTop = to;
+          if (to === null) break;
+          el.scrollTop = to;
+          used(what === 'nextTurn' ? 'conversation.turn.next' : 'conversation.turn.previous', 'key');
           break;
         }
       }
     };
     window.addEventListener('keydown', keys);
     return () => { window.removeEventListener('keydown', keys); };
-  }, [openFind, findStep]);
+  }, [openFind, findStep, used]);
 
   // A prompt on its way counts as a turn running: what Branch and Edit count may still change.
   const offers = useMemo(() => rewindOffers(head.kind, conv, queue.sending), [head.kind, conv, queue.sending]);
@@ -262,11 +268,11 @@ interface Find {
   /** How many times the field was asked for: each time it takes the keys. */
   opened: number;
   /** ⌘F: the field shown, its text chosen. */
-  open: () => void;
+  open: (via: 'key' | 'mouse') => void;
   close: () => void;
   search: (query: string) => void;
   /** ⌘G, ⇧⌘G: the next or previous match. */
-  step: (back: boolean) => void;
+  step: (back: boolean, via: 'key' | 'mouse') => void;
 }
 
 /** Elements whose text is a block of its own: a match doesn't run from one into the next. */
@@ -310,7 +316,7 @@ function reveal(el: HTMLElement | null, r: Range): void {
  * turns' nodes, nothing the policy refuses), the one shown marked apart and scrolled to. Marked
  * again as the conversation changes, keeping the one shown.
  */
-function useFind(scroller: React.RefObject<HTMLDivElement | null>, conv: Conversation): Find {
+function useFind(scroller: React.RefObject<HTMLDivElement | null>, conv: Conversation, used: (id: ConversationUse, via: 'key' | 'mouse') => void): Find {
   const [shown, setShown] = useState(false);
   const [query, setQuery] = useState('');
   const [found, setFound] = useState({ index: -1, count: 0 });
@@ -338,12 +344,13 @@ function useFind(scroller: React.RefObject<HTMLDivElement | null>, conv: Convers
     show(firstInView(ranges.current.map((r) => r.getBoundingClientRect().top), el?.getBoundingClientRect().top ?? 0), true);
   }, [scroller, show]);
 
-  const open = useCallback(() => {
+  const open = useCallback((via: 'key' | 'mouse') => {
     setShown(true);
     setOpened((n) => n + 1);
     // The last search again, from what is in view now.
     if (asked.current !== '') mark(at.current === -1);
-  }, [mark]);
+    used('conversation.find', via);
+  }, [mark, used]);
   const close = useCallback(() => {
     setShown(false);
     ranges.current = [];
@@ -356,11 +363,13 @@ function useFind(scroller: React.RefObject<HTMLDivElement | null>, conv: Convers
     setQuery(q);
     mark(true);
   }, [mark]);
-  const step = useCallback((back: boolean) => {
-    if (asked.current === '') { open(); return; }
+  const step = useCallback((back: boolean, via: 'key' | 'mouse') => {
+    if (asked.current === '') { open(via); return; }
     if (!shown) { setShown(true); mark(false); }
     show(stepMatch(at.current, ranges.current.length, back), true);
-  }, [open, shown, mark, show]);
+    // Counted only when there was a match to go to.
+    if (ranges.current.length > 0) used(back ? 'conversation.findMatch.previous' : 'conversation.findMatch.next', via);
+  }, [open, shown, mark, show, used]);
 
   // The turns changed: marked again once they settle.
   useEffect(() => {
@@ -396,11 +405,11 @@ function FindBar({ find }: { find: Find }): React.JSX.Element {
           if (k === null) return;
           // Esc here closes the field: it isn't Stop.
           e.preventDefault();
-          if (k === 'close') done(); else find.step(k === 'previous');
+          if (k === 'close') done(); else find.step(k === 'previous', 'key');
         }} />
       <span className="c-find-count" aria-live="polite">{find.label}</span>
-      <button type="button" className="c-find-step" aria-label="Previous match" title="Previous match (⇧⌘G)" onClick={() => { find.step(true); }}>↑</button>
-      <button type="button" className="c-find-step" aria-label="Next match" title="Next match (⌘G)" onClick={() => { find.step(false); }}>↓</button>
+      <button type="button" className="c-find-step" aria-label="Previous match" title="Previous match (⇧⌘G)" onClick={() => { find.step(true, 'mouse'); }}>↑</button>
+      <button type="button" className="c-find-step" aria-label="Next match" title="Next match (⌘G)" onClick={() => { find.step(false, 'mouse'); }}>↓</button>
       <button type="button" className="c-find-done" onClick={done}>Done</button>
     </div>
   );

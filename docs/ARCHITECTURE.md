@@ -1371,7 +1371,14 @@ or a notification. Nothing shows the counts yet, and they never leave this Mac.
     `pane.scrollback.edit` and `.copy`. Rename and resize count when written (`tab.rename`,
     `pane.resize`): left with Esc they did nothing.
   - The conversation page says whether Stop and Approve Once or Deny came from a key or a
-    button. Start Again and a queued prompt's buttons are `mouse`.
+    button. Start Again and a queued prompt's buttons are `mouse`. Copy (`conversation.copy`,
+    `conversation.copyCode`), Branch and Edit and resend (`conversation.branch`,
+    `conversation.edit`) count once done, by the gesture main allowed them on: a click
+    `mouse`, a Return or Space `key` (`conversationIds`). What the page does by itself reaches
+    main only to be counted (`used`, `conversationUses`): ⌘F (`conversation.find`), a match
+    gone to (`conversation.findMatch.next`, `.previous`: ⌘G, Return in the field, or its
+    arrows; only when there is a match), Jump to the End (`conversation.jumpToEnd`) and a turn
+    key that moved (`conversation.turn.previous`, `.next`).
   - Links and paths followed by a click in a terminal, the viewer and a conversation, and the
     menu bar's own actions (Paste, Close Window, About), are counted where main does them.
 - **Counted when asked, not when done.** An intent counts as the store takes it, before it
@@ -1379,7 +1386,8 @@ or a notification. Nothing shows the counts yet, and they never leave this Mac.
   all count. Where main can tell at once that nothing happened, it doesn't count: a hold
   page's move with no session yet or refused (`intent`), a link that goes nowhere or isn't
   allowed (`openLink`, `followAgentLink`), a queued prompt already gone or Send Now refused
-  (`pageQueued`), and a palette command with a problem.
+  (`pageQueued`), a conversation's Copy, Branch or Edit refused or failed (no gesture, nothing
+  to copy, `pageBranch`, `pageEdit`), and a palette command with a problem.
 - **Not counted:**
   - Electron's role items (Copy, Cut, Undo, Select All, Quit, Hide, Minimize, Full Screen):
     Electron gives them no click to count in.
@@ -2161,9 +2169,9 @@ session's panes ([M5-PLAN.md](M5-PLAN.md)).
   needs the host, not the session running). Unlike a terminal it has no smallest size.
   - The page is the app's own but has no privileges: a partition of its own with every
     permission refused, no navigating away, no new windows, and a preload that passes only the
-    conversation and its queue in and nine asks out (send, interrupt, answer, a queued
+    conversation and its queue in and ten asks out (send, interrupt, answer, a queued
     prompt's Edit, Remove or Send Now, follow a link, Start Again, copy, branch, edit the last
-    prompt). Main checks
+    prompt, and what it did by itself, only to be counted). Main checks
     each ask (`parseFromPage`) and acts only for the tab it shows (`askAllowed`): one page
     draws every host's agents in turn, so one agent's text can't prompt or approve on another
     host's tab. A prompt sent as the tab changed goes back to its composer. Its policy is

@@ -1,8 +1,9 @@
 // The conversation's page (M5): its own view, page and preload, with no privileges. What main
 // sends it (the tab shown, the conversation and then its changes, its queue) and what it may
 // ask (send, interrupt, answer, act on a queued prompt, start a stuck agent again, follow a
-// link, copy a message or its code, branch from a turn, edit the last prompt): every message
-// from it is checked here, since the page draws an agent's text.
+// link, copy a message or its code, branch from a turn, edit the last prompt; and, to be
+// counted, what it did by itself): every message from it is checked here, since the page
+// draws an agent's text.
 
 import type { AgentKind, Ask, Conversation } from './conversation';
 import type { ConversationPatch } from './conversation-patch';
@@ -63,7 +64,20 @@ export type FromPage =
   /** A new conversation from this turn and those before it (conversation-actions.ts). */
   | { kind: 'branch'; tab: string; turn: string }
   /** The last turn's prompt, edited: sent in its place, the turn dropped. */
-  | { kind: 'edit'; tab: string; turn: string; text: string };
+  | { kind: 'edit'; tab: string; turn: string; text: string }
+  /** Something the page did by itself (find, the jump, a turn key): only counted (`src/core/usage.ts`). */
+  | { kind: 'used'; tab: string; id: ConversationUse; via: 'key' | 'mouse' };
+
+/**
+ * What the page does by itself, which main hears of only to count it: ⌘F, a match gone to (⌘G,
+ * ⇧⌘G, Return in the field, its arrows), Jump to the End, ⌥⌘↑ and ⌥⌘↓.
+ */
+export const conversationUses = [
+  'conversation.find', 'conversation.findMatch.next', 'conversation.findMatch.previous', 'conversation.jumpToEnd',
+  'conversation.turn.previous', 'conversation.turn.next',
+] as const;
+export type ConversationUse = (typeof conversationUses)[number];
+const isConversationUse = (v: unknown): v is ConversationUse => conversationUses.some((u) => u === v);
 
 export type QueueAct = 'edit' | 'remove' | 'now';
 const queueActs: ReadonlySet<unknown> = new Set<QueueAct>(['edit', 'remove', 'now']);
@@ -104,6 +118,7 @@ export function parseFromPage(x: unknown): FromPage | null {
     }
     case 'branch': return str(m.tab) && str(m.turn) ? { kind: 'branch', tab: m.tab, turn: m.turn } : null;
     case 'edit': return str(m.tab) && str(m.turn) && str(m.text, maxPrompt) ? { kind: 'edit', tab: m.tab, turn: m.turn, text: m.text } : null;
+    case 'used': return str(m.tab) && isConversationUse(m.id) && (m.via === 'key' || m.via === 'mouse') ? { kind: 'used', tab: m.tab, id: m.id, via: m.via } : null;
     default: return null;
   }
 }

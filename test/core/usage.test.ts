@@ -2,7 +2,7 @@
 // is done, made only from fixed choices; and usage.json.
 import { describe, expect, test } from 'vitest';
 import type { FileRef, Intent } from '../../src/core/api';
-import { parseFromPage } from '../../src/core/conversation-page';
+import { conversationUses, parseFromPage } from '../../src/core/conversation-page';
 import type { KeyPress } from '../../src/core/keys';
 import * as M from '../../src/core/menus';
 import { PageKeys, pageKeyUses, type PageInput, type ResizeStep } from '../../src/core/page-keys';
@@ -254,6 +254,22 @@ test("a conversation page's Stop and answers say how; anything else isn't kept",
   expect(parseFromPage({ kind: 'answer', tab: 't', key: 'k', approve: true, via: 'mouse' })).toEqual({ kind: 'answer', tab: 't', key: 'k', approve: true, via: 'mouse' });
   expect(parseFromPage({ kind: 'interrupt', tab: 't', via: 'palette' })).toEqual({ kind: 'interrupt', tab: 't' });
   expect(U.queueActId('now')).toBe('agentQueue.now');
+});
+
+test("a conversation page's own acts are counted only by their fixed ids, with how", () => {
+  expect(U.conversationIds).toEqual({ copy: 'conversation.copy', copyCode: 'conversation.copyCode', branch: 'conversation.branch', edit: 'conversation.edit' });
+  expect(conversationUses).toEqual([
+    'conversation.find', 'conversation.findMatch.next', 'conversation.findMatch.previous', 'conversation.jumpToEnd',
+    'conversation.turn.previous', 'conversation.turn.next',
+  ]);
+  for (const id of conversationUses) for (const via of ['key', 'mouse']) expect(parseFromPage({ kind: 'used', tab: 't', id, via })).toEqual({ kind: 'used', tab: 't', id, via });
+  // Any other id, a way the page has none of, or none at all: nothing is counted.
+  for (const b of [
+    { kind: 'used', tab: 't', id: 'conversation.SECRET', via: 'key' }, { kind: 'used', tab: 't', id: T, via: 'mouse' },
+    { kind: 'used', tab: 't', id: 'conversation.copy', via: 'mouse' }, { kind: 'used', tab: 't', id: 'pane.scroll', via: 'key' },
+    { kind: 'used', tab: 't', id: 'conversation.find', via: 'palette' }, { kind: 'used', tab: 't', id: 'conversation.find' },
+    { kind: 'used', id: 'conversation.find', via: 'key' },
+  ]) expect(parseFromPage(b)).toBeNull();
 });
 
 describe('usage.json', () => {

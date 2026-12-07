@@ -43,7 +43,7 @@ import { NavHistory } from '../core/navigation';
 import { abbreviate, displayPathForName, nameForDisplayPath } from '../core/session-name';
 import * as S from '../core/sidebar';
 import { tabShown } from '../core/tabs';
-import { actionId, linkIds, queueActId, runId, type Via } from '../core/usage';
+import { actionId, conversationIds, linkIds, queueActId, runId, type Via } from '../core/usage';
 import { callerSocket } from '../core/socket-paths';
 import { HostAgentLink } from '../host/agent-link';
 import { CommandServer } from '../host/command-server';
@@ -1366,28 +1366,32 @@ export class Store {
   }
 
   /** The last prompt, edited, from the page (Codex): sent in place of its turn; one that didn't go goes back to the composer, and why is said. */
-  async pageEdit(tab: AT.TabRef, key: string, turnId: string, text: string): Promise<ToPage | null> {
+  async pageEdit(tab: AT.TabRef, key: string, turnId: string, text: string, via?: Via): Promise<ToPage | null> {
     const problem = await this.conversations.editLast(tab, turnId, text);
+    if (problem === null && via !== undefined) this.used(conversationIds.edit, via);
     this.say(problem);
     return problem === null ? null : { kind: 'unsent', tab: key, text };
   }
 
   /** Copy, from the page: an agent's message as its Markdown, or a block of code in it, from the conversation the app has. */
-  pageCopy(tab: AT.TabRef, turnId: string, itemId: string, block: number | null): void {
+  pageCopy(tab: AT.TabRef, turnId: string, itemId: string, block: number | null, via?: Via): void {
     const c = this.conversationOf(tab);
     const text = c === null ? null : copiedText(c, turnId, itemId, block);
-    if (text !== null) this.p.writeClipboard(text);
+    if (text === null) return;
+    this.p.writeClipboard(text);
+    if (via !== undefined) this.used(block === null ? conversationIds.copy : conversationIds.copyCode, via);
   }
 
   /**
    * Branch, from the page (Codex): a new tab in the session with the conversation up to the
    * turn, shown unless the person went elsewhere meanwhile; what went wrong is said.
    */
-  async pageBranch(tab: AT.TabRef, turnId: string): Promise<void> {
+  async pageBranch(tab: AT.TabRef, turnId: string, via?: Via): Promise<void> {
     const ref = { host: tab.host, name: tab.session };
     const before = this.selection === null ? null : key(this.selection);
     const r = await this.conversations.branch(tab, turnId);
     if (!r.ok) { this.say(r.message); return; }
+    if (via !== undefined) this.used(conversationIds.branch, via);
     const n = r.value.number;
     const h = this.host(tab.host);
     // Deleted or forgotten while it branched: the tab has nowhere to be.

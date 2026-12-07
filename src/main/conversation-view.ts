@@ -73,8 +73,8 @@ export class ConversationView {
   private lastLink: number | null = null;
   /** When the person last clicked or typed in the page: a link follows only from that. */
   private lastInput: number | null = null;
-  /** When the person last clicked, or pressed Return or Space, in the page, until a Copy, Branch or Edit takes it. */
-  private gesture: number | null = null;
+  /** When and how the person last clicked, or pressed Return or Space, in the page, until a Copy, Branch or Edit takes it. */
+  private gesture: { at: number; via: 'key' | 'mouse' } | null = null;
   private crashes: number[] = [];
 
   constructor(private readonly d: ConversationViewDeps) {
@@ -116,9 +116,9 @@ export class ConversationView {
     // A release counts as well as a press: a click held past a second still follows its link.
     wc.on('input-event', (_e, i) => {
       if (i.type === 'mouseDown' || i.type === 'mouseUp' || i.type === 'keyDown' || i.type === 'rawKeyDown') this.lastInput = Date.now();
-      if (clickGesture(i.type)) this.gesture = Date.now();
+      if (clickGesture(i.type)) this.gesture = { at: Date.now(), via: 'mouse' };
     });
-    wc.on('before-input-event', (_e, i) => { if (keyGesture(i)) this.gesture = Date.now(); });
+    wc.on('before-input-event', (_e, i) => { if (keyGesture(i)) this.gesture = { at: Date.now(), via: 'key' }; });
     wc.on('context-menu', (_e, p) => { this.contextMenu(p.isEditable, p.selectionText !== ''); });
     ipcMain.on(conversationChannels.fromPage, (e, raw: unknown) => {
       if (e.sender !== wc) return;
@@ -251,13 +251,25 @@ export class ConversationView {
       case 'answer': this.d.store.dispatch({ kind: 'agentAnswer', tab, key: m.key, approve: m.approve }, m.via).catch(fail); break;
       // Its buttons are the only way.
       case 'queued': this.d.store.pageQueued(tab, m.tab, m.id, m.act, 'mouse').then((back) => { if (back !== null) this.send(back); }, fail); break;
-      case 'edit':
-        if (!this.gestured(m.kind)) { this.send({ kind: 'unsent', tab: m.tab, text: m.text }); break; }
+      case 'edit': {
+        const via = this.gestured(m.kind);
+        if (via === null) { this.send({ kind: 'unsent', tab: m.tab, text: m.text }); break; }
         // Not sent goes back to the composer, as a prompt does.
-        this.d.store.pageEdit(tab, m.tab, m.turn, m.text).then((back) => { if (back !== null) this.send(back); }, fail);
+        this.d.store.pageEdit(tab, m.tab, m.turn, m.text, via).then((back) => { if (back !== null) this.send(back); }, fail);
         break;
-      case 'branch': if (this.gestured(m.kind)) this.d.store.pageBranch(tab, m.turn).catch(fail); break;
-      case 'copy': if (this.gestured(m.kind)) this.d.store.pageCopy(tab, m.turn, m.item, m.block); break;
+      }
+      case 'branch': {
+        const via = this.gestured(m.kind);
+        if (via !== null) this.d.store.pageBranch(tab, m.turn, via).catch(fail);
+        break;
+      }
+      case 'copy': {
+        const via = this.gestured(m.kind);
+        if (via !== null) this.d.store.pageCopy(tab, m.turn, m.item, m.block, via);
+        break;
+      }
+      // What the page did by itself: only counted.
+      case 'used': this.d.store.used(m.id, m.via); break;
       case 'link': {
         // Only as fast as a person clicks: a page clicking for itself doesn't get a browser full of tabs.
         const now = Date.now();
@@ -273,13 +285,14 @@ export class ConversationView {
   /**
    * Copy, Branch and Edit only from the person: a click, or Return or Space, just before, while
    * the view isn't covered; each such press for one of them. A page acting for itself (its
-   * agent's text gone wrong) can't fill the clipboard, or branch over and over.
+   * agent's text gone wrong) can't fill the clipboard, or branch over and over. How it was
+   * done, to count it, or null when it wasn't.
    */
-  private gestured(kind: string): boolean {
-    const ok = !this.covered && afterInput(this.gesture, Date.now());
-    if (ok) this.gesture = null;
-    else this.d.log(`conversation page: a ${kind} not from a click`);
-    return ok;
+  private gestured(kind: string): 'key' | 'mouse' | null {
+    const g = this.gesture;
+    if (g === null || this.covered || !afterInput(g.at, Date.now())) { this.d.log(`conversation page: a ${kind} not from a click`); return null; }
+    this.gesture = null;
+    return g.via;
   }
 
   /** The text's menu: copy what is selected; in the composer, cut and paste too. */

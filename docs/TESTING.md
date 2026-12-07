@@ -53,7 +53,11 @@ ported, their checks move here.
     another version or read only in part, not written when it can't be read, written at once
     once quitting has begun, and a stale `.part` removed at start. In the store, only an intent
     with how it was done counts, a palette command once, and a queued prompt's button only
-    when the prompt was still there.
+    when the prompt was still there. The conversation page's own ids are fixed, and what it
+    says it did is taken only with one of them and a key or a click. The conversation e2e
+    (`conversation-actions.spec.ts`) counts Copy, a block's Copy, Edit and Branch once each as
+    done, nothing for those refused without a gesture, and ⌘F, Return in the find field, Jump
+    to the End and ⌥⌘↑ by how they were done.
   - **Agent tabs' conversations (M5)** (`conversation`, `codex-events`, `conversation-text`):
     step 0's recordings of the real app-server replayed through the adapter (a turn streamed, a
     command approved and one declined, an interrupt, the process killed mid-turn and

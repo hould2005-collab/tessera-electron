@@ -58,6 +58,9 @@ const row = () => a().app.evaluate((_e, r) => {
   return { tabs: found?.agentTabs ?? [], shownTab: found?.shownTab ?? null, alert: s.alert };
 }, ref);
 const clipboard = () => a().app.evaluate(() => (globalThis as unknown as { tesseraTest: TesseraTest }).tesseraTest.recorded.clipboard);
+/** usage.json's counts of what this page did, and how. */
+const counted = () => a().app.evaluate(() => Object.fromEntries(Object.entries((globalThis as unknown as { tesseraTest: TesseraTest }).tesseraTest.store.usage.counts)
+  .filter(([id]) => id.startsWith('conversation.'))));
 /** The fake's record of its threads: each one's prompts, turn by turn, and what it was copied from. */
 const record = () => {
   const threads = JSON.parse(readFileSync(join(a().home, 'codex-threads.json'), 'utf8')) as Record<string, { forkedFrom?: string; turns: { items: { type: string; text?: string }[] }[] }>;
@@ -117,6 +120,8 @@ test("Copy: an agent's message as its Markdown, and a block of code in it, onto 
   await expect.poll(async () => (await clipboard()).length).toBe(3);
   await new Promise((r) => setTimeout(r, 500));
   expect([(await row()).tabs.length, asked('thread/fork')]).toEqual([1, 0]);
+  // Counted once each, as done; what was refused, not at all.
+  expect(await counted()).toEqual({ 'conversation.copy': { mouse: 2 }, 'conversation.copyCode': { mouse: 1 } });
 });
 
 test('⌘F finds in the turns; Jump to the End, away from it', async () => {
@@ -129,6 +134,7 @@ test('⌘F finds in the turns; Jump to the End, away from it', async () => {
   await field.pressSequentially('paragraph 7');
   // "Paragraph 7." and 70 to 79.
   await expect(page.locator('.c-find-count')).toHaveText(/^\d+ of 11$/);
+  await field.press('Enter');
   await field.press('Escape');
   await expect(field).toHaveCount(0);
   const jump = page.getByRole('button', { name: 'Jump to the end' });
@@ -138,6 +144,10 @@ test('⌘F finds in the turns; Jump to the End, away from it', async () => {
   await jump.click();
   await expect(jump).toHaveCount(0);
   expect(await page.evaluate(() => { const el = document.querySelector('.c-scroll'); return el !== null && el.scrollHeight - el.scrollTop - el.clientHeight < 2; })).toBe(true);
+  await page.keyboard.press('Alt+Meta+ArrowUp');
+  await expect.poll(counted).toMatchObject({
+    'conversation.find': { key: 1 }, 'conversation.findMatch.next': { key: 1 }, 'conversation.jumpToEnd': { mouse: 1 }, 'conversation.turn.previous': { key: 1 },
+  });
 });
 
 test("Edit: the last prompt sent again in its place, its turn dropped from Codex's record first", async () => {
@@ -160,6 +170,7 @@ test("Edit: the last prompt sent again in its place, its turn dropped from Codex
   expect(thread?.prompts).toEqual(['code', 'long', 'hello again']);
   // Not the thread's only prompt: the tab keeps its name.
   expect((await row()).tabs[0]?.title).toBe('code');
+  expect((await counted())['conversation.edit']).toEqual({ key: 1 });
 });
 
 test('an edit left open as `tessera send` starts a turn: what was written goes to the composer', async () => {
@@ -189,6 +200,7 @@ test('Branch: a new tab from the first turn, its conversation that turn, going o
   await expect(ask).toContainText('Only the conversation goes back: files stay as they are now.');
   await ask.getByRole('button', { name: 'Branch' }).click();
   await until('the branch shown', async () => (await row()).shownTab === 2, 20_000);
+  expect((await counted())['conversation.branch']).toEqual({ mouse: 1 });
   expect((await row()).tabs.map((x) => [x.number, x.title])).toEqual([[1, 'code'], [2, 'Branch · code']]);
   await expect(page.locator('.c-title')).toHaveText('Branch · code');
   await expect(page.locator('.c-turn')).toHaveCount(1);

@@ -184,6 +184,19 @@ export const linkIds = {
 /** A conversation page's queued prompt: Edit, Remove or Send Now. */
 export const queueActId = (a: QueueAct): string => `agentQueue.${a}`;
 
+/**
+ * What a conversation page asks main to do, counted once main has done it: a message copied
+ * (its Markdown, or a block of code), a branch made, the last prompt edited and sent. How is
+ * the gesture main checked: a click, or Return or Space. What the page does by itself (find,
+ * the jump, the turn keys) it says itself (`conversationUses`).
+ */
+export const conversationIds = {
+  copy: 'conversation.copy',
+  copyCode: 'conversation.copyCode',
+  branch: 'conversation.branch',
+  edit: 'conversation.edit',
+} as const;
+
 // MARK: usage.json
 
 /** The version of usage.json this app writes, and the only one it reads. */
