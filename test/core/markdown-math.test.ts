@@ -1,8 +1,9 @@
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import MarkdownIt from 'markdown-it';
-import { describe, expect, test } from 'vitest';
-import { drawMath, markdownMath, mathBudget, styleClasses } from '../../src/core/markdown-math';
+import temml from 'temml';
+import { describe, expect, test, vi } from 'vitest';
+import { definers, drawMath, markdownMath, mathBudget, mathSettings, styleClasses } from '../../src/core/markdown-math';
 
 // As the conversations and the viewer set it up.
 const conversation = new MarkdownIt({ html: false, linkify: false });
@@ -141,32 +142,111 @@ describe('what one may cost', () => {
     }
     expect(quick(() => drawMath(`\\def\\a{${'x'.repeat(2000)}}${'\\a'.repeat(900)}`, true, o))).toEqual({ error: "\\def: a formula can't define commands" });
     expect(drawMath(`\\tag{${'x'.repeat(100)}}${'\\df@tag'.repeat(100)}`, true, o)).toEqual({ error: "\\df@tag is Temml's own" });
+    expect(drawMath('\\tag@set{x}', true, o)).toEqual({ error: "\\tag@set is Temml's own" });
     // \\ is a line break, and @ after it a character.
     expect(drawMath('\\begin{aligned}a\\\\@\\end{aligned}', true, o)).not.toHaveProperty('error');
   });
-  test("commands are found as Temml's lexer finds them: \\verb, in which it hid a \\def, isn't read", () => {
+  test("a definition is refused as Temml reads it, whatever spells it: with nothing read before, it still can't run", () => {
+    const read = (tex: string): string => {
+      try {
+        temml.__parse(tex, mathSettings(true));
+        return 'read';
+      } catch (e) {
+        return e instanceof Error ? e.message : String(e);
+      }
+    };
+    const def = "\\def: a formula can't define commands";
+    // A comment Temml skips to its line's end, holding what this lexer can't read: the \def
+    // after it ran the heap out (the review's input, 1 kB).
+    expect(read(`%\\😀\n\\def\\a#1{${'#1'.repeat(31)}}\\a{\\a{\\a{${'x'.repeat(1000)}}}}`)).toBe(def);
+    expect(read('x % \\def\n\\def\\a{x}\\a')).toBe(def);
+    expect(read('\\begingroup\\def\\a{x}\\endgroup')).toBe(def);
+    expect(read('\\let\\a=\\def \\a\\b{x}')).toBe("\\let: a formula can't define commands");
+    expect(read('\\global\\long\\def\\a{x}')).toBe("\\global: a formula can't define commands");
+    // \noexpand makes it \relax, and \expandafter only reaches it after \a, which is nothing.
+    expect(read('\\noexpand\\def\\a{x}\\a')).toMatch(/\\a/);
+    expect(read('\\expandafter\\def\\a{x}')).toMatch(/\\a/);
+    // mhchem's length, on what Temml hands mhchem: a comment between \pu and its argument hid it.
+    const chem = '\\ce and \\pu take up to 500 characters';
+    expect(read(`\\pu%\n{${'1.2e3 kJ//mol '.repeat(270)}}`)).toBe(chem);
+    expect(read(`\\pu{%}\n${'1.2e3 kJ//mol '.repeat(270)}}`)).toBe(chem);
+    expect(read(`\\ce %\n {${'H2O + '.repeat(90)}}`)).toBe(chem);
+  });
+  test("\\tag and \\nonumber, which Temml writes with \\gdef, draw as Temml's own", () => {
+    const stock = (tex: string): string => temml.renderToString(tex, { displayMode: true, throwOnError: true });
+    const ours = (tex: string): string => temml.renderToString(tex, mathSettings(true));
+    for (const tex of ['\\tag{1}x', '\\tag*{a}x', '\\tag{A.1}x = y', '\\begin{align}a\\nonumber\\\\b\\tag{2}\\\\c\\notag\\\\d\\end{align}',
+      '\\begin{align}a\\\\b\\end{align}', '\\begin{equation}x\\tag{3}\\end{equation}', '\\begin{gather}a\\tag{4}\\\\b\\end{gather}']) {
+      expect(ours(tex), tex).toBe(stock(tex));
+    }
+    expect(() => ours('\\tag{1}\\tag{2}x')).toThrow('Multiple \\tag');
+    expect(drawMath('\\tag{1}x', true, o)).toHaveProperty('html', expect.stringContaining('(1)'));
+  });
+  test("Temml's source has no definer the guards don't know", () => {
+    const src = readFileSync(join(import.meta.dirname, '../../node_modules/temml/dist/temml.mjs'), 'utf8').replace(/^\s*\/\/.*$/gm, '');
+    const sets = /macros\.set\(|macros\.current\[[^\]]*\]\s*=[^=]|\bletCommand\(/;
+    // Each function of Temml's that sets a macro is a definer the guards refuse, or \definecolor,
+    // which names a colour, not a command.
+    const functions = [...src.matchAll(/^defineFunction\(\{\n([\s\S]*?)\n\}\);$/gm)].map((m) => m[1] ?? '');
+    const setting = functions.filter((f) => sets.test(f)).flatMap((f) => [...(/names: \[([^\]]*)\]/.exec(f)?.[1] ?? '').matchAll(/"((?:[^"\\]|\\.)+)"/g)]
+      .map((n) => (n[1] ?? '').replaceAll('\\\\', '\\')));
+    expect(setting.length).toBeGreaterThan(10);
+    expect(setting.filter((n) => !definers.includes(n) && n !== '\\definecolor')).toEqual([]);
+    // \global and \long only go before a definer.
+    expect(definers.filter((n) => !setting.includes(n))).toEqual(['\\global', '\\long', '\\\\globallong']);
+    // Elsewhere, only these, each a name of Temml's own: arrays' line ends and equation numbers,
+    // and the \color of an option not set here.
+    const rest = functions.reduce((s, f) => s.replace(f, ''), src).split('\n').filter((l) => sets.test(l));
+    const names = rest.map((l) => /macros\.(?:set\(|current\[)("[^"]*"|\w+)/.exec(l)?.[1] ?? l.trim());
+    expect([...new Set(names)].sort()).toEqual(['"\\\\@eqnsw"', '"\\\\color"', '"\\\\cr"', '"\\\\df@tag"', 'name'].sort());
+    expect(rest.filter((l) => l.includes('macros.set(name')).length).toBe(1);
+    expect(src).toMatch(/const letCommand = \(parser, name, tok, global\) => \{\n.*\n[\s\S]*?parser\.gullet\.macros\.set\(name, macro, global\);/);
+    // A macro of Temml's that expands to a definition is one the guards replace.
+    const macros = [...src.matchAll(/^defineMacro\("((?:[^"\\]|\\.)+)",([\s\S]*?)(?=^define|^\/\/\/|^const |^function )/gm)];
+    const writing = macros.filter((m) => /\\\\(?:def|gdef|edef|xdef|let|futurelet|global|long|newcommand|renewcommand|providecommand)(?![a-zA-Z@])/.test(m[2] ?? ''))
+      .map((m) => (m[1] ?? '').replaceAll('\\\\', '\\'));
+    expect(writing.sort()).toEqual(['\\nonumber', '\\tag@literal']);
+    for (const name of writing) expect(Object.keys(mathSettings(true).macros)).toContain(name);
+  });
+  test("commands are found as Temml's lexer finds them, and what it wouldn't read isn't read", () => {
     // Temml takes \verb\a\ as one token: what follows was a \def, drawn as "xyzxyz".
     expect(drawMath('\\verb\\a\\\\def\\a{xyz}\\a\\a', true, o)).toEqual({ error: "\\verb isn't drawn" });
     expect(quick(() => drawMath(`\\verb\\a\\\\def\\a{${'x'.repeat(3600)}}\\verb\\a\\\\def\\b{${'\\a'.repeat(30)}}${'\\b'.repeat(32)}`, true, o)))
       .toEqual({ error: "\\verb isn't drawn" });
     expect(drawMath('\\verb\\a\\\\df@tag', true, o)).toEqual({ error: "\\verb isn't drawn" });
-    // What a comment holds is read too: in \url's argument, % isn't one.
-    expect(drawMath('\\url{%}\\def\\a{x}\\a', true, o)).toEqual({ error: "\\def: a formula can't define commands" });
-    expect(drawMath('x % \\def\n+ y', true, o)).toEqual({ error: "\\def: a formula can't define commands" });
+    // A comment is of no use in a formula in Markdown, and hid what came after it from this
+    // reading; \% is a percent sign.
+    const comment = { error: "A formula can't hold a comment (%)" };
+    expect(drawMath('\\url{%}\\def\\a{x}\\a', true, o)).toEqual(comment);
+    expect(drawMath('x % \\def\n+ y', true, o)).toEqual(comment);
+    expect(quick(() => drawMath(`%\\😀\n\\def\\a#1{${'#1'.repeat(31)}}\\a{\\a{\\a{${'x'.repeat(1000)}}}}`, true, o))).toEqual(comment);
+    expect(drawMath('50\\% of x', true, o)).not.toHaveProperty('error');
+    // What Temml's lexer can't read: a backslash before a character outside the Basic Plane, or at the end.
+    const unread = { error: "Can't read this formula" };
+    expect(drawMath('x \\😀 \\def\\a{x}', true, o)).toEqual(unread);
+    expect(drawMath('x \\', true, o)).toEqual(unread);
+    expect(drawMath('x\u2028y', true, o)).toEqual(unread);
+    expect(drawMath('😀 + x', true, o)).not.toHaveProperty('error');
   });
   test("mhchem's \\ce and \\pu have a length of their own: their time grows faster than their text", () => {
     const err = { error: '\\ce and \\pu take up to 500 characters' };
     expect(quick(() => drawMath(`\\pu{${'1.2e3 kJ//mol '.repeat(278)}}`, true, o))).toEqual(err);
     expect(quick(() => drawMath(`\\ce{${'->['.repeat(1300)}}`, true, o))).toEqual(err);
     expect(drawMath(`\\ce{${'H2O + '.repeat(79)}H2O}`, true, o)).not.toHaveProperty('error');
-    // One never closed runs to the end, as Temml reads it; one inside another counts in both.
-    expect(drawMath(`\\ce{${'H2O + '.repeat(100)}`, true, o)).toEqual(err);
+    expect(drawMath('\\ce H2O', true, o)).not.toHaveProperty('error');
+    // One inside another counts in both; one never closed isn't read.
     expect(drawMath(`\\ce{A \\pu{${'1 '.repeat(240)}} ${'B '.repeat(20)}}`, true, o)).toEqual(err);
+    expect(drawMath(`\\ce{${'H2O + '.repeat(100)}`, true, o)).toHaveProperty('error');
   });
-  test('one has a length', () => {
+  test('one has a length, and so do the tokens Temml reads for it', () => {
     expect(quick(() => drawMath(`\\def\\a{${'x'.repeat(20000)}}${'\\a'.repeat(900)}`, true, o))).toEqual({ error: 'Longer than 4,000 characters' });
     expect(drawMath('x+'.repeat(1999), true, o)).not.toHaveProperty('error');
     expect(drawMath('x+'.repeat(2001), true, o)).toEqual({ error: 'Longer than 4,000 characters' });
+    // \set reads its argument again at each level: 290 deep took 45 ms each, unbounded by the tree.
+    for (const set of ['\\set', '\\Set', '\\Braket']) {
+      expect(quick(() => drawMath(`${set}{`.repeat(290) + 'x' + '}{x}'.repeat(290), true, o), 100)).toEqual({ error: 'Too large to draw' });
+      expect(drawMath(`${set}{${set}{x \\mid y}}`, true, o)).not.toHaveProperty('error');
+    }
   });
   test("what Temml builds more than once can't be nested deep", () => {
     for (const [open, close] of [['\\llap{', '}'], ['\\mathllap{', '}'], ['\\cancelto{0}{', '}'], ['\\equilibriumLeft{', '}']]) {
@@ -182,26 +262,52 @@ describe('what one may cost', () => {
       const html = quick(() => v(eq(10).repeat(n)), 1000);
       expect(html.length).toBeLessThan(300 * n);
       expect(html).toContain('title="Too large to draw"');
-      expect(html).toContain('title="Not drawn: too many formulas here"');
+      if (n > 50) expect(html).toContain('title="Not drawn: too many formulas here"');
     }
     // 178 kB each, all different: some are drawn, the rest written.
     const html = quick(() => v(Array.from({ length: 200 }, (_, i) => eq(8, i)).join('')), 1000);
     expect(formulas(html)).toBeGreaterThan(5);
-    expect(html.length).toBeLessThan(2_500_000);
+    expect(html.length).toBeLessThan(5_000_000);
     expect(html).toContain('title="Not drawn: too many formulas here"');
     // 48 \pu of 3.6 kB in a message were 7 s; 400 of 490 characters, the most there may be.
     quick(() => c(Array.from({ length: 48 }, (_, i) => `$\\pu{${String(i)} ${'1.2e3 kJ//mol '.repeat(260)}}$\n`).join('')));
     quick(() => c(Array.from({ length: 400 }, (_, i) => `$\\ce{${String(i)}${'->['.repeat(163)}}$\n`).join('')), 1000);
+    // \set nested deep, each read to the most one may read.
+    quick(() => c(Array.from({ length: 100 }, (_, i) => `$${String(i)}${'\\set{'.repeat(290)}x${'}{x}'.repeat(290)}$\n\n`).join('')), 1000);
     // Small ones, many: drawn to the budget.
     const many = quick(() => v(Array.from({ length: 20000 }, (_, i) => `$a_{${String(i)}}$ `).join('')), 1000);
     expect(formulas(many)).toBeGreaterThan(5000);
   });
+  test('a large note of ordinary formulas is drawn whole', () => {
+    // 1,000 paragraphs, two formulas in each and one of its own after, 155 kB: the last 472
+    // were left undrawn, though all of them draw in some 150 ms.
+    const para = (i: number): string => `Let $x_{${String(i)}} \\in \\mathbb{R}^n$ and $f(x_{${String(i)}}) = \\sum_{k=1}^{${String(i)}} k^2$ then\n\n`
+      + `$$\n\\int_0^{${String(i)}} \\frac{x^2 + ${String(i)}}{\\sqrt{1 + x^2}} \\, dx \\le \\frac{${String(i)}^3}{3}\n$$\n\n`;
+    const note = Array.from({ length: 1000 }, (_, i) => para(i)).join('');
+    expect(note.length).toBeGreaterThan(150_000);
+    const html = quick(() => v(note), 2000);
+    expect(formulas(html)).toBe(3000);
+    expect(html).not.toContain('title=');
+  });
+  test('what a text spends is the same each time it is drawn: no clock decides', () => {
+    // 45 ms each to read: eight in one message left a settled part with one not drawn, and the
+    // whole, drawn later, with none.
+    const set = (i: number): string => `Para ${String(i)} $${String(i)}${'\\set{'.repeat(250)}x${'}{x}'.repeat(250)}$\n\n`;
+    const text = Array.from({ length: 8 }, (_, i) => set(i)).join('') + Array.from({ length: 100 }, (_, i) => `$y_{${String(i)}}$`).join(' ');
+    let at = 0;
+    const clock = vi.spyOn(performance, 'now').mockImplementation(() => (at += 1000));
+    const slow = v(text);
+    clock.mockRestore();
+    expect(at).toBe(0);
+    expect(v(text)).toBe(slow);
+    expect(slow).toContain('title="Not drawn: too many formulas here"');
+  });
   test('the budget goes from text to text when it is given', () => {
     const budget = mathBudget();
     drawMath('\\sum_{i=1}^n i', true, o, budget);
-    expect(budget.weight).toBeLessThan(mathBudget().weight);
+    expect(budget.work).toBeLessThan(mathBudget().work);
     expect(budget.chars).toBeLessThan(mathBudget().chars);
-    budget.weight = 0;
+    budget.work = 0;
     expect(drawMath('x', true, o, budget)).toEqual({ error: 'Not drawn: too many formulas here' });
     expect(drawMath('x', true, o)).not.toHaveProperty('error');
   });
@@ -299,15 +405,22 @@ describe("GitHub's ways, in the viewer only", () => {
   });
 });
 
-test('each formula is drawn once, and only so many are kept, none of them big', () => {
+test('each formula is drawn once: what is kept is more than a text may draw, so a text drawn again draws none', () => {
   const o = { prefix: 'c-', inlineStyles: false };
   const first = drawMath('a_0', false, o);
   expect(drawMath('a_0', false, o)).toBe(first);
   expect(drawMath('a_0', true, o)).not.toEqual(first);
-  for (let i = 1; i <= 600; i++) drawMath(`a_{${String(i)}}`, false, o);
-  expect(drawMath('a_0', false, o)).not.toBe(first);
-  expect(drawMath('a_0', false, o)).toEqual(first);
+  // A list of 8,000 being written, drawn again with each word, was drawn whole each time.
+  const list = Array.from({ length: 8000 }, (_, i) => `- $q_{${String(i)}}$\n`).join('');
+  const once = c(list);
+  expect(formulas(once)).toBe(8000);
+  expect(drawMath('q_{0}', false, o)).toBe(drawMath('q_{0}', false, o));
+  expect(drawMath('a_0', false, o)).toBe(first);
   const big = drawMath('\\TeX'.repeat(300), true, o);
   expect('html' in big && big.html.length).toBeGreaterThan(50_000);
-  expect(drawMath('\\TeX'.repeat(300), true, o)).not.toBe(big);
+  expect(drawMath('\\TeX'.repeat(300), true, o)).toBe(big);
+  // Past what is kept, the oldest go.
+  for (let i = 0; i < 50; i++) drawMath(`${String(i)}${'\\equilibriumLeft{x}'.repeat(200)}`, true, o);
+  expect(drawMath('a_0', false, o)).not.toBe(first);
+  expect(drawMath('a_0', false, o)).toEqual(first);
 });

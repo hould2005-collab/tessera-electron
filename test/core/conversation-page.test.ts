@@ -267,7 +267,7 @@ describe("the agent's Markdown", () => {
   test("a message's formulas have one budget: its parts spend it in order, each drawn once, as the whole would", () => {
     // 178 kB of MathML each, all different: more than one message may draw.
     const eq = (i: number): string => `a $${'\\equilibriumLeft{'.repeat(8)}x_{${String(i)}}${'}'.repeat(8)}$ b\n\n`;
-    const text = Array.from({ length: 30 }, (_, i) => eq(i)).join('');
+    const text = Array.from({ length: 60 }, (_, i) => eq(i)).join('');
     const drawing = new AgentDrawing();
     let had: string[] = [];
     // As it comes, line by line.
@@ -282,6 +282,21 @@ describe("the agent's Markdown", () => {
     expect(whole.match(/<math[ >]/g)?.length).toBeGreaterThan(5);
     // Another text in the same place is drawn afresh.
     expect(drawing.draw('One $x$.\n\nTwo.\n')).toEqual({ parts: [agentHTML('One $x$.\n\n')], rest: agentHTML('Two.\n') });
+  });
+  test("past the budget, a part that settled in one chunk draws as the whole does, and stays", () => {
+    // Eight paragraphs of formulas that take long to read, come at once: a part was left with
+    // one not drawn when its time ran out, and the whole, drawn later, had none.
+    const set = (i: number): string => `Para ${String(i)} $${String(i)}${'\\set{'.repeat(250)}x${'}{x}'.repeat(250)}$\n\n`;
+    const text = `${Array.from({ length: 8 }, (_, i) => set(i)).join('')}The end $z$`;
+    const drawing = new AgentDrawing();
+    const first = drawing.draw(text);
+    expect(first.parts).toHaveLength(7);
+    expect(first.parts.join('') + first.rest).toBe(agentHTML(text));
+    expect(first.parts.join('')).toContain('title="Not drawn: too many formulas here"');
+    const next = drawing.draw(`${text} and more`);
+    expect(next.parts).toEqual(first.parts);
+    expect(next.parts.join('') + next.rest).toBe(agentHTML(`${text} and more`));
+    expect(new AgentDrawing().draw(text)).toEqual(first);
   });
   test('a formula of its own is one part, open to the end until it closes, as a fence is', () => {
     expect(settledParts('A.\n\n$$\nx\n\ny\n\nz')).toEqual({ parts: ['A.\n\n'], rest: '$$\nx\n\ny\n\nz' });

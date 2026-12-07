@@ -135,6 +135,18 @@ describe('what a doc shows', () => {
     expect(D.docPage(doc('/w/notes', { kind: 'binary' }, { kind: 'text', text: 'hi' }), 'notes', 'n0')).toContain('renderCode("hi", "text", null);');
     expect(D.docPage(doc('/w/a.md', { kind: 'markdown' }, { kind: 'text', text: '# T' }), 'a.md', 'n0')).toContain('<h1>T</h1>');
   });
+  test("a Markdown file drawn elsewhere: its HTML on the page; one that couldn't be, its text, saying so", () => {
+    const md = doc('/w/a.md', { kind: 'markdown' }, { kind: 'text', text: '# T $x$' });
+    const drawn = D.docPage(md, 'a.md', 'n0', '<h1>Drawn</h1>');
+    expect(drawn).toContain('<article class="markdown"><h1>Drawn</h1></article>');
+    expect(drawn).toContain('highlightBlocks();');
+    const undrawn = D.docPage(md, 'a.md', 'n0', null);
+    expect(undrawn).toContain(`<div class="banner">${D.texts.undrawn}</div>`);
+    expect(undrawn).toContain('renderCode("# T $x$", "text", null);');
+    expect(undrawn).not.toContain('<article');
+    // Code is never drawn elsewhere.
+    expect(D.docPage(doc('/w/a.ts', { kind: 'code', lang: 'ts' }, { kind: 'text', text: 'let x' }), 'a.ts', 'n0', null)).toContain('renderCode("let x", "ts", null);');
+  });
 });
 
 describe('links', () => {

@@ -34,6 +34,11 @@ export interface ViewerDeps {
   /** How often the doc on screen is looked at; 0 never (tests call `check`). */
   watchMs?: number;
   now?: () => number;
+  /**
+   * A Markdown file's HTML, drawn away from main (a worker: src/host/markdown-drawer.ts), or
+   * null if it couldn't be. Without it, it is drawn here.
+   */
+  drawMarkdown?(text: string): Promise<string | null>;
 }
 
 /** A tab's folder, listed: its files in the viewer's order, and the tab's own file's name. */
@@ -367,8 +372,11 @@ export class Viewer {
     const a = D.access(doc, r, this.v.current);
     switch (a.kind) {
       case 'refuse': return null;
-      case 'page':
-        return { body: D.docPage(doc, displayName(doc.path), nonce), type: 'text/html; charset=utf-8', policy: viewerPolicy(nonce) };
+      case 'page': {
+        const c = doc.content;
+        const markdown = doc.kind.kind === 'markdown' && c.kind === 'text' && this.d.drawMarkdown !== undefined ? await this.d.drawMarkdown(c.text) : undefined;
+        return { body: D.docPage(doc, displayName(doc.path), nonce, markdown), type: 'text/html; charset=utf-8', policy: viewerPolicy(nonce) };
+      }
       case 'file': {
         const data = a.within === null ? await h.readFile(r.path, D.fileLimit) : await h.readFileWithin(r.path, D.fileLimit, a.within);
         return data === null ? null : { body: data, type: D.mimeType(r.path, data), policy: a.sandbox ? D.sandboxPolicy : null };

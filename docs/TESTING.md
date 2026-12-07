@@ -1357,7 +1357,10 @@ conversation in Day; a real agent's formulas as they come (a `$$` block shown as
 closes); selecting and copying one; VoiceOver reading one; Chinese or Japanese text around them;
 a stop after a formula of its own, beside it; a real Markdown file with `$` in prose and shell
 lines. What a formula may cost is checked with the review's inputs and a time bound, not in the
-app's main.
+app's main. The viewer's Markdown worker is checked in `markdown-drawer.test.ts` with the worker
+as Vite builds it, run by Node, and in the app's e2e through `npm run e2e`; not in the packaged
+app, where the worker and its modules load from the app's asar, and not with a file that ends
+it in the app (none is known now), so the note it shows then hasn't been seen.
 
 From M5 step 6: a session's menu, its + menu and the Session menu's conversation items are
 checked as data (`menus.test.ts`), not clicked in the app; the e2e dispatches their intents.

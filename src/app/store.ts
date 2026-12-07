@@ -84,6 +84,8 @@ export interface StoreOptions {
   olderDev?: OlderDev | null;
   /** Makes a host; tests give a stand-in. */
   host?: (config: HostConfig, deps: HostDeps, events: HostEvents) => Host;
+  /** The viewer's Markdown, drawn away from main (`ViewerDeps.drawMarkdown`); without it, in main. */
+  drawMarkdown?: (text: string) => Promise<string | null>;
 }
 
 type Ref = R.SessionRef;
@@ -172,7 +174,7 @@ export class Store {
     this.favourites = S.parseRefLines(s.get('FavoriteSessions'));
     this.order = S.parseRefLines(s.get('SessionOrder'));
     this.logs = appLogs(o.profile.folders.logs, o.home);
-    this.viewer = new Viewer({ host: (id) => this.host(id), changed: () => { this.changed(); }, watchMs: o.timing?.viewerMs, now: () => this.p.now() });
+    this.viewer = new Viewer({ host: (id) => this.host(id), changed: () => { this.changed(); }, watchMs: o.timing?.viewerMs, now: () => this.p.now(), drawMarkdown: o.drawMarkdown });
     this.macFiles = new MacFiles({
       cacheRoot: `${o.profile.folders.caches}/files`, downloads: o.profile.downloads,
       openPath: (path) => this.p.openPath(path),

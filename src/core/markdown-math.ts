@@ -48,52 +48,70 @@ interface MathTree {
   toMarkup(): string;
 }
 
-// What one formula may cost. Temml's time and output grow with its TeX, so it has a length. A
-// command that defines another could make a short one megabytes (\def\a{xx…}\a\a…), so none is
-// read, and neither is \verb, in which Temml's lexer can hide one. mhchem's \ce and \pu take
-// time that grows faster than their text, so theirs has a length of its own. And Temml builds
-// \llap's and \cancelto's insides more than once, so nesting them grows as a power: the parsed
-// tree's weight bounds that before anything is built. Within these, one takes up to some tens
-// of milliseconds and 300 kB of MathML.
+// What one formula may cost. Temml's time and output grow with its TeX, so it has a length,
+// and the tokens Temml reads for it, its own macros' too, have a count: \set{\set{…}} reads its
+// argument again at each level. Temml builds \llap's and \cancelto's insides more than once,
+// so nesting them grows as a power: the parsed tree's weight bounds that before anything is
+// built. mhchem's \ce and \pu take time that grows faster than their text, so theirs has a
+// length of its own, measured on what Temml hands mhchem. Within these, one takes up to some
+// tens of milliseconds and 300 kB of MathML.
+//
+// No command that defines another is run: a short formula could be megabytes
+// (\def\a{xx…}\a\a…). Temml's own are replaced, through its `macros` option, with ones that
+// refuse; a macro expands before Temml's parser sees the command, so whatever spelling Temml
+// reads as \def, what runs is the refusal. A test reads Temml's source for any other. The TeX
+// is also read here as Temml's lexer reads it, for what the macros can't see: \verb (its
+// lexer's own token, which once hid a \def), a comment (%, which hid one from this reading),
+// Temml's own commands (\df@tag), and anything that can't be read to its end.
 const longest = 4000;
-const chemLongest = 500;
+const mostRead = 100_000;
 const heaviest = 10_000;
 const largest = 300_000;
-const defining = new Set(['\\def', '\\gdef', '\\edef', '\\xdef', '\\let', '\\futurelet', '\\global', '\\long',
-  '\\newcommand', '\\renewcommand', '\\providecommand']);
-/** What a character of \ce's or \pu's weighs: mhchem takes about as long for one as Temml for this many nodes. */
-const chemWeight = 4;
+const chemLongest = 500;
 
 /**
- * What one text's formulas may cost in all, as weight (`weight`), characters of MathML and
- * milliseconds; past it the rest show as written. A page of formulas each within bounds is
- * still bounded: the viewer draws in main. Weight and characters are spent the same way each
- * time, so a text drawn in parts spends as it would drawn whole; time is the backstop, for
- * what is slow for its weight.
+ * Temml's commands that define one, or give it another's meaning: \global and \long only go
+ * before one, and the doubled names are what \global makes of the others, which no TeX can spell.
  */
-export interface MathBudget { weight: number; chars: number; ms: number }
-export const mathBudget = (): MathBudget => ({ weight: 60_000, chars: 2_000_000, ms: 300 });
+export const definers: readonly string[] = ['\\def', '\\gdef', '\\edef', '\\xdef', '\\global', '\\long', '\\let', '\\futurelet',
+  '\\newcommand', '\\renewcommand', '\\providecommand', '\\\\globallong', '\\\\globallet', '\\\\globalfuture'];
+
+/**
+ * What one text's formulas may cost in all: `work`, Temml's (the tokens read, the tree's
+ * weight, \ce's and \pu's characters and the MathML written), and `chars` of MathML. Past it the
+ * rest show as written. Both are counted the same way each time, so a text drawn in parts
+ * spends as it would drawn whole, and a page draws the same each time it loads.
+ */
+export interface MathBudget { work: number; chars: number }
+// Measured on this Mac: an ordinary formula is about 0.45 µs a unit and 120 units, the slowest
+// for their work about 1.3 µs; so a page of ordinary ones draws some 5,000 and the worst
+// page about 0.8 s.
+export const mathBudget = (): MathBudget => ({ work: 600_000, chars: 4_000_000 });
 const over = { error: 'Not drawn: too many formulas here' } as const;
 
-// A message still arriving is drawn again with every word: each formula is drawn once. A big one
-// is drawn each time instead, and what is kept has a size.
-interface Kept { drawn: Drawn; weight: number }
+/** What a unit of work is: a token read or a node of the tree. A character of \ce is this many; MathML, one for this many characters. */
+const chemWork = 4;
+const charsPerWork = 20;
+
+// A message still arriving is drawn again with every word: each formula is drawn once. What is
+// kept is more than a text may draw, so a text drawn again finds all it drew last time.
+interface Kept { drawn: Drawn; work: number }
 const drawn = new Map<string, Kept>();
-const kept = 500;
-const keptChars = 2_000_000;
-const bigChars = 50_000;
+const keptChars = mathBudget().chars * 1.25;
 let keptNow = 0;
 const sizeOf = (key: string, d: Drawn): number => key.length + ('html' in d ? d.html.length : d.error.length);
 
-const clock = (globalThis as { performance?: { now(): number } }).performance ?? Date;
-
-const settings = (display: boolean) => ({
-  displayMode: display, throwOnError: true, trust: false, strict: false,
-  // No giant rules or spaces, and no macro that expands for ever.
-  maxSize: [10, 100] as [number, number], maxExpand: 1000,
-  // An inline formula may break after a relation or an operator, in a narrow pane.
-  wrap: display ? ('none' as const) : ('tex' as const),
-});
+/** Temml's settings for a formula, with fresh macros: a \gdef writes to them. */
+export function mathSettings(display: boolean) {
+  return {
+    displayMode: display, throwOnError: true, trust: false, strict: false,
+    // No giant rules or spaces, and no macro that expands for ever.
+    maxSize: [10, 100] as [number, number], maxExpand: 1000,
+    // An inline formula may break after a relation or an operator, in a narrow pane.
+    wrap: display ? ('none' as const) : ('tex' as const),
+    macros: guards(),
+  };
+}
 
 /**
  * `tex` as MathML, drawn by Temml: never a link, a picture or anything it must trust. With a
@@ -105,115 +123,183 @@ export function drawMath(tex: string, display: boolean, o: Pick<MathOptions, 'pr
   if (had !== undefined) {
     drawn.delete(key);
     drawn.set(key, had);
-    return spend(budget, had.drawn, had.weight, 0) ? had.drawn : over;
+    return spend(budget, had) ? had.drawn : over;
   }
-  if (budget !== undefined && (budget.weight <= 0 || budget.chars <= 0 || budget.ms <= 0)) return over;
-  const t0 = clock.now();
-  const out = draw(tex, display, o, budget);
-  const ms = clock.now() - t0;
+  if (budget !== undefined && (budget.work <= 0 || budget.chars <= 0)) return over;
+  const out = draw(tex, display, o, budget?.work ?? Infinity);
   if (out === null) {
     if (budget !== undefined) spent(budget);
     return over;
   }
   const size = sizeOf(key, out.drawn);
-  if (size <= bigChars) {
-    drawn.set(key, out);
-    keptNow += size;
-    for (const [k, v] of drawn) {
-      if (drawn.size <= kept && keptNow <= keptChars) break;
-      drawn.delete(k);
-      keptNow -= sizeOf(k, v.drawn);
-    }
+  drawn.set(key, out);
+  keptNow += size;
+  for (const [k, v] of drawn) {
+    if (keptNow <= keptChars) break;
+    drawn.delete(k);
+    keptNow -= sizeOf(k, v.drawn);
   }
-  return spend(budget, out.drawn, out.weight, ms) ? out.drawn : over;
+  return spend(budget, out) ? out.drawn : over;
 }
 
 /** Whether there is enough left for a formula, and if so, what it cost spent. */
-function spend(budget: MathBudget | undefined, d: Drawn, weight: number, ms: number): boolean {
+function spend(budget: MathBudget | undefined, k: Kept): boolean {
   if (budget === undefined) return true;
-  const chars = 'html' in d ? d.html.length : 0;
-  budget.ms -= ms;
-  if (weight > budget.weight || chars > budget.chars || budget.ms <= 0) {
+  const chars = 'html' in k.drawn ? k.drawn.html.length : 0;
+  if (k.work > budget.work || chars > budget.chars) {
     spent(budget);
     return false;
   }
-  budget.weight -= weight;
+  budget.work -= k.work;
   budget.chars -= chars;
   return true;
 }
 
 /** Past the budget, no formula after is drawn, a smaller one either: each would be read first. */
 function spent(budget: MathBudget): void {
-  budget.weight = 0;
+  budget.work = 0;
 }
 
-/** The formula and what it weighs; null if there wasn't budget enough to finish it. */
-function draw(tex: string, display: boolean, o: Pick<MathOptions, 'prefix' | 'inlineStyles'>, budget?: MathBudget): Kept | null {
-  const read = lexed(tex);
-  if ('error' in read) return { drawn: read, weight: 0 };
-  const chem = read.chem * chemWeight;
-  if (budget !== undefined && chem > budget.weight) return null;
-  // A formula Temml can't read still costs reading: about a node for each two characters.
-  let weight = chem + Math.ceil(tex.length / 2);
+/** Thrown in Temml's reading when the text's budget is spent. */
+class Over extends Error {}
+
+/** The formula being read: the tokens Temml has read, and the work done and allowed. */
+interface Reading { read: number; work: number; left: number }
+let reading: Reading | null = null;
+
+function charge(n: number): void {
+  if (reading === null) return;
+  reading.work += n;
+  if (reading.work > reading.left) throw new Over();
+}
+
+/** The formula and its work; null if there wasn't budget enough to finish it. */
+function draw(tex: string, display: boolean, o: Pick<MathOptions, 'prefix' | 'inlineStyles'>, left: number): Kept | null {
+  const refused = scanned(tex);
+  if (refused !== null) return { drawn: refused, work: 0 };
+  const r: Reading = { read: 0, work: 0, left };
   try {
-    weight = chem + weighed(temml.__parse(tex, settings(display)));
+    reading = r;
+    const tree: unknown = temml.__parse(tex, mathSettings(display));
+    const weight = weighed(tree);
     // Refused before it is built: reading it may have cost as much as one this heavy.
-    if (weight - chem > heaviest) return { drawn: { error: 'Too large to draw' }, weight: chem + heaviest };
-    if (budget !== undefined && weight > budget.weight) return null;
-    const tree = temml.__renderToMathMLTree(tex, settings(display)) as MathTree;
-    tidy(tree, true, o);
-    const html = tree.toMarkup();
-    return { drawn: html.length > largest ? { error: 'Too large to draw' } : { html }, weight };
+    if (weight > heaviest) return { drawn: { error: 'Too large to draw' }, work: r.work + heaviest };
+    charge(weight);
+    // Built: Temml reads it again, as it read it, its work counted once.
+    reading = { read: 0, work: 0, left: Infinity };
+    const built = temml.__renderToMathMLTree(tex, mathSettings(display)) as MathTree;
+    reading = r;
+    tidy(built, true, o);
+    const html = built.toMarkup();
+    if (html.length > largest) return { drawn: { error: 'Too large to draw' }, work: r.work };
+    charge(Math.ceil(html.length / charsPerWork));
+    return { drawn: { html }, work: r.work };
   } catch (e) {
-    return { drawn: { error: reason(e) }, weight };
+    if (e instanceof Over) return null;
+    return { drawn: { error: reason(e) }, work: r.work };
+  } finally {
+    reading = null;
   }
+}
+
+// Temml's expander, reached once through a macro: each token it reads is counted (and past
+// what one formula may read, or the text's budget, its reading stops), so what Temml's own
+// macros do counts too, not only what the TeX says.
+const expander = (() => {
+  let proto: { popToken?: unknown } | null = null;
+  temml.__parse('\\reach', { macros: { '\\reach': (c: object) => { proto = Object.getPrototypeOf(c) as { popToken?: unknown }; return ''; } } });
+  return proto as { popToken?: unknown } | null;
+})();
+if (expander !== null && typeof expander.popToken === 'function') {
+  const pop = expander.popToken as (this: unknown) => unknown;
+  expander.popToken = function popToken(this: unknown): unknown {
+    if (reading !== null && ++reading.read > mostRead) throw new Refused('Too large to draw');
+    charge(1);
+    return pop.call(this);
+  };
+}
+
+/** A token of Temml's, as far as it is read here. */
+interface TemmlToken { text: string; loc?: { start: number } | null }
+/** What Temml's expander gives a macro, as far as it is used here. */
+interface Expander {
+  macros: { get(name: string): unknown; set(name: string, value: unknown, global?: boolean): void; builtins: Record<string, unknown> };
+  consumeArg(): { tokens: TemmlToken[]; start: TemmlToken; end: TemmlToken };
+  consumeArgs(n: number): TemmlToken[][];
+  pushToken(t: TemmlToken): void;
+  pushTokens(t: TemmlToken[]): void;
+}
+
+/** The macros a formula is read with: each of Temml's definers refuses, and what used them doesn't. */
+function guards(): Record<string, unknown> {
+  const m: Record<string, unknown> = Object.create(null) as Record<string, unknown>;
+  for (const name of definers) m[name] = (): never => { throw new Refused(`${name}: a formula can't define commands`); };
+  // \tag and \nonumber, as Temml has them, without the \gdef they expand to.
+  m['\\tag@literal'] = (c: Expander): string => {
+    if (c.macros.get('\\df@tag') != null) throw new Refused('Multiple \\tag');
+    return '\\tag@set{\\text{#1}}';
+  };
+  m['\\tag@set'] = (c: Expander): string => {
+    const [tag = []] = c.consumeArgs(1);
+    c.macros.set('\\df@tag', { tokens: tag, numArgs: 0 }, true);
+    return '';
+  };
+  m['\\nonumber'] = (c: Expander): string => {
+    c.macros.set('\\@eqnsw', '0', true);
+    return '';
+  };
+  for (const name of ['\\ce', '\\pu']) m[name] = (c: Expander): unknown => chem(c, name);
+  return m;
+}
+
+/** mhchem's \ce or \pu: its argument measured as mhchem will read it, then given back to it. */
+function chem(c: Expander, name: string): unknown {
+  const { tokens, start, end } = c.consumeArg();
+  // The text mhchem makes of the tokens: a space where one was eaten between two.
+  let length = 0;
+  let at = tokens.at(-1)?.loc?.start ?? 0;
+  for (let i = tokens.length - 1; i >= 0; i--) {
+    const t = tokens[i];
+    if (t === undefined) continue;
+    const from = t.loc?.start ?? at;
+    if (from > at) length++;
+    length += t.text.length;
+    at = Math.max(at, from) + t.text.length;
+  }
+  if (length > chemLongest) throw new Refused(`\\ce and \\pu take up to ${String(chemLongest)} characters`);
+  charge(length * chemWork);
+  // Back as it was: braces stripped from the argument go back around it.
+  if (start.text === '{') {
+    c.pushToken(end);
+    c.pushTokens(tokens);
+    c.pushToken(start);
+  } else {
+    c.pushTokens(tokens);
+  }
+  const own = c.macros.builtins[name];
+  if (typeof own !== 'function') throw new Refused(`${name} isn't drawn`);
+  return (own as (c: Expander) => unknown)(c);
 }
 
 // Temml's lexer's tokens (its tokenRegexString, less \verb, which isn't read), so a command is
-// found here as Temml finds it. Comments aren't skipped: what one hides is read here too.
-const lexer = /[ \r\n\t]+|\\(?:\n|[ \r\t]+\n?)[ \r\t]*|(\\[a-zA-Z@]+)[ \r\n\t]*|\\[^\uD800-\uDFFF]|[\uD800-\uDBFF][\uDC00-\uDFFF][\u0300-\u036f]*|[^\\][\u0300-\u036f]*/gy;
+// found here as Temml finds it.
+const lexer = /[ \r\n\t]+|\\(?:\n|[ \r\t]+\n?)[ \r\t]*|(\\[a-zA-Z@]+)[ \r\n\t]*|\\[^\uD800-\uDFFF]|[\uD800-\uDBFF][\uDC00-\uDFFF][̀-ͯ]*|[!-[\]-‧‪-퟿豈-￿][̀-ͯ]*/y;
 
-/** Why `tex` isn't read, or how long its \ce and \pu are in all. */
-function lexed(tex: string): { error: string } | { chem: number } {
+/** Why `tex` isn't read, as Temml's lexer would read it; null if it is. */
+function scanned(tex: string): { error: string } | null {
   if (tex.length > longest) return { error: `Longer than ${longest.toLocaleString('en')} characters` };
   if (tex.includes('\\verb')) return { error: "\\verb isn't drawn" };
-  let chem = 0;
-  let depth = 0;
-  let wanted = false;
-  // The \ce and \pu arguments still open: where each starts, and at what depth it ends.
-  const open: { from: number; depth: number }[] = [];
   lexer.lastIndex = 0;
-  for (let m = lexer.exec(tex); m !== null && m[0] !== ''; m = lexer.exec(tex)) {
-    const text = m[0];
-    if (/^[ \r\n\t]/.test(text)) continue;
+  while (lexer.lastIndex < tex.length) {
+    const m = lexer.exec(tex);
+    // What Temml's lexer refuses, or what it would read otherwise than here, isn't read at all.
+    if (m === null) return { error: "Can't read this formula" };
+    if (m[0].startsWith('%')) return { error: "A formula can't hold a comment (%)" };
     const word = m[1];
-    if (wanted) {
-      wanted = false;
-      if (text === '{') open.push({ from: m.index, depth });
-      else chem += text.length;
-    }
-    if (text === '{') depth++;
-    else if (text === '}') {
-      depth--;
-      const top = open.at(-1);
-      if (top?.depth === depth) {
-        open.pop();
-        const length = lexer.lastIndex - top.from;
-        if (length > chemLongest + 2) return { error: `\\ce and \\pu take up to ${String(chemLongest)} characters` };
-        chem += length;
-      }
-    }
-    if (word === undefined) continue;
-    if (defining.has(word)) return { error: `${word}: a formula can't define commands` };
     // Temml's own (\df@tag is what \tag defines), which nothing should call.
-    if (word.includes('@')) return { error: `${word} is Temml's own` };
-    if (word === '\\ce' || word === '\\pu') wanted = true;
+    if (word?.includes('@') === true) return { error: `${word} is Temml's own` };
   }
-  for (const top of open) {
-    if (tex.length - top.from > chemLongest + 2) return { error: `\\ce and \\pu take up to ${String(chemLongest)} characters` };
-    chem += tex.length - top.from;
-  }
-  return { chem };
+  return null;
 }
 
 /**

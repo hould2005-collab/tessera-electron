@@ -88,7 +88,17 @@ ${script}
 }
 
 export function markdownPage(source: string, nonce: string): string {
-  return page(`<article class="markdown">${markdownBody(source)}</article>`, 'highlightBlocks();', nonce);
+  return drawnMarkdownPage(markdownBody(source), nonce);
+}
+
+/** A Markdown file's page from its HTML, drawn elsewhere (`markdownBody`, in a worker of main's). */
+export function drawnMarkdownPage(body: string, nonce: string): string {
+  return page(`<article class="markdown">${body}</article>`, 'highlightBlocks();', nonce);
+}
+
+/** A Markdown file as its text, with why: drawing it crashed or took too long. */
+export function undrawnMarkdownPage(text: string, note: string, nonce: string): string {
+  return page(`<div class="banner">${escapeHTML(note)}</div><div id="code" class="code"></div>`, `renderCode(${scriptJSON(text)}, "text", null);`, nonce);
 }
 
 /** `line`: scroll there and mark it. */

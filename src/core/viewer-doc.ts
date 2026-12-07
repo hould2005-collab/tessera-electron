@@ -9,12 +9,18 @@ import { lowercased } from './text';
 import { byteCount } from './transfer-list';
 import type { FileKind } from './viewer';
 import { sortedEntries, type FolderEntry } from './viewer-folder';
-import { codePage, folderPage, imagePage, markdownPage, messagePage, notePage } from './viewer-page';
+import { codePage, drawnMarkdownPage, folderPage, imagePage, markdownPage, messagePage, notePage, undrawnMarkdownPage } from './viewer-page';
 
 export const zmfileScheme = 'zmfile';
 /** Text is shown up to this much; a PDF, a picture or a page's file is fetched up to `fileLimit`. */
 export const textLimit = 8 << 20;
 export const fileLimit = 80 << 20;
+/**
+ * A Markdown file is drawn in a worker thread of main's (src/host/markdown-drawer.ts), which
+ * is ended past this much memory or time, the file then shown as its text. An 8 MB file of
+ * formulas takes about a second and 400 MB.
+ */
+export const markdownWorker = { heapMb: 768, ms: 5000 } as const;
 /** How often the file on screen is looked at for changes. */
 export const watchEveryMs = 2000;
 /** How much of a file with an unknown extension is read to see whether it is text. */
@@ -53,6 +59,7 @@ export const texts = {
   cantShow: (name: string): string => `Can't show ${name}`,
   binary: (size: number): string => `${byteCount(size)} — not something the viewer shows.`,
   crashed: 'Its page crashed.',
+  undrawn: "Couldn't draw this file, so it is shown as text.",
   tryAgain: 'Try Again',
   openOnMac: 'Open on This Mac',
   emptyFolder: 'Empty folder',
@@ -174,14 +181,19 @@ export function mimeType(path: string, data: Uint8Array): string {
 
 // MARK: The app's page for a doc
 
-/** The page shown for a doc that the app draws: everything but an HTML page or a PDF that loaded. */
-export function docPage(d: Doc, name: string, nonce: string): string {
+/**
+ * The page shown for a doc that the app draws: everything but an HTML page or a PDF that
+ * loaded. `markdown`: a Markdown file's HTML drawn elsewhere, or null if it couldn't be;
+ * without it, the file is drawn here.
+ */
+export function docPage(d: Doc, name: string, nonce: string, markdown?: string | null): string {
   const c = d.content;
   switch (c.kind) {
     case 'loading': return messagePage('', nonce);
     case 'text':
-      return d.kind.kind === 'markdown' ? markdownPage(c.text, nonce)
-        : codePage(c.text, d.kind.kind === 'code' ? d.kind.lang : 'text', d.line, nonce);
+      if (d.kind.kind !== 'markdown') return codePage(c.text, d.kind.kind === 'code' ? d.kind.lang : 'text', d.line, nonce);
+      return markdown === undefined ? markdownPage(c.text, nonce)
+        : markdown === null ? undrawnMarkdownPage(c.text, texts.undrawn, nonce) : drawnMarkdownPage(markdown, nonce);
     case 'url': return imagePage(fileURL(d.id, d.path, `v=${String(d.version)}`), name, nonce);
     case 'folder': {
       const at = (e: FolderEntry): string => { const p = `${d.path === '/' ? '' : d.path}/${e.name}`; return e.isDirectory ? folderURL(d.id, p) : fileURL(d.id, p); };

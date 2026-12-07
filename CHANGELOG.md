@@ -140,8 +140,10 @@ Versions before 1.0 were built in Swift. Their changes are in that repository's 
   reads GitHub's ```` ```math ```` blocks and `` $`…`$ `` instead, since in a file `\[1\]` and
   `\(` are Markdown's escapes. Prices, shell variables and patterns (`$5 and $10`,
   `$HOME/$USER`, `/^a$/`) stay text, `H$_2$O` and `km$^2$` don't, and in the viewer a `$$`
-  never closed is text. A formula that can't be drawn (too long, or one that defines a
-  command), or one past what a page or message may draw, shows as written, with why on hover.
+  never closed is text. A formula that can't be drawn (too long, one that defines a command
+  or holds a `%` comment), or one past what a page or message may draw, shows as written, with
+  why on hover. The viewer draws Markdown apart from the rest of the app: a file that would take
+  too long or too much memory shows as its text.
 
 ### Changed
 - Keys for going between sessions and agents, by how often they are used: ⌘↓ and ⌘↑ the next

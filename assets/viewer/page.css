@@ -74,3 +74,4 @@ pre.front-matter { color: var(--comment); background: var(--sunk); border-radius
 .note h1 { margin: 0; font-size: 15px; font-weight: 600; }
 .note p { margin: 0; max-width: 340px; color: var(--dim); overflow-wrap: anywhere; }
 .note .action { margin-top: 4px; padding: 3px 12px; border-radius: 6px; background: var(--raised); color: var(--text); }
+.banner { padding: 6px 12px; font-size: 12px; color: var(--dim); border-bottom: 1px solid var(--raised); }

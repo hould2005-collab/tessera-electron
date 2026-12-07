@@ -37,10 +37,12 @@ Known problems and work not started, most useful first. Take an item off when it
   with the rest). Dropped with the styles in a conversation too: negative spaces (`a\!b`,
   `\kern-1em`) draw as none, and `\mathllap`, `\mathrlap` and `\mathclap` take their width.
 
-- **The viewer's Markdown is drawn in main** (formulas). markdown-it and Temml run in main's
-  process (`viewer-doc.ts`), so a slow page holds the app: formulas have a budget, but an 8 MB
-  Markdown file still takes markdown-it about a second and some hundreds of megabytes. A
-  utility process could draw it and send the HTML.
+- **A conversation's formulas have a budget for each message, not for the conversation**
+  (formulas). Twenty finished messages of 13 kB, each with five formulas at what one may cost,
+  take some seconds on first draw (5.1 s before tokens were counted, 0.8 s since). The page is a
+  renderer process of its own, so the window and the terminals stay as they are; only the
+  conversation's page waits. A budget for the page (the messages drawn whole spending one, in
+  order) would bound it.
 
 - **A conversation's `$$` with no closer takes the rest of the message as code** (formulas).
   While a message arrives, a `$$` line must run to the end (`settledParts`), and nothing marks a

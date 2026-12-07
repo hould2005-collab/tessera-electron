@@ -14,8 +14,11 @@ import { chooseProfile, devDataVersion, macSocket, type Launch } from '../core/p
 import { standardConflict } from '../core/standard-conflict';
 import { buildStamp, infoPlistString, parseBuildInfo, type BuildInfo } from '../core/build-info';
 import { holdBinaries } from '../core/hold';
+import { markdownWorker } from '../core/viewer-doc';
 import { appKitFrameKeys } from '../core/window-frame';
 import { startDevData } from '../host/dev-data';
+import { MarkdownDrawer } from '../host/markdown-drawer';
+import createMarkdownWorker from '../host/markdown-worker?nodeWorker';
 import { runningExecutables, socketAnswers } from '../host/standard-check';
 import { ConversationView } from './conversation-view';
 import { connectPages } from './ipc';
@@ -111,9 +114,16 @@ async function start(): Promise<void> {
   const olderDev = profile.name === 'dev' ? await startDevData({ profile, current: devDataVersion, home: launch.home, tmp: tmpdir(), env, log }) : null;
   const stamp = buildStamp(buildInfo(), app.getVersion(), profile.name);
   app.setAboutPanelOptions({ applicationName: 'Tessera', ...stamp.about });
+  // The viewer's Markdown, drawn in a worker with limits of its own: a file past them ends it, not the app.
+  const markdown = new MarkdownDrawer({
+    create: () => createMarkdownWorker({ resourceLimits: { maxOldGenerationSizeMb: markdownWorker.heapMb } }),
+    timeoutMs: markdownWorker.ms,
+  });
+  app.once('will-quit', () => { void markdown.close(); });
   try {
     store = await Store.start({
       profile, platform, env, isolated: launch.ssh, home: launch.home, writtenBy: stamp.writtenBy, appVersion: app.getVersion(),
+      drawMarkdown: (text) => markdown.draw(text),
       // The switch is the profile's (`chooseProfile`): the standard one never has it.
       hold: launch.holder === 'hold' ? { binaries: holdBinaries({ packaged: app.isPackaged, resources: process.resourcesPath, main: import.meta.dirname }) } : null,
       olderDev,

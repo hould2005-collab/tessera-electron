@@ -440,6 +440,29 @@ describe('what a tab\'s page loads', () => {
     expect(r?.body).toContain('<h1>A</h1>');
     expect(r?.body).toContain('<script nonce="abc123">');
   });
+  test("a Markdown file is drawn by the drawer main gives, away from main; one it couldn't draw shows as its text", async () => {
+    const asked: string[] = [];
+    let answer: string | null = '<h1>From the worker</h1>';
+    const a = fakeHost('A', 'server', { '/home/me/a.md': file('# A $x$'), '/home/me/b.ts': file('let b') });
+    const v = new Viewer({ host: () => a.host, changed: () => undefined, watchMs: 0, drawMarkdown: (text) => { asked.push(text); return Promise.resolve(answer); } });
+    v.open('A', '/home/me/a.md', null, 's1');
+    await settle();
+    const d = v.current();
+    if (d === null) throw new Error('nothing open');
+    expect((await v.serve(url(d, '/home/me/a.md', '?page=1'), 'n'))?.body).toContain('<h1>From the worker</h1>');
+    answer = null;
+    const undrawn = (await v.serve(url(d, '/home/me/a.md', '?page=1'), 'n'))?.body;
+    expect(undrawn).toContain('class="banner"');
+    expect(undrawn).toContain('renderCode("# A $x$", "text", null);');
+    expect(asked).toEqual(['# A $x$', '# A $x$']);
+    v.open('A', '/home/me/b.ts', null, 's1');
+    await settle();
+    const b = v.current();
+    if (b === null) throw new Error('nothing open');
+    await v.serve(url(b, '/home/me/b.ts', '?page=1'), 'n');
+    expect(asked).toHaveLength(2);
+    v.stop();
+  });
   test('Markdown\'s pictures come from anywhere on its own host, sandboxed', async () => {
     const { v, a, b, open } = setup();
     const d = await open('/home/me/a.md');
