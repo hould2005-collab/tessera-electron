@@ -84,7 +84,7 @@ test('Esc or ⌘. stops a running turn; with none running, they do nothing', asy
   await page.locator('.c-input').press('Escape');
   await page.locator('.c-input').press('Meta+Period');
   await page.getByRole('button', { name: 'Stop' }).click();
-  expect((await asked()).filter((m) => m.kind === 'interrupt')).toEqual([{ kind: 'interrupt', tab }, { kind: 'interrupt', tab }, { kind: 'interrupt', tab }]);
+  expect((await asked()).filter((m) => m.kind === 'interrupt')).toEqual([{ kind: 'interrupt', tab, via: 'key' }, { kind: 'interrupt', tab, via: 'key' }, { kind: 'interrupt', tab, via: 'mouse' }]);
   await open('?state=empty');
   await page.locator('.c-input').press('Escape');
   expect((await asked()).filter((m) => m.kind === 'interrupt')).toEqual([]);
@@ -105,8 +105,8 @@ test("the approval bar: outside the Markdown, the command in full with its hidde
   await bar.getByRole('button', { name: 'Approve Once' }).click();
   await bar.getByRole('button', { name: 'Deny' }).click();
   expect((await asked()).filter((m) => m.kind === 'answer')).toEqual([
-    { kind: 'answer', tab, key: 'k1', approve: true },
-    { kind: 'answer', tab, key: 'k1', approve: false },
+    { kind: 'answer', tab, key: 'k1', approve: true, via: 'mouse' },
+    { kind: 'answer', tab, key: 'k1', approve: false, via: 'mouse' },
   ]);
 });
 
@@ -242,7 +242,7 @@ test('⌘Return approves once from an empty composer, once the buttons are armed
   await expect(approve).toBeDisabled();
   await expect(approve).toBeEnabled();
   await box.press('Meta+Enter');
-  expect(await answers()).toEqual([{ kind: 'answer', tab, key: 'k7', approve: true }]);
+  expect(await answers()).toEqual([{ kind: 'answer', tab, key: 'k7', approve: true, via: 'key' }]);
   // The next question waits too; and the key held down doesn't answer it.
   await showWhole(running([], [question('k8', 'make install')]));
   await expect(page.locator('.c-ask-body')).toHaveText('make install');
@@ -251,7 +251,7 @@ test('⌘Return approves once from an empty composer, once the buttons are armed
   await box.dispatchEvent('keydown', { key: 'Enter', code: 'Enter', metaKey: true, repeat: true });
   expect((await answers()).length).toBe(1);
   await box.press('Meta+Enter');
-  expect((await answers()).at(-1)).toEqual({ kind: 'answer', tab, key: 'k8', approve: true });
+  expect((await answers()).at(-1)).toEqual({ kind: 'answer', tab, key: 'k8', approve: true, via: 'key' });
 });
 
 test('questions one at a time: the next starts at its top, its buttons waiting again', async () => {
