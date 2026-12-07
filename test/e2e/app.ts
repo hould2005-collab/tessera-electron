@@ -37,13 +37,12 @@ export interface TestApp {
  * `prepareHome`: writes into the test's HOME before the app starts (an rc file, a tool).
  * `executable`: a packaged test build's binary (`Tessera.app/Contents/MacOS/Tessera`) in place
  * of `out/main/index.js` under the repository's Electron, in the test profile all the same, with
- * Chromium's mock keychain so the login keychain is never asked. `defaults`: its settings in
- * its UserDefaults (`TESSERA_TEST_DEFAULTS`), which only a test bundle id is let have.
+ * Chromium's mock keychain so the login keychain is never asked.
  * `again`: the root of an app that `quit`, started again on it as it was left (the rest is ignored).
  * `holder`: `TESSERA_HOLDER`, which switches Tessera's own holder on (M7 step 5).
  */
 export async function launchApp(o: {
-  settings?: Record<string, unknown>; state?: string; prepareHome?: (home: string) => void; executable?: string; defaults?: boolean;
+  settings?: Record<string, unknown>; state?: string; prepareHome?: (home: string) => void; executable?: string;
   again?: Pick<TestApp, 'root' | 'home' | 'port'>;
   holder?: 'hold';
 } = {}): Promise<TestApp> {
@@ -90,7 +89,6 @@ export async function launchApp(o: {
       env: {
         ...agentFree(localEnvironment(process.env, home), root),
         HOME: home, TESSERA_PROFILE: 'test', TESSERA_TEST_ROOT: root, TESSERA_TEST_PORT: String(port),
-        ...(o.defaults === true ? { TESSERA_TEST_DEFAULTS: '1' } : {}),
         ...(o.holder === undefined ? {} : { TESSERA_HOLDER: o.holder }),
         // Playwright's loader can't go into a packaged app: the app waits for Playwright itself.
         ...(o.executable === undefined ? {} : { TESSERA_TEST_PLAYWRIGHT: '1' }),

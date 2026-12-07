@@ -9,7 +9,7 @@ import type { PreviewMode } from '../core/path-preview';
 import type { CookieJar } from '../host/host';
 import type { Fetch } from '../host/web-sign-in';
 
-/** 0.2's UserDefaults: `systemPreferences` in the packaged standard build, a file elsewhere. */
+/** The settings: settings.json (`FileSettings`), by the keys of src/core/settings-file.ts. */
 export interface Settings {
   get(key: string): unknown;
   set(key: string, value: unknown): void;

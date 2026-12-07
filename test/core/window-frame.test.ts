@@ -1,5 +1,5 @@
 import { expect, test } from 'vitest';
-import { appKitFrame, appKitFrameKeys, centredFrame, openingFrame, restoredFrame } from '../../src/core/window-frame';
+import { centredFrame, openingFrame, restoredFrame } from '../../src/core/window-frame';
 
 const screens = [{ x: 0, y: 25, width: 1512, height: 920 }, { x: 1512, y: 0, width: 2560, height: 1415 }];
 
@@ -24,32 +24,12 @@ test('a first window: 1280×800 centred, smaller on a small screen', () => {
   expect(centredFrame({ x: 0, y: 25, width: 1024, height: 743 })).toEqual({ x: 20, y: 45, width: 984, height: 703 });
 });
 
-test("0.2's window, as AppKit kept it, from the main screen's bottom left to Electron's top left", () => {
-  // A 1512×982 main screen: a 1280×800 window 100 from the left and 80 from the bottom, then
-  // its screen's visible frame, which isn't used.
-  expect(appKitFrame('100 80 1280 800 0 0 1512 945 ', 982)).toEqual({ x: 100, y: 102, width: 1280, height: 800 });
-  // On a screen above the main one: below zero, as Electron has it.
-  expect(appKitFrame('200.5 1100 900 600 0 982 2560 1415', 982)).toEqual({ x: 201, y: -718, width: 900, height: 600 });
-  // On the left of the main one.
-  expect(appKitFrame('-1800 100 1000 700 -2560 0 2560 1415', 982)).toEqual({ x: -1800, y: 182, width: 1000, height: 700 });
-  // Then restored as any saved frame: kept only with its top on a screen.
-  expect(restoredFrame(appKitFrame('100 80 1280 800 0 0 1512 945', 982), screens)).toEqual({ x: 100, y: 102, width: 1280, height: 800 });
-  for (const s of ['', 'a b c d', '1 2 3', '1 2 NaN 4']) expect(appKitFrame(s, 982)).toBeNull();
-});
-
-test("where the window opens: 1.0's own frame, else 0.2's, else centred", () => {
+test('where the window opens: where it was left, else centred', () => {
   const primary = screens[0] ?? { x: 0, y: 0, width: 0, height: 0 };
-  const o = { saved: undefined, appKit: [] as string[], mainHeight: 982, screens, primary };
+  const o = { saved: undefined, screens, primary };
   const own = { x: 40, y: 60, width: 1000, height: 700 };
   const centred = centredFrame(primary);
-  expect(openingFrame({ ...o, saved: own, appKit: ['100 80 1280 800 0 0 1512 945'] })).toEqual(own);
-  expect(openingFrame({ ...o, appKit: ['100 80 1280 800 0 0 1512 945'] })).toEqual({ x: 100, y: 102, width: 1280, height: 800 });
-  // The first of 0.2's keys that is on a screen: one off every screen, or unreadable, is passed over.
-  expect(openingFrame({ ...o, appKit: ['5000 5000 900 600', 'junk', '10 20 900 600'] })).toEqual({ x: 10, y: 362, width: 900, height: 600 });
-  expect(openingFrame({ ...o, appKit: ['5000 5000 900 600'] })).toEqual(centred);
-  // Once 1.0 has kept a frame, 0.2's isn't used again, even when 1.0's is off every screen.
-  expect(openingFrame({ ...o, saved: { x: 5000, y: 5000, width: 900, height: 600 }, appKit: ['100 80 1280 800'] })).toEqual(centred);
+  expect(openingFrame({ ...o, saved: own })).toEqual(own);
+  expect(openingFrame({ ...o, saved: { x: 5000, y: 5000, width: 900, height: 600 } })).toEqual(centred);
   expect(openingFrame(o)).toEqual(centred);
-  // SwiftUI's name for the window, then the one it gives a window it numbers.
-  expect(appKitFrameKeys).toEqual(['NSWindow Frame main', 'NSWindow Frame main-AppWindow-1']);
 });

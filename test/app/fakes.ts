@@ -1,4 +1,5 @@
 // Stand-ins for Electron's pieces (src/app/platform.ts) that record what the store asks of them.
+import { isSettingsKey } from '../../src/core/settings-file';
 import type { AgentLink } from '../../src/app/conversations';
 import type { LinkState, Stuck } from '../../src/core/agent-link';
 import type { Result } from '../../src/core/cli';
@@ -38,7 +39,7 @@ export interface FakePlatform extends Platform {
   rec: Recorded;
   /** What a session's terminal shows, by `host\tsession`, for Open File. */
   screens: Map<string, ScreenRow[]>;
-  /** The settings as they stand: 0.2's UserDefaults. */
+  /** The settings as they stand. */
   values: Map<string, unknown>;
   /** What `focus()` answers. */
   screen: { active: boolean; windowShown: boolean };
@@ -89,7 +90,11 @@ export function fakePlatform(o: { settings?: Record<string, unknown>; fetch?: Fe
     copyItem: (path, isDirectory, pic) => { rec.items.push({ path, isDirectory, picture: pic }); return Promise.resolve(true); },
     downloadFinished: (path) => { rec.downloaded.push(path); },
     thumbnail: (data, pic, ext) => { rec.thumbnails.push({ picture: pic, ext, bytes: data.length }); return Promise.resolve(picture.answer); },
-    settings: { get: (k) => values.get(k), set: (k, v) => { values.set(k, v); } },
+    // As `FileSettings`: a key the table doesn't have isn't a setting.
+    settings: {
+      get: (k) => { if (!isSettingsKey(k)) throw new Error(`${k} isn't a setting`); return values.get(k); },
+      set: (k, v) => { if (!isSettingsKey(k)) throw new Error(`${k} isn't a setting`); values.set(k, v); },
+    },
     now: () => clock.at ?? Date.now(),
     fetch: o.fetch ?? ((url, init) => fetch(url, init)),
     downloads: noDownloads,

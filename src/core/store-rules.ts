@@ -223,7 +223,7 @@ export function agentProblem(command: string, hostName: string, tool: ToolState 
 
 // Settings
 
-/** 0.2's UserDefaults keys, with what a missing one reads as. */
+/** What a missing setting reads as (the keys are settings-file.ts's). */
 export const settingsDefaults = {
   SidebarHidden: false,
   SidebarWidth: 260,

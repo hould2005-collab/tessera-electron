@@ -1,13 +1,10 @@
 // The packaged app, as scripts/build.sh builds it, with the test bundle id
 // (`local.tessera.test`, in dist/test): `npm run e2e:packaged` builds it first. It runs
-// in the test profile, as the e2e's app does, with its settings in UserDefaults
-// (`TESSERA_TEST_DEFAULTS`) in its own domain, and Chromium's mock keychain. Nothing here has
-// 0.2's bundle id. Afterwards the domain is deleted and the app unregistered from
-// LaunchServices.
+// in the test profile, as the e2e's app does, with Chromium's mock keychain. Nothing here has
+// a release's bundle id. Afterwards the app is unregistered from LaunchServices.
 
 import { execFileSync, spawnSync } from 'node:child_process';
-import { existsSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from 'node:fs';
-import { homedir, tmpdir } from 'node:os';
+import { existsSync, readFileSync, readdirSync, statSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { createHash, randomUUID } from 'node:crypto';
 import { expect, test } from '@playwright/test';
@@ -21,6 +18,8 @@ const repo = join(import.meta.dirname, '../..');
 const app = join(repo, 'dist/test/Tessera.app');
 const executable = join(app, 'Contents/MacOS/Tessera');
 const domain = 'local.tessera.test';
+/** Under the test's root. */
+const settingsFile = 'support/settings.json';
 const version = readFileSync(join(repo, 'VERSION'), 'utf8').trim();
 const lsregister = '/System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister';
 const MAC = randomUUID().toUpperCase();
@@ -31,14 +30,8 @@ printLogsOnFailure(() => t);
 const a = (): TestApp => { if (t === undefined) throw new Error('not launched'); return t; };
 
 const plist = (key: string): string => execFileSync('/usr/libexec/PlistBuddy', ['-c', `Print :${key}`, join(app, 'Contents/Info.plist')], { encoding: 'utf8' }).trim();
-/** The domain, and the empty file `defaults delete` leaves. */
-const deleteDomain = () => {
-  spawnSync('/usr/bin/defaults', ['delete', domain], { stdio: 'ignore' });
-  rmSync(join(homedir(), 'Library/Preferences', `${domain}.plist`), { force: true });
-};
-const read = (key: string) => spawnSync('/usr/bin/defaults', ['read', domain, key], { encoding: 'utf8' }).stdout.trim();
-const launch = () => launchApp({
-  executable, defaults: true,
+const launch = (again?: TestApp) => launchApp({
+  executable, again,
   state: JSON.stringify({ hosts: [{ id: MAC, name: 'This Mac', kind: 'local' }], folders: {} }),
 });
 const dispatch = (i: Parameters<Store['dispatch']>[0]) =>
@@ -48,7 +41,6 @@ test.describe.configure({ mode: 'serial' });
 test.beforeAll(() => {
   if (!existsSync(executable)) throw new Error(`No ${app}: npm run e2e:packaged builds it.`);
   expect(plist('CFBundleIdentifier')).toBe(domain);
-  deleteDomain();
 });
 test.afterAll(async () => {
   try {
@@ -60,12 +52,11 @@ test.afterAll(async () => {
         execFileSync(bin, ['kill', '-d', dir, '-n', (JSON.parse(l) as { name: string }).name]);
     });
   } finally {
-    deleteDomain();
     spawnSync(lsregister, ['-u', app], { stdio: 'ignore' });
   }
 });
 
-test("the bundle: 0.2's keys with the build's version, signed, with what the app needs unpacked", () => {
+test("the bundle: its keys with the build's version, signed, with what the app needs unpacked", () => {
   expect(plist('CFBundleExecutable')).toBe('Tessera');
   expect(plist('CFBundleShortVersionString')).toBe(version);
   expect(plist('CFBundleVersion')).toMatch(/^\d+$/);
@@ -152,37 +143,21 @@ test("a Markdown file's formula is drawn by the viewer's worker, loaded from the
   await expect(page.locator('article .math-display > math mfrac')).toBeVisible({ timeout: 30_000 });
 });
 
-test("the settings are kept in the bundle's UserDefaults, as 0.2 reads them, and read again at launch", async () => {
+test('the settings are kept in a file in its data folder, not in UserDefaults, and read again at launch', async () => {
   test.setTimeout(120_000);
   await dispatch({ kind: 'sidebar', width: 333, hidden: true });
   await dispatch({ kind: 'fontStep', by: 2 });
   await dispatch({ kind: 'previewMode', mode: 'option' });
-  expect([read('SidebarWidth'), read('SidebarHidden'), read('TerminalFontDelta'), read('HoverPreviewMode')]).toEqual(['333', '1', '2', 'option']);
-  // As 0.2 reads them (AppModel.swift), where there is a Swift compiler.
-  if (spawnSync('/usr/bin/xcrun', ['--find', 'swiftc'], { stdio: 'ignore' }).status === 0) {
-    const dir = mkdtempSync(join(tmpdir(), 'zm-defaults.'));
-    writeFileSync(join(dir, 'main.swift'), `import Foundation
-let d = UserDefaults(suiteName: "${domain}")!
-let width = d.object(forKey: "SidebarWidth") as? CGFloat
-print([String(d.bool(forKey: "SidebarHidden")), width.map { String(Double($0)) } ?? "nil",
-       String(d.integer(forKey: "TerminalFontDelta")), d.string(forKey: "HoverPreviewMode") ?? "nil",
-       String(d.stringArray(forKey: "RecentSessions")?.count ?? -1)].joined(separator: " "))
-`);
-    let zeroTwo: string;
-    try {
-      // Through xcrun, which gives swiftc its SDK.
-      execFileSync('/usr/bin/xcrun', ['swiftc', '-o', join(dir, 'read'), join(dir, 'main.swift')], { stdio: ['ignore', 'ignore', 'pipe'] });
-      zeroTwo = execFileSync(join(dir, 'read'), { encoding: 'utf8' }).trim();
-    } finally {
-      rmSync(dir, { recursive: true, force: true });
-    }
-    expect(zeroTwo).toMatch(/^true 333\.0 2 option \d+$/);
-  }
   const closing = a();
   // A failed relaunch leaves nothing for afterAll to close twice.
   t = undefined;
-  await closing.close();
-  t = await launch();
+  await closing.quit();
+  const kept = JSON.parse(readFileSync(join(closing.root, settingsFile), 'utf8')) as Record<string, unknown>;
+  expect([kept.SidebarWidth, kept.SidebarHidden, kept.TerminalFontDelta, kept.HoverPreviewMode]).toEqual([333, true, 2, 'option']);
+  // Nothing of the app's own in the bundle's domain (Chromium may keep AppKit's keys there).
+  const defaults = spawnSync('/usr/bin/defaults', ['read', domain], { encoding: 'utf8' }).stdout;
+  for (const key of ['SidebarWidth', 'SidebarHidden', 'TerminalFontDelta', 'HoverPreviewMode']) expect(defaults).not.toContain(key);
+  t = await launch(closing);
   const settings = await a().app.evaluate(() => (globalThis as unknown as { tesseraTest: TesseraTest }).tesseraTest.store.snapshot().settings);
   // The appearance was never set: it follows macOS (Day and Night).
   expect(settings).toEqual({ sidebarHidden: true, sidebarWidth: 333, fontDelta: 2, previewMode: 'option', appearance: 'system' });
@@ -198,7 +173,7 @@ test("switched on, the packaged app finds hold in its Resources and writes it on
   const closing = a();
   t = undefined;
   await closing.close();
-  t = await launchApp({ executable, defaults: true, holder: 'hold', state: JSON.stringify({ hosts: [{ id: MAC, name: 'This Mac', kind: 'local' }], folders: {} }) });
+  t = await launchApp({ executable, holder: 'hold', state: JSON.stringify({ hosts: [{ id: MAC, name: 'This Mac', kind: 'local' }], folders: {} }) });
   const hold = () => a().app.evaluate(() => (globalThis as unknown as { tesseraTest: TesseraTest }).tesseraTest.store.hosts[0]?.holdState ?? null);
   await ready();
   // hold's check comes after ready.

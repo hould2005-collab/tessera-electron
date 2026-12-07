@@ -174,12 +174,6 @@ export interface Launch {
    */
   pasteboard: string | null;
   /**
-   * Where the settings are kept. 'defaults' is UserDefaults, in the bundle's domain: 0.2's for
-   * the standard profile. 'file' is a JSON file in the support folder, for dev and test, unless
-   * `TESSERA_TEST_DEFAULTS=1` asks a packaged build with a test bundle id for UserDefaults.
-   */
-  settings: 'defaults' | 'file';
-  /**
    * The holder new sessions start in. zellij, unless `TESSERA_HOLDER=hold` asks the dev or test
    * profile for Tessera's own (M7 step 5); the standard profile never reads it.
    */
@@ -201,12 +195,12 @@ export function chosenHolder(value: string | undefined, profile: ProfileName): R
 
 /**
  * The profile from the environment: `TESSERA_PROFILE=test` with `TESSERA_TEST_ROOT` and
- * `TESSERA_TEST_PORT` (and optionally `TESSERA_TEST_HOME`, `TESSERA_TEST_PASTEBOARD`,
- * `TESSERA_TEST_DEFAULTS` and `TESSERA_TEST_SSH`, a folder with `config`, `known_hosts` and
- * `id`); `dev`; or, unset, dev for an unpackaged build and standard for a packaged one.
- * `bundleId` is a packaged build's (null unpackaged). Only a packaged build with 0.2's bundle
- * id runs as the standard profile: its settings are that bundle's UserDefaults, and the test
- * builds, with their own id, must never meet the person's sessions. `TESSERA_HOLDER=hold`
+ * `TESSERA_TEST_PORT` (and optionally `TESSERA_TEST_HOME`, `TESSERA_TEST_PASTEBOARD` and
+ * `TESSERA_TEST_SSH`, a folder with `config`, `known_hosts` and `id`); `dev`; or, unset, dev
+ * for an unpackaged build and standard for a packaged one. `bundleId` is a packaged build's
+ * (null unpackaged). Only a packaged build with a release's bundle id runs as the standard
+ * profile: the test builds, with their own id, must never meet the person's sessions or data.
+ * `TESSERA_HOLDER=hold`
  * (dev and test only) starts new sessions in Tessera's own holder. A string is the problem.
  */
 export function chooseProfile(
@@ -218,21 +212,17 @@ export function chooseProfile(
     case 'standard':
       if (!o.packaged) return 'The standard profile is for a packaged build: set TESSERA_PROFILE to dev or test.';
       if (o.bundleId !== standardBundleId) return `This build is ${o.bundleId ?? 'unnamed'}, not ${standardBundleId}: set TESSERA_PROFILE to dev or test.`;
-      return { profile: standardProfile(o.home, o.tmp), home: o.home, ssh: null, pasteboard: null, settings: 'defaults', holder: 'zellij' };
+      return { profile: standardProfile(o.home, o.tmp), home: o.home, ssh: null, pasteboard: null, holder: 'zellij' };
     case 'dev': {
       const holder = chosenHolder(env.TESSERA_HOLDER, 'dev');
       if (!holder.ok) return holder.message;
-      return { profile: devProfile(o.home, o.tmp), home: o.home, ssh: null, pasteboard: null, settings: 'file', holder: holder.value };
+      return { profile: devProfile(o.home, o.tmp), home: o.home, ssh: null, pasteboard: null, holder: holder.value };
     }
     case 'test': {
       const root = env.TESSERA_TEST_ROOT ?? '', port = Number(env.TESSERA_TEST_PORT ?? '');
       if (!root.startsWith('/')) return 'TESSERA_TEST_ROOT must be an absolute folder.';
       if (!Number.isInteger(port) || port < 1024 || port > 65535) return 'TESSERA_TEST_PORT must be a port above 1023.';
       const ssh = env.TESSERA_TEST_SSH;
-      const defaults = env.TESSERA_TEST_DEFAULTS === '1';
-      // The domain is the bundle's: never 0.2's (a release build run as test), nor Electron's own
-      // (unpackaged).
-      if (defaults && !(o.packaged && (o.bundleId ?? '').endsWith('.test'))) return 'TESSERA_TEST_DEFAULTS needs a packaged build with a test bundle id.';
       const holder = chosenHolder(env.TESSERA_HOLDER, 'test');
       if (!holder.ok) return holder.message;
       return {
@@ -240,7 +230,6 @@ export function chooseProfile(
         home: env.TESSERA_TEST_HOME ?? `${trimSlash(root)}/home`,
         ssh: ssh === undefined ? null : { config: `${ssh}/config`, knownHosts: `${ssh}/known_hosts`, identity: `${ssh}/id` },
         pasteboard: env.TESSERA_TEST_PASTEBOARD ?? `zm-test-${String(port)}`,
-        settings: defaults ? 'defaults' : 'file',
         holder: holder.value,
       };
     }

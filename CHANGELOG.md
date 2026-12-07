@@ -74,6 +74,9 @@ Versions before 1.0 were built in Swift. Their changes are in that repository's 
   hosts again, and macOS asks once more for the permissions. Until zellij goes it uses the
   same zellij web server as 0.2, so it won't start while 0.2 runs, and says so. About and each
   host's config say which build it is ("Tessera 1.0.0 (build 412, 1a2b3c4)").
+- The settings (the sidebar, the font size, the window's place, favourites and the rest) are
+  kept in a file, `settings.json`, in Tessera's folder in Application Support, not in macOS's
+  defaults. The first window opens centred.
 - `scripts/build.sh --install` puts the app in /Applications, keeping the app it replaces;
   `--rollback` puts that one back.
 - `tessera keys` presses keys in a pane (`Esc`, `Up`, `"Ctrl c"`), `tessera type` types text

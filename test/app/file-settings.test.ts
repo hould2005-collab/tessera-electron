@@ -24,11 +24,40 @@ test('kept in a file, written a moment after a change or at once on flush', asyn
 
 test('a copy goes out, so changing it changes nothing', () => {
   const s = new FileSettings(join(dir, 'b.json'));
-  s.set('List', ['a']);
-  const got = s.get('List') as string[];
+  s.set('SessionOrder', ['a']);
+  const got = s.get('SessionOrder') as string[];
   got.push('b');
-  expect(s.get('List')).toEqual(['a']);
+  expect(s.get('SessionOrder')).toEqual(['a']);
   s.flush();
+});
+
+test("only the app's settings are kept, each of its kind", () => {
+  const path = join(dir, 'd.json');
+  writeFileSync(path, JSON.stringify({ SidebarWidth: '300', SidebarHidden: true, Unknown: 1, WindowFrame: { x: 1, y: 2, width: 900 } }));
+  const s = new FileSettings(path);
+  expect([s.get('SidebarWidth'), s.get('SidebarHidden'), s.get('WindowFrame'), s.problem]).toEqual([undefined, true, undefined, null]);
+  expect(() => s.get('Unknown')).toThrow("Unknown isn't a setting");
+  expect(() => { s.set('Unknown', 1); }).toThrow("Unknown isn't a setting");
+  // A value of another kind isn't kept, and what was there stays.
+  s.set('SidebarHidden', 'yes');
+  s.set('TerminalFontDelta', 1.5);
+  s.set('WindowFrame', { x: 1, y: 2, width: 900, height: 600 });
+  s.flush();
+  expect(readFileSync(path, 'utf8')).toBe('{\n  "SidebarHidden": true,\n  "WindowFrame": {\n    "x": 1,\n    "y": 2,\n    "width": 900,\n    "height": 600\n  }\n}\n');
+});
+
+test('the file is read when first asked, and the writer is told before each write', () => {
+  const path = join(dir, 'e.json');
+  let told = 0;
+  const s = new FileSettings(path, 200, () => { told += 1; });
+  // Written after it was made, before it was asked: the data folder is made ready in between.
+  writeFileSync(path, JSON.stringify({ LastAgent: 'codex' }));
+  expect(s.get('LastAgent')).toBe('codex');
+  s.flush();
+  expect(told).toBe(0);
+  s.set('LastAgent', 'agy');
+  s.flush();
+  expect(told).toBe(1);
 });
 
 test('a file it can\'t read is set aside', () => {
@@ -37,5 +66,5 @@ test('a file it can\'t read is set aside', () => {
   const s = new FileSettings(path);
   expect(s.problem).toMatch(/couldn't be read/);
   expect(existsSync(`${path}.unreadable`)).toBe(true);
-  expect(s.get('x')).toBeUndefined();
+  expect(s.get('LastAgent')).toBeUndefined();
 });
