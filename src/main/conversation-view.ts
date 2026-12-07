@@ -13,7 +13,11 @@ import { tabKey, type TabRef } from '../core/agent-tabs';
 import type { Snapshot } from '../core/api';
 import type { Conversation } from '../core/conversation';
 import type { QueueView } from '../core/prompt-queue';
-import { askAllowed, conversationChannels, gestureStep, linkAllowed, pageRequestAllowed, parseFromPage, reloadDelay, type ConversationHead, type Gesture, type GestureEvent, type GestureVia, type ToPage } from '../core/conversation-page';
+import { fileStepKey } from '../core/app-keys';
+import {
+  askAllowed, conversationChannels, fileStepTake, gestureStep, linkAllowed, pageRequestAllowed, parseFromPage, reloadDelay,
+  type ConversationHead, type FileStepKey, type Gesture, type GestureEvent, type GestureVia, type ToPage,
+} from '../core/conversation-page';
 import { conversationPatch } from '../core/conversation-patch';
 import { detailState, viewerFills } from '../core/detail';
 import type { Layout } from '../core/layout';
@@ -75,6 +79,8 @@ export class ConversationView {
   private lastInput: number | null = null;
   /** The person's last click, Return or Space in the page, until a Copy, Branch or Edit takes it (`gestureStep`). */
   private gesture: Gesture | null = null;
+  /** The last ⌥⌘→ or ⌥⌘← that went to the page, until a step the page asks for takes it (`fileStepTake`). */
+  private fileKey: FileStepKey | null = null;
   private crashes: number[] = [];
 
   constructor(private readonly d: ConversationViewDeps) {
@@ -120,6 +126,8 @@ export class ConversationView {
     });
     wc.on('before-input-event', (_e, i) => {
       this.step({ kind: 'key', type: i.type, key: i.key, meta: i.meta, control: i.control, alt: i.alt, isAutoRepeat: i.isAutoRepeat });
+      const delta = i.type === 'keyDown' ? fileStepKey({ code: i.code, meta: i.meta, control: i.control, alt: i.alt, shift: i.shift }) : null;
+      if (delta !== null) this.fileKey = { at: Date.now(), delta, repeat: i.isAutoRepeat };
     });
     wc.on('context-menu', (_e, p) => { this.contextMenu(p.isEditable, p.selectionText !== ''); });
     ipcMain.on(conversationChannels.fromPage, (e, raw: unknown) => {
@@ -279,6 +287,14 @@ export class ConversationView {
         this.lastLink = now;
         const url = this.d.store.followAgentLink(tab, m.href, 'mouse');
         if (url !== null) this.d.openExternal(url);
+        break;
+      }
+      case 'fileStep': {
+        const k = fileStepTake(this.fileKey, m.delta, this.covered, Date.now());
+        this.fileKey = null;
+        if (k === null) { this.d.log('conversation page: a file step not from its key'); break; }
+        // Held down, it counts once, as main's keys do.
+        this.d.store.dispatch({ kind: 'viewerStep', delta: m.delta, repeat: k.repeat }, k.repeat ? undefined : 'key').catch(fail);
         break;
       }
     }

@@ -43,7 +43,7 @@ import { NavHistory } from '../core/navigation';
 import { abbreviate, displayPathForName, nameForDisplayPath } from '../core/session-name';
 import * as S from '../core/sidebar';
 import { tabShown } from '../core/tabs';
-import { actionId, conversationIds, linkIds, queueActId, runId, type Via } from '../core/usage';
+import { actionId, conversationIds, countedWhenDone, linkIds, queueActId, runId, type Via } from '../core/usage';
 import { callerSocket } from '../core/socket-paths';
 import { HostAgentLink } from '../host/agent-link';
 import { CommandServer } from '../host/command-server';
@@ -172,7 +172,7 @@ export class Store {
     this.favourites = S.parseRefLines(s.get('FavoriteSessions'));
     this.order = S.parseRefLines(s.get('SessionOrder'));
     this.logs = appLogs(o.profile.folders.logs, o.home);
-    this.viewer = new Viewer({ host: (id) => this.host(id), changed: () => { this.changed(); }, watchMs: o.timing?.viewerMs });
+    this.viewer = new Viewer({ host: (id) => this.host(id), changed: () => { this.changed(); }, watchMs: o.timing?.viewerMs, now: () => this.p.now() });
     this.macFiles = new MacFiles({
       cacheRoot: `${o.profile.folders.caches}/files`, downloads: o.profile.downloads,
       openPath: (path) => this.p.openPath(path),
@@ -376,7 +376,8 @@ export class Store {
    * own intents, a palette command's (counted as the command) and `tessera`'s give none.
    */
   async dispatch(i: Intent, via?: Via): Promise<void> {
-    if (via !== undefined) this.used(actionId(i), via);
+    const done = () => { if (via !== undefined) this.used(actionId(i), via); };
+    if (!countedWhenDone(i)) done();
     switch (i.kind) {
       case 'select': this.select(i.ref); break;
       case 'open': this.showTerminal(i.ref); break;
@@ -482,12 +483,25 @@ export class Store {
         }
         break;
       case 'viewerWidth': this.viewer.setWidth(i.width); break;
+      case 'viewerStep': {
+        const r = await this.viewer.step(i.delta, i.repeat === true);
+        if (r.kind === 'moved') done(); else if (r.kind === 'beep') this.p.beep(); else if (r.kind === 'failed') this.say(r.message);
+        break;
+      }
+      case 'viewerSibling': if (this.viewer.goTo(i.id, i.name)) done(); break;
     }
   }
 
   /** The person did `id` (`src/core/usage.ts`); null is nothing to count. */
   used(id: string | null, via: Via): void {
     if (id !== null) this.usage.add(id, via);
+  }
+
+  /** The files beside a viewer tab's, for the menu on its name; null, with a note, when its folder can't be listed. */
+  async viewerFolder(id: string): Promise<{ names: string[]; name: string } | null> {
+    const r = await this.viewer.siblings(id);
+    if (r.kind === 'failed') this.say(r.message);
+    return r.kind === 'listed' ? r : null;
   }
 
   private say(problem: string | null): void {
@@ -733,11 +747,13 @@ export class Store {
   private async runCommand(name: string, arg: string): Promise<string | null> {
     const before = this.overlay;
     const r = paletteRun(this.snapshot(), name, arg);
-    this.used(runId(r), 'palette');
+    // Counted here, or by `dispatch` once it is done (`countedWhenDone`).
+    const later = r.kind === 'intent' && countedWhenDone(r.intent);
+    if (!later) this.used(runId(r), 'palette');
     let problem: string | null = null;
     switch (r.kind) {
       case 'problem': return r.text;
-      case 'intent': await this.dispatch(r.intent); break;
+      case 'intent': await this.dispatch(r.intent, later ? 'palette' : undefined); break;
       case 'newSession': problem = await this.newSession(r.host, r.folder); break;
       case 'agentTab': {
         const t = await this.addAgentTab(r.ref, r.command, { remember: true, show: true });

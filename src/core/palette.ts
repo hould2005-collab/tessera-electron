@@ -19,6 +19,7 @@ import { leaf, sessionAgents, sidebarRefs, title } from './sidebar';
 import { hostAndPath, menuHost, refKey, sameRef, type SessionItem, type SessionRef } from './store-rules';
 import type { PaneDirection, TerminalMove } from './terminal-moves';
 import { count, lowercased, trimWhitespace } from './text';
+import { fileShown, texts as folderTexts } from './viewer-folder';
 
 export type PaletteArgument =
   | { kind: 'none' }
@@ -97,6 +98,8 @@ export function paletteCommands(tabAgent: string | null): PaletteCommand[] {
     cmd('sidebar', 'Show or hide the sidebar', { keys: '⌃⌘S' }),
     cmd('viewer', 'Show or hide the viewer', { keys: '⌘\\' }),
     cmd('fill', 'The viewer fills the window, or stops', { keys: '⇧⌘\\' }),
+    cmd('next-file', "Next file in the viewer's folder", { keys: '⌥⌘→' }),
+    cmd('previous-file', "Previous file in the viewer's folder", { aliases: ['prev-file'], keys: '⌥⌘←' }),
     cmd('font', 'Terminal font: + bigger, - smaller, 0 usual', { keys: '⌘+ ⌘- ⌘0', argument: { kind: 'choice', values: ['+', '-', '0'] } }),
     cmd('previews', 'Hover previews: automatic, option (while ⌥ is held) or off', { argument: { kind: 'choice', values: previewModes } }),
     cmd('appearance', 'Day, night, or as macOS is (system)', { aliases: ['theme'], argument: { kind: 'choice', values: appearances } }),
@@ -167,6 +170,7 @@ export const shortcuts: readonly Shortcut[] = ([
     ['⌘O', 'Open a file in the viewer'],
     ['⌘\\', 'Show or hide the viewer'],
     ['⇧⌘\\', 'The viewer fills the window (esc: back)'],
+    ['⌥⌘→  ⌥⌘←', "Next / previous file in the shown file's folder"],
     ['⌥⌘V', "Paste files or a picture into the session's folder"],
     ['⌥⇧⌘V', 'Paste files as paths'],
   ]],
@@ -505,6 +509,7 @@ export const problems = {
   noRunning: 'No running session chosen.',
   noSession: 'No session chosen.',
   noViewer: 'Nothing is open in the viewer.',
+  noFile: folderTexts.noFile,
   font: '+, - or 0',
   previews: 'automatic, option or off',
   appearance: 'system, day or night',
@@ -545,6 +550,7 @@ export function paletteRun(s: Snapshot, name: string, arg: string): PaletteRun {
   const status = sel === null ? null : findSession(s, sel)?.item.status ?? null;
   const agentTab = (command: string): PaletteRun => (sel === null ? problem(problems.chooseSession) : { kind: 'agentTab', ref: sel, command });
   const viewer = (action: 'toggle' | 'fill'): PaletteRun => (s.viewer.tabs.length === 0 ? problem(problems.noViewer) : intent({ kind: 'viewer', action }));
+  const fileStep = (delta: 1 | -1): PaletteRun => (fileShown(s.viewer) ? intent({ kind: 'viewerStep', delta }) : problem(problems.noFile));
   const move = (m: TerminalMove): PaletteRun => (status === 'running' ? { kind: 'move', move: m } : problem(problems.noRunning));
   const chat = conversationAgents.find((a) => chatCommand(a) === name);
   if (chat !== undefined) return paletteRun(s, 'chat', chat);
@@ -575,6 +581,8 @@ export function paletteRun(s: Snapshot, name: string, arg: string): PaletteRun {
     case 'sidebar': return intent({ kind: 'sidebar', hidden: !s.settings.sidebarHidden });
     case 'viewer': return viewer('toggle');
     case 'fill': return viewer('fill');
+    case 'next-file': return fileStep(1);
+    case 'previous-file': return fileStep(-1);
     case 'font':
       switch (arg) {
         case '+': return intent({ kind: 'fontStep', by: 1 });

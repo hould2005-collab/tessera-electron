@@ -2,14 +2,17 @@
 // holds the tabs (src/core/viewer-tabs.ts) and what each shows, reads files through their
 // host, looks at the one on screen every two seconds, and answers what a tab's page asks for
 // (`zmfile:`). What to show and what a page may load are decided in src/core/viewer-doc.ts.
+// It steps the tab on screen through its folder's files (src/core/viewer-folder.ts).
 
 import { randomUUID } from 'node:crypto';
 import type { ViewerRow } from '../core/api';
 import { minViewer } from '../core/layout';
 import { displayName } from '../core/menus';
 import { abbreviate } from '../core/session-name';
+import { deletingLastPathComponent, lastPathComponent } from '../core/ns-path';
 import { fileKind, type FileInfo, type FileKind } from '../core/viewer';
 import * as D from '../core/viewer-doc';
+import * as F from '../core/viewer-folder';
 import { viewerPolicy } from '../core/viewer-page';
 import * as V from '../core/viewer-tabs';
 
@@ -30,7 +33,17 @@ export interface ViewerDeps {
   changed(): void;
   /** How often the doc on screen is looked at; 0 never (tests call `check`). */
   watchMs?: number;
+  now?: () => number;
 }
+
+/** A tab's folder, listed: its files in the viewer's order, and the tab's own file's name. */
+export type Siblings =
+  | { kind: 'listed'; names: string[]; name: string }
+  | { kind: 'failed'; message: string }
+  | { kind: 'gone' };
+
+/** What a step did, for the store: a beep at either end or with no file on screen, a note when the folder can't be listed. */
+export type Stepped = { kind: 'moved' | 'skip' | 'beep' } | { kind: 'failed'; message: string };
 
 /** What a page's request gets: the app's page for the doc (with its policy), or a file's bytes. */
 export interface Served { body: string | Uint8Array; type: string; policy: string | null }
@@ -48,6 +61,8 @@ export class Viewer {
   private timer: NodeJS.Timeout | null = null;
   /** The tab and load whose page last crashed. */
   private lastCrash: string | null = null;
+  /** Folders listed for a step, by host and folder, kept for `listingKeptMs`. */
+  private readonly listings = new Map<string, { at: number; files: Promise<string[] | null> }>();
 
   constructor(private readonly d: ViewerDeps) {}
 
@@ -109,6 +124,64 @@ export class Viewer {
     let v = this.v;
     for (const t of this.v.tabs) if (t.host === host) v = V.close(v, t.id);
     if (v !== this.v) this.set(v);
+  }
+
+  // MARK: The files beside the one on screen
+
+  /** The files of a folder of a host, listed again only after a few seconds; a failed listing isn't kept. */
+  private async listFiles(h: ViewerHost, folder: string): Promise<string[] | null> {
+    const now = (this.d.now ?? Date.now)();
+    for (const [k, l] of this.listings) if (now - l.at >= F.listingKeptMs || now < l.at) this.listings.delete(k);
+    const key = `${h.id}\n${folder}`;
+    const kept = this.listings.get(key);
+    if (kept !== undefined) return kept.files;
+    const files = h.listFolder(folder).then((e) => (e === null ? null : F.folderFiles(e)), () => null);
+    this.listings.set(key, { at: now, files });
+    const got = await files;
+    if (got === null && this.listings.get(key)?.files === files) this.listings.delete(key);
+    return got;
+  }
+
+  /** The files of a tab's folder, for the name's menu and a step. */
+  async siblings(id: string): Promise<Siblings> {
+    const t = this.v.tabs.find((x) => x.id === id);
+    const h = t === undefined ? undefined : this.d.host(t.host);
+    if (t === undefined || h === undefined) return { kind: 'gone' };
+    const folder = deletingLastPathComponent(t.path);
+    const names = await this.listFiles(h, folder);
+    if (names === null) return { kind: 'failed', message: F.texts.cantList(abbreviate(folder, h.home), h.name) };
+    return { kind: 'listed', names, name: lastPathComponent(t.path) };
+  }
+
+  /** ⌥⌘→ ⌥⌘←: the tab on screen goes to the next or previous file in its folder, and stops at either end. */
+  async step(delta: 1 | -1, repeat: boolean): Promise<Stepped> {
+    const t = V.currentTab(this.v);
+    const s = t === null ? undefined : this.states.get(t.id);
+    const now = F.stepNow({ shown: this.v.shown, file: s !== undefined && s.kind.kind !== 'directory', loading: s?.content.kind === 'loading', repeat });
+    if (now !== 'go' || t === null) return { kind: now === 'skip' ? 'skip' : 'beep' };
+    const r = await this.siblings(t.id);
+    if (r.kind === 'failed') return r;
+    // Steps pressed while the folder was listed each go one on from where the last one left the
+    // tab (under a new id); one whose tab went, showed another folder or was hidden meanwhile
+    // does nothing.
+    const at = V.currentTab(this.v);
+    if (r.kind === 'gone' || !this.v.shown || at?.host !== t.host || deletingLastPathComponent(at.path) !== deletingLastPathComponent(t.path)) return { kind: 'skip' };
+    const to = F.stepFrom(r.names, lastPathComponent(at.path), delta);
+    if (to.kind === 'end') return { kind: 'beep' };
+    return this.goTo(at.id, to.name) ? { kind: 'moved' } : { kind: 'skip' };
+  }
+
+  /** The name's menu: tab `id` goes to the file `name` of its folder. False when nothing changed (the file it shows). */
+  goTo(id: string, name: string): boolean {
+    const t = this.v.tabs.find((x) => x.id === id);
+    const path = t === undefined ? null : F.besidePath(t.path, name);
+    if (t === undefined || path === null) return false;
+    const o = V.moveTo(this.v, id, path, randomUUID());
+    if (o.tabs === this.v) return false;
+    if (o.fresh) this.states.set(o.id, { kind: fileKind(path), content: { kind: 'loading' }, stamp: '', version: 0 });
+    this.set(o.tabs);
+    void this.reload(o.id, o.fresh);
+    return true;
   }
 
   /** Another folder in the same tab, which is kept from then on. */

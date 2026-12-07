@@ -48,6 +48,22 @@ export function open(v: ViewerTabs, r: OpenRequest, newID: string): Opened {
   return { tabs: { ...v, tabs, current: newID, shown: true }, id: newID, fresh: true };
 }
 
+/**
+ * A step to `path`, a file beside the tab's (⌥⌘→ ⌥⌘←, the name's menu). A tab that shows it
+ * already is selected, as `open` would; else the tab shows it in its place, preview or kept as
+ * it was, with no line. It moves under a new id (`newID`), as the preview tab does in `open`:
+ * its page may have learned the old one, and could still be running as the move is made.
+ */
+export function moveTo(v: ViewerTabs, id: string, path: string, newID: string): Opened {
+  const t = v.tabs.find((x) => x.id === id);
+  if (t === undefined || t.path === path) return { tabs: v, id, fresh: false };
+  const same = (x: ViewerTab): boolean => x.id !== id && x.host === t.host && x.path === path;
+  const there = v.tabs.find((x) => !x.preview && same(x)) ?? v.tabs.find(same);
+  if (there !== undefined) return { tabs: { ...v, current: there.id, shown: true }, id: there.id, fresh: false };
+  const moved: ViewerTab = { ...t, id: newID, path, line: null };
+  return { tabs: { ...v, tabs: v.tabs.map((x) => (x.id === id ? moved : x)), current: newID, shown: true }, id: newID, fresh: true };
+}
+
 export const keep = (v: ViewerTabs, id: string): ViewerTabs => ({ ...v, tabs: v.tabs.map((t) => (t.id === id ? { ...t, preview: false } : t)) });
 
 /** The tab shows another folder (a folder row clicked): it is kept from then on. */

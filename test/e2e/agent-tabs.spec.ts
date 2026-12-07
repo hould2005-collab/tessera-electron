@@ -165,7 +165,7 @@ test('the terminal back in front: the conversation view hides; the tab stays und
   await expect(page.locator('.c-turn')).toHaveCount(4);
 });
 
-test("what a turn changed, at its end; a file's name opens it in the viewer, which filling the window covers the conversation", async () => {
+test("what a turn changed, at its end; a file's name opens it in the viewer, which filling the window covers the conversation; ⌥⌘→ out of the box steps it", async () => {
   test.setTimeout(60_000);
   await dispatch({ kind: 'showAgentTab', ref, number: 1 });
   const page = await conversationPage();
@@ -203,6 +203,18 @@ test("what a turn changed, at its end; a file's name opens it in the viewer, whi
   expect((await row()).shownTab).toBe(1);
   await dispatch({ kind: 'viewer', action: 'unfill' });
   await until('the conversation back', () => viewShown());
+  // ⌥⌘→ in the conversation's page, out of its box: main leaves the key to the page, which asks for the viewer's next file.
+  writeFileSync(join(a().home, 'proj/other.md'), '# Other\n');
+  await box.evaluate((el) => { el.blur(); });
+  await a().app.evaluate(() => {
+    const wc = (globalThis as unknown as { tesseraTest: TesseraTest }).tesseraTest.conversation.view.webContents;
+    wc.focus();
+    wc.sendInputEvent({ type: 'keyDown', keyCode: 'Right', modifiers: ['alt', 'meta'] });
+    wc.sendInputEvent({ type: 'keyUp', keyCode: 'Right', modifiers: ['alt', 'meta'] });
+  });
+  await until('the next file', async () => (await a().app.evaluate(() => (globalThis as unknown as { tesseraTest: TesseraTest }).tesseraTest.store.snapshot().viewer.tabs.map((x) => x.path)))
+    .join() === join(a().home, 'proj/other.md'));
+  expect(await a().app.evaluate(() => (globalThis as unknown as { tesseraTest: TesseraTest }).tesseraTest.store.usage.counts['viewerStep.next'])).toEqual({ key: 1 });
   await dispatch({ kind: 'viewer', action: 'closeAll' });
 });
 

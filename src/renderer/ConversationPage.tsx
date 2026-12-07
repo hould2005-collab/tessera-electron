@@ -10,6 +10,7 @@ import { branchNote, editHeld, editKey, editNote, rewindOffers } from '../core/c
 import { conversationKey, findFieldKey, findLabel, findMatches, firstInView, stepMatch, turnJump, type FindPiece } from '../core/conversation-find';
 import { agentHTML, settledParts } from '../core/conversation-markdown';
 import { approvesOnce, askView, composerHint, fileHref, withUnsent, type ComposerKey, type ConversationBridge, type ConversationHead, type ConversationUse, type QueueAct } from '../core/conversation-page';
+import { fileStepKey } from '../core/app-keys';
 import { applyPatch } from '../core/conversation-patch';
 import { planLine, type PlanLine } from '../core/plan-line';
 import { turnChanges, type ChangedFile, type TurnChanges } from '../core/turn-changes';
@@ -149,6 +150,21 @@ function Shown({ head, conv, queue, bridge, stick }: {
     window.addEventListener('keydown', keys);
     return () => { window.removeEventListener('keydown', keys); };
   }, [working, interrupt]);
+
+  // ⌥⌘→ ⌥⌘←, the viewer's next and previous file: main leaves them to this page, which asks for
+  // the step out of its boxes (main takes it only for the key it saw, `fileStepTake`).
+  useEffect(() => {
+    const keys = (e: KeyboardEvent): void => {
+      if (e.isComposing || e.defaultPrevented) return;
+      const delta = fileStepKey({ code: e.code, meta: e.metaKey, control: e.ctrlKey, alt: e.altKey, shift: e.shiftKey });
+      const t = e.target;
+      if (delta === null || (t instanceof HTMLElement && (t.isContentEditable || t.closest('textarea, input') !== null))) return;
+      e.preventDefault();
+      bridge.ask({ kind: 'fileStep', tab, delta });
+    };
+    window.addEventListener('keydown', keys);
+    return () => { window.removeEventListener('keydown', keys); };
+  }, [bridge, tab]);
 
   const scroller = useRef<HTMLDivElement>(null);
   useLayoutEffect(() => {

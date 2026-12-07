@@ -1,8 +1,8 @@
 // The conversation's page (M5): its own view, page and preload, with no privileges. What main
 // sends it (the tab shown, the conversation and then its changes, its queue) and what it may
 // ask (send, interrupt, answer, act on a queued prompt, start a stuck agent again, follow a
-// link, copy a message or its code, branch from a turn, edit the last prompt; and, to be
-// counted, what it did by itself): every message from it is checked here, since the page
+// link, copy a message or its code, branch from a turn, edit the last prompt, step the viewer
+// with ⌥⌘→ ⌥⌘←; and, to be counted, what it did by itself): every message from it is checked here, since the page
 // draws an agent's text.
 
 import type { AgentKind, Ask, Conversation } from './conversation';
@@ -66,7 +66,13 @@ export type FromPage =
   /** The last turn's prompt, edited: sent in its place, the turn dropped. */
   | { kind: 'edit'; tab: string; turn: string; text: string }
   /** Something the page did by itself (find, the jump, a turn key): only counted (`src/core/usage.ts`). */
-  | { kind: 'used'; tab: string; id: ConversationUse; via: 'key' | 'mouse' };
+  | { kind: 'used'; tab: string; id: ConversationUse; via: 'key' | 'mouse' }
+  /**
+   * ⌥⌘→ ⌥⌘← out of the composer: the viewer's next or previous file. Main leaves the keys to
+   * the page, which knows where its focus is, and takes the ask only for the key it saw go
+   * there (`fileStepTake`).
+   */
+  | { kind: 'fileStep'; tab: string; delta: 1 | -1 };
 
 /**
  * What the page does by itself, which main hears of only to count it: ⌘F, a match gone to (⌘G,
@@ -119,6 +125,7 @@ export function parseFromPage(x: unknown): FromPage | null {
     case 'branch': return str(m.tab) && str(m.turn) ? { kind: 'branch', tab: m.tab, turn: m.turn } : null;
     case 'edit': return str(m.tab) && str(m.turn) && str(m.text, maxPrompt) ? { kind: 'edit', tab: m.tab, turn: m.turn, text: m.text } : null;
     case 'used': return str(m.tab) && isConversationUse(m.id) && (m.via === 'key' || m.via === 'mouse') ? { kind: 'used', tab: m.tab, id: m.id, via: m.via } : null;
+    case 'fileStep': return str(m.tab) && (m.delta === 1 || m.delta === -1) ? { kind: 'fileStep', tab: m.tab, delta: m.delta } : null;
     default: return null;
   }
 }
@@ -200,6 +207,20 @@ export function gestureStep(g: Gesture | null, e: GestureEvent, now: number): { 
  */
 export const linkAllowed = (last: number | null, input: number | null, now: number): boolean =>
   afterInput(input, now) && (last === null || now - last >= linkGap || now < last);
+
+/** ⌥⌘→ or ⌥⌘← as main saw it go to the page (`before-input-event`): which way, when, and whether a held key's repeat. */
+export interface FileStepKey { at: number; delta: 1 | -1; repeat: boolean }
+
+/**
+ * The page's ask for the viewer's next or previous file, against the last ⌥⌘→ or ⌥⌘← main saw
+ * reach the page: the same way, within `linkAfterInput`, while the view isn't covered. An ask
+ * takes the key, allowed or not, so one key steps once. Returns whether the key was a held
+ * key's repeat (counted once, as main's keys are), or null when the ask isn't allowed: a page
+ * asking by itself steps nothing.
+ */
+export function fileStepTake(k: FileStepKey | null, delta: 1 | -1, covered: boolean, now: number): { repeat: boolean } | null {
+  return k !== null && k.delta === delta && !covered && afterInput(k.at, now) ? { repeat: k.repeat } : null;
+}
 
 /**
  * Whether main acts on a message from the page: only for the tab it shows. One page draws

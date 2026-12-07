@@ -1,7 +1,9 @@
 // The viewer in the real app, on This Mac in the test profile: Markdown, code, a picture, a PDF
 // and a folder each show in its view, at the place the layout gives it; the preview tab is
 // replaced and a double-click keeps it; a file changed on disk shows again; an HTML page loads
-// only what is in its folder; and filling the window hides the terminal views without resizing them.
+// only what is in its folder; filling the window hides the terminal views without resizing them;
+// and ⌥⌘→ ⌥⌘←, View's items, the palette and the name's menu go through the files of a folder,
+// each counted once it moved.
 
 import { randomUUID } from 'node:crypto';
 import { mkdirSync, symlinkSync, writeFileSync } from 'node:fs';
@@ -278,4 +280,73 @@ test('the viewer hides and comes back; closing the last tab takes it away', asyn
   expect(await tabs()).toEqual([]);
   await expect(a().page.getByLabel('Viewer', { exact: true })).toHaveCount(0);
   await dispatch({ kind: 'quit', ref: { host: MAC, name: (await a().app.evaluate(() => (globalThis as unknown as { tesseraTest: TesseraTest }).tesseraTest.store.selected?.name)) ?? '' } });
+});
+
+test("⌥⌘→ ⌥⌘← step through the folder's files, folders skipped and hidden files kept, stopping at either end; the name's menu picks one", async () => {
+  const walk = join(a().home, 'walk');
+  mkdirSync(join(walk, 'sub'), { recursive: true });
+  writeFileSync(join(walk, '.notes'), 'hidden\n');
+  writeFileSync(join(walk, 'a.md'), '# A\n');
+  writeFileSync(join(walk, 'b.txt'), 'bee\n');
+  writeFileSync(join(walk, 'c.md'), '# C\n');
+  writeFileSync(join(walk, 'sub/inside.md'), '# inside\n');
+  await open('~/walk/a.md');
+  await shows(/\/walk\/a\.md\?page=\d+$/);
+  // As main's key handler sees them, on the window's page or the viewer's view.
+  const key = (on: 'window' | 'viewer', keyCode: 'Right' | 'Left') => a().app.evaluate((_e, { on, keyCode }) => {
+    const tt = (globalThis as unknown as { tesseraTest: TesseraTest }).tesseraTest;
+    const wc = on === 'viewer' ? tt.viewer.view.webContents : tt.window.win.webContents;
+    wc.sendInputEvent({ type: 'keyDown', keyCode, modifiers: ['alt', 'meta'] });
+    wc.sendInputEvent({ type: 'keyUp', keyCode, modifiers: ['alt', 'meta'] });
+  }, { on, keyCode });
+  const beeps = async () => (await recorded()).beeps;
+
+  await key('window', 'Right');
+  const b = await shows(/\/walk\/b\.txt\?page=\d+$/);
+  await expect(b.locator('.ln .tx')).toHaveText(['bee']);
+  expect(await tabs()).toEqual(['b.txt (preview)']);
+  await expect(a().page.getByText('~/walk/b.txt')).toBeVisible();
+  await key('viewer', 'Right');
+  const c = await shows(/\/walk\/c\.md\?page=\d+$/);
+  await expect(c.locator('h1')).toHaveText('C');
+  // The last file: a beep, and it stays.
+  const before = await beeps();
+  await key('viewer', 'Right');
+  await until('a beep', async () => (await beeps()) === before + 1);
+  expect(await tabs()).toEqual(['c.md (preview)']);
+  // View's item does the same.
+  expect(await a().app.evaluate(() => (globalThis as unknown as { tesseraTest: TesseraTest }).tesseraTest.menus.click('view.previousFile'))).toBe(true);
+  await shows(/\/walk\/b\.txt\?page=\d+$/);
+  await key('window', 'Left');
+  await shows(/\/walk\/a\.md\?page=\d+$/);
+  await key('window', 'Left');
+  const hidden = await shows(/\/walk\/\.notes\?page=\d+$/);
+  await expect(hidden.locator('.ln .tx')).toHaveText(['hidden']);
+  // sub/ sorts first, but a folder is no step: the first file beeps.
+  await key('window', 'Left');
+  await until('a second beep', async () => (await beeps()) === before + 2);
+  expect(await tabs()).toEqual(['.notes (preview)']);
+
+  // The name in the bar: the folder's files, the one shown checked; a pick shows it, in a kept tab kept.
+  const menu = () => a().app.evaluate(() => (globalThis as unknown as { tesseraTest: TesseraTest }).tesseraTest.menus.lastContext);
+  await a().app.evaluate(() => { (globalThis as unknown as { tesseraTest: TesseraTest }).tesseraTest.menus.lastContext = null; });
+  await a().page.getByRole('button', { name: '.notes', exact: true }).click();
+  await until('the menu', async () => (await menu()) !== null);
+  expect((await menu())?.map((e) => (e === 'separator' ? '—' : `${e.title}${e.checked === true ? ' ✓' : ''}`))).toEqual(['.notes ✓', 'a.md', 'b.txt', 'c.md']);
+  await dispatch({ kind: 'viewerTab', id: (await viewerRow()).current ?? '', action: 'keep' });
+  expect(await a().app.evaluate(() => (globalThis as unknown as { tesseraTest: TesseraTest }).tesseraTest.menus.click('ctx.folder.file.c.md'))).toBe(true);
+  await shows(/\/walk\/c\.md\?page=\d+$/);
+  expect(await tabs()).toEqual(['c.md']);
+  // The palette's, in the kept tab, which stays kept.
+  expect(await a().app.evaluate(() => (globalThis as unknown as { tesseraTest: TesseraTest }).tesseraTest.store.ask({ kind: 'run', command: 'previous-file', argument: '' }))).toBeNull();
+  await shows(/\/walk\/b\.txt\?page=\d+$/);
+  expect(await tabs()).toEqual(['b.txt']);
+
+  // Each counted once it moved, by how; the beeps not at all.
+  const counts = await a().app.evaluate(() => {
+    const c = (globalThis as unknown as { tesseraTest: TesseraTest }).tesseraTest.store.usage.counts;
+    return Object.fromEntries(Object.entries(c).filter(([id]) => id.startsWith('viewerS')));
+  });
+  expect(counts).toEqual({ 'viewerStep.next': { key: 2 }, 'viewerStep.previous': { menu: 1, key: 2, palette: 1 }, viewerSibling: { context: 1 } });
+  await dispatch({ kind: 'viewer', action: 'closeAll' });
 });

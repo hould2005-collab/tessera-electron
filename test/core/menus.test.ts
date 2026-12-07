@@ -76,6 +76,18 @@ describe('the menu bar', () => {
     expect(byID(open, 'view.viewer').title).toBe('Hide Viewer');
     expect(byID(open, 'view.fill')).toMatchObject({ title: 'Stop Filling the Window', accelerator: 'Shift+Cmd+\\', enabled: true });
   });
+  test("the next and previous file in the viewer's folder: caught by main, while a file is shown", () => {
+    const tab = { id: 't', host: MAC, path: '/x/a', display: '/x/a', name: 'a', line: null, kind: 'code' as const, preview: true };
+    const open = world({ viewer: { tabs: [tab], current: 't', shown: true, filling: false, width: 560 } });
+    expect(byID(open, 'view.nextFile')).toMatchObject({ title: 'Next File in Folder', accelerator: 'Alt+Cmd+Right', shownOnly: true, enabled: true, intent: { kind: 'viewerStep', delta: 1 } });
+    expect(byID(open, 'view.previousFile')).toMatchObject({ title: 'Previous File in Folder', accelerator: 'Alt+Cmd+Left', shownOnly: true, enabled: true, intent: { kind: 'viewerStep', delta: -1 } });
+    // Nothing open, the viewer hidden, a folder on screen.
+    const folder = world({ viewer: { ...open.viewer, tabs: [{ ...tab, kind: 'directory' }] } });
+    for (const w of [s, world({ viewer: { ...open.viewer, shown: false } }), folder]) {
+      expect(byID(w, 'view.nextFile').enabled).toBe(false);
+      expect(byID(w, 'view.previousFile').enabled).toBe(false);
+    }
+  });
   test('font sizes stop at their ends', () => {
     expect(byID(world({ settings: { ...s.settings, fontDelta: 27 } }), 'view.fontBigger').enabled).toBe(false);
     expect(byID(world({ settings: { ...s.settings, fontDelta: -6 } }), 'view.fontSmaller').enabled).toBe(false);
@@ -251,6 +263,18 @@ describe('context menus', () => {
       .toEqual({ kind: 'file', action: 'copyText', file: { host: GPU, path: '/x/a.md', line: null, isDirectory: false, session: null } });
     expect(M.allItems(M.pathMenu(s, f(GPU, '/x/a.md'))).find((e) => e.id === 'ctx.path.copyText')?.intent)
       .toEqual({ kind: 'file', action: 'copyText', file: f(GPU, '/x/a.md') });
+  });
+  test("the file's name in the viewer's bar: its folder's files, the shown one checked", () => {
+    const m = M.folderMenu('t1', ['a.md', 'b.ts', '.env'], 'b.ts');
+    expect(titles(m)).toEqual(['a.md', 'b.ts', '.env']);
+    expect(M.allItems(m).map((it) => [it.type, it.checked])).toEqual([['radio', false], ['radio', true], ['radio', false]]);
+    expect(M.allItems(m)[2]?.intent).toEqual({ kind: 'viewerSibling', id: 't1', name: '.env' });
+    // Thousands: those around the shown one, and how many more there are.
+    const many = Array.from({ length: 1000 }, (_, i) => `f${String(i)}`);
+    const long = M.folderMenu('t1', many, 'f500');
+    expect(titles(long).slice(0, 3)).toEqual(['400 more before (off)', '—', 'f400']);
+    expect(titles(long).slice(-3)).toEqual(['f599', '—', '400 more after (off)']);
+    expect(M.allItems(long).find((it) => it.checked === true)?.title).toBe('f500');
   });
   test('no separators left at the ends or doubled', () => {
     expect(M.tidy(['separator', some(M.allItems(M.addMenu(s))[0]), 'separator', 'separator', 'separator'])).toHaveLength(1);

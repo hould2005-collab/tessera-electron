@@ -495,6 +495,26 @@ describe('the viewer', () => {
     expect(await s.preview('nowhere', '/srv/a.md', false, null)).toBeNull();
     expect(p.rec.thumbnails).toEqual([]);
   });
+  test("⌥⌘→ with no file shown beeps; a folder that can't be listed says so, and nothing moves, nor is counted", async () => {
+    const { s, p } = await store({ state: twoHosts });
+    await s.dispatch({ kind: 'viewerStep', delta: 1 }, 'key');
+    expect(p.rec.beeps).toBe(1);
+    expect(await s.ask({ kind: 'run', command: 'next-file', argument: '' })).toBe('No file is shown in the viewer.');
+    // gpu isn't connected: its folders can't be listed.
+    await s.dispatch({ kind: 'file', action: 'view', file: f('/srv/a.md') });
+    await s.dispatch({ kind: 'viewerStep', delta: 1 }, 'menu');
+    expect(s.snapshot().alert).toBe("Couldn't list /srv on gpu.");
+    await s.dispatch({ kind: 'dismissAlert' });
+    expect(await s.ask({ kind: 'run', command: 'previous-file', argument: '' })).toBeNull();
+    await s.dispatch({ kind: 'viewerSibling', id: s.snapshot().viewer.current ?? '', name: 'a.md' }, 'context');
+    expect(s.usage.counts).toEqual({});
+    expect(s.snapshot().alert).toBe("Couldn't list /srv on gpu.");
+    expect(s.snapshot().viewer.tabs.map((t) => t.path)).toEqual(['/srv/a.md']);
+    await s.dispatch({ kind: 'dismissAlert' });
+    expect(await s.viewerFolder(s.snapshot().viewer.current ?? '')).toBeNull();
+    expect(s.snapshot().alert).toBe("Couldn't list /srv on gpu.");
+    expect(p.rec.beeps).toBe(1);
+  });
   test('a removed host\'s tabs go with it', async () => {
     const { s } = await store({ state: twoHosts });
     await s.dispatch({ kind: 'file', action: 'view', file: f('/srv/a.md') });

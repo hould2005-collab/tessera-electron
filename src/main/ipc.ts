@@ -49,6 +49,7 @@ function request(store: Store, w: AppWindow, d: PagesDeps, r: PageRequest): void
     case 'restoreFocus': w.restoreFocus(); break;
     case 'holdResizes': w.holdResizes(r.on); break;
     case 'menu': d.menus.showContext(r.menu, r.at); break;
+    case 'folderMenu': d.menus.showFolder(r.tab, r.at).catch((err: unknown) => { d.log(`folder menu: ${String(err)}`); }); break;
     case 'cornerSize':
       if (Number.isFinite(r.width) && Number.isFinite(r.height)) d.overlays.cornerMeasured(Math.ceil(r.width), Math.ceil(r.height));
       break;

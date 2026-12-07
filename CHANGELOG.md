@@ -128,6 +128,13 @@ Versions before 1.0 were built in Swift. Their changes are in that repository's 
 - The app keeps a count of the actions you use, and how: by a key, a menu, the palette, a
   click or a notification. It counts what was done, never names, folders or what you type, in
   `usage.json` in its support folder. It stays on this Mac, and nothing shows it yet.
+- The viewer goes to the next or previous file in the shown file's folder, as Quick Look does:
+  ⌥⌘→ and ⌥⌘←, Next and Previous File in Folder in the View menu, or `:next-file` and
+  `:previous-file` in ⌘K. Folders are skipped, hidden files are not, in the order the viewer
+  lists the folder; it beeps at either end. The tab keeps being the preview tab or a kept one;
+  a file open in another tab is shown there instead. A click on the file's name in the
+  viewer's bar lists the folder's files to pick one. In a conversation's box the keys are
+  still the text's.
 
 ### Changed
 - Keys for going between sessions and agents, by how often they are used: ⌘↓ and ⌘↑ the next

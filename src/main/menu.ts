@@ -6,7 +6,7 @@ import { app, Menu, type MenuItemConstructorOptions } from 'electron';
 import type { Store } from '../app/store';
 import type { FileRef, Snapshot } from '../core/api';
 import type { ContextMenu } from '../core/app-page';
-import { allItems, contextMenu, menuBar, pathMenu, type MainAction, type MenuEntry, type MenuItem, type TopMenu } from '../core/menus';
+import { allItems, contextMenu, folderMenu, menuBar, pathMenu, type MainAction, type MenuEntry, type MenuItem, type TopMenu } from '../core/menus';
 import type { PageHit } from '../core/terminal-page';
 import { mainActionId, menuVia, type Via } from '../core/usage';
 import type { TerminalPool } from './terminals';
@@ -57,6 +57,13 @@ export class Menus {
   showFile(f: FileRef): void {
     const s = this.d.window.current;
     if (s !== null) this.popup(pathMenu(s, f));
+  }
+
+  /** A click on the file's name in the viewer's bar: its folder's files, once its host has listed them. */
+  async showFolder(tab: string, at: { x: number; y: number } | undefined): Promise<void> {
+    const f = await this.d.store.viewerFolder(tab);
+    // Still the tab on screen: a slow host's list doesn't pop up over another file.
+    if (f !== null && this.d.store.viewer.tabs.current === tab) this.popup(folderMenu(tab, f.names, f.name), at);
   }
 
   private popup(entries: MenuEntry[], at?: { x: number; y: number }): void {

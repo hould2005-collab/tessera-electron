@@ -1858,6 +1858,20 @@ Finder and a picture pasted in another app; the Dock's Downloads bouncing; the d
 question on screen; HEIC, TIFF and big pictures through QuickLook; a card for a path the
 pointer rests on with ⌥ held.
 
+From the viewer's steps through a folder (⌥⌘→ ⌥⌘←, View's Next and Previous File in Folder,
+the menu on the file's name): the e2e runs them on This Mac, the keys sent as the views' own
+input events to the window's page, the viewer and the conversation's page out of its box, and
+the name's menu clicked by id (the test profile keeps menus rather than showing them). The keys
+from a terminal, `:next-file` and the decisions are Vitest's. Not tried:
+- real keys from the keyboard (whether macOS, an input method or another app takes ⌥⌘← ⌥⌘→
+  first), and a key held down;
+- the menu on screen: its place under the name, a long one scrolling, the tick on the shown file;
+- an ssh host: the folder listed through it, the listing kept 3 s, and the note when the host
+  has dropped;
+- a folder of thousands of files: how long it takes to list, over ssh above all, and the menu
+  of 200 with how many more there are;
+- a step from an HTML page or a PDF that has the keys.
+
 From M7 step 5, hold: nothing here is by hand yet, since the app doesn't use hold until
 commits 3 and 4. Not run: the Linux amd64 and macOS amd64 binaries (built only); hold over
 ssh, and a connection that hangs rather than closes (the keepalive is checked with a client

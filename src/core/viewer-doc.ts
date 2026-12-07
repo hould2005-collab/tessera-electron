@@ -8,6 +8,7 @@ import { isText } from './path-preview';
 import { lowercased } from './text';
 import { byteCount } from './transfer-list';
 import type { FileKind } from './viewer';
+import { sortedEntries, type FolderEntry } from './viewer-folder';
 import { codePage, folderPage, imagePage, markdownPage, messagePage, notePage } from './viewer-page';
 
 export const zmfileScheme = 'zmfile';
@@ -19,7 +20,8 @@ export const watchEveryMs = 2000;
 /** How much of a file with an unknown extension is read to see whether it is text. */
 export const sniffBytes = 64 << 10;
 
-export interface FolderEntry { name: string; isDirectory: boolean }
+// The folder's order is viewer-folder.ts', which ⌥⌘→ ⌥⌘← step through too.
+export { sortedEntries, type FolderEntry };
 
 export type DocContent =
   | { kind: 'loading' }
@@ -55,13 +57,6 @@ export const texts = {
   openOnMac: 'Open on This Mac',
   emptyFolder: 'Empty folder',
 } as const;
-
-const finder = new Intl.Collator(undefined, { numeric: true, sensitivity: 'accent' });
-
-/** Folders first, then by name as Finder orders them. */
-export function sortedEntries(entries: readonly FolderEntry[]): FolderEntry[] {
-  return [...entries].sort((a, b) => (a.isDirectory !== b.isDirectory ? (a.isDirectory ? -1 : 1) : finder.compare(a.name, b.name)));
-}
 
 export const sameEntries = (a: readonly FolderEntry[], b: readonly FolderEntry[]): boolean =>
   a.length === b.length && a.every((e, i) => e.name === b[i]?.name && e.isDirectory === b[i].isDirectory);

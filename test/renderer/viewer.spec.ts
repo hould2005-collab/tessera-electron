@@ -1,5 +1,6 @@
 // The viewer's chrome on its own, with the demo's three tabs: the tabs (the preview one in
-// italics), the bar and its buttons, the divider, and filling the window. `npm run e2e` builds first.
+// italics), the bar and its buttons, the file's name and its menu, the divider, and filling
+// the window. `npm run e2e` builds first.
 
 import { expect, test } from '@playwright/test';
 import { launchDemo, type DemoApp } from './demo';
@@ -79,6 +80,18 @@ test('the bar: Reload, the ⋯ menu at its button, a tab\'s own menu, and Hide',
   // The strip's button brings it back.
   await d.page.getByTitle('Show the viewer (⌘\\)').click();
   await expect(d.page.getByLabel('Viewer', { exact: true })).toBeVisible();
+});
+
+test("a click on the file's name asks main for its folder's files, under the name; a folder's name is only text", async () => {
+  const name = d.page.getByRole('button', { name: 'routes.ts', exact: true });
+  await expect(name).toHaveAttribute('aria-haspopup', 'menu');
+  const at = await name.boundingBox();
+  if (at === null) throw new Error('no name');
+  await name.click();
+  expect((await d.requests()).filter((r) => r.kind === 'folderMenu')).toEqual([{ kind: 'folderMenu', tab: 't3', at: { x: at.x, y: at.y + at.height + 2 } }]);
+  await tab('test').click();
+  await expect(d.page.getByText('~/code/api/test')).toBeVisible();
+  await expect(d.page.getByRole('button', { name: 'test', exact: true })).toHaveCount(0);
 });
 
 test('Fill Window covers the sidebar and the terminal\'s place, leaving room for the window\'s buttons; the same again leaves it', async () => {

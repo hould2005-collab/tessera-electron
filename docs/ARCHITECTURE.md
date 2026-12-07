@@ -1310,6 +1310,15 @@ the same, so an agent is one row, with the same notices, in a session of either 
     the path menu's Open all come to `viewer.open`. A link in a doc opens what it names on
     the doc's host; a folder's rows browse (a folder in place, a file beside the folder, which
     is kept). A removed host's tabs go. The width isn't saved, as in 0.2.
+    - ⌥⌘→ ⌥⌘← (`viewer.step`), View's Next and Previous File in Folder, `:next-file` and
+      `:previous-file` move the tab on screen to the next or previous file of its folder, as
+      Quick Look does; the name's menu in the bar picks one (`viewer.goTo`). The folder is
+      listed through the tab's host (`listFolder`), and the listing is kept 3 s, so a held key
+      over ssh lists it once; one that failed isn't kept, and says so (the alert: "Couldn't list
+      ~/x on server."), with nothing moved. With no file on screen (the viewer hidden, no tab, a
+      folder) a step beeps, as at either end; a held key's repeat waits until the last step's
+      file has loaded. Steps pressed while a slow host lists the folder each go one on from
+      where the last left the tab. The decisions are `viewer-folder.ts`' and `moveTo`'s.
   - **Favourites and the order you set** are settings, `FavoriteSessions` and `SessionOrder`,
     "host-uuid\tname" lines as `RecentSessions` is, not `state.json`. 0.2 keeps settings it
     doesn't know, so a rollback and a return (M4) lose neither. A deleted session, a forgotten
@@ -1378,7 +1387,8 @@ or a notification. Nothing shows the counts yet, and they never leave this Mac.
     main only to be counted (`used`, `conversationUses`): ⌘F (`conversation.find`), a match
     gone to (`conversation.findMatch.next`, `.previous`: ⌘G, Return in the field, or its
     arrows; only when there is a match), Jump to the End (`conversation.jumpToEnd`) and a turn
-    key that moved (`conversation.turn.previous`, `.next`).
+    key that moved (`conversation.turn.previous`, `.next`). Its ⌥⌘→ ⌥⌘← (`fileStep`) are
+    `key`, held down once, as main's keys are: main knows a repeat from the key it saw.
   - Links and paths followed by a click in a terminal, the viewer and a conversation, and the
     menu bar's own actions (Paste, Close Window, About), are counted where main does them.
 - **Counted when asked, not when done.** An intent counts as the store takes it, before it
@@ -1388,6 +1398,11 @@ or a notification. Nothing shows the counts yet, and they never leave this Mac.
   allowed (`openLink`, `followAgentLink`), a queued prompt already gone or Send Now refused
   (`pageQueued`), a conversation's Copy, Branch or Edit refused or failed (no gesture, nothing
   to copy, `pageBranch`, `pageEdit`), and a palette command with a problem.
+  - Two count only once done (`countedWhenDone`), in `dispatch`, by any way: a step through
+    the viewer's folder (`viewerStep.next`, `.previous`) that moved, not one that beeped at
+    either end, found its folder unlistable or was a held key's while the last file loaded;
+    and a pick from the name's menu (`viewerSibling`, never which file) that changed the tab,
+    not the file already shown. A palette command for a step leaves its count to `dispatch`.
 - **Not counted:**
   - Electron's role items (Copy, Cut, Undo, Select All, Quit, Hide, Minimize, Full Screen):
     Electron gives them no click to count in.
@@ -1432,6 +1447,8 @@ tests:
   `run` query), the Go to, Command and Keys modes, the scoring, ⇥ completion and its ghost,
   folder completion after `:new`, what Return does, and the texts. New: `:edit` (`:e`, as in
   vim) opens a file in the host's editor; `:open` keeps the viewer. `:fill` and `:favourite`.
+  `:next-file` and `:previous-file` (`:prev-file`) step the viewer through its file's folder,
+  and say so when no file is shown.
   - What the menus do, the commands do too, and a case walks the menus to keep it so: every
     item with an intent has its command, or is listed with why it has none (`palette.test.ts`).
     The Terminal menu's moves (`:next-tab`, `:previous-tab`, `:tab 3`, `:shell`, `:split right`,
@@ -1456,6 +1473,17 @@ tests:
   file has a kept tab; a tab is kept by a double-click on its title, Keep Open, or browsing a
   folder in it. Closing shows the next tab; the last one hides the viewer. Filling the window
   ends when the viewer hides.
+- **`viewer-folder.ts`:** the files beside the one on screen, for ⌥⌘→ ⌥⌘← and the name's menu.
+  Their order is the viewer's for a folder (`sortedEntries`, here since: folders first, then by
+  name as Finder sorts them), files only, hidden ones too as the folder's listing has them. A
+  step stops at either end, never round; a file no longer listed steps from where it would
+  be. A name picked from the menu must be a plain name in the tab's folder (`besidePath`). The
+  menu holds 200 files at most: in a longer folder, those around the shown one, with how many
+  are left out before and after. `moveTo` (in `viewer-tabs.ts`): the tab steps in its place,
+  preview or kept as it was, without its line, under a new id, as `open` gives the preview tab
+  one: its page may have learned the old id, and runs until the next page loads. A tab that
+  shows the file already (kept first) is selected instead. It is only for looking: the viewer
+  doesn't rename, move or delete.
 - **`viewer-doc.ts`:** what a viewer tab shows and what its page may load (0.2's
   `FileViewer.Doc` and `ZMFileScheme`, as decisions).
   - A tab's files have the address `zmfile://<tab id>/<absolute path>`. The id is random, so
@@ -1480,8 +1508,9 @@ tests:
     has 0.2's Open on This Mac on its note (`?mac=1`). Main allows it only while that note is
     on screen, for its own file: a document (an HTML page's script, a Markdown link) can't
     open a file with its Mac app, which could run it outside the viewer's rules.
-  - The limits (text 8 MB, a PDF or a page's file 80 MB), folders sorted folders first, types
-    by extension, and whether an unknown file reads as text.
+  - The limits (text 8 MB, a PDF or a page's file 80 MB), folders sorted folders first (in
+    `viewer-folder.ts`, whose steps keep that order), types by extension, and whether an
+    unknown file reads as text.
 - **`editor-tab.ts`:** Open in Editor: a new tab named after the file, in its folder, given
   `$EDITOR [+N] 'path' && exit`. The editor is the host's `EDITOR`, else `VISUAL`, else `vi`,
   from a probe of its own (an interactive run of the sessions' shell), so 0.2's `tools` script
@@ -1624,7 +1653,12 @@ tests:
   ⌘↓ ⌘↑ (the next and previous session) only from a terminal or the window's page, which has
   no text to edit: the window says which kind each page and view is (`eachContents`), and in
   the viewer, a conversation and the overlay they stay the cursor's. Their menu items are
-  `shownOnly`. ⌘] ⌘[ are the Session menu's own: the next and previous line under the selected
+  `shownOnly`. ⌥⌘→ ⌥⌘← (the viewer's next and previous file, by `code`) from the terminals, the
+  window's page, the corner and the viewer, but not the overlay (the palette's and sheets'
+  fields, over the viewer) or a conversation: main can't see whether the conversation's box has
+  the keys, so it leaves them to the page, which asks for the step (`fileStep`) only when the
+  box doesn't, and main takes that ask only for the key it saw go there (`fileStepTake`). View's
+  items for them are `shownOnly` too, so a registered menu key doesn't take them from the box. ⌘] ⌘[ are the Session menu's own: the next and previous line under the selected
   session (`agentStep` in `src/core/sidebar.ts`), its agents' panes and its conversations in
   the sidebar's order, round from the end, from the line on screen (with agents split in one
   tab, the one last stepped to).
@@ -1684,7 +1718,8 @@ tests:
   (About, Close Window, the three pastes: ⌘V into a terminal goes to the pool, anywhere else
   it is the page's paste). The window's page asks for a context menu by name (`ContextMenu`
   in `app-page.ts`); a path's menu comes from the pool, with the terminal's own host and
-  session. In the test profile context menus are kept, not shown (`Menus.lastContext`), and a
+  session. The viewer's name menu (`showFolder`) waits for the store to list the tab's folder,
+  and shows only if that tab is still the one on screen. In the test profile context menus are kept, not shown (`Menus.lastContext`), and a
   test clicks an item by id (`Menus.click`).
 - The window's focus, hiding and minimizing reach the store (`focusChanged`), which counts
   again the clients of a refused session that is showing.
@@ -1707,7 +1742,9 @@ host is a query. `CornerPage.tsx` is the corner's: the transfer rows, measured w
 at the layout's `viewer`: the tabs (the preview tab's name in italics; a double-click on it
 keeps it, a right-click asks for its menu), the bar with the path and host, Reload, Fill Window
 (also a double-click on the tab bar), ⋯ and Hide, and the divider, whose drag holds the
-terminals' resizes. Filling the window it covers the sidebar, and leaves room for the window's
+terminals' resizes. A file's name in the bar is a button (`folderMenu`, a request): main lists
+its folder through the host, then shows its files as a menu under the name, the shown one
+checked. The folder before the name gives way first when the bar is narrow. Filling the window it covers the sidebar, and leaves room for the window's
 buttons. Edit is shown for a file, not a folder. `demo.html` is the same pages with
 0.2's demo data and a fake backend that answers the queries (`src/renderer/demo`;
 `?page=overlay` or `corner`), for tests and pictures with no app behind it.
@@ -2176,9 +2213,10 @@ session's panes ([M5-PLAN.md](M5-PLAN.md)).
   needs the host, not the session running). Unlike a terminal it has no smallest size.
   - The page is the app's own but has no privileges: a partition of its own with every
     permission refused, no navigating away, no new windows, and a preload that passes only the
-    conversation and its queue in and ten asks out (send, interrupt, answer, a queued
+    conversation and its queue in and eleven asks out (send, interrupt, answer, a queued
     prompt's Edit, Remove or Send Now, follow a link, Start Again, copy, branch, edit the last
-    prompt, and what it did by itself, only to be counted). Main checks
+    prompt, ⌥⌘→ ⌥⌘← pressed out of the composer for the viewer's next or previous file, and
+    what it did by itself, only to be counted). Main checks
     each ask (`parseFromPage`) and acts only for the tab it shows (`askAllowed`): one page
     draws every host's agents in turn, so one agent's text can't prompt or approve on another
     host's tab. A prompt sent as the tab changed goes back to its composer. Its policy is
@@ -2197,7 +2235,9 @@ session's panes ([M5-PLAN.md](M5-PLAN.md)).
     where the focus is: a Return or a Space, typed ones included, allows one action. An edit refused
     so goes back to the composer. The page names what to copy (the turn, the item, the block
     of code by its place), not the text: main copies from its own conversation
-    (`copiedText`). A page that
+    (`copiedText`). The viewer's step is taken only for the ⌥⌘→ or ⌥⌘← main saw go to the
+    page (`before-input-event`), the same way, within a second, while the view isn't covered,
+    one step a key (`fileStepTake`): a page asking by itself steps nothing. A page that
     crashes, or fails to load, is loaded again, after a wait that grows if it keeps happening.
   - Under the viewer filling the window it is hidden and keeps its tab (`viewerFills`); it
     doesn't take the keys while covered, and takes them back when the fill ends.

@@ -68,6 +68,8 @@ const every: { [K in Intent['kind']]: Extract<Intent, { kind: K }>[] } = {
   viewer: [{ kind: 'viewer', action: 'fill' }, { kind: 'viewer', action: 'unfill' }],
   viewerTab: [{ kind: 'viewerTab', id: F, action: 'reload' }],
   viewerWidth: [{ kind: 'viewerWidth', width: 400 }], hints: [{ kind: 'hints', shown: true }],
+  viewerStep: [{ kind: 'viewerStep', delta: 1 }, { kind: 'viewerStep', delta: -1, repeat: true }],
+  viewerSibling: [{ kind: 'viewerSibling', id: F, name: `name ${F}` }],
   markSeen: [{ kind: 'markSeen', host: H, session: N, paneID: 1 }],
   copySessionPath: [{ kind: 'copySessionPath', ref: r }], askRemoveHost: [{ kind: 'askRemoveHost', host: H }], askFullAccess: [{ kind: 'askFullAccess', host: H }],
   openInTerminal: [{ kind: 'openInTerminal', ref: r }], copyAttachCommand: [{ kind: 'copyAttachCommand', ref: r }], tryAgain: [{ kind: 'tryAgain', ref: r }],
@@ -118,6 +120,9 @@ describe("an action's id", () => {
     [{ kind: 'favourite', ref: r, on: true, at: 0 }, 'favourite.add'],
     [{ kind: 'viewer', action: 'closeAll' }, 'viewer.closeAll'],
     [{ kind: 'viewerTab', id: F, action: 'keep' }, 'viewerTab.keep'],
+    [{ kind: 'viewerStep', delta: 1 }, 'viewerStep.next'],
+    [{ kind: 'viewerStep', delta: -1, repeat: true }, 'viewerStep.previous'],
+    [{ kind: 'viewerSibling', id: F, name: 'notes-SECRET.md' }, 'viewerSibling'],
     [{ kind: 'focusAgent', host: H, session: N, paneID: 2 }, 'focusAgent'],
   ])('%j is %s', (i, id) => { expect(U.actionId(i)).toBe(id); });
 
@@ -129,6 +134,10 @@ describe("an action's id", () => {
     expect(none.map(U.actionId)).toEqual(none.map(() => null));
     const rest = intents.filter((i) => !none.includes(i));
     expect(rest.filter((i) => U.actionId(i) === null)).toEqual([]);
+  });
+
+  test("counted once done, not as asked: a step through the viewer's folder, and a pick from its name's menu; nothing else", () => {
+    expect(intents.filter(U.countedWhenDone).map((i) => i.kind)).toEqual(['viewerStep', 'viewerStep', 'viewerSibling']);
   });
 
   test("a page's intent is taken as sent: a kind or a choice it doesn't know never becomes an id", () => {
@@ -167,7 +176,7 @@ describe('the menus', () => {
     ...M.allItems(M.hostMenu(s, MAC)), ...M.allItems(M.hostMenu(s, GPU)), ...M.allItems(M.agentTabMenu(s, life)),
     ...M.allItems(M.agentMenu(s, MAC, life.name, 2, 'inbox')), ...M.allItems(M.addMenu(s)),
     ...M.allItems(M.pathMenu(s, fileRef)), ...M.allItems(M.pathMenu(s, { ...fileRef, host: MAC, isDirectory: true })),
-    ...M.allItems(M.viewerMenu(s, 'v1')),
+    ...M.allItems(M.viewerMenu(s, 'v1')), ...M.allItems(M.folderMenu('v1', ['a.md', 'main.go'], 'a.md')),
   ];
 
   test('every item that does something has an id, with no host, session or path in it', () => {
@@ -183,6 +192,7 @@ describe('the menus', () => {
     const pairs: [string, string, string][] = [
       ['terminal.splitDown', 'split', 'down'], ['terminal.tab.4', 'tab', '4'], ['view.fontBigger', 'font', '+'],
       ['session.nextAgent', 'next-agent', ''], ['session.newAgentTabMenu', '', ''], ['view.previews.off', 'previews', 'off'],
+      ['view.nextFile', 'next-file', ''], ['view.previousFile', 'previous-file', ''],
     ];
     for (const [id, name, arg] of pairs) {
       const it = items.find((x) => x.id === id);

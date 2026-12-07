@@ -38,7 +38,7 @@ describe('the commands', () => {
     expect(P.resolve('fil', all)?.name).toBe('fill');
   });
   test('every shortcut in the menus is in "?"', () => {
-    for (const k of ['⌘K', '⇧⌘\\', '⌘/', '⌥⇧⌘V', '⇧⌘]  ⇧⌘[', '⌥⌘T', '⌘D  ⇧⌘D', '⌃Space', '⌃Space ,  [  r']) expect(P.shortcuts.some((s) => s.keys === k)).toBe(true);
+    for (const k of ['⌘K', '⇧⌘\\', '⌘/', '⌥⇧⌘V', '⇧⌘]  ⇧⌘[', '⌥⌘T', '⌘D  ⇧⌘D', '⌃Space', '⌃Space ,  [  r', '⌥⌘→  ⌥⌘←']) expect(P.shortcuts.some((s) => s.keys === k)).toBe(true);
   });
 });
 
@@ -273,6 +273,8 @@ describe('running a command', () => {
     expect(P.paletteRun(at(life), 'previews', 'off')).toEqual({ kind: 'intent', intent: { kind: 'previewMode', mode: 'off' } });
     expect(P.paletteRun(at(life), 'sidebar', '')).toEqual({ kind: 'intent', intent: { kind: 'sidebar', hidden: true } });
     expect(P.paletteRun(at(life), 'viewer', '')).toEqual({ kind: 'problem', text: P.problems.noViewer });
+    expect(P.paletteRun(at(life), 'next-file', '')).toEqual({ kind: 'problem', text: P.problems.noFile });
+    expect(P.resolve('prev-file', P.paletteCommands(null))?.name).toBe('previous-file');
     expect(P.paletteRun(at(ref(GPU, '~/train')), 'reconnect', '')).toEqual({ kind: 'intent', intent: { kind: 'reconnect', host: GPU } });
     expect(P.paletteRun(at(null), 'reconnect', '')).toEqual({ kind: 'intent', intent: { kind: 'reconnect', host: MAC } });
     expect(P.paletteRun(snapshot(), 'reconnect', '')).toEqual({ kind: 'problem', text: P.problems.noHostAtAll });
@@ -312,6 +314,7 @@ describe("the menus' actions in the palette", () => {
     [/^file\.newSession$/, ':new'],
     [/^file\.openFile$/, ':open'],
     [/^view\.sidebar$/, ':sidebar'], [/^view\.viewer$/, ':viewer'], [/^view\.fill$/, ':fill'],
+    [/^view\.nextFile$/, ':next-file'], [/^view\.previousFile$/, ':previous-file'],
     [/^view\.fontBigger$/, ':font +'], [/^view\.fontSmaller$/, ':font -'], [/^view\.fontReset$/, ':font 0'],
     [/^view\.previews\./, (id) => `:previews ${id.split('.')[2] ?? ''}`],
     [/^view\.appearance\./, (id) => `:appearance ${id.split('.')[2] ?? ''}`],

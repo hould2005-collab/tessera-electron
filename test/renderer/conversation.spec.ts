@@ -1,7 +1,7 @@
 // The conversation's page on its own (conversation-demo.html), in Electron's Chromium with the
 // page's own policy and no main: the agent's Markdown drawn inert, links asked of main, the
-// composer's keys, the approval bar, the queue, and patches; Copy, Branch and Edit asked of
-// main; ⌘F; Jump to the End and moving by turns.
+// composer's keys, the viewer's step keys outside it, the approval bar, the queue, and patches;
+// Copy, Branch and Edit asked of main; ⌘F; Jump to the End and moving by turns.
 
 import { join } from 'node:path';
 import { _electron as electron, expect, test, type ElectronApplication, type Page } from '@playwright/test';
@@ -78,6 +78,24 @@ test("the composer: Return sends, ⇧Return is a new line, an input method's Ret
   await box.pressSequentially('   ');
   await box.press('Enter');
   expect((await asked()).filter((m) => m.kind === 'send')).toHaveLength(2);
+});
+
+test("⌥⌘→ ⌥⌘← outside the composer ask main for the viewer's next and previous file; in it they are the text's", async () => {
+  await open();
+  const box = page.locator('.c-input');
+  await expect(box).toBeFocused();
+  await box.press('Alt+Meta+ArrowRight');
+  expect((await asked()).filter((m) => m.kind === 'fileStep')).toEqual([]);
+  await box.evaluate((el) => { el.blur(); });
+  await page.keyboard.press('Alt+Meta+ArrowRight');
+  await page.keyboard.press('Alt+Meta+ArrowLeft');
+  // Not ⌘→ alone, nor with ⇧.
+  await page.keyboard.press('Meta+ArrowRight');
+  await page.keyboard.press('Alt+Shift+Meta+ArrowRight');
+  expect((await asked()).filter((m) => m.kind === 'fileStep')).toEqual([
+    { kind: 'fileStep', tab, delta: 1 },
+    { kind: 'fileStep', tab, delta: -1 },
+  ]);
 });
 
 test('Esc or ⌘. stops a running turn; with none running, they do nothing', async () => {

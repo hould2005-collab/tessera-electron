@@ -81,7 +81,9 @@ export function actionId(i: Intent): string | null {
     case 'askRemoveHost': case 'askFullAccess': case 'reconnect': case 'moveSession': case 'moveFavourite': case 'markSeen':
     case 'copySessionPath': case 'openInTerminal': case 'copyAttachCommand': case 'tryAgain':
       return i.kind;
-    case 'neighbour': case 'agentStep': return way(i.kind, i.delta);
+    case 'neighbour': case 'agentStep': case 'viewerStep': return way(i.kind, i.delta);
+    // A file picked from the name's menu in the viewer's bar: never which.
+    case 'viewerSibling': return i.kind;
     // By the place, from 1, as ⌘1–9 are.
     case 'selectIndex': return place(i.kind, i.index + 1);
     case 'newAgentTab': return sub(i.kind, agentCommands, i.command);
@@ -111,6 +113,13 @@ export function actionId(i: Intent): string | null {
     default: return null;
   }
 }
+
+/**
+ * Intents counted once they have done something, not as they are asked (`Store.dispatch`): a
+ * step through the viewer's folder beeps at either end, and the name's menu may pick the file
+ * already shown.
+ */
+export const countedWhenDone = (i: Intent): boolean => i.kind === 'viewerStep' || i.kind === 'viewerSibling';
 
 /** A palette command's id: the same as the menu item that does the same. Null when it was refused. */
 export function runId(r: PaletteRun): string | null {

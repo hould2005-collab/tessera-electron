@@ -18,6 +18,7 @@ import { previewModeTitles, previewModes } from './path-preview';
 import { sessionAgents } from './sidebar';
 import { fontDeltas, menuHost, type SessionRef } from './store-rules';
 import type { PaneDirection, TerminalMove } from './terminal-moves';
+import { fileShown, menuNames, texts as folderTexts } from './viewer-folder';
 
 /** What main does itself, not through the store. */
 export type MainAction = 'about' | 'paste' | 'pasteIntoFolder' | 'pasteAsPaths' | 'closeWindow';
@@ -141,6 +142,7 @@ export function menuBar(s: Snapshot): TopMenu[] {
   const tabTitle = agentTitle(s.tabAgent ?? s.lastAgent);
   const noSelection = s.selection === null;
   const shownTab = sel?.shownTab ?? null;
+  const file = fileShown(v);
   return [
     { id: 'app', title: 'Tessera', items: [
       item('app.about', 'About Tessera', { main: 'about' }),
@@ -180,6 +182,9 @@ export function menuBar(s: Snapshot): TopMenu[] {
       item('view.viewer', v.shown ? 'Hide Viewer' : 'Show Viewer', { accelerator: 'Cmd+\\', enabled: v.tabs.length > 0, intent: { kind: 'viewer', action: 'toggle' } }),
       item('view.fill', v.filling ? 'Stop Filling the Window' : 'Viewer Fills the Window',
         { accelerator: 'Shift+Cmd+\\', enabled: v.tabs.length > 0, intent: { kind: 'viewer', action: 'fill' } }),
+      // Caught before the menu (`appKey`), and left to a conversation's box: shown here to be found.
+      item('view.nextFile', 'Next File in Folder', { accelerator: 'Alt+Cmd+Right', shownOnly: true, enabled: file, intent: { kind: 'viewerStep', delta: 1 } }),
+      item('view.previousFile', 'Previous File in Folder', { accelerator: 'Alt+Cmd+Left', shownOnly: true, enabled: file, intent: { kind: 'viewerStep', delta: -1 } }),
       'separator',
       // ⌘= works too (`keys`), as in Terminal and browsers.
       item('view.fontBigger', 'Increase Font Size', { accelerator: 'Cmd+Plus', enabled: s.settings.fontDelta < fontDeltas.max, intent: { kind: 'fontStep', by: 1 } }),
@@ -399,6 +404,20 @@ export function viewerMenu(s: Snapshot, tabID: string): MenuEntry[] {
     ...(local ? [item(`${p}.reveal`, 'Show in Finder', { intent: file('reveal', f) })] : []),
     'separator',
     ...viewerTabMenu(s, tabID),
+  ]);
+}
+
+/**
+ * The menu on the file's name in the viewer's bar: the files of its folder (`names`, in the
+ * viewer's order), the shown one (`name`) checked. A long folder gives those around it.
+ */
+export function folderMenu(tabID: string, names: readonly string[], name: string): MenuEntry[] {
+  const p = 'ctx.folder';
+  const m = menuNames(names, name);
+  return tidy([
+    ...(m.before > 0 ? [item(`${p}.before`, folderTexts.moreBefore(m.before), { enabled: false }), 'separator' as const] : []),
+    ...m.names.map((n) => item(`${p}.file.${n}`, n, { type: 'radio', checked: n === name, intent: { kind: 'viewerSibling', id: tabID, name: n } })),
+    ...(m.after > 0 ? ['separator' as const, item(`${p}.after`, folderTexts.moreAfter(m.after), { enabled: false })] : []),
   ]);
 }
 

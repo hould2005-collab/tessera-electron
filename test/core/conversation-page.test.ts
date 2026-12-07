@@ -5,7 +5,7 @@ import { describe, expect, test } from 'vitest';
 import { agentHTML, codeBlocks, markdownLimit, settledParts } from '../../src/core/conversation-markdown';
 import {
   afterInput, approvesOnce, askAllowed, askView, conversationLink, fileHref, linkAfterInput, linkAllowed, linkGap, linkScheme, maxExternal, maxPrompt, pageRequestAllowed, parseFromPage, reloadDelay,
-  composerHint, gestureStep, visibleBlanks, visibleControls, withUnsent,
+  composerHint, fileStepTake, gestureStep, visibleBlanks, visibleControls, withUnsent,
 } from '../../src/core/conversation-page';
 
 describe('what the page may ask', () => {
@@ -21,6 +21,8 @@ describe('what the page may ask', () => {
     expect(parseFromPage({ kind: 'copy', tab: 't', turn: 'u', item: 'i', block: 0 })).toEqual({ kind: 'copy', tab: 't', turn: 'u', item: 'i', block: 0 });
     expect(parseFromPage({ kind: 'branch', tab: 't', turn: 'u' })).toEqual({ kind: 'branch', tab: 't', turn: 'u' });
     expect(parseFromPage({ kind: 'edit', tab: 't', turn: 'u', text: 'again' })).toEqual({ kind: 'edit', tab: 't', turn: 'u', text: 'again' });
+    // Whether a held key's repeat is main's to say, from the key it saw.
+    expect(parseFromPage({ kind: 'fileStep', tab: 't', delta: -1, repeat: false })).toEqual({ kind: 'fileStep', tab: 't', delta: -1 });
   });
   test('anything else is turned away', () => {
     for (const x of [null, 'ready', {}, { kind: 'send', tab: 't' }, { kind: 'answer', tab: 't', key: 'k', approve: 'yes' },
@@ -30,7 +32,8 @@ describe('what the page may ask', () => {
       // A copy names what to copy, never the text: main copies from the conversation it has.
       { kind: 'copy', tab: 't', turn: 'u', item: 'i' }, { kind: 'copy', tab: 't', turn: 'u', item: 'i', block: -1 }, { kind: 'copy', tab: 't', turn: 'u', item: 'i', block: 1.5 },
       { kind: 'copy', tab: 't', turn: 'u', item: 7, block: null }, { kind: 'branch', tab: 't' }, { kind: 'branch', tab: 't', turn: 1 },
-      { kind: 'edit', tab: 't', turn: 'u' }, { kind: 'edit', tab: 't', turn: 'u', text: 'x'.repeat(maxPrompt + 1) }]) {
+      { kind: 'edit', tab: 't', turn: 'u' }, { kind: 'edit', tab: 't', turn: 'u', text: 'x'.repeat(maxPrompt + 1) },
+      { kind: 'fileStep', tab: 't', delta: 2 }, { kind: 'fileStep', tab: 't', delta: '1' }, { kind: 'fileStep', delta: 1 }]) {
       expect(parseFromPage(x)).toBeNull();
     }
   });
@@ -122,6 +125,15 @@ describe('a link in the agent’s text', () => {
     expect([linkAllowed(null, 5, 5), linkAllowed(1000, 1490, 1000 + linkGap - 1), linkAllowed(1000, 1490, 1000 + linkGap), linkAllowed(1000, 5, 10)]).toEqual([true, false, true, true]);
     // The page following one for itself: no input, or none lately.
     expect([linkAllowed(null, null, 5), linkAllowed(null, 0, linkAfterInput + 1), linkAllowed(null, 10, 5)]).toEqual([false, false, false]);
+  });
+  test("a step of the viewer's only for the ⌥⌘→ or ⌥⌘← main just saw go to the page: the page's own script can't make one", () => {
+    const k = { at: 100, delta: 1 as const, repeat: false };
+    expect(fileStepTake(k, 1, false, 100)).toEqual({ repeat: false });
+    expect(fileStepTake(k, 1, false, 100 + linkAfterInput)).toEqual({ repeat: false });
+    expect(fileStepTake({ ...k, repeat: true }, 1, false, 150)).toEqual({ repeat: true });
+    // Too late, the other way, no key, covered, or a clock gone back.
+    expect([fileStepTake(k, 1, false, 101 + linkAfterInput), fileStepTake(k, -1, false, 150), fileStepTake(null, 1, false, 150),
+      fileStepTake(k, 1, true, 150), fileStepTake(k, 1, false, 99)]).toEqual([null, null, null, null, null]);
   });
   test("main acts only on asks for the tab it shows: one host's agent text can't reach another's tab", () => {
     expect([askAllowed({ kind: 'send', tab: 'a', text: 'x' }, 'a'), askAllowed({ kind: 'answer', tab: 'b', key: 'k', approve: true }, 'a'),
