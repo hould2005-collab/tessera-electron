@@ -1,0 +1,5 @@
+/* What a picture has over the page (screens.spec.ts): no scroll bars. With System Settings'
+   "Show scroll bars: automatically", macOS has overlay bars, which take no room and show only
+   while scrolling, until a mouse is connected; then classic bars, which take room from what
+   they scroll. Chromium follows it, so a list that scrolls would look different with a mouse in. */
+* { scrollbar-width: none !important; }
