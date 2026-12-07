@@ -9,6 +9,10 @@
 // - anything else: "Hello from the stand-in." in three deltas.
 //
 //   node test/support/fake-messages.mjs [PORT]   prints "listening PORT", logs requests to stderr
+//
+// With FAKE_MESSAGES_KEY set, each request's line says whether it came with that key ("key:
+// ours") or not ("key: another"): the test's check that no key it didn't give reached Claude
+// Code. The key itself is never logged.
 
 import { createServer } from 'node:http';
 
@@ -74,7 +78,9 @@ const server = createServer((req, res) => {
   req.on('data', (c) => { raw += c; });
   req.on('end', () => {
     // The path only: a request's headers carry the key, which isn't logged.
-    process.stderr.write(`${String(req.method)} ${String(req.url)}\n`);
+    const key = process.env.FAKE_MESSAGES_KEY;
+    const whose = key === undefined ? '' : ` key: ${req.headers['x-api-key'] === key ? 'ours' : 'another'}`;
+    process.stderr.write(`${String(req.method)} ${String(req.url)}${whose}\n`);
     const path = (req.url ?? '').split('?')[0] ?? '';
     let body;
     try { body = raw === '' ? {} : JSON.parse(raw); } catch { res.writeHead(400).end(); return; }

@@ -708,21 +708,32 @@ CLIs installed on this Mac: Codex, agy and Claude Code. Every other check uses s
 (`fake-codex`, `fake-acp.mjs`, a script named `claude`), so this is where a real CLI that no
 longer does what its stand-in does shows up. It is never part of `npm run check` or CI, because
 what it runs is whatever this Mac has. Run it after a CLI updates and before a release. Last run
-on 2026-12-07: Codex 0.173.0, agy 1.5.25 and Claude Code 2.1.335 (the Claude app's own), all
-passing.
+on 2026-12-07: Codex 0.173.0 and agy 1.5.25 passing. Claude Code was skipped, since its CLI
+isn't installed on that Mac. Its cases pass with the Claude app's own copy (2.1.335), named by
+`TESSERA_CHECK_CLAUDE`.
 - It builds the app and hold, then runs the Vitest cases (`vitest.agents.config.ts`) and
   Playwright's `agents` project. It ends with a line per CLI: the version found and what passed.
   A CLI that isn't installed is skipped, and the line says so. `TESSERA_CHECK_CODEX` (or `_AGY`,
   `_CLAUDE`) set to a path checks that program instead; set to `none`, it leaves that CLI out.
 - Each CLI is found as a user would run it. The PATH comes first, leaving out any folder of the
-  repository or of a test. Then come the installers' folders, Codex.app, and the Claude app's
-  own Claude Code. The program is linked into `agents-bin` in the test's HOME, which goes first
+  repository or of a test. Then come the installers' folders and Codex.app. The Claude app's own
+  copy of Claude Code isn't the CLI a user runs, so it is taken only when
+  `TESSERA_CHECK_CLAUDE` names it. The program is linked into `agents-bin` in the test's HOME, which goes first
   on the PATH given to the app and first in that HOME's `.zshrc`. So it wins over any stand-in
   the tests put on the PATH.
 - Each case runs in the test profile, with a HOME of its own under `/tmp/zmT.*`. The user's
-  `~/.codex`, `~/.claude` and `~/.gemini` are never used, and the user's own variables for the
-  agents are dropped. The models are stand-ins on 127.0.0.1, with a dummy key: no sign-in and
-  no paid call.
+  `~/.codex`, `~/.claude` and `~/.gemini` are never used. The models are stand-ins on 127.0.0.1,
+  with a dummy key: no sign-in and no paid call.
+- Every agent variable in the environment it is run from is dropped (`ANTHROPIC_*`, `CLAUDE*`,
+  `OPENAI_*`, `CODEX_*`, `GEMINI_*`, `GOOGLE_*`). This matters because the Claude app gives each
+  of its Code sessions its own Anthropic credentials. A `claude` that inherited them would run
+  on that account.
+- The Claude Code cases check this as they run:
+  - in each pty, zellij pane and hold pane, the `claude` that the test started has exactly the
+    four `ANTHROPIC_*` and `CLAUDE*` variables the test sets, read from the process
+    (`ps -E`);
+  - every request the stand-in got came with the test's key. The stand-in logs only whether
+    it did, never the key.
   - `fake-responses.mjs` stands in for Codex's Responses API.
   - `fake-messages.mjs` stands in for Anthropic's Messages API, which Claude Code reaches
     through `ANTHROPIC_BASE_URL`.
@@ -1649,7 +1660,8 @@ stand-in hold (`test/host/hold-panes.test.ts`) and in Vitest (`test/core/hold-ag
   - typed into a session's shell, Codex is the session's one agent, before and after the app
     starts again;
   - Claude Code asks `OSC 7501 ; ?` just before its DA1, reports once the question is answered
-    with BEL or with ST, and is named by the program in front (`front`).
+    with BEL or with ST, and is named by the program in front (`front`). This was checked with
+    the Claude app's own copy (2.1.335), since no Claude Code CLI was installed.
 - **Two Macs on one session:** a bell looked at on one taken off the other's sidebar (`m`
   sets hold's `seen` for both).
 - **A program that sets its title many times a second** (Claude Code's glyph): that `s` comes

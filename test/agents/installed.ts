@@ -4,7 +4,7 @@
 // user's ~/.codex, ~/.claude or ~/.gemini.
 
 import { spawn, spawnSync } from 'node:child_process';
-import { existsSync, mkdirSync, mkdtempSync, openSync, readdirSync, realpathSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, openSync, realpathSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir, userInfo } from 'node:os';
 import { join, resolve } from 'node:path';
 
@@ -43,28 +43,21 @@ function testFolder(dir: string): boolean {
   return dir.startsWith(`${repo}/`) || tmps.some((t) => dir.startsWith(t));
 }
 
-/** The newest Claude Code that the Claude desktop app keeps for itself, when there is no `claude` on PATH. */
-function desktopClaude(): string | null {
-  const base = join(realHome, 'Library/Application Support/Claude/claude-code');
-  if (!existsSync(base)) return null;
-  const byVersion = readdirSync(base).filter((v) => /^\d+\.\d+\.\d+$/.test(v))
-    .sort((a, b) => a.split('.').map(Number).reduce((d, x, i) => d || x - (b.split('.').map(Number)[i] ?? 0), 0)).reverse();
-  for (const v of byVersion) {
-    for (const h of readdirSync(join(base, v))) {
-      const p = join(base, v, h, 'claude.app/Contents/MacOS/claude');
-      if (runnable(p)) return p;
-    }
-  }
-  return null;
+/**
+ * The Claude desktop app's own folders: the Claude Code it keeps for itself there isn't the CLI
+ * a user runs, and is found only if `TESSERA_CHECK_CLAUDE` names it.
+ */
+function desktopFolder(dir: string): boolean {
+  return dir.startsWith(join(realHome, 'Library/Application Support/Claude/'));
 }
 
 /**
- * Where to look, in order: `TESSERA_CHECK_<NAME>` (a path), the PATH without a test's folders,
- * then the folders installers use, under the user's own home.
+ * Where to look, in order: `TESSERA_CHECK_<NAME>` (a path), the PATH without a test's folders
+ * or the Claude app's, then the folders installers use, under the user's own home.
  */
 function candidates(name: AgentName): string[] {
   const own = process.env[`TESSERA_CHECK_${name.toUpperCase()}`];
-  const onPath = (process.env.PATH ?? '').split(':').filter((d) => d.startsWith('/') && !testFolder(d)).map((d) => join(d, name));
+  const onPath = (process.env.PATH ?? '').split(':').filter((d) => d.startsWith('/') && !testFolder(d) && !desktopFolder(d)).map((d) => join(d, name));
   const usual = ['.local/bin', '.npm-global/bin', '.bun/bin', '.volta/bin', '.claude/local'].map((d) => join(realHome, d, name));
   const system = ['/opt/homebrew/bin', '/usr/local/bin'].map((d) => join(d, name));
   const apps = name === 'codex' ? ['/Applications/Codex.app/Contents/Resources/codex'] : [];
@@ -79,8 +72,7 @@ export function versionIn(output: string): string | null {
 /** Finds `name` and asks its version, in a HOME of its own (`--version` writes nothing of the user's). */
 export function installed(name: AgentName): Installed {
   if (process.env[`TESSERA_CHECK_${name.toUpperCase()}`] === 'none') return { name, path: null, found: null, version: null, left: true };
-  let found = candidates(name).find(runnable) ?? null;
-  if (found === null && name === 'claude') found = desktopClaude();
+  const found = candidates(name).find(runnable) ?? null;
   if (found === null) return { name, path: null, found: null, version: null };
   const path = realpathSync(found);
   const home = mkdtempSync('/tmp/zmT.');
@@ -125,6 +117,25 @@ export function running(root: string): Left[] {
     const command = spawnSync('ps', ['-o', 'command=', '-p', String(pid)], { encoding: 'utf8' }).stdout.trim();
     return command === '' ? [] : [{ pid, command: command.replaceAll(`/private${root}`, '<root>').replaceAll(root, '<root>') }];
   });
+}
+
+/** The environment `pid` was started with, as `NAME=value` words (a value with a space is split). */
+export function environmentOf(pid: number): string[] {
+  const ps = (...o: string[]) => spawnSync('ps', [...o, '-o', 'command=', '-p', String(pid)], { encoding: 'utf8' }).stdout.trimEnd();
+  const all = ps('-wwE'), command = ps('-ww');
+  return command !== '' && all.startsWith(command) ? all.slice(command.length).trim().split(/\s+/) : [];
+}
+
+/**
+ * The programs named `name` started in `home` (by their HOME), leaving out those another of them
+ * started: what a test ran, with the environment it gave them.
+ */
+export function startedIn(home: string, name: string): { pid: number; env: string[] }[] {
+  const all = spawnSync('ps', ['-axww', '-o', 'pid=,ppid=,command='], { encoding: 'utf8' }).stdout.split('\n').flatMap((l) => {
+    const [pid, ppid, program] = l.trim().split(/\s+/);
+    return program !== undefined && (program === name || program.endsWith(`/${name}`)) ? [{ pid: Number(pid), ppid: Number(ppid) }] : [];
+  }).map((p) => ({ ...p, env: environmentOf(p.pid) })).filter((p) => p.env.includes(`HOME=${home}`));
+  return all.filter((p) => !all.some((q) => q.pid === p.ppid)).map(({ pid, env }) => ({ pid, env }));
 }
 
 /** What is still running of the root once `ms` have passed for it to end by itself. */
@@ -172,8 +183,8 @@ export function writeZshrc(home: string, bin: string): void {
 }
 
 /** A stand-in model server (test/support/fake-responses.mjs or fake-messages.mjs), and its port. */
-export async function standIn(script: string, log: string): Promise<{ port: number; stop: () => void }> {
-  const child = spawn(process.execPath, [join(repo, 'test/support', script)], { stdio: ['ignore', 'pipe', openSync(log, 'a')] });
+export async function standIn(script: string, log: string, env: Record<string, string> = {}): Promise<{ port: number; stop: () => void }> {
+  const child = spawn(process.execPath, [join(repo, 'test/support', script)], { stdio: ['ignore', 'pipe', openSync(log, 'a')], env: { ...process.env, ...env } });
   const out = child.stdout;
   if (out === null) throw new Error('no stdout');
   const port = await new Promise<number>((ok, fail) => {

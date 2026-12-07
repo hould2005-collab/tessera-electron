@@ -4,15 +4,19 @@
 // its title, OSC 7501 and OSC 9; docs/ARCHITECTURE.md). Its model is the stand-in
 // (test/support/fake-messages.mjs, at ANTHROPIC_BASE_URL with a key of no account), so no
 // sign-in is needed and no model is called; its config is the test HOME's, never ~/.claude.
+// What runs this check may itself have Anthropic credentials in its environment (the Claude
+// app gives its sessions theirs): every ANTHROPIC_ and CLAUDE variable is dropped, and each case
+// checks that the claude it started has only the four this file sets, and that each request
+// the stand-in got came with this file's key.
 
-import { mkdirSync, realpathSync, writeFileSync } from 'node:fs';
+import { mkdirSync, readFileSync, realpathSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { spawn as ptySpawn } from 'node-pty';
 import { afterAll, beforeAll, describe, expect, test } from 'vitest';
 import { agentIn, agentInTitle, parsePanes, topicInTitle } from '../../src/core/agents';
 import { holdAgentOf, paneAttention } from '../../src/core/hold-agents';
 import { thisMac, type ThisMac } from '../thismac/harness';
-import { agentEnv, endAll, installed, leftAfter, named, pause, realBin, standIn, until, writeZshrc } from './installed';
+import { agentEnv, endAll, installed, leftAfter, named, pause, realBin, standIn, startedIn, until, writeZshrc } from './installed';
 import { holdSession, zellijSession } from './panes';
 
 const claude = installed('claude');
@@ -38,6 +42,14 @@ describe.skipIf(claude.path === null)(named(claude, 'Claude Code'), () => {
   let env: Record<string, string>;
   let work: string;
   let model: { port: number; stop: () => void } | undefined;
+  /** The ANTHROPIC_ and CLAUDE variables this file gives Claude Code, as `NAME=value`: no others. */
+  let given: string[] = [];
+  /** Each claude this file started and that still runs has those and no others. */
+  const onlyGiven = (running: number) => {
+    const started = startedIn(mac.home, 'claude');
+    expect(started.map((c) => c.pid)).toHaveLength(running);
+    for (const c of started) expect(c.env.filter((e) => /^(ANTHROPIC|CLAUDE)\w*=/.test(e)).sort()).toEqual(given);
+  };
 
   beforeAll(async () => {
     mac = await thisMac();
@@ -45,10 +57,11 @@ describe.skipIf(claude.path === null)(named(claude, 'Claude Code'), () => {
     work = join(mac.home, 'work');
     mkdirSync(work);
     writeZshrc(mac.home, bin);
-    model = await standIn('fake-messages.mjs', join(mac.root, 'model.log'));
-    // A key of no account: the stand-in takes any. Approved ahead, with the first run's
-    // questions answered and the folder trusted, so Claude Code goes straight to its prompt.
+    // A key of no account: the stand-in takes any, and says whether a request came with it.
+    // Approved ahead, with the first run's questions answered and the folder trusted, so
+    // Claude Code goes straight to its prompt.
     const key = 'sk-ant-api03-tessera-check-agents-0000000000000000';
+    model = await standIn('fake-messages.mjs', join(mac.root, 'model.log'), { FAKE_MESSAGES_KEY: key });
     const config = join(mac.home, '.claude');
     mkdirSync(config, { recursive: true });
     const trusted = { hasTrustDialogAccepted: true, allowedTools: [] };
@@ -65,6 +78,8 @@ describe.skipIf(claude.path === null)(named(claude, 'Claude Code'), () => {
       CLAUDE_CONFIG_DIR: config, ANTHROPIC_BASE_URL: `http://127.0.0.1:${String(model.port)}`, ANTHROPIC_API_KEY: key,
       CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC: '1', DISABLE_AUTOUPDATER: '1',
     };
+    given = Object.entries(env).filter(([k]) => /^(ANTHROPIC|CLAUDE)/.test(k)).map(([k, v]) => `${k}=${v}`).sort();
+    expect(given).toHaveLength(4);
   });
   afterAll(async () => {
     model?.stop();
@@ -80,6 +95,7 @@ describe.skipIf(claude.path === null)(named(claude, 'Claude Code'), () => {
     const p = ptySpawn(join(mac.home, 'agents-bin/claude'), [o.prompt], { name: 'xterm-256color', cols: 120, rows: 40, cwd: work, env: { ...env, ...o.more } });
     let out = '';
     let exited = false;
+    const ended = () => exited;
     p.onExit(() => { exited = true; });
     p.onData((d) => {
       out += d;
@@ -88,6 +104,7 @@ describe.skipIf(claude.path === null)(named(claude, 'Claude Code'), () => {
     });
     try {
       await until('Claude Code', () => o.done(out) || exited, 60_000);
+      if (!ended()) onlyGiven(1);
       // What it says a moment after, too.
       await pause(o.linger ?? 0);
       return out;
@@ -111,6 +128,10 @@ describe.skipIf(claude.path === null)(named(claude, 'Claude Code'), () => {
     }
     // The terminal that doesn't know OSC 7501 answers the DA1 alone, so it knows not to report.
     expect(first).toContain(`${asks}\u0007${da1}`);
+    // It asked the stand-in, with the key it was given.
+    const asked = readFileSync(join(mac.root, 'model.log'), 'utf8').split('\n').filter((l) => l.startsWith('POST /v1/messages'));
+    expect(asked.length).toBeGreaterThan(0);
+    expect(asked.filter((l) => !l.endsWith(' key: ours'))).toEqual([]);
   });
 
   test('its ? answered with BEL, as zellij and hold answer: it reports as claude-code, working, then blocked on the permission', () => {
@@ -152,6 +173,7 @@ describe.skipIf(claude.path === null)(named(claude, 'Claude Code'), () => {
       z.z('--session', 'zm-claude', 'action', 'write-chars', '--pane-id', `terminal_${String(shell?.id)}`, "claude 'run: touch typed-in-zellij'\n");
       const agents = () => parsePanes('zm-claude', z.panesJSON()) ?? [];
       await until('both to need you', () => agents().filter((a) => a.state === 'needsYou').length === 2, 60_000);
+      onlyGiven(2);
       const raw = parsePanesRaw(z.panesJSON()).filter((p) => p.is_plugin !== true);
       say('the panes as zellij lists them', raw.map((p) => JSON.stringify({ id: p.id, title: p.title, terminal_command: p.terminal_command, attention: p.attention, program_status: p.program_status })));
       expect(agents().map((a) => [a.agent, a.state, a.message, a.kind])).toEqual(expect.arrayContaining([
@@ -168,6 +190,7 @@ describe.skipIf(claude.path === null)(named(claude, 'Claude Code'), () => {
     try {
       const attention = () => { const p = h.pane(); return p.facts === null ? null : paneAttention(p.facts, { ended: p.ended, status: null }); };
       await until('it to need you', () => attention()?.state === 'needsYou', 60_000);
+      onlyGiven(1);
       const p = h.pane();
       say('the pane as hold keeps it', [JSON.stringify({ front: p.facts?.front, title: p.facts?.title, reports: p.facts?.reports, notice: p.facts?.notice })]);
       expect(p.facts?.front).toBe('claude');
@@ -176,6 +199,12 @@ describe.skipIf(claude.path === null)(named(claude, 'Claude Code'), () => {
     } finally {
       h.kill();
     }
+  });
+
+  test('every request the stand-in got came with the key this file gave', () => {
+    const asked = readFileSync(join(mac.root, 'model.log'), 'utf8').split('\n').filter((l) => l.startsWith('POST '));
+    say('requests the stand-in got', [`${String(asked.length)}, ${String(asked.filter((l) => l.endsWith(' key: ours')).length)} with its key`]);
+    expect(asked.filter((l) => !l.endsWith(' key: ours'))).toEqual([]);
   });
 
   test('nothing of Claude Code is left running once its panes and sessions end', async () => {
