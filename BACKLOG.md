@@ -108,10 +108,16 @@ Known problems and work not started, most useful first. Take an item off when it
   status answer's ending, the packaged app's page. Left, each with its own entry here: no
   answer to "where is the cursor" while no app is connected; agents' attention from output
   not yet seen, a quiet pane and a command's end, a report's `progress`, and OSC 7's folder;
-  a paste over 768 KB; scrollback past hold's last 4 MB after a replay; a copy from a pane no page holds. And one with no entry: `tessera
-  keys` refuses a key a terminal has no bytes for (`Super a`), which zellij's `send-keys` takes. Nothing resumes a session
-  that ended: by decision, hold has no resurrect. A session zellij holds isn't moved to hold;
-  the two run side by side (M7 step 8).
+  a paste over 768 KB; scrollback past hold's last 4 MB after a replay; a copy from a pane
+  no page holds; `tessera keys` with a key that has no bytes. Nothing resumes a session that
+  ended: by decision, hold has no resurrect. A session zellij holds isn't moved to hold; the
+  two run side by side (M7 step 8).
+
+- **`tessera keys` refuses a key a terminal has no bytes for, on a hold session** (part B):
+  `tessera keys . "Super a"` answers "“Super a” can't be written to a program in this kind
+  of session.", where zellij's `send-keys` takes it. hold writes bytes to the pane's
+  terminal, and ⌘ has none outside kitty's keyboard protocol; with that asked for by the
+  program (`KittyKeys`), the key could be written in its form.
 
 - **A program's copy from a hold pane no page holds is lost** (part B). OSC 52 is carried
   out by the session's page, so a program in a session not yet opened in this run of the app

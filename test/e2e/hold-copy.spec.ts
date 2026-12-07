@@ -32,9 +32,13 @@ const yank = `#!/bin/sh
 printf '\\033]52;c;%s\\007' '${b64('yanked ✓\nfrom a pane')}'
 printf 'yanked-%s\\n' "$((1+1))"
 `;
+// It waits a second for an answer, and says how many bytes came.
 const ask = `#!/bin/sh
+stty -echo -icanon min 0 time 10
 printf '\\033]52;c;?\\007'
-printf 'asked-%s\\n' "$((1+1))"
+n=$(dd bs=1 count=4096 2>/dev/null | wc -c)
+stty sane
+printf 'asked-%s got %s bytes\\n' "$((1+1))" "$((n))"
 `;
 
 test.describe.configure({ mode: 'serial' });
@@ -78,9 +82,10 @@ test("a program's copy reaches the clipboard; a read of it is refused", async ()
   await until('run', async () => (await text()).includes('yanked-2'), 20_000);
   await until('copied', async () => (await clipboard()).length === 1, 10_000);
   expect(await clipboard()).toEqual(['yanked ✓\nfrom a pane']);
-  // Asked for the clipboard's text, the terminal says nothing: nothing is typed into the shell.
+  // Asked for the clipboard's text, the terminal says nothing: the program reads no byte back.
   await type('./ask');
-  await until('asked', async () => (await text()).includes('asked-2'), 20_000);
+  await until('asked', async () => (await text()).includes('asked-2 got'), 20_000);
+  expect(await text()).toContain('asked-2 got 0 bytes');
   await type('echo after-$((2+3))');
   await until('the next line typed clean', async () => (await text()).includes('after-5'), 20_000);
   expect(await text()).not.toContain(b64('yanked'));
