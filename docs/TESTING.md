@@ -1662,6 +1662,27 @@ first, `agents`, `wait`, `seen`, `go`, `open`, `quit`, `delete`); and the app
 - **zellij started by hand inside a hold pane** while both sessions run: its panes say both
   pairs of names, and hold's wins. Reasoned in `ranIn`'s cases, not run.
 
+From ISOLATION.md's part B (hold in the e2e and the Docker checks), what the other hold
+specs left of a day's use:
+- e2e (`test/e2e/hold-flows.spec.ts`): the link's process killed under a shown session (a new
+  link by itself, the session's server and program untouched, the screen replayed once, typing
+  going on); Quit Session (the programs end, hold lists nothing, the page goes, the row stays
+  with Start); started again in the same folder; Delete Session. The rest of the flows are
+  where they were: a new session, typing, tabs, splits, scroll, search and links in
+  `hold-view.spec.ts`, an agent's row and notices in `hold-agents.spec.ts`, `tessera` in
+  `hold-tessera.spec.ts`.
+- Docker (`test/hosts/hold-tessera.test.ts`, Debian with dash and Alpine with busybox, the
+  store with hold on): a session started in hold by the host's own `tessera new`; `tessera
+  context` typed in the pane, through the forward; `type`, `keys`, `wait --match` and `read`;
+  a stand-in agent that asks `OSC 7501 ; ?` first, answered over the link, listed working
+  then done, and seen; `quit`. `hold.test.ts` already had hold written on connect, a session
+  started, linked, listed and ended on both. No host script is new, so shellcheck's list is
+  as it was.
+
+Not tried: a real connection dropped under a hold session in the app (ssh's own end, a Mac
+asleep): the e2e ends the link's process on This Mac, and the stand-in host covers a link
+that ends (`test/host/hold-holder.test.ts`).
+
 From the review of commit 3 (the fixes after it): what a host does when it isn't reached is
 checked only against a stand-in host (`test/host/hold-holder.test.ts`) and in the decisions
 (`test/core`). Not tried:
