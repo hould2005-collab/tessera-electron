@@ -1,14 +1,15 @@
 // The real app (`out/main/index.js`) in the test profile: everything under a /tmp/zmT.* root of
 // its own (a temp HOME, its zellij socket folder, a free web port), so it never meets the user's
-// sessions, settings, clipboard or Notification Center. `close` quits it the normal way and
-// checks that nothing of it is left running.
+// sessions, settings, clipboard or Notification Center, and none of this Mac's agents on its
+// PATH (test/support/environment.ts). `close` quits it the normal way and checks that nothing of
+// it is left running.
 
 import { spawnSync } from 'node:child_process';
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { _electron as electron, test, type ElectronApplication, type Page } from '@playwright/test';
-import { localEnvironment } from '../../src/core/environment';
 import { testProfile } from '../../src/core/profile';
+import { testEnvironment } from '../support/environment';
 import { freePort, until } from './throwaway-zellij';
 
 const repo = join(import.meta.dirname, '../..');
@@ -26,6 +27,8 @@ export interface TestApp {
   root: string;
   home: string;
   port: number;
+  /** For commands in the test's HOME and zellij, as the app's own get it. */
+  env: Record<string, string>;
   /** `afterQuit` runs once the app has quit, before its sessions and folders are cleared. */
   close(afterQuit?: () => void): Promise<void>;
   /** Quits the app and keeps everything else (its sessions, folders, files) for `launchApp({ again })`. */
@@ -60,11 +63,11 @@ export async function launchApp(o: {
     if (o.state !== undefined) writeFileSync(join(root, 'support/state.json'), o.state);
     port = await freePort();
   }
+  const socketDir = testProfile(root, port).zellijSocketDir ?? undefined;
+  const env = testEnvironment(root, home, socketDir);
   /** The test's sessions and web server, which outlive the app as they should, then its folder. */
   const clear = () => {
-    const socketDir = testProfile(root, port).zellijSocketDir;
-    if (socketDir !== null && existsSync(socketDir)) {
-      const env = { ...localEnvironment(process.env, home, socketDir), HOME: home };
+    if (socketDir !== undefined && existsSync(socketDir)) {
       const zellij = (...args: string[]) => spawnSync('zellij', args, { env, encoding: 'utf8', timeout: 20_000, stdio: ['ignore', 'pipe', 'pipe'] });
       const listed = zellij('list-sessions', '--short', '--no-formatting');
       if (listed.status === 0) for (const s of listed.stdout.split('\n').filter((l) => l !== '')) { zellij('kill-session', s); zellij('delete-session', '--force', s); }
@@ -87,8 +90,8 @@ export async function launchApp(o: {
     app = await electron.launch({
       ...(o.executable === undefined ? { args: [join(repo, 'out/main/index.js')] } : { executablePath: o.executable, args: ['--use-mock-keychain'] }),
       env: {
-        ...localEnvironment(process.env, home),
-        HOME: home, TESSERA_PROFILE: 'test', TESSERA_TEST_ROOT: root, TESSERA_TEST_PORT: String(port),
+        ...testEnvironment(root, home),
+        TESSERA_PROFILE: 'test', TESSERA_TEST_ROOT: root, TESSERA_TEST_PORT: String(port),
         ...(o.defaults === true ? { TESSERA_TEST_DEFAULTS: '1' } : {}),
         ...(o.holder === undefined ? {} : { TESSERA_HOLDER: o.holder }),
         // Playwright's loader can't go into a packaged app: the app waits for Playwright itself.
@@ -130,7 +133,7 @@ export async function launchApp(o: {
     if (listeners(8082) !== userServer) throw new Error('the web server on 8082 changed');
   };
   const quit = async () => { await a.close(); };
-  return { app: a, page, appPage, root, home, port, close, quit };
+  return { app: a, page, appPage, root, home, port, env, close, quit };
 }
 
 /** A failed test prints the end of the app's logs, which go with its root: on CI they're seen nowhere else. */

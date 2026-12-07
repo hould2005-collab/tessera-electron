@@ -11,8 +11,6 @@ import { chmodSync, existsSync, mkdirSync, readFileSync, realpathSync, rmSync, w
 import { join } from 'node:path';
 import { expect, test } from '@playwright/test';
 import type { Store } from '../../src/app/store';
-import { localEnvironment } from '../../src/core/environment';
-import { testProfile } from '../../src/core/profile';
 import { nameForDisplayPath } from '../../src/core/session-name';
 import { launchApp, printLogsOnFailure, type TestApp } from './app';
 import { until } from './throwaway-zellij';
@@ -78,8 +76,7 @@ async function edited(): Promise<string[]> {
 }
 
 const action = (args: string[], s = session): string => {
-  const env = { ...localEnvironment(process.env, a().home, testProfile(a().root, a().port).zellijSocketDir ?? undefined), HOME: a().home };
-  return spawnSync('zellij', ['--session', s, 'action', ...args], { env, encoding: 'utf8', timeout: 20_000 }).stdout;
+  return spawnSync('zellij', ['--session', s, 'action', ...args], { env: a().env, encoding: 'utf8', timeout: 20_000 }).stdout;
 };
 /** A session's tabs, as zellij lists them. */
 const tabs = (s = session): string[] => (JSON.parse(action(['list-tabs', '--json'], s)) as { name: string }[]).map((x) => x.name);
