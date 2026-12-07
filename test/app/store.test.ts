@@ -1,7 +1,7 @@
 // The store with the fakes and a host it can't reach (ssh to a closed port on 127.0.0.1): its
 // state.json, settings, sidebar, getting around and intents. Connected hosts are in
 // test/support/store-suite.ts.
-import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { afterAll, afterEach, describe, expect, test } from 'vitest';
 import { Store, type StoreOptions } from '../../src/app/store';
@@ -37,20 +37,20 @@ const open: Store[] = [];
 afterEach(async () => { await Promise.all(open.splice(0).map((s) => s.shutdown())); });
 
 /** A store in a folder of its own; `state` is written first. */
-async function store(o: { state?: string; settings?: Record<string, unknown>; dir?: string; platform?: FakePlatform; tabs?: AgentTab[]; host?: StoreOptions['host'] } = {}) {
+async function store(o: { state?: string; settings?: Record<string, unknown>; dir?: string; platform?: FakePlatform; tabs?: AgentTab[]; host?: StoreOptions['host']; saving?: () => void } = {}) {
   const dir = o.dir ?? join(root, `p${String(n++)}`);
   const profile = testProfile(dir, 1);
-  mkdirSync(profile.folders.support, { recursive: true });
-  if (o.state !== undefined) writeFileSync(join(profile.folders.support, 'state.json'), o.state);
-  if (o.tabs !== undefined) writeFileSync(join(profile.folders.support, 'agent-tabs.json'), agentTabsText({ tabs: o.tabs, next: {} }));
+  mkdirSync(profile.dataFolder, { recursive: true });
+  if (o.state !== undefined) writeFileSync(join(profile.dataFolder, 'state.json'), o.state);
+  if (o.tabs !== undefined) writeFileSync(join(profile.dataFolder, 'agent-tabs.json'), agentTabsText({ tabs: o.tabs, next: {} }));
   const p = o.platform ?? fakePlatform({ settings: o.settings });
   // Agent tabs' links are stand-ins, one a host, kept here by host id.
   const links = new Map<string, FakeLink>();
   const byKind = new Map<string, FakeLink>();
   const agentLink = (h: { id: string }, kind: string) => { const l = new FakeLink(); links.set(h.id, l); byKind.set(`${h.id} ${kind}`, l); return l; };
-  const s = await Store.start({ profile, platform: p, env: localEnvironment(process.env, process.env.HOME ?? '/'), isolated, writtenBy: 'Tessera test', home: join(dir, 'home'), timing: { wakeMs: 0, networkMs: 0 }, agentLink, host: o.host });
+  const s = await Store.start({ profile, platform: p, env: localEnvironment(process.env, process.env.HOME ?? '/'), isolated, writtenBy: 'Tessera test', home: join(dir, 'home'), timing: { wakeMs: 0, networkMs: 0 }, agentLink, host: o.host, saving: o.saving });
   open.push(s);
-  const state = () => readFileSync(join(profile.folders.support, 'state.json'), 'utf8');
+  const state = () => readFileSync(join(profile.dataFolder, 'state.json'), 'utf8');
   return { s, p, dir, profile, state, links, byKind };
 }
 
@@ -60,21 +60,26 @@ const twoHosts = stateText({
 });
 
 describe('state.json', () => {
-  test('none at first; a host added is written as 0.2 writes it', async () => {
-    const { s, state } = await store();
+  test("none at first; a host added is written, in the profile's data folder, and the folder is told of the write first", async () => {
+    let told = 0;
+    const { s, state, profile } = await store({ saving: () => { told += existsSync(join(profile.dataFolder, 'state.json')) ? 100 : 1; } });
     expect(s.snapshot().hosts).toEqual([]);
+    expect(told).toBe(0);
     const h = s.addHost(entry(H1, 'gpu'));
+    await s.flushed();
+    expect(told).toBe(1);
     s.remember('~/x', h.id, false);
     await s.flushed();
     expect(state()).toBe(stateText({ hosts: [entry(H1, 'gpu')], folders: { [H1]: [{ path: '~/x', lastOpened: null }] } }));
+    expect(profile.dataFolder).toBe(join(profile.folders.support, 'data-v1'));
   });
   test("one it can't read is kept aside, and it starts with none", async () => {
     const { s, profile } = await store({ state: '{"hosts": "not a list"}' });
     expect(s.snapshot().hosts).toEqual([]);
     expect(s.snapshot().alert).toMatch(/^Tessera couldn't read its list of hosts, so it starts with none\. The file is kept as “state .* unreadable\.json”\.$/);
-    const aside = readdirSync(profile.folders.support).filter((f) => f.endsWith('unreadable.json'));
+    const aside = readdirSync(profile.dataFolder).filter((f) => f.endsWith('unreadable.json'));
     expect(aside).toHaveLength(1);
-    expect(readFileSync(join(profile.folders.support, aside[0] ?? ''), 'utf8')).toBe('{"hosts": "not a list"}');
+    expect(readFileSync(join(profile.dataFolder, aside[0] ?? ''), 'utf8')).toBe('{"hosts": "not a list"}');
   });
   test('full access, the order of hosts, and a removed host are saved', async () => {
     const { s, p, state } = await store({ state: twoHosts });
@@ -296,7 +301,7 @@ describe('what the person does, counted (usage.json)', () => {
     const counts = { 'palette.commands': { key: 1 }, 'pane.scroll': { key: 1 }, 'sidebar.hide': { menu: 1, palette: 1 } };
     expect(s.usage.counts).toEqual(counts);
     await s.shutdown();
-    expect(JSON.parse(readFileSync(join(profile.folders.support, 'usage.json'), 'utf8'))).toEqual({ version: 1, counts });
+    expect(JSON.parse(readFileSync(join(profile.dataFolder, 'usage.json'), 'utf8'))).toEqual({ version: 1, counts });
   });
 });
 
@@ -333,7 +338,7 @@ describe('the shell setup prompt', () => {
     expect(p.rec.clipboard[0]).toContain('gpu');
     expect(s.snapshot().alert).toBe('The shell setup prompt for gpu is on the clipboard. Paste it into Claude Code, Codex or Antigravity running on this Mac, in any terminal here. It sets up gpu over ssh and changes nothing on this Mac.');
     await s.dispatch({ kind: 'editSetupPrompt' });
-    const file = join(profile.folders.support, 'Setup Prompt.md');
+    const file = join(profile.dataFolder, 'Setup Prompt.md');
     expect(p.rec.opened).toEqual([file]);
     expect(readFileSync(file, 'utf8')).toMatch(/^<!-- Tessera's shell setup prompt/);
     writeFileSync(file, '<!-- mine -->\nSet up {{HOST}} please.\n');
@@ -346,7 +351,7 @@ describe('the shell setup prompt', () => {
     const { s, p, profile } = await store({ state: twoHosts });
     p.opens.answer = false;
     await s.dispatch({ kind: 'editSetupPrompt' });
-    const file = join(profile.folders.support, 'Setup Prompt.md');
+    const file = join(profile.dataFolder, 'Setup Prompt.md');
     expect(p.rec.opened).toEqual([file, `TextEdit: ${file}`]);
   });
 });
@@ -578,7 +583,7 @@ describe("a host with two holders: what the store does at a host's first list wa
     const { s, lists, profile } = await standIn({ tabs: [tab] });
     const saved = async () => {
       await s.conversations.flushed();
-      return (JSON.parse(readFileSync(join(profile.folders.support, 'agent-tabs.json'), 'utf8')) as { tabs: unknown[] }).tabs.length;
+      return (JSON.parse(readFileSync(join(profile.dataFolder, 'agent-tabs.json'), 'utf8')) as { tabs: unknown[] }).tabs.length;
     };
     lists([zellij], false);
     expect(await saved()).toBe(1);
@@ -603,7 +608,7 @@ describe('agent tabs (M5)', () => {
     expect(row(s)?.shownTab).toBeNull();
     expect(links.get(H1)?.calls).toEqual(['open t1 /home/a']);
     await s.conversations.flushed();
-    expect(JSON.parse(readFileSync(join(profile.folders.support, 'agent-tabs.json'), 'utf8'))).toMatchObject({ tabs: [{ threadId: 't1' }] });
+    expect(JSON.parse(readFileSync(join(profile.dataFolder, 'agent-tabs.json'), 'utf8'))).toMatchObject({ tabs: [{ threadId: 't1' }] });
     // Its program's state shows on the row.
     const l = links.get(H1);
     if (l === undefined) throw new Error('no link');
@@ -836,7 +841,7 @@ describe('agent tabs (M5)', () => {
     expect([agy?.calls, byKind.get(`${H1} codex`)?.calls.filter((c) => c.startsWith('start'))]).toEqual([['start /home/me/a'], []]);
     expect([row(s)?.agentTabs.map((t) => [t.number, t.kind]), row(s)?.shownTab]).toEqual([[[1, 'codex'], [2, 'agy']], 2]);
     await s.conversations.flushed();
-    const kept = JSON.parse(readFileSync(join(profile.folders.support, 'agent-tabs.json'), 'utf8')) as { tabs: { kind: string; number: number; threadId: string }[] };
+    const kept = JSON.parse(readFileSync(join(profile.dataFolder, 'agent-tabs.json'), 'utf8')) as { tabs: { kind: string; number: number; threadId: string }[] };
     expect(kept.tabs.at(-1)).toMatchObject({ kind: 'agy', number: 2, threadId: 'thread-1', folder: '/home/me/a' });
     // agy not there: what its link says is what the person is told, and no tab is made.
     if (agy !== undefined) agy.next = { ok: false, message: "Antigravity (agy) isn't installed on gpu. Install it from the Host menu, then try again." };

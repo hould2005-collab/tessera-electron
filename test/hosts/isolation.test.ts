@@ -58,8 +58,8 @@ beforeAll(async () => {
   agent = { pid: Number(/SSH_AGENT_PID=(\d+)/.exec(out)?.[1]), sock };
   [deb, alp] = await Promise.all([startHost('debian', { sshConfig: ['ForwardAgent yes'] }), startHost('alpine')]);
   for (const h of [deb, alp]) expect(h.exec(`${zellijHere}${idleAgent}`).status).toBe(0);
-  mkdirSync(profile.folders.support, { recursive: true });
-  writeFileSync(join(profile.folders.support, 'state.json'), stateText({
+  mkdirSync(profile.dataFolder, { recursive: true });
+  writeFileSync(join(profile.dataFolder, 'state.json'), stateText({
     hosts: [
       { id: DEB, name: 'deb', kind: 'ssh', target: deb.alias, tokenName: null, fullAccess: false },
       { id: ALP, name: 'alp', kind: 'ssh', target: alp.alias, tokenName: null, fullAccess: false },

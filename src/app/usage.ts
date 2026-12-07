@@ -1,5 +1,5 @@
 // The counts of what the person does in the app (`src/core/usage.ts`), kept in usage.json in
-// the profile's support folder, on this Mac only. Written whole a little after a change, so a
+// the profile's data folder, on this Mac only. Written whole a little after a change, so a
 // burst of keys is one write, and at quit; once quitting has begun, at each change.
 
 import { mkdir, readdir, readFile, rename, unlink, writeFile } from 'node:fs/promises';
@@ -11,6 +11,8 @@ export const usageWriteMs = 2000;
 
 export interface UsageDeps {
   file: string;
+  /** Told before each write of the file (`DataStamp.saving`). */
+  saving?(): void;
   log(line: string): void;
   /** The clock, in ms: for the name a file it can't read is kept under. */
   now(): number;
@@ -102,6 +104,7 @@ export class Usage {
     const text = usageText(this.all);
     const file = this.d.file;
     this.saving = this.saving.then(async () => {
+      this.d.saving?.();
       await mkdir(file.slice(0, file.lastIndexOf('/')), { recursive: true });
       const part = `${file}.${String(process.pid)}.part`;
       await writeFile(part, text);

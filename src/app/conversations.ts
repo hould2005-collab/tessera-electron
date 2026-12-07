@@ -46,6 +46,8 @@ export interface AgentLink {
 export interface ConversationsDeps {
   /** agent-tabs.json. */
   file: string;
+  /** Told before each write of the file (`DataStamp.saving`). */
+  saving?: () => void;
   /** A link to the agent's program on the host; null when there's no such host. */
   link: (host: string, kind: AgentKind) => AgentLink | null;
   log: (line: string) => void;
@@ -630,6 +632,7 @@ export class Conversations {
     const text = A.agentTabsText(this.all);
     const file = this.d.file;
     this.saving = this.saving.then(async () => {
+      this.d.saving?.();
       await mkdir(file.slice(0, file.lastIndexOf('/')), { recursive: true });
       const part = `${file}.${String(process.pid)}.part`;
       await writeFile(part, text);

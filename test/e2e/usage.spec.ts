@@ -24,7 +24,7 @@ const snap = () => a().app.evaluate(() => {
   return { sidebarHidden: s.settings.sidebarHidden, fontDelta: s.settings.fontDelta, overlay: s.overlay };
 });
 const click = (id: string) => a().app.evaluate((_e, id) => (globalThis as unknown as { tesseraTest: TesseraTest }).tesseraTest.menus.click(id), id);
-const usageFile = () => join(a().root, 'support/usage.json');
+const usageFile = () => join(a().root, 'support/data-v1/usage.json');
 const written = (): unknown => { try { return JSON.parse(readFileSync(usageFile(), 'utf8')); } catch { return null; } };
 
 test.afterAll(async () => { await t?.close(); });

@@ -19,7 +19,7 @@ const app = join(repo, 'dist/test/Tessera.app');
 const executable = join(app, 'Contents/MacOS/Tessera');
 const domain = 'local.tessera.test';
 /** Under the test's root. */
-const settingsFile = 'support/settings.json';
+const settingsFile = 'support/data-v1/settings.json';
 const version = readFileSync(join(repo, 'VERSION'), 'utf8').trim();
 const lsregister = '/System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister';
 const MAC = randomUUID().toUpperCase();

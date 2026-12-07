@@ -77,6 +77,13 @@ Versions before 1.0 were built in Swift. Their changes are in that repository's 
 - The settings (the sidebar, the font size, the window's place, favourites and the rest) are
   kept in a file, `settings.json`, in Tessera's folder in Application Support, not in macOS's
   defaults. The first window opens centred.
+- What Tessera keeps between runs (the hosts, the settings, agent tabs, the setup prompt, the
+  counts of what you do) is in a folder by data version, `data-v1` in Tessera's folder in
+  Application Support. A later version that changes its form makes its own folder from this
+  one and leaves this one as it is, so after `scripts/build.sh --rollback` the older build
+  finds its data whole. Upgrading again takes what you used last; what that replaces is kept
+  beside it, named "replaced".
+- The list of hosts (`state.json`) is plain JSON.
 - `scripts/build.sh --install` puts the app in /Applications, keeping the app it replaces;
   `--rollback` puts that one back.
 - `tessera keys` presses keys in a pane (`Esc`, `Up`, `"Ctrl c"`), `tessera type` types text
@@ -178,8 +185,6 @@ Versions before 1.0 were built in Swift. Their changes are in that repository's 
   sessions on it, ssh no longer logs in again by itself.
 - `tessera` on a host reaches only that host's sessions, unless you give the host full access
   in Tessera. This Mac's reaches every host. `tessera context` says which.
-- Full access is saved under a key 0.2 doesn't know. After a rollback, 0.2 drops it the next
-  time it saves, and the host is limited to itself again.
 - commands.log names who ran a command by the socket it came in on, and notes it when the
   command claimed to come from somewhere else.
 

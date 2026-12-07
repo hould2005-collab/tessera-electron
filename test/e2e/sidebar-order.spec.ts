@@ -33,7 +33,7 @@ const press = (id: string) => a().app.evaluate(({ Menu }, id) => {
   return true;
 }, id);
 const selected = () => a().app.evaluate(() => (globalThis as unknown as { tesseraTest: { store: Store } }).tesseraTest.store.snapshot().selection?.name ?? null);
-const settings = () => JSON.parse(readFileSync(join(a().root, 'support/settings.json'), 'utf8')) as Record<string, unknown>;
+const settings = () => JSON.parse(readFileSync(join(a().root, 'support/data-v1/settings.json'), 'utf8')) as Record<string, unknown>;
 
 /** A drag in the window, from the middle of `from` to the top edge of `to`. */
 async function drag(p: Page, from: Locator, to: () => Locator): Promise<void> {

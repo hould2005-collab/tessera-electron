@@ -186,7 +186,7 @@ const geometry = async () => ({
 });
 /** The window's frame as the app kept it in its settings, if it did. */
 const savedFrame = (root: string): unknown => {
-  const f = join(root, 'support/settings.json');
+  const f = join(root, 'support/data-v1/settings.json');
   return existsSync(f) ? (JSON.parse(readFileSync(f, 'utf8')) as Record<string, unknown>)[frameKey] : undefined;
 };
 

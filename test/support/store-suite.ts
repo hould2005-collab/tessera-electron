@@ -57,12 +57,12 @@ export function storeSuite(label: string, open: () => Promise<StorePlace>): void
     };
     const host = () => store.snapshot().hosts[0];
     const row = (name: string) => host()?.sessions.find((s) => s.ref.name === name);
-    const statePath = () => join(place.profile.folders.support, 'state.json');
+    const statePath = () => join(place.profile.dataFolder, 'state.json');
     const folder = nameForDisplayPath('~/st x');
 
     beforeAll(async () => {
       place = await open();
-      mkdirSync(place.profile.folders.support, { recursive: true });
+      mkdirSync(place.profile.dataFolder, { recursive: true });
       writeFileSync(statePath(), stateText({ hosts: [{ id, ...place.entry, tokenName: null, fullAccess: false }], folders: {} }));
       p = fakePlatform();
       await start();

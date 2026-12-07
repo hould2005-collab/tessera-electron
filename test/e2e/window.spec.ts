@@ -12,7 +12,7 @@ printLogsOnFailure(() => t);
 test.beforeAll(async () => { t = await launchApp({ settings: { SidebarWidth: 300 } }); });
 test.afterAll(async () => { await t.close(); });
 
-const settings = () => JSON.parse(readFileSync(join(t.root, 'support/settings.json'), 'utf8')) as Record<string, unknown>;
+const settings = () => JSON.parse(readFileSync(join(t.root, 'support/data-v1/settings.json'), 'utf8')) as Record<string, unknown>;
 
 test('the window opens on the placeholder, with the sidebar as it was', async () => {
   await expect(t.page.getByText('Add a host to begin')).toBeVisible();

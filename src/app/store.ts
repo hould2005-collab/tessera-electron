@@ -48,7 +48,7 @@ import { callerSocket } from '../core/socket-paths';
 import { HostAgentLink } from '../host/agent-link';
 import { CommandServer } from '../host/command-server';
 import { Host, type HostDeps, type HostEvents, type HostTiming } from '../host/host';
-import type { OlderDev } from '../host/dev-data';
+import type { OlderDev } from '../host/data-start';
 import { installZellij, runOnce } from '../host/installs';
 import { macRelay } from '../host/relay';
 import { appLogs, type Logs } from '../host/logs';
@@ -80,6 +80,8 @@ export interface StoreOptions {
   agentLink?: (host: Host, kind: AgentKind) => AgentLink;
   /** Tessera's own holder is switched on, with its binaries in this folder (`HostDeps.hold`); main decides it with the profile. */
   hold?: { binaries: string } | null;
+  /** Told before each write in the data folder (`DataStamp.saving`). */
+  saving?: () => void;
   /** The dev profile's older data versions, for each host to end what they left there (`HostDeps.olderDev`). */
   olderDev?: OlderDev | null;
   /** Makes a host; tests give a stand-in. */
@@ -190,7 +192,8 @@ export class Store {
     });
     this.server = new CommandServer((a) => runCLI(this, a), { log: (l) => { this.note(l); } });
     this.conversations = new Conversations({
-      file: `${o.profile.folders.support}/agent-tabs.json`,
+      file: `${o.profile.dataFolder}/agent-tabs.json`,
+      saving: o.saving,
       link: (host, kind) => { const h = this.host(host); return h === undefined ? null : this.agentLink(h, kind); },
       log: (l) => { this.webLog(l); },
       changed: () => { this.changed(); },
@@ -198,7 +201,7 @@ export class Store {
       statesChanged: (host) => { this.tabsChanged(host); },
       now: () => this.p.now(),
     });
-    this.usage = new Usage({ file: `${o.profile.folders.support}/usage.json`, log: (l) => { this.note(l); }, now: () => this.p.now() });
+    this.usage = new Usage({ file: `${o.profile.dataFolder}/usage.json`, saving: o.saving, log: (l) => { this.note(l); }, now: () => this.p.now() });
   }
 
   private agentLink(h: Host, kind: AgentKind): AgentLink {
@@ -1607,7 +1610,7 @@ export class Store {
     if (a !== undefined) this.say(await h.installAgent(a));
   }
 
-  private get setupPromptPath(): string { return `${this.o.profile.folders.support}/Setup Prompt.md`; }
+  private get setupPromptPath(): string { return `${this.o.profile.dataFolder}/Setup Prompt.md`; }
 
   private async copySetupPrompt(host: string): Promise<void> {
     const h = this.host(host);
@@ -1619,7 +1622,9 @@ export class Store {
 
   private async editSetupPrompt(): Promise<void> {
     const f = this.setupPromptPath;
-    await mkdir(this.o.profile.folders.support, { recursive: true });
+    // The file is the person's to change from here on: opening it counts as a change to the data.
+    this.o.saving?.();
+    await mkdir(this.o.profile.dataFolder, { recursive: true });
     await writeFile(f, R.setupPromptFile(defaultTemplate), { flag: 'wx' }).catch(() => undefined);
     // As 0.2: when no app opens .md files, TextEdit does.
     if (!await this.p.openPath(f)) await this.p.openWith(f, 'TextEdit');
@@ -1726,7 +1731,7 @@ export class Store {
 
   // MARK: state.json
 
-  private get statePath(): string { return `${this.o.profile.folders.support}/state.json`; }
+  private get statePath(): string { return `${this.o.profile.dataFolder}/state.json`; }
 
   private async load(): Promise<SavedState> {
     const text = await readFile(this.statePath, 'utf8').catch(() => null);
@@ -1734,7 +1739,7 @@ export class Store {
     const s = parseState(text);
     if (s !== null) return s;
     // Not a state 1.0 can read: kept aside rather than written over.
-    const aside = `${this.o.profile.folders.support}/state ${isoSeconds(new Date(this.p.now())).replaceAll(':', '-')} unreadable.json`;
+    const aside = `${this.o.profile.dataFolder}/state ${isoSeconds(new Date(this.p.now())).replaceAll(':', '-')} unreadable.json`;
     await rename(this.statePath, aside).catch(() => undefined);
     this.alert = `Tessera couldn't read its list of hosts, so it starts with none. The file is kept as “${aside.slice(aside.lastIndexOf('/') + 1)}”.`;
     return emptyState();
@@ -1743,8 +1748,9 @@ export class Store {
   /** Writes state.json (in order, whole: a new file renamed over the old). */
   private save(): void {
     const text = stateText(this.saved);
-    const dir = this.o.profile.folders.support;
+    const dir = this.o.profile.dataFolder;
     this.saving = this.saving.then(async () => {
+      this.o.saving?.();
       await mkdir(dir, { recursive: true });
       const part = `${this.statePath}.${String(process.pid)}.part`;
       await writeFile(part, text);

@@ -20,6 +20,17 @@ export interface Profile {
     caches: string;
     temp: string;
   };
+  /**
+   * The version of what a later run reads back (docs/ISOLATION.md): `dataVersion`, or for dev
+   * `devDataVersion`.
+   */
+  dataVersion: number;
+  /**
+   * Where that is kept: state.json, settings.json, agent-tabs.json, usage.json and
+   * `Setup Prompt.md`, in `data-v<D>` in the support folder. Made by the app's start
+   * (src/host/data-start.ts), which first brings in an older version's.
+   */
+  dataFolder: string;
   /** Where Download puts a host's files: the person's own Downloads, not the app's, or a test's. */
   downloads: string;
   /** The app's folder on this Mac and on every host, relative to the home folder. */
@@ -57,6 +68,17 @@ function trimSlash(p: string): string {
   return p.length > 1 ? p.replace(/\/+$/, '') : p;
 }
 
+/**
+ * The version of the data a release keeps on this Mac (and a test's). Raised when a build
+ * can't read what the last release wrote, with an import step from the version before
+ * (data-folders.ts) and a sample of the new one (test/fixtures); the guard in
+ * test/core/versions.test.ts says when.
+ */
+export const dataVersion = 1;
+
+/** `data-v<D>`, in a profile's support folder. */
+export const dataFolderName = (version: number): string => `data-v${String(version)}`;
+
 /** A release's bundle id: macOS keeps its permissions by it. */
 export const standardBundleId = 'local.tessera';
 
@@ -69,6 +91,8 @@ export function standardProfile(home: string, tmp: string): Profile {
     name: 'standard',
     bundleId: standardBundleId,
     folders: macFolders(home, tmp, 'Tessera'),
+    dataVersion,
+    dataFolder: `${macFolders(home, tmp, 'Tessera').support}/${dataFolderName(dataVersion)}`,
     downloads: `${home}/Downloads`,
     hostFolder: '.config/tessera',
     webPort: null,
@@ -79,10 +103,10 @@ export function standardProfile(home: string, tmp: string): Profile {
 }
 
 /**
- * The dev profile's data version. Its data on this Mac, its folder on hosts and its zellij are
- * named with it, so a new one starts empty: the dev app never reads an older one's data but
- * its hosts (`seededState`), and ends what an older one left (spaces.ts). Raised with a
- * change that an older dev app's data can't take (AGENTS.md, rule 11).
+ * The dev profile's data version. Its data folder on this Mac, its folder on hosts and its
+ * zellij are named with it, so a new one starts empty: the dev app never reads an older one's
+ * data but its hosts (`seededState`), and ends what an older one left (spaces.ts). Raised
+ * with a change that an older dev app's data can't take (AGENTS.md, rule 11).
  */
 export const devDataVersion = 3;
 
@@ -103,10 +127,14 @@ export function devProfile(home: string, tmp: string, version = devDataVersion):
   const n = version === 0 ? '' : String(version);
   const old = version < firstNamedDevVersion;
   const oldName = version === 0 ? 'ZellijManager-dev' : `ZellijManager-dev-${n}`;
+  const folders = macFolders(home, tmp, old ? oldName : 'Tessera-dev');
   return {
     name: 'dev',
     bundleId: old ? 'local.zellij-manager.dev' : 'local.tessera.dev',
-    folders: macFolders(home, tmp, old ? oldName : 'Tessera-dev'),
+    folders,
+    dataVersion: version,
+    // Before the names, a version's data was its support folder itself.
+    dataFolder: old ? folders.support : `${folders.support}/${dataFolderName(version)}`,
     downloads: `${home}/Downloads`,
     hostFolder: old ? (version === 0 ? '.config/zellij-manager-dev' : `.config/zellij-manager-dev-${n}`) : `.config/tessera-dev-${n}`,
     webPort: 8182,
@@ -123,6 +151,8 @@ export function testProfile(root: string, webPort: number): Profile {
     name: 'test',
     bundleId: 'local.tessera.test',
     folders: { support: `${r}/support`, chromium: `${r}/chromium`, logs: `${r}/logs`, caches: `${r}/caches`, temp: `${r}/temp` },
+    dataVersion,
+    dataFolder: `${r}/support/${dataFolderName(dataVersion)}`,
     downloads: `${r}/downloads`,
     hostFolder: '.config/tessera-test',
     webPort,

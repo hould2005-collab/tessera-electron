@@ -60,8 +60,8 @@ export function paneSuite(label: string, open: () => Promise<PanePlace>): void {
 
     beforeAll(async () => {
       place = await open();
-      mkdirSync(place.profile.folders.support, { recursive: true });
-      writeFileSync(join(place.profile.folders.support, 'state.json'), stateText({ hosts: [{ id, ...place.entry, tokenName: null, fullAccess: false }], folders: {} }));
+      mkdirSync(place.profile.dataFolder, { recursive: true });
+      writeFileSync(join(place.profile.dataFolder, 'state.json'), stateText({ hosts: [{ id, ...place.entry, tokenName: null, fullAccess: false }], folders: {} }));
       store = await Store.start({ profile: place.profile, platform: fakePlatform(), env: place.env, isolated: place.isolated, writtenBy: 'Tessera test', home: place.home });
       await until(() => store.snapshot().hosts[0]?.state.kind === 'ready', 90_000, 'the host');
       await place.reachable();

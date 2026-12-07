@@ -8,7 +8,7 @@ import { afterAll, expect, test } from 'vitest';
 import { agentLaunch, agentTools } from '../../src/core/agent-launch';
 import * as agents from '../../src/core/agents';
 import * as cli from '../../src/core/cli';
-import * as ds from '../../src/core/dev-spaces';
+import * as ds from '../../src/core/spaces';
 import * as hold from '../../src/core/hold-scripts';
 import * as hs from '../../src/core/host-scripts';
 import * as setup from '../../src/core/host-setup';

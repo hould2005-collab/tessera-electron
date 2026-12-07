@@ -65,7 +65,7 @@ const contextItems = () => a().app.evaluate(() => {
   return all((globalThis as unknown as { tesseraTest: TesseraTest }).tesseraTest.menus.lastContext ?? []);
 });
 const clickContext = (id: string) => a().app.evaluate((_e, id) => (globalThis as unknown as { tesseraTest: TesseraTest }).tesseraTest.menus.click(id), id);
-const saved = () => JSON.parse(readFileSync(join(a().root, 'support/state.json'), 'utf8')) as { hosts: { id: string; fullAccess?: boolean }[]; folders: Record<string, unknown> };
+const saved = () => JSON.parse(readFileSync(join(a().root, 'support/data-v1/state.json'), 'utf8')) as { hosts: { id: string; fullAccess?: boolean }[]; folders: Record<string, unknown> };
 const savedHosts = () => saved().hosts;
 const answered = () => until('answered', async () => { const s = await snap(); return s.confirm === null && s.confirmInstall === null; });
 
@@ -115,7 +115,7 @@ test('Edit Shell Setup Prompt opens it as a file; Copy puts the edited prompt on
   expect(await press('host.editSetupPrompt')).toBe(true);
   await until('opened', async () => (await recorded()).opened.some((f) => f.endsWith('/Setup Prompt.md')));
   const file = (await recorded()).opened.find((f) => f.endsWith('/Setup Prompt.md')) ?? '';
-  expect(file).toBe(join(a().root, 'support/Setup Prompt.md'));
+  expect(file).toBe(join(a().root, 'support/data-v1/Setup Prompt.md'));
   const made = readFileSync(file, 'utf8');
   expect(made.startsWith('<!--')).toBe(true);
   // As the person would edit it.

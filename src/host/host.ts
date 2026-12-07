@@ -18,7 +18,7 @@ import { editorFolder, editorFrom, editorLine, editorName, editorProbe, editorTa
 import { afterWake, Connection, isReady, type HostState } from '../core/connection';
 import { isLocal, sshTarget, type HostConfig } from '../core/host-config';
 import { cp, open, realpath } from 'node:fs/promises';
-import { cleanSpacesScript, olderSpacesScript, parseOlderSpaces, removedVersions } from '../core/dev-spaces';
+import { cleanSpacesScript, olderSpacesScript, parseOlderSpaces, removedVersions } from '../core/spaces';
 import { hostZellijEnvironment, listFolders, probe, resolveFolder } from '../core/host-scripts';
 import { agentInstalled } from '../core/installs';
 import { agentLaunch, agentPrograms, agentTools, parseAgentTools } from '../core/agent-launch';
@@ -49,7 +49,7 @@ import { installZellij, runOnce } from './installs';
 import type { LogFile } from './logs';
 import { macRelay, type Relay } from './relay';
 import { fetchInto, sendItems, type PasteItem, type Progress, type Spawn, type TransferJob } from './transfers';
-import type { OlderDev } from './dev-data';
+import type { OlderDev } from './data-start';
 import { defaultTimeoutMs, run, start, stopGroup, type PipedChild } from './process';
 import type { ChildProcess } from 'node:child_process';
 import { SSHMaster, sshPath } from './ssh-master';

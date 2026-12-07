@@ -55,9 +55,11 @@ export async function launchApp(o: {
     home = join(root, 'home');
     mkdirSync(home);
     o.prepareHome?.(home);
-    mkdirSync(join(root, 'support'));
-    if (o.settings !== undefined) writeFileSync(join(root, 'support/settings.json'), JSON.stringify(o.settings));
-    if (o.state !== undefined) writeFileSync(join(root, 'support/state.json'), o.state);
+    // The test profile's data folder (`Profile.dataFolder`): a port isn't needed to name it.
+    const data = testProfile(root, 0).dataFolder;
+    mkdirSync(data, { recursive: true });
+    if (o.settings !== undefined) writeFileSync(join(data, 'settings.json'), JSON.stringify(o.settings));
+    if (o.state !== undefined) writeFileSync(join(data, 'state.json'), o.state);
     port = await freePort();
   }
   /** The test's sessions and web server, which outlive the app as they should, then its folder. */
