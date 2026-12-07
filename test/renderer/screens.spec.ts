@@ -47,7 +47,12 @@ test.beforeAll(async () => {
 test.afterAll(async () => { await d.close(); });
 test.beforeEach(() => { test.skip(otherMac !== null, otherMac ?? ''); });
 
-const same = { maxDiffPixelRatio: 0.002 };
+/**
+ * Scroll bars hidden for the picture: with a mouse, macOS shows them always (and they take
+ * room), so a Mac with a mouse would differ from one with a trackpad, where they show only
+ * while scrolling.
+ */
+const same = { maxDiffPixelRatio: 0.002, style: '* { scrollbar-width: none !important; }' };
 /** The demo's snapshot with this over it, on the overlay's page. */
 async function over(o: Partial<Snapshot>, on: DemoApp = d): Promise<void> {
   await on.open({ page: 'overlay', select: '~/code/api' });
