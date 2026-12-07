@@ -59,7 +59,9 @@ quit_app() {
   was_running=0
   running || return 0
   was_running=1
-  osascript -e "tell application id \"$bundle_id\" to quit" >/dev/null 2>&1 || true
+  # By the id it has, not the new one's: the app replaced may be 0.2 (local.zellij-manager).
+  quit_id="$(plist CFBundleIdentifier "$installed" 2>/dev/null || true)"
+  osascript -e "tell application id \"${quit_id:-$bundle_id}\" to quit" >/dev/null 2>&1 || true
   # Longer than 1.0 waits at quit for its hosts to let go (4 s).
   wait_gone 40
   # A sheet that is open keeps it from quitting: nothing is lost by ending it.

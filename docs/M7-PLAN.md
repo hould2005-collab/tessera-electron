@@ -34,11 +34,12 @@ The terminal, split into three layers:
 
 ## Constraints
 
-- 1.0 still has to replace 0.2 (M4's switch): zellij sessions keep working throughout. The new
-  kind of session lives beside zellij's, chosen per session, until nothing needs zellij.
-  *Changed on 2026-12-07 ([ISOLATION.md](ISOLATION.md)): the owner ends 0.2 and its sessions
-  by hand, so step 8 is dropped and step 9 comes before the release. This plan is rewritten
-  with that work.*
+- 1.0 shares nothing with 0.2 ([ISOLATION.md](ISOLATION.md), 2026-12-07): its own bundle id,
+  folders and host root, and no file of 0.2's read. The owner ends 0.2 and its zellij
+  sessions by hand before the first 1.0 release, so no zellij session has to keep working
+  through a switch, and the first release has only hold's sessions. Until step 9 lands, zellij
+  stays in the code, and hold is still switched on by `TESSERA_HOLDER=hold` in the dev and test
+  profiles only.
 - A holder of Tessera's own is a program installed on each host. AGENTS.md rule 5 allows only
   `config.kdl`, `bin/tessera` and a socket (and zellij through the app's install): the rule
   changes with the owner's OK when that step lands, not before.
@@ -1014,7 +1015,15 @@ Tests:
 - e2e, `test/e2e/hold-tessera.spec.ts`, with `TESSERA_HOLDER=hold`: the verbs typed into the
   app's own page.
 - `check:hosts`, `test/hosts/hold-tessera.test.ts`: the script in a hold pane under dash and
-  busybox, through the forward (built with step 8's host checks).
+  busybox, through the forward (built with part B's host checks; step 8 is dropped).
 
-### 8. New sessions of either kind, side by side; e2e and Docker host checks (drawn up before it starts)
-### 9. zellij goes when nothing needs it (after the switch from 0.2)
+### 8. Dropped
+It was new sessions of either kind, side by side, for a switch from 0.2 that kept its zellij
+sessions. No session crosses now (Constraints), so there is nothing to run side by side.
+Steps 5 to 7's "until step 8" now reads "until step 9".
+
+### 9. zellij goes, before the first 1.0 release
+Part C of the isolation work (ISOLATION.md, "What it changes"; HANDOFF.md says where it
+stands). hold is every profile's holder; zellij, its web client, the shims, the pin to 0.46.1,
+the standard profile's port 8082 and its refusal to start beside 0.2 go; the e2e and Docker
+host checks run on hold alone. Drawn up before it starts.

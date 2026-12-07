@@ -16,7 +16,7 @@ beforeEach(() => { t = mkdtempSync(join(tmpdir(), 'zm-build.')); });
 afterEach(() => { rmSync(t, { recursive: true, force: true }); });
 
 /** A stand-in app: an Info.plist with a version and build, a file saying which it is, and hold's manifest unless `hold` is false. */
-function standIn(name: string, version: string, build: string, hold = true): string {
+function standIn(name: string, version: string, build: string, hold = true, id: string | null = null): string {
   const app = join(t, 'made', name, 'Tessera.app');
   mkdirSync(join(app, 'Contents/MacOS'), { recursive: true });
   if (hold) {
@@ -27,7 +27,7 @@ function standIn(name: string, version: string, build: string, hold = true): str
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0"><dict>
 <key>CFBundleShortVersionString</key><string>${version}</string>
-<key>CFBundleVersion</key><string>${build}</string>
+<key>CFBundleVersion</key><string>${build}</string>${id === null ? '' : `\n<key>CFBundleIdentifier</key><string>${id}</string>`}
 </dict></plist>
 `);
   writeFileSync(join(app, 'Contents/MacOS/which'), name);
@@ -140,17 +140,22 @@ describe('scripts/build.sh --install and --rollback', { timeout: 20_000 }, () =>
 
   test('a running app is told to quit by its bundle id, and opened again after', () => {
     mkdirSync(join(t, 'Applications'));
-    run(['--install'], standIn('zeroTwo', '0.2.0', '12'));
+    run(['--install'], standIn('zeroTwo', '0.2.0', '12', true, 'local.zellij-manager'));
     writeFileSync(join(t, 'running'), '');
     const r = run(['--install'], standIn('one', '1.0.0', '60'));
     expect(r.status).toBe(0);
     const steps = r.calls.filter((c) => !c.startsWith('pgrep'));
+    // The id of the app that is there: the first install replaces 0.2.
     expect(steps).toEqual([
-      'osascript -e tell application id "local.tessera" to quit',
+      'osascript -e tell application id "local.zellij-manager" to quit',
       `open -a ${installed()}`,
     ]);
     expect(r.calls[0]).toBe(`pgrep -f ${installed()}/Contents/MacOS/`);
     expect(which(installed())).toBe('one');
+    // One with no id in its Info.plist: the build's own.
+    writeFileSync(join(t, 'running'), '');
+    const next = run(['--install'], standIn('two', '1.0.1', '61'));
+    expect(next.calls.find((c) => c.startsWith('osascript'))).toBe('osascript -e tell application id "local.tessera" to quit');
   });
 
   test("one that doesn't quit (a sheet open) is ended after 10 s", () => {

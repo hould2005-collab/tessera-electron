@@ -276,12 +276,6 @@ Known problems and work not started, most useful first. Take an item off when it
   programs count it as two. Text after an emoji on a line may then sit a column off. The pane
   Tessera draws (M7) loads unicode11; today's page would need the shims to.
 
-- **0.2 and 1.0 write different config.kdl to the same file** (Day and Night, found in review).
-  Under the standard profile both apps keep a host's config in `~/.config/zellij-manager`, and
-  each rewrites it on connect; zellij reloads it live in every session. After 0.2 connects,
-  its `theme "dracula-velvet"` pins every session to Night, and a 1.0 that told them Day
-  doesn't know until it connects again. Only while both are in use.
-
 - **Day's ANSI white may not read on coloured backgrounds** (Day and Night, found in review).
   Day's white and bright white (`terminal-look.ts`, `config.kdl`'s Alucard Velvet) are greys
   chosen to read on the cream background, so white text on red or blue (`ls`'s setuid files,
@@ -349,9 +343,21 @@ Known problems and work not started, most useful first. Take an item off when it
   the page no longer shows.
 
 - **0.2 started while 1.0 runs isn't stopped** (M4 step 2). 1.0 won't start while 0.2 runs,
-  but 0.2 checks nothing: it takes `mac.sock` (so `tessera` on This Mac reaches 0.2), and both
-  write `state.json` and the settings, the last to quit winning. Only one should be open at a
-  time; 0.2 is changed only for bugs found in use.
+  but 0.2 checks nothing: started second, it stops the zellij web server on port 8082 that
+  1.0's standard profile uses, and starts its own. They share nothing else since the isolation
+  work (docs/ISOLATION.md), and this goes with zellij (part C). Until then only one should be
+  open at a time.
+
+- **A hold server outside the window is ended with a frame** (the isolation work, part A).
+  Kill and Delete on a session "Started by an older Tessera" run the app's `hold kill`, which
+  sends that server `K`. Nothing but a comment keeps a later protocol from changing `K`; the
+  guard's digest would show the change, not refuse it. Ending by the server's pid from the
+  list (SIGTERM, as the dev clean-up does) would need no frame.
+
+- **Two dev data versions can't run at once any more** (the isolation work, part A). From
+  version 3 every dev version shares `Tessera-dev` (Chromium's data and the single-instance
+  lock), as ISOLATION.md's identity sets, where each older version had a support folder of its
+  own. A second dev app at another version exits as a second instance.
 
 - **A channel ended for running past its time may still hold its ssh session.** The app
   kills its ssh at once and counts the session free, while sshd keeps it until the script

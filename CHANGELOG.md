@@ -84,6 +84,10 @@ Versions before 1.0 were built in Swift. Their changes are in that repository's 
   finds its data whole. Upgrading again takes what you used last; what that replaces is kept
   beside it, named "replaced".
 - The list of hosts (`state.json`) is plain JSON.
+- A session of Tessera's own kind that an older or a newer Tessera started, with a way of
+  talking this build doesn't know, shows "older Tessera" or "newer Tessera" on its row. It
+  can't be opened, and says why; Kill ends it. (That kind of session is still only in
+  development builds.)
 - `scripts/build.sh --install` puts the app in /Applications, keeping the app it replaces;
   `--rollback` puts that one back.
 - `tessera keys` presses keys in a pane (`Esc`, `Up`, `"Ctrl c"`), `tessera type` types text

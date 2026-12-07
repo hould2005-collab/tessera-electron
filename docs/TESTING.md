@@ -186,14 +186,37 @@ ported, their checks move here.
   - **Agents on the Docker hosts (M5)** (`test/hosts/agents.test.ts`): `startAgent` through the
     master with a stand-in codex in sh (no codex; one in `~/.local/bin`; two at most, and one
     ending giving its session back).
-  - **The switch (M4):**
-    - which profile and settings a build runs as (`host-setup`'s profiles): the standard
-      profile only in a packaged build with 0.2's bundle id, and UserDefaults for a test build
-      only with a test bundle id;
-    - the settings in UserDefaults (`test/app/defaults-settings.test.ts`), over a stand-in
-      that reads a missing key as its type's zero, as Electron was seen to; the values 0.2
-      reads, pinned (hover previews' raw values, the recent sessions' lines);
-    - where the window opens (`window-frame`), with 0.2's frame flipped from AppKit's;
+  - **Profiles and data (the isolation work, ISOLATION.md):**
+    - which profile a build runs as (`host-setup`'s profiles): the standard profile only in a
+      packaged build with its bundle id; each profile's identity, and that no two share a
+      folder, a socket or a bundle id;
+    - the one decision for what is found (`spaces.test.ts`): a data folder, a hold server, a
+      cache and dev's folder on a host, in each profile, at an older, the same and a newer
+      version;
+    - data folders (`data-folders.test.ts`): their names, the stamp, where a profile stands
+      (a first run, an upgrade, a rollback and the upgrade again, a rollback of two versions,
+      a folder a rolled-back build made but never saved in), and the import's steps (one
+      missing, one that throws);
+    - the same carried out in folders of the test's own (`test/host/data-start.test.ts`): the
+      folder made through `.part`, the older one never written, the replaced one renamed
+      aside, older ones removed and a newer one left, and dev's hosts taken without tokens.
+      The standard profile can't be run here, so these are what check its start;
+    - the stamp raised by the first save of a run, whichever of the store, the settings, the
+      tabs or the usage counts saves first (`store.test.ts`, `file-settings.test.ts`);
+    - the settings' file (`settings-file.test.ts`, `file-settings.test.ts`): every key the
+      store writes is in the table, an unknown key refused, a value of another kind dropped,
+      a file that can't be read set aside;
+    - hold's window (`hold-window.test.ts`): which protocols are spoken, a server's standing
+      and what its row and refusals say; and the app's side run against the session recorded
+      in `test/fixtures/hold-p<k>` for each protocol in the window (the frames split from the
+      bytes, the hello, the list, the panes' output through a headless terminal, compared
+      with `understood.json`). `test/thismac/hold-sample.test.ts` (in `test:host`) records the
+      same script from the hold just built and expects the same understanding;
+      `TESSERA_RECORD_HOLD=1` writes the sample for a new protocol;
+    - the guard (`versions.test.ts`): the digests of the data's form and of hold's frame
+      table against `test/fixtures/versions.json`, a sample for every data version, each
+      imported and read whole, and a recorded session for exactly the window's protocols;
+    - where the window opens (`window-frame`);
     - 0.2 running, wherever it was built from, or something answering on `mac.sock`
       (`standard-conflict`);
     - the build's stamp, and reading the bundle's Info.plist and `build-info.json`
@@ -218,8 +241,8 @@ ported, their checks move here.
       byte: they differ by the script alone. `ensureWebServer` then reads the server's
       process, which 0.2's doesn't: up to there it is 0.2's with 1.0's script. 0.2 and 1.0 each write their own script on every
       connect, so which one a host has follows the app that last connected (M4).
-  - **Dev data versions and dev's zellij home** (`dev-spaces.test.ts`, `host-setup.test.ts`):
-    the older versions found in Application Support; the hosts a new version takes, without
+  - **Dev data versions and dev's zellij home** (`spaces.test.ts`, `host-setup.test.ts`):
+    the older versions found, under 0.2's names (before version 3) and the profile's own; the hosts a new version takes, without
     tokens; the scripts that find and end older versions, run in a HOME of the test's own with
     stand-ins for hold and zellij (a kept, the current and a newer version untouched; a hold
     server ended with SIGTERM; version 0 ended with the host's zellij). `bin/zellij` runs the
@@ -304,11 +327,8 @@ ported, their checks move here.
   - **The app's state** (`test/core`): `state.json` (`state-file`), attention (`attention`), the
     store's rules (`store-rules`) and the transfers panel (`transfer-list`), each against what
     0.2's AppModel, Attention, Transfers and Clipboard do. Where swiftc and the Swift repository
-    are, two checks ask Swift as they run (`test/support/swift-oracle.ts`):
-    - 0.2's own `Persistence.swift` decodes 62 states 1.0 wrote (names with `/`, control
-      characters, U+2028, emoji; dates with and without milliseconds) and encodes each back
-      byte for byte as 1.0 wrote it without full access; 1.0 reads that back as the same state.
-      It also refuses a file without `folders` and an id that isn't a UUID, as 1.0 expects.
+    are, one check asks Swift as it runs (`test/support/swift-oracle.ts`); `state.json` is
+    1.0's own form now, so 0.2's `Persistence.swift` is no longer asked:
     - Foundation's `ByteCountFormatter` writes 440 sizes (the edges where rounding moves a unit,
       and random ones up to 10^15.5 bytes) as `byteCount` does.
   - **The store** (`test/app/store.test.ts`), with the stand-ins for Electron's pieces in
@@ -514,22 +534,21 @@ the one check that needs macOS's tar (sending files into a folder) is skipped; a
   `test/core/plan-line.test.ts`. Last, a picture of the demo
   conversation in `test-results/pictures/conversation-demo.png`, for a person to look at.
 - **The packaged app** (`test/packaged/packaged.spec.ts`, `npm run e2e:packaged`): built by
-  `scripts/build.sh` with the test bundle id `local.zellij-manager.test` in `dist/test`, never
-  with 0.2's, and launched as the e2e's app is, with its settings in its UserDefaults
-  (`TESSERA_TEST_DEFAULTS`) and Chromium's mock keychain. The Info.plist's keys and
+  `scripts/build.sh` with the test bundle id `local.tessera.test` in `dist/test`, never
+  with the standard one, and launched as the e2e's app is, with Chromium's mock keychain. The Info.plist's keys and
   `build-info.json`; `codesign --verify --deep --strict` (nothing changed after signing); no
   `default_app.asar`, and `spawn-helper` executable; `app.isPackaged`, and the stamp with the
   build's number and commit; node-pty from `app.asar.unpacked` running a pty; This Mac
   connecting and a session's terminal hooked by the shims from the asar; the conversation's
   page (M5) loading from the asar under its request filter, its script running; settings changed in
-  the window found in the domain by `defaults read`, read by 0.2's own calls (a Swift program
-  compiled for the test, where Xcode's tools are), and read again by the app started anew.
-  Afterwards the domain is deleted and the app unregistered from LaunchServices.
+  the window found in `settings.json` in its data folder, with nothing in the bundle id's
+  UserDefaults, and read again by the app started anew.
+  Afterwards the app is unregistered from LaunchServices.
 - **`scripts/build.sh`'s install and rollback** (`test/scripts/build.test.ts`, in `npm run
   check`): stand-in apps in temporary folders (`TESSERA_BUILT`, `TESSERA_APPLICATIONS`,
   `TESSERA_KEEP`), and stand-ins for `osascript`, `pgrep`, `pkill` and `open` that write down
   their calls. Installing into an empty folder, over an app (kept), over a running one (told
-  to quit by bundle id, opened again), over one that won't quit (ended after 10 s); rollback
+  to quit by the bundle id it has, 0.2's or 1.0's, opened again), over one that won't quit (ended after 10 s); rollback
   and rollback again; rollback with nothing kept, and with nothing installed; an app that
   isn't there; a relative `TESSERA_BUILT`; a mistyped flag; a test bundle id refused without
   `TESSERA_APPLICATIONS`, which goes only with `TESSERA_KEEP`; a third install replacing the
@@ -1287,11 +1306,15 @@ compile it failed and left the last build in `out/hold`. shellcheck passes on it
 ## Not yet checked by hand
 
 The dev data versions and dev's zellij home (ARCHITECTURE.md, Profiles), checked by
-`dev-spaces.test.ts` and `test/thismac/dev-home.test.ts`. The owner's dev app went from version
+`spaces.test.ts` and `test/thismac/dev-home.test.ts`. The owner's dev app went from version
 0 to 1 on This Mac and one ssh host (Linux): the hosts were taken, version 0's folders went on
 both, and the host's log says "ended and removed what dev data versions 0 left". Not yet seen:
 - The move from 1 to 2: version 1's hold sessions, on This Mac and a host, ended as it starts
   and connects.
+- The move from 2 to 3, which is also the move to the profile's own names: `ZellijManager-dev-2`
+  and `~/.config/zellij-manager-dev-2` found and removed, their hosts taken into
+  `Tessera-dev/data-v3`, on the owner's Mac and a real host. The dev app wasn't run for this
+  work (the tests run the scripts in a HOME of their own).
 - `bin/zellij` and `bin/shell` on an ssh host, looked at there: a shell pane's HOME, and
   zellij's cache in its own home. check:hosts has the scripts under shellcheck, not run on
   Debian or Alpine.
@@ -1301,37 +1324,30 @@ both, and the host's log says "ended and removed what dev data versions 0 left".
 - In dev panes XDG_CACHE_HOME and XDG_DATA_HOME are unset, unless the shell's own files set
   them.
 
-From M4, the switch, which only the owner's Mac can show (this one has no 0.2 and no
-`local.zellij-manager` defaults, and nothing runs with that bundle id here):
-- 0.2's settings read by 1.0 in the standard profile: the sidebar's width and whether it is
-  hidden, the font size, hover previews, ⌘T's agent and the recent sessions; and 1.0's read by
-  0.2 after a rollback. The types are checked against a stand-in that reads as Electron was seen
-  to (a missing key as its type's zero), not against 0.2's own domain.
-- 0.2's window frame: which key AppKit saved it under (`defaults read local.zellij-manager`,
-  `NSWindow Frame main` or `NSWindow Frame main-AppWindow-1`). With neither, 1.0's first window
-  opens centred.
+From the isolation work, part A (ISOLATION.md). The standard profile runs only as a release,
+so none of this was seen in it; its decisions are checked in Vitest and its start in folders
+of a test's own (`data-start.test.ts`):
+- The first release under `local.tessera`: started beside nothing, its folders made
+  (`~/Library/Application Support/Tessera/data-v1`), macOS asking once for notifications and
+  any folder access, and the keychain ("Tessera Safe Storage", which the test build doesn't
+  touch: it runs with `--use-mock-keychain`).
+- A release and the dev app running at once, sharing nothing.
+- An upgrade that raises the data version, a rollback and the upgrade again, with real
+  builds: no data version above 1 exists yet, so the import has only made-up steps in tests.
+- A server of a protocol outside the window, from a real older build: none exists (the window
+  is 3 to 3), so "older Tessera" on a row, the refusals and ending it were seen only with a
+  stand-in's list.
 - `scripts/build.sh --install` over the real 0.2 in `/Applications`, with 0.2 running: quit by
-  bundle id, kept in `Previous`, 1.0 opened in its place; then `--rollback` and again, and 0.2's
-  own `./build.sh --rollback`. The test build is installed only into temporary folders.
-- What a new signature asks for: the keychain ("Tessera Safe Storage", which the test build
-  doesn't touch: it runs with `--use-mock-keychain`), notifications, and any folder access
-  macOS asks for again.
+  its own bundle id, kept in `~/Library/Application Support/Tessera/Previous`, 1.0 opened in
+  its place; then `--rollback` and again. The test build is installed only into temporary
+  folders.
+- 1.0 refusing to start while 0.2 runs, with its message seen in a dialog (the test profile
+  never shows one); and 0.2 started while 1.0 runs, which stops 1.0's web server until zellij
+  goes.
 - 1.0 opened from the Finder or the Dock, with launchd's bare PATH: zellij, ssh and the login
   shell found as from a terminal.
-- 0.2's real `state.json`, `Setup Prompt.md` and host configs read by 1.0; `mac.sock` and port
-  8082 taken over, and `tessera` on This Mac answering from 1.0; a host connected by both apps
-  in turn (its `config.kdl` saying which wrote it).
-- 1.0 refusing to start while 0.2 runs, with its message seen in a dialog (the test profile
-  never shows one).
-- Two installs of 1.0 in a row, then 0.2 back (from the copy SWITCH.md asks for, or 0.2's own
-  `./build.sh --install`): only the last replaced app is kept.
-- Full Access given in 1.0, a rollback to 0.2 (which drops it on its next save), and back: the
-  hosts isolated again until it is given again.
-- 1.0's window moved: `NSWindow Frame main…` unchanged, and 0.2 opening in its old place after a
-  rollback.
-- Sessions left running under 0.2, on This Mac and on an ssh host, attached under 1.0 with 0.2's
-  web server reused; and the reverse.
-- 0.2's `./build.sh --rollback` run while 1.0 runs: its 5 s wait against 1.0's 4 s at quit.
+- Two installs of 1.0 in a row: only the last replaced app is kept.
+- The owner's clean-up of 0.2 (ISOLATION.md), and the hosts added again by hand.
 
 From M5 step 2: `test/hosts/agents.test.ts` and shellcheck on the launch script first ran
 here in M6, once OrbStack was on this Mac; one of its cases still expected a failed start
@@ -1435,7 +1451,7 @@ From M7 step 5, commit 3 (hold shipped and installed): everything above ran on t
   over the first's on every connect), a home with no room or `noexec`, a host with SELinux,
   and one whose `uname -m` is none of the five.
 - **macOS on a Mac other than this one:** a hold written into the real `~/.config`
-  (`zellij-manager-dev-<n>`) by the dev app, and whether Gatekeeper or a managed Mac refuses to
+  (`tessera-dev-<n>`) by the dev app, and whether Gatekeeper or a managed Mac refuses to
   run a binary the app wrote there. Here it ran from a test HOME under `/tmp`.
 - **A session through a host's restart or the Mac's sleep**, and one left running for days.
 - **With the dev app:** `TESSERA_HOLDER=hold npm run dev` was never run (the brief for this

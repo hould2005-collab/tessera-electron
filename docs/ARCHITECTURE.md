@@ -11,7 +11,7 @@ How Tessera 1.0 is built. 0.2's behaviour, which 1.0 matches, is in
 | M1 | `src/core`: ZMCore and the app layer's decisions, with every zm-check case | ZMCore done, the shims included. The app layer's decisions come over with the code that uses them, in M2 and M3 |
 | M2 | `src/host` and `src/app`: connections, polling, transfers, the store, and `tessera`'s isolation and pane verbs | done |
 | M3 | The Electron app at parity, and the features asked for since | on `feat/m3`: step 0's checks are in TESTING.md; the window's decisions are in `src/core` (step 1); main's shell, the app's pages and the demo (step 2); the terminal views, keys, paste and drop (step 3); the sidebar, the detail's panels and the menus (step 4); the palette, the sheets, the questions and the transfer panel (step 5); the viewer, hover previews and the Mac's side of files (step 6); attention on screen (step 7); the Host menu (step 8); favourites and order, Copy as Plain Text, Open in Editor and LazyVim (step 9); the e2e filled out, with pictures of the real window (step 10). Left: the checks by hand, and the merge into `main` ([HANDOFF.md](HANDOFF.md)) |
-| M4 | Switch: the standard profile, install and rollback, checks by hand | on `feat/m4` ([M4-PLAN.md](M4-PLAN.md)): settings in UserDefaults (step 1); the standard profile in a packaged build (step 2); the build, install and rollback, and the packaged e2e (step 3); the owner's notes for the switch, [SWITCH.md](SWITCH.md) (step 4) |
+| M4 | Switch: the standard profile, install and rollback, checks by hand | on `feat/m4` ([M4-PLAN.md](M4-PLAN.md)): settings in UserDefaults (step 1; in a file since the isolation work); the standard profile in a packaged build (step 2); the build, install and rollback, and the packaged e2e (step 3); the owner's notes for the switch, [SWITCH.md](SWITCH.md) (step 4) |
 | M5 | Codex and agy GUI | on `feat/m5` ([M5-PLAN.md](M5-PLAN.md)): the checks it rests on, with the real Codex and a stand-in model (step 0); the conversation and Codex's events, in `src/core` (step 1); the Codex connection: JSON-RPC, the client, starting `codex app-server` on a host (step 2); one link a host, reconnecting (step 3); the tabs in the store, and attention (step 4); the conversation's view, page and preload (step 5); the tabs in the sidebar, menus and palette (step 6); the `tessera` verbs for conversations (step 7); agy over ACP: its events, client and stand-in, one link for both agents (step 8); the docs (step 9). Left: the checks by hand ([TESTING.md](TESTING.md)), and the merges into `main` |
 | M6 | The conversations beside the agents' own apps | on `feat/m6` ([M6-PLAN.md](M6-PLAN.md)), from `feat/m5`: all seven steps built, 1 (the queue), 2 (Start Again), 3 (the plan in view), 4 (a turn's changes), 5 (the sidebar line), 6 (⌘Return on the approval bar) and 7 (reads and searches together); `check`, `e2e`, `test:host`, `e2e:packaged` and `check:hosts` (Docker through OrbStack) pass here |
 | M7 | The terminal's tabs, panes and keys become Tessera's | on `feat/m7` ([M7-PLAN.md](M7-PLAN.md)), from `feat/m6`: ⌘ keys for zellij's tabs and panes (step 1); ⌃Space and one key, as in tmux (step 2); the holder interface, with zellij behind it (step 3); a prototype of two holders, tmux's control mode and `hold`, and `hold` chosen (step 4); `Host` split into the connection and a `ZellijHolder` (step 5, commit 1); `hold` built at `hold/` (commit 2); `hold` shipped in the app, written on hosts on connect, and its sessions listed, started and ended, behind `TESSERA_HOLDER=hold` in the dev and test profiles (commit 3: nothing shows them yet); the app's end of `hold link`, one a host, and writing to a hold pane (commit 4a); a hold session shown in the app's own terminal page, xterm.js 6.0 (commit 4b); a headless terminal in the app for every hold pane, with hold's standby attach and protocol 2 (commit 5); Day and Night, asked for beside them. Step 6, tabs and splits for hold sessions: the layout in `src/core` (commit 1); hold's protocol 3, with a pane's place, `F` and unknown frames refused (commit 2); the holder keeps each session's layout on a channel of its own, and a page is fed the focused pane (commit 3); the page shows a tab bar and the shown tab's panes, a click focuses a pane, a dragged line resizes, and the ⌘ moves work on hold sessions (commit 4); ⌃Space and its modes in the page, rename, scroll and resize (commit 5); links and paths on the page (commit 6a); the other tabs' panes kept attached, so a tab is shown at once; hover previews and the link hint (commit 6b); search in scroll mode (commit 6c). Step 7: the agents in hold sessions, from what each pane's program says of itself (OSC 7501, its title, notices and the bell), with the same rows and notices as zellij's; `tessera` on hold sessions still to come |
@@ -61,30 +61,42 @@ writes the sizes `byteCount` writes.
 0.2 unchanged but for `config.kdl`'s keys (M7 step 2: ⌃Space and one key, as in tmux) and its
 themes (Day and Night: `theme_dark` and `theme_light` in place of `theme`, and Alucard Velvet).
 `src/core` imports them with `?raw`. The scripts with values in them are template literals in
-`src/core/host-scripts.ts` and `host-setup.ts`, with every value quoted by `shq`. Under the
-standard profile, all of them come out byte for byte as 0.2's do, but for those keys and themes
-(`oracle.test.ts` puts 0.2's back and compares).
+`src/core/host-scripts.ts` and `host-setup.ts`, with every value quoted by `shq`. With 0.2's
+host folder in place of the standard profile's own, all of them come out byte for byte as
+0.2's do, but for those keys and themes (`oracle.test.ts` puts 0.2's back and compares).
 
 ## Profiles
 
-*How profiles, data and hold's sessions are to be versioned from the 1.0 release on was agreed
-on 2026-12-07 and isn't built yet: [ISOLATION.md](ISOLATION.md). This section says how they
-are today.*
+*The rules for identity, data and hold's sessions are in [ISOLATION.md](ISOLATION.md), agreed
+on 2026-12-07. This section says how they are built. Part A of that work is done (the
+identity, settings in a file, data versions, hold's window, the guard); zellij still runs until
+part C.*
 
-A profile fixes everything that touches the outside world: the bundle id, the folders (userData, Chromium's own data, Logs, Caches, the config folder on the Mac and on hosts), the zellij socket folder, the web port, the `tessera` socket and the single-instance lock.
+A profile fixes everything that touches the outside world: the bundle id, the folders (the
+support folder with the data folder in it, Chromium's own data, Logs, Caches, the host root on
+the Mac and on hosts), the zellij socket folder, the web port, the `tessera` socket and the
+single-instance lock. Each profile's identity is its own and is never changed, and no two
+share a folder, a socket, a lock or a bundle id, so a dev app and a release run at once.
 
-| Profile | Used by | Settings |
-|---|---|---|
-| `standard` | releases | 0.2's: `local.zellij-manager`, `ZellijManager` folders, `~/.config/zellij-manager`, port 8082, `mac.sock`, zellij's default socket folder |
-| `dev` | `npm run dev` | `local.zellij-manager.dev`, `ZellijManager-dev-<n>` folders, `~/.config/zellij-manager-dev-<n>`, port 8182, its own zellij socket folder (`zm-dev<n>`) and zellij home; `<n>` is the dev data version |
-| test | tests | temp folders and free ports, per test |
+| Profile | Used by | Bundle id | This Mac's folders | Host root | zellij, until it goes |
+|---|---|---|---|---|---|
+| `standard` | releases | `local.tessera` | `~/Library/{Application Support,Caches,Logs}/Tessera` | `~/.config/tessera` | zellij's own socket folder, port 8082 |
+| `dev` | `npm run dev` | `local.tessera.dev` | `…/Tessera-dev` | `~/.config/tessera-dev-<n>` | its own socket folder (`zm-dev<n>`) and home, port 8182; `<n>` is the dev data version |
+| test | tests | `local.tessera.test` | under the test's root | `~/.config/tessera-test` | a socket folder under the root, a free port |
+
+Nothing is 0.2's. 1.0 reads no file, setting or socket that 0.2 left: the owner adds the hosts
+again (ISOLATION.md, "The owner's clean-up of 0.2"), and macOS asks once for the permissions
+of the new bundle id. One thing is still shared until zellij goes: the standard profile runs
+zellij in zellij's own socket folder with its web server on port 8082, as 0.2 does, so it
+refuses to start while 0.2 runs (`standardConflict`).
 
 Every command the app runs on this Mac gets `localEnvironment` (`src/core/environment.ts`):
 - the install places are added to PATH;
 - zellij's, Electron's, Vite's and npm's variables are left out;
 - the profile's socket folder is set.
 
-So a dev app started from inside a zellij pane can't act on that session.
+So a dev app started from inside a zellij pane can't act on that session; nor one started in
+a release's pane, since `TESSERA_*` is left out too.
 
 They are defined in `src/core/profile.ts`. What the host scripts need from a profile is its
 `HostSide`: the host folder, the web port, the "Written by" stamp, and whether zellij has a
@@ -123,18 +135,71 @@ and its tokens are never mixed with the user's, in either direction.
 - The config also turns off zellij's setup screen: zellij offers it until it is approved in
   zellij's own data folder, which is new here.
 
-**Dev data versions** (`devDataVersion` in `profile.ts`, `src/core/dev-spaces.ts`,
-`src/host/dev-data.ts`). Every place the dev profile keeps data carries a number:
-`ZellijManager-dev-<n>` on this Mac, `~/.config/zellij-manager-dev-<n>` on hosts, the zellij
-socket folders `zm-dev<n>`. It is raised by hand when a build can't use what an older one left
-(AGENTS.md, rule 11), so a dev build never meets data it doesn't understand. Version 0 is the
-dev profile from before versions: `ZellijManager-dev`, `zellij-manager-dev`, `zm-dev`.
+**Data versions** (`dataVersion` and `Profile.dataFolder` in `profile.ts`,
+`src/core/data-folders.ts`, `src/host/data-start.ts`, `src/app/data-stamp.ts`). What a later
+run reads back is in `<support>/data-v<D>/`: `state.json`, `settings.json`, `agent-tabs.json`,
+`usage.json` and `Setup Prompt.md`. D is `dataVersion` (1) for releases and tests, and
+`devDataVersion` for dev. Chromium's data, the logs and the caches are beside it, not in it:
+they are derived, and never imported.
+- **Raising D.** D goes up in the commit after which a build can't read what the last release
+  wrote. That commit adds `dataSteps[D − 1]`, a pure function from the older folder's files (as
+  text) to the new one's, and a sample of the new folder in `test/fixtures/`. A change that
+  still reads the old data keeps D.
+- **Import.** As the app starts, before the store or the settings read anything
+  (`startData`), a build with no `data-v<D>` makes it from the newest older folder: each step
+  in turn (`importData`), written to `data-v<D>.part` and renamed into place, with
+  `imported.json` saying which version it came from and that folder's count then. The older
+  folder is never written. A step that is missing or throws imports nothing: the build starts
+  with no data, the older folder stays, and the log says so.
+- **The stamp.** `stamp.json` in a data folder is a count that goes up with the first save of
+  every run (`DataStamp.saving`, which the store, the settings, the agent tabs and the usage
+  counts call before they write).
+- **Rollback, and upgrading again.** The build before finds its folder as it left it. When the
+  newer build starts again and the older folder's count isn't the one its import took, the
+  older build was used since: it imports again, and the folder that replaces is renamed aside
+  ("data-v2 2026-12-08T10-00-00Z replaced") and never read. A folder a rolled-back build made
+  but never saved in doesn't count as used. Rolled back two versions, the source is the folder
+  used last, not the stale one between (`dataStanding`).
+- **Clean-up.** After the import, folders older than the newest older one are removed (but
+  not the one the build's own was made from, while that is how it knows of a rollback). A newer
+  version's folder is never touched: it is a rolled-back build's future.
+- **Dev** imports only the hosts of the newest older version, without their login tokens
+  (`seededState`), and removes every older version's data.
+
+**One decision for what is found** (`verdict` in `src/core/spaces.ts`): a data folder, a
+hold server, a cache, or the dev profile's folder of another version on a host, in a profile
+at its data version and window of hold's protocols, is used, imported, kept, removed, shown as
+older or newer, or (dev only) ended. `data-start.ts` and the dev scripts carry it out; hold's
+list reads a server's standing the same way (`serverStanding`). No cache carries a form
+number today: the downloaded zellij is in a folder named with its version, and the files cache
+is checked against the host's file each time.
+
+**The guard** (`test/core/versions.test.ts`, in `npm run check`). A digest of the data's form
+(the state's schema as JSON Schema, the settings' table, the agent tabs' and the usage file's
+own versions, and what each writer writes for one of everything) and a digest of hold's frame
+table (the comment tables in `hold/main.go` and `hold/link.go`) are written down for the
+current D and P in `test/fixtures/versions.json`. A change to either fails the check with what
+to do: raise the number and add its sample, or, when the old data is still read (a frame only
+added), write the new digest. It also holds that there is a sample `data-v<k>` for every data
+version up to D, each imported to D and read whole, and a recorded session `hold-p<k>` for
+exactly the protocols in the window.
+
+**Dev data versions** (`devDataVersion` in `profile.ts`, `src/core/spaces.ts`,
+`src/host/data-start.ts`). The dev profile pays for no compatibility: its data folder on this
+Mac (`Tessera-dev/data-v<n>`), its host root (`~/.config/tessera-dev-<n>`) and its zellij
+socket folders (`zm-dev<n>`) carry the number, so its runtime carries it too. It is raised by
+hand when a build can't use what an older one left (AGENTS.md, rule 11), so a dev build never
+meets data or a server it doesn't understand. The versions before 3 had 0.2's names and a
+support folder each, and are still found by them: `ZellijManager-dev-<n>`,
+`~/.config/zellij-manager-dev-<n>`; version 0 is the dev profile from before versions
+(`ZellijManager-dev`, `zellij-manager-dev`, `zm-dev`).
 - As it starts, a dev app at version n with no state.json of its own takes the hosts of the
   newest older version's, without their login tokens (that version's zellij made them).
-- Then it removes the older versions' folders on this Mac. As each host connects, This Mac
-  included, it ends what they left there: hold's servers (SIGTERM, from their own `hold list`),
-  zellij's sessions and web server (with that version's `bin/zellij`, or the host's zellij for
-  version 0). Then it removes their host folder and socket folder.
+- Then it removes the older versions' data on this Mac (a version before 3: all its folders).
+  As each host connects, This Mac included, it ends what they left there: hold's servers
+  (SIGTERM, from their own `hold list`), zellij's sessions and web server (with that version's
+  `bin/zellij`, or the host's zellij for version 0). Then it removes their host root and socket
+  folder.
 - A newer version is never touched, nor an older one whose app is running (its `mac.sock`
   answered when this one started).
 - On a host it runs once per app run (`Host.olderDevEnded`), after zellij is found and before
@@ -158,8 +223,8 @@ is free before starting a server.
 **Every socket path has a budget** (`src/core/socket-paths.ts`, checked for each profile):
 103 bytes for a unix socket on macOS, 86 for the ssh master's (OpenSSH binds 17 bytes past it
 first), 98 for `web_server_bus`. Test roots are under `/tmp/zmT.*` for this reason.
-- The ssh master's socket is `<temp>/ssh/<via>`, in the profile's temp folder. 0.2 kept its
-  own in `$TMPDIR/zm`, so the two apps never share a master.
+- The ssh master's socket is `<temp>/ssh/<via>`, in the profile's temp folder, so no two
+  profiles (nor 0.2) share a master.
 - A host's `tessera` reaches this Mac through a socket of its own,
   `sockets/hosts/<via>.sock`, so the app knows the caller by the socket. The Mac's own
   `tessera` looks only in `sockets/`.
@@ -1116,9 +1181,20 @@ keeps bytes, not screens, so the app keeps a terminal for every hold pane itself
   and take the pane from the page, so the attach's new meaning is a new protocol. Protocol 3
   (step 6, commit 2) keeps `N`'s place, answers `F` and refuses a frame it doesn't know,
   where 2 dropped it. A session
-  an older `bin/hold` started keeps its server, which says its protocol in the list: the app
-  keeps no terminal for it (`holdSpeaks`), and reading it or writing to it says it was
-  started by another version of hold. Its page is refused at the hello (BACKLOG.md).
+  an older `bin/hold` started keeps its server, which says its protocol in the list.
+- **The window** (`src/core/hold-window.ts`, ISOLATION.md). The app speaks hold's protocols
+  from `oldestSpoken` to `holdProtocol`: the last release's and its own, so a session started
+  before an upgrade is still shown, typed in and reported after it. Today both are 3, and
+  nothing for an older protocol is written: the release that raises P keeps P − 1 (the client
+  goes by the protocol the server's hello gives). A server outside the window
+  (`serverStanding`) is listed with "older Tessera" or "newer Tessera" on its row: the app
+  keeps no terminal for it and opens no channel to it (`notSpoken`), opening, reading or
+  writing it says "Started by an older Tessera. End it, then start it again." (or "a newer"),
+  and it can be ended: Kill and Delete run the app's own `hold kill`, which sends the server the
+  one frame `K` and waits for it to go, so every protocol has to keep `K` as it is. Its page
+  is refused at the hello.
+  `test/fixtures/hold-p<k>/` holds a session recorded from hold at each protocol in the window,
+  which the app's side is run against (`hold-window.test.ts`).
 - **Exactly one terminal answers.** It attaches as a standby (`toHold.standby`), so hold makes
   it the pane's driver only while no page drives the pane, and gives the pane back to it when
   the page lets go. It answers only while it drives, and only past a replay (`MirrorView`,
@@ -1299,16 +1375,14 @@ the same, so an agent is one row, with the same notices, in a session of either 
 
 ## The app's state *(M2: the rules are in `src/core`, the store in `src/app`)*
 
-- **`state.json`** (`src/core/state-file.ts`): the hosts and each one's remembered folders,
-  read with zod and written as 0.2's `JSONEncoder` writes it: sorted keys, `"key" : value`,
-  `\/`, whole-second dates, uppercase ids, no newline at the end. 0.2 reads it and writes it
-  back byte for byte, so a rollback finds every host.
-  - 0.2 loads no hosts at all from a file with a key missing or an id that isn't a UUID, so 1.0
-    always writes both keys. A file 1.0 can't read is renamed aside ("state <date> unreadable.json")
-    and the app says so; 0.2 started empty and wrote over it at the next save.
+- **`state.json`** (`src/core/state-file.ts`), in the data folder (Profiles, "Data versions"):
+  the hosts and each one's remembered folders, read with zod and written as plain JSON, two
+  spaces deep, `hosts` then `folders`. Its form is 1.0's own: a change that an older build
+  couldn't read raises the data version, and the guard says so.
+  - A file 1.0 can't read is renamed aside ("state <date> unreadable.json") and the app says
+    so.
   - It is written whole: a new file renamed over the old, one write after another.
-  - A host's full access for `tessera` is 1.0's own key, written only when it is on. 0.2
-    ignores it, and drops it when it saves after a rollback: that host is then isolated again.
+  - 0.2's `state.json` is never read: the owner adds the hosts again.
 - **Attention** (`src/core/attention.ts`): 0.2's bookkeeping of what is news, told what is on
   screen and the time. A poll's answer goes in; out come the notifications to post and take
   back, and the panes zellij should mark seen (once per state). The badge, the state shown, and
@@ -1324,7 +1398,7 @@ the same, so an agent is one row, with the same notices, in a session of either 
   alert, the install waiting for an OK, the question up (one at a time: a newer one counts as
   No for a paste or download waiting on the older), the transfers, and the view settings, and
   carries out the intents of `src/core/api.ts`. Removing a host takes its questions with it. Whatever shows it subscribes to snapshots (at most one a
-  tick). The settings are 0.2's UserDefaults keys (`settingsDefaults`).
+  tick). The settings keep the names 0.2 gave them (`settingsDefaults`).
   - Electron's pieces come in as `Platform` (`src/app/platform.ts`): each host's cookie jar,
     the terminal views (drop, reload, the look), notifications and the badge, beep,
     opening a file (Edit Shell Setup Prompt falls back to TextEdit, as 0.2's did), showing one in Finder, the clipboard (text, and a file as Finder copies
@@ -1359,8 +1433,7 @@ the same, so an agent is one row, with the same notices, in a session of either 
       slow host lists the folder each go one on from where the last left the viewer. The
       decisions are `viewer-folder.ts`' and `moveTo`'s.
   - **Favourites and the order you set** are settings, `FavoriteSessions` and `SessionOrder`,
-    "host-uuid\tname" lines as `RecentSessions` is, not `state.json`. 0.2 keeps settings it
-    doesn't know, so a rollback and a return (M4) lose neither. A deleted session, a forgotten
+    "host-uuid\tname" lines as `RecentSessions` is, not `state.json`. A deleted session, a forgotten
     folder and a removed host leave both lists. ⌘1–9, ⌘↑↓, the palette and `tessera`'s rows
     follow the sidebar's order (`src/core/sidebar.ts`): favourites, then each host's rows in
     the order dragged, then those never placed, in 0.2's order. Moving a favourite leaves the
@@ -1450,7 +1523,7 @@ or a notification. Nothing shows the counts yet, and they never leave this Mac.
   - Answers to questions, an alert or overlay put away, a divider dragged, ⌘ held for the
     hints, Return on a pane that has ended.
   - The sheets' own buttons (Create, Add Host, Open): the sheet counted when it came up.
-- **`usage.json`** is in the profile's support folder: `{ "version": 1, "counts": { id: { via:
+- **`usage.json`** is in the profile's data folder: `{ "version": 1, "counts": { id: { via:
   n } } }`, with the ids sorted.
   - `Usage` (`src/app/usage.ts`) reads it at start. It writes it whole (`.part`, then renamed),
     2 s after a change and at quit; quitting begins that first, before the hosts are waited
@@ -1464,7 +1537,7 @@ or a notification. Nothing shows the counts yet, and they never leave this Mac.
     partly read.json"), and counting goes on from the part read. One that can't be read at
     all is left alone, and not written that run. A way of doing things this build doesn't
     know is kept as it is.
-  - It isn't in `state.json`, which 0.2 reads, nor in the settings.
+  - It isn't in `state.json`, nor in the settings.
   - It is data a later run reads back. So it goes with the data version of
     [ISOLATION.md](ISOLATION.md), part A, when that is built: into `data-v<D>/`, and into the
     schema digest. A change to the ids or the form that an older build can't read raises D.
@@ -1575,22 +1648,20 @@ tests:
   placeholder, quitting, the host's state, refused, the terminal, Start or Resume), and the
   window's title. Only the terminal state shows a terminal view.
 - **`window-frame.ts`:** where the window opens (`openingFrame`): the saved frame while its top
-  is on a screen's work area; else 0.2's, the first time 1.0 runs in its place; else 1280×800
-  (or less) centred. Kept as `WindowFrame` in the settings. 0.2's is AppKit's frame autosave,
-  `NSWindow Frame main` (or `main-AppWindow-1`) in its UserDefaults: "x y width height" from
-  the bottom left of the main screen, flipped with the primary display's height. 1.0 never
-  writes AppKit's, so 0.2 finds its own after a rollback.
+  is on a screen's work area; else 1280×800 (or less) centred. Kept as `WindowFrame` in the
+  settings.
 
 **Main** (`src/main`):
 - **`index.ts`:** the profile from the environment (`chooseProfile`: `TESSERA_PROFILE=test`
   with `TESSERA_TEST_ROOT` and `TESSERA_TEST_PORT`, else dev unpackaged and standard
-  packaged). The standard profile runs only in a packaged build with 0.2's bundle id (read
-  from its Info.plist), so neither an unpackaged run nor a test build meets the user's
-  sessions or 0.2's files. It doesn't start while 0.2 runs (`standardConflict`: a process
-  whose executable is `ZellijManager`, or anything answering on `mac.sock`, looked at before
-  the store listens there; only this user's processes; ps failing refuses too). The other way
-  round isn't covered: 0.2 started while 1.0 runs takes `mac.sock`, and both write
-  `state.json` (BACKLOG.md). A refusal shows a dialog in a packaged build, even before
+  packaged). The standard profile runs only in a packaged build with its bundle id,
+  `local.tessera` (read from its Info.plist), so neither an unpackaged run nor a test build
+  meets the user's sessions. Until zellij goes it doesn't start while 0.2 runs, since both
+  would run zellij's web server on port 8082 (`standardConflict`: a process whose executable
+  is `ZellijManager`; only this user's processes; ps failing refuses too), nor while anything
+  answers on its own `mac.sock`. The other way round isn't covered: 0.2 started while 1.0
+  runs stops 1.0's web server (ISOLATION.md's clean-up has the owner quit 0.2 for good).
+  A refusal shows a dialog in a packaged build, even before
   `ready`. A packaged build's `build-info.json` gives About and the "Written by" stamp 0.2's
   form, "Tessera 1.0.0 (build 412, 1a2b3c4)", with the profile after it when it isn't the
   standard one. The profile's folders become Chromium's userData, logs and temp, and the single-instance lock
@@ -1604,19 +1675,11 @@ tests:
   (`tesseraTest.recorded`), and Copy “name” writes the test's own pasteboard
   (`zm-test-<port>`), through JXA (`src/app/pasteboard.ts`). An unsigned build's notification
   fails, which is logged.
-- **Settings** (`Launch.settings`, from `chooseProfile`):
-  - The standard profile's are UserDefaults in the bundle's domain, which is 0.2's
-    (`src/app/defaults-settings.ts`, over Electron's `systemPreferences`). Each key is written
-    in the type 0.2 reads it as (`src/core/defaults-keys.ts`), and a value of another type isn't
-    written. UserDefaults reads a missing key as its type's zero, never as missing, so 0.2's own
-    defaults (`SidebarWidth`, `LastAgent`, `HoverPreviewMode`) are registered before the store
-    reads anything. 1.0's own keys (`FavoriteSessions`, `SessionOrder`, `WindowFrame`) are kept
-    there too; 0.2 doesn't read them.
-  - The dev and test profiles' are a JSON file in the support folder
-    (`src/app/file-settings.ts`), written whole a moment after a change and at quit; one that
-    can't be read is set aside.
-  - A packaged test build (its own bundle id) takes UserDefaults with `TESSERA_TEST_DEFAULTS=1`,
-    so the packaged e2e tries them. Unpackaged, that is refused: the domain would be Electron's.
+- **Settings** (`src/app/file-settings.ts`, `src/core/settings-file.ts`): every profile's are
+  `settings.json` in its data folder, read at the first use and written whole a moment after a
+  change and at quit. `settingsKeys` names each key and its kind: a key not in it is refused,
+  and a value of another kind in the file is dropped when read. A file that can't be read is
+  set aside. Nothing is in UserDefaults, and 0.2's settings are never read.
 - **`window.ts`:** the window (hidden title bar, at least 760×440) and its page. ⌘W and the
   red button only hide it. Views are placed from `layout()` on every resize and snapshot. Main
   keeps which view should have focus and gives it back when the window becomes key (step 0),
@@ -1917,10 +1980,11 @@ buttons. Edit is shown for a file, not a folder. `demo.html` is the same pages w
 
 ## The build *(M4)*
 
-`scripts/build.sh` does what 0.2's `build.sh` does, with the same paths, so either app replaces
-the other and rolls back to it:
+`scripts/build.sh` builds, installs and rolls back as 0.2's `build.sh` did, with 1.0's own
+bundle id and keep folder. It installs to `/Applications/Tessera.app`, which is where 0.2 is:
+the first install moves 0.2 to the keep folder, and a rollback then brings it back.
 - **Build:** `electron-vite build`, then electron-builder (`electron-builder.json`, `--mac
-  --dir`): bundle id `local.zellij-manager`, executable Tessera, 0.2's icon, Electron from
+  --dir`): bundle id `local.tessera`, executable Tessera, 0.2's icon, Electron from
   `node_modules` (no download, no rebuild), node-pty unpacked from the asar. The version (from
   `VERSION`, which `package.json` follows), the build number (commits on the branch) and the
   commit (with `-dirty`) go into the Info.plist (`CFBundleShortVersionString`,
@@ -1937,19 +2001,19 @@ the other and rolls back to it:
     `out/hold/manifest.json` isn't there, and before installing any app (one given by
     `TESSERA_BUILT` too) whose Resources have no manifest.
 - **`--install`:** copies the new app in beside the installed one (`Tessera.app.new`), quits the
-  installed app (by bundle id, only when its process runs; ended after 10 s, then waited for,
-  since 1.0 refuses to start while 0.2 is still there), moves it to
-  `~/Library/Application Support/ZellijManager/Previous/Tessera.app`, moves the new one into
+  installed app (by the bundle id it has, which is 0.2's the first time; only when its process runs; ended after 10 s, then
+  waited for), moves it to
+  `~/Library/Application Support/Tessera/Previous/Tessera.app`, moves the new one into
   place, and opens it again if it was running. The app kept before goes only once the new one
   is in place. A step that fails puts back what it moved and opens the app again; what it
   couldn't put back (`swap.app`, `old.app` in the keep folder) is named, and the next run
   stops until it is dealt with. **`--rollback`** swaps the two, the same way. Any other
   argument is refused.
 - **For the tests:** `TESSERA_BUNDLE_ID` and `TESSERA_DIST` build with another bundle id
-  elsewhere (`npm run e2e:packaged`: `local.zellij-manager.test` in `dist/test`);
+  elsewhere (`npm run e2e:packaged`: `local.tessera.test` in `dist/test`);
   `TESSERA_APPLICATIONS`, `TESSERA_KEEP` and `TESSERA_BUILT` install a stand-in into
   temporary folders (`TESSERA_APPLICATIONS` and `TESSERA_KEEP` go together). Only an app
-  whose Info.plist says `local.zellij-manager` is installed in `/Applications`, and a build
+  whose Info.plist says `local.tessera` is installed in `/Applications`, and a build
   with another `TESSERA_BUNDLE_ID` is refused there too.
 
 `scripts/release.sh`, as 0.2's: from a clean `main` with the version's CHANGELOG section, the
@@ -2229,8 +2293,8 @@ session's panes ([M5-PLAN.md](M5-PLAN.md)).
   - The JSON is the exact record, with each question's key and without the answers the app
     keeps.
 - **The tabs** (`src/app/conversations.ts`, `src/core/agent-tabs.ts`): kept in
-  `agent-tabs.json` in the support folder (host, session, kind, number, thread, title,
-  folder), never in `state.json` or the settings 0.2 reads. One link a host and agent, made
+  `agent-tabs.json` in the data folder (host, session, kind, number, thread, title,
+  folder), never in `state.json` or the settings. One link a host and agent, made
   when a tab needs it.
   - At launch each tab kept is opened on its host's link, and tabs of hosts that are gone are
     dropped. A file 1.0 can't read (another version, another shape) is kept aside under a dated
@@ -2525,7 +2589,7 @@ Their plans are written when they're reached. The outline:
       the terminal. The oracle's `fillSetupPrompt` cases with the built-in text are
       `fixedIn10`, and each field filled alone is checked against them instead; a template of
       the user's own is filled as 0.2 filled it.
-- **M4:** the standard profile, reading 0.2's `state.json` and settings, with install and rollback.
+- **M4:** the standard profile, reading 0.2's `state.json` and settings, with install and rollback. (Since the isolation work it reads nothing of 0.2's: ISOLATION.md.)
 - **M5:** Codex through `codex app-server` and agy through `agy acp`, over stdio, through the host's ssh ([M5-PLAN.md](M5-PLAN.md)).
 - **M6:** the conversations beside the agents' own apps: a queue for prompts sent while an agent works, a way back when one is stuck, the plan in view, a turn's changes at its end ([M6-PLAN.md](M6-PLAN.md)).
 - **M7:** the terminal's tabs, panes and keys become Tessera's: ⌘ keys and a prefix on today's zellij sessions, then a holder interface, and a pane Tessera draws itself over a holder that can be swapped ([M7-PLAN.md](M7-PLAN.md)).
