@@ -60,8 +60,28 @@ Known problems and work not started, most useful first. Take an item off when it
   agent's `cwd` is the folder its pane started in).
 - **The app's terminals answer OSC 7501's `?` with ST,** whatever the question ended with:
   xterm.js's handler doesn't say. hold and zellij answer with the question's own ending. A
-  program that waits for BEL wouldn't read it (Claude Code's own isn't checked yet,
-  docs/TESTING.md).
+  program that waits for BEL wouldn't read it. Claude Code asks with BEL and reads an ST answer
+  all the same (2.1.335, `npm run check:agents`).
+- **The tests' Claude Code stand-in needs you by OSC 9, which Claude Code itself doesn't send**
+  (found by `npm run check:agents`). Claude Code 2.1.335 sends OSC 9 only when `TERM_PROGRAM`
+  is `iTerm.app`. Elsewhere it needs you through OSC 7501, and only once its `?` is answered.
+  The stand-in named `claude` in `sessions-suite.ts`, `store-suite.ts` and
+  `attention.spec.ts` sends OSC 9 and asks nothing. So those tests check a path the real one
+  doesn't take. The path it does take is checked only by `check:agents`, on a Mac that has
+  Claude Code.
+- **The tests' Codex stand-in doesn't send what Codex 0.173 sends** (found by
+  `npm run check:agents`). With a stand-in model, Codex 0.173 sends notifications that
+  `fake-codex` never sends and that aren't in the schema the app was built for:
+  - `account/rateLimits/updated`
+  - `deprecationNotice`
+  - `remoteControl/status/changed`
+  - `thread/goal/cleared`
+  - `thread/tokenUsage/updated`
+  - `warning`
+
+  The app passes over them. Its schema also drops `on-failure` from the approval policies, and
+  its `config.toml` refuses `approval_policy = "untrusted"`. The app sends neither. The
+  schema the app is checked against (`test/fixtures/codex/schema`) is 0.136's.
 
 - **A pane shown in a page comes twice over the link** (M7 step 5, commit 5). The app's
   headless terminal for the pane stays attached under the page, so hold sends the page's

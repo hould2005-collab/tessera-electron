@@ -6,81 +6,15 @@
 import { chmodSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { Ajv, type ValidateFunction } from 'ajv';
 import { afterAll, describe, expect, test } from 'vitest';
 import { agentLaunch } from '../../src/core/agent-launch';
 import { applyEvents, emptyConversation, type Conversation } from '../../src/core/conversation';
 import { CodexClient } from '../../src/host/codex-client';
 import { start } from '../../src/host/process';
 import { recording } from '../core/codex-replay';
+import { schemaCheck, type Message } from '../support/codex-schema';
 
-const schemaDir = join(import.meta.dirname, '../fixtures/codex/schema');
-const ajv = new Ajv({ strict: false, allErrors: true, validateFormats: false });
-const schemas = new Map<string, ValidateFunction>();
-function schema(name: string): ValidateFunction {
-  let v = schemas.get(name);
-  if (v === undefined) {
-    v = ajv.compile(JSON.parse(readFileSync(join(schemaDir, `${name}.json`), 'utf8')) as object);
-    schemas.set(name, v);
-  }
-  return v;
-}
-
-/** The schema for the answer to each request, by the request's method. */
-const answers: Readonly<Record<string, string>> = {
-  initialize: 'InitializeResponse',
-  'thread/start': 'ThreadStartResponse',
-  'thread/resume': 'ThreadResumeResponse',
-  'thread/read': 'ThreadReadResponse',
-  'thread/list': 'ThreadListResponse',
-  'turn/start': 'TurnStartResponse',
-  'turn/steer': 'TurnSteerResponse',
-  'turn/interrupt': 'TurnInterruptResponse',
-  'item/commandExecution/requestApproval': 'CommandExecutionRequestApprovalResponse',
-  'item/fileChange/requestApproval': 'FileChangeRequestApprovalResponse',
-  'item/permissions/requestApproval': 'PermissionsRequestApprovalResponse',
-};
-
-type Message = Record<string, unknown>;
-interface Problem { side: string; message: string; errors: string }
-
-/**
- * Each message checked: `fromServer` are app-server's, the rest the client's. An answer is
- * checked against the schema for what it answers; an error answer only for its shape.
- */
-function check(messages: readonly { fromServer: boolean; msg: Message }[]): { problems: Problem[]; checked: Set<string> } {
-  const asked = new Map<string, string>();
-  const problems: Problem[] = [];
-  const checked = new Set<string>();
-  for (const { fromServer, msg } of messages) {
-    // The transport's field: Codex's schema has the message without it.
-    const { jsonrpc: _, ...m } = msg;
-    const method = typeof m.method === 'string' ? m.method : null;
-    const side = fromServer ? 'server' : 'client';
-    let name: string | undefined;
-    if (method !== null && 'id' in m) {
-      name = fromServer ? 'ServerRequest' : 'ClientRequest';
-      asked.set(`${side}:${JSON.stringify(m.id)}`, method);
-    } else if (method !== null) name = fromServer ? 'ServerNotification' : 'ClientNotification';
-    else if ('error' in m) {
-      const e = m.error as Message | null;
-      if (typeof e?.code !== 'number' || typeof e.message !== 'string') problems.push({ side, message: JSON.stringify(m), errors: 'not an error answer' });
-      continue;
-    } else {
-      const to = asked.get(`${fromServer ? 'client' : 'server'}:${JSON.stringify(m.id)}`);
-      name = to === undefined ? undefined : answers[to];
-      if (name === undefined) { problems.push({ side, message: JSON.stringify(m).slice(0, 300), errors: `an answer to ${to ?? 'no request'} with no schema here` }); continue; }
-      const v = schema(name);
-      if (!v(m.result)) problems.push({ side, message: JSON.stringify(m).slice(0, 300), errors: ajv.errorsText(v.errors) });
-      checked.add(`${name} (${to ?? ''})`);
-      continue;
-    }
-    const v = schema(name);
-    if (!v(m)) problems.push({ side, message: JSON.stringify(m).slice(0, 300), errors: ajv.errorsText(v.errors).slice(0, 500) });
-    checked.add(`${name} ${method}`);
-  }
-  return { problems, checked };
-}
+const check = schemaCheck(join(import.meta.dirname, '../fixtures/codex/schema'));
 
 const dirs: string[] = [];
 /** Closed here too, so a test that fails part way leaves no fake running. */

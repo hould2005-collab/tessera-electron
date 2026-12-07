@@ -22,7 +22,7 @@ This repository is Tessera 1.0, built with Electron and TypeScript. It replaces 
 | `hold/` | Go, standard library only: `hold`, which keeps terminal sessions running on a host and replays them to the app. Its own module and tests. The packaged app carries its binaries in Resources. |
 | `assets/` | Texts kept as files: in `host/`, zellij's `config.kdl` and the fixed sh scripts; the setup prompt. `src/core` imports them with `?raw`. |
 | `scripts/` | `build.sh` (build, install, roll back), `release.sh` and `hold.sh` (hold's binaries), with electron-builder's hooks. |
-| `test/` | Vitest (`core`, `host`, `app`, `shims`, `scripts`; `thismac` in `test:host`), Playwright (`renderer`, `e2e`, `packaged`), Docker hosts (`hosts`), 0.2's outputs to match (`oracle`). |
+| `test/` | Vitest (`core`, `host`, `app`, `shims`, `scripts`; `thismac` in `test:host`), Playwright (`renderer`, `e2e`, `packaged`), Docker hosts (`hosts`), the agent CLIs installed here (`agents`, `check:agents`), 0.2's outputs to match (`oracle`). |
 | `docs/`, `BACKLOG.md`, `CHANGELOG.md`, `VERSION` | The documents. |
 
 Each `src` folder has its own tsconfig, and `eslint.config.js` sets which folders may import which. That is how `src/core` stays free of Node and the DOM. Don't loosen a boundary to make an import work; move the code instead.
@@ -44,6 +44,9 @@ Each `src` folder has its own tsconfig, and `eslint.config.js` sets which folder
 - Hosts: `npm run test:host` (zellij on this Mac, in a test's own HOME and socket folder) and
   `npm run check:hosts` (Docker hosts through OrbStack, and shellcheck). Both are needed from
   M2 on, as well as `npm run check`.
+- The agent CLIs installed on this Mac: `npm run check:agents` runs Codex, agy and Claude Code
+  against the app, with stand-in models, in a test HOME of their own. It is never in CI. Run it
+  after one of them updates and before a release (docs/TESTING.md).
 - Run the dev app: `npm run dev`. It uses the dev profile: its own zellij (in a home of its
   own), folders and port, named with the dev data version (rule 11).
   `TESSERA_HOLDER=hold npm run dev` starts new sessions in hold (dev and test profiles only;
