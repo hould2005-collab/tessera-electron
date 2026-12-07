@@ -22,7 +22,7 @@ export function viewerPolicy(nonce: string): string {
 
 const markdown = new MarkdownIt({ html: true });
 // Formulas, GitHub's ways too; the page's policy allows Temml's styles.
-markdownMath(markdown, { prefix: '', inlineStyles: true, github: true });
+markdownMath(markdown, { prefix: '', inlineStyles: true, github: true, streaming: false });
 // As 0.2 wrote them: struck text as <del>, and pictures loaded as they scroll in.
 markdown.renderer.rules.s_open = () => '<del>';
 markdown.renderer.rules.s_close = () => '</del>';

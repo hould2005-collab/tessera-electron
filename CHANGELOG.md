@@ -136,9 +136,12 @@ Versions before 1.0 were built in Swift. Their changes are in that repository's 
   and a file a kept tab shows is shown there. A click on the file's name in the viewer's bar
   lists the folder's files to pick one.
 - Formulas in Markdown, in the viewer and in Codex and Antigravity conversations: TeX between
-  `\(…\)`, `\[…\]`, `$$…$$` or `$…$` is drawn as math, and in the viewer GitHub's
-  ```` ```math ```` blocks and `` $`…`$ `` too. Prices and shell variables (`$5 and $10`,
-  `$HOME/$USER`) stay text. A formula that can't be drawn shows as written, with why on hover.
+  `$$…$$` or `$…$` is drawn as math. Conversations also read `\(…\)` and `\[…\]`; the viewer
+  reads GitHub's ```` ```math ```` blocks and `` $`…`$ `` instead, since in a file `\[1\]` and
+  `\(` are Markdown's escapes. Prices, shell variables and patterns (`$5 and $10`,
+  `$HOME/$USER`, `/^a$/`) stay text, and in the viewer a `$$` never closed is text. A formula
+  that can't be drawn (too long, or one that defines a command) shows as written, with why on
+  hover.
 
 ### Changed
 - Keys for going between sessions and agents, by how often they are used: ⌘↓ and ⌘↑ the next

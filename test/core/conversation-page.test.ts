@@ -321,7 +321,7 @@ describe("the agent's Markdown", () => {
   test('random Markdown: no part changes as it grows, and the parts draw as the whole does', () => {
     const lines = ['Para one.', '- a', '- b', '* c', '  continued', '1. x', '2. y', '2', '```', '```js', '~~~', '   ```', '    ```', '``` a`b',
       '    indented', '> quote', '# Head', '#', '===', '---', '***', '| a | b |', '|---|---|', '<div>', '</div>', '<pre>', '</pre>', '<!--', '-->',
-      'text with `code`', '$$', '\\[', '\\]', '$x$ and $5', '$$ a $$', '\\(y\\)', ' ', '', '', '', '\t'];
+      'text with `code`', '$$', '\\[', '\\]', '$x$ and $5', '$$ a $$', '\\(y\\)', '$$.', '\\],', '$$ a $$.', '- $$', '  $$', ' ', '', '', '', '\t'];
     let seed = 7;
     const next = (k: number): number => { seed = (seed * 1103515245 + 12345) % 2147483648; return seed % k; };
     for (let run = 0; run < 150; run++) {

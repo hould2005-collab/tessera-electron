@@ -32,7 +32,16 @@ Known problems and work not started, most useful first. Take an item off when it
   and copied gives "x2". Temml can put the TeX beside the MathML (`annotate`); a copy handler
   on both pages could then use it. Also left to Temml's CSS, and not drawn: `\cancelto`'s arrow
   (a `data:` mask, which the conversation's policy refuses), `align`'s equation numbers, and
-  `\rule` in a conversation (its colour is dropped with the rest).
+  `\rule` in a conversation (its colour is dropped with the rest). Dropped with the styles in a
+  conversation too: negative spaces (`a\!b`, `\kern-1em`) draw as none, and `\mathllap`,
+  `\mathrlap` and `\mathclap` take their width.
+
+- **A conversation's `$$` with no closer takes the rest of the message as code** (formulas).
+  While a message arrives, a `$$` line must run to the end (`settledParts`), and nothing marks a
+  message as finished, so `$$ is the pid` at a line's start shows the rest as code even once it
+  has. So does a `$$` block in a list item whose lines aren't indented (`- $$`, `x`, `$$`):
+  the item ends at `x`, and lines after it can't change it. The viewer reads both as text and
+  as a formula.
 
 - **`npm run test:host` and `npm run e2e` fail on a Mac with Codex 0.173** (`sessions.test.ts`;
   `hold-view.spec.ts`, where the app quits and starts again). Its agent tab types `codex` into a

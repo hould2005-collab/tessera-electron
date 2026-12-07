@@ -15,7 +15,7 @@ export const markdownLimit = 200_000;
 const md = new MarkdownIt({ html: false, linkify: false });
 const escape = md.utils.escapeHtml;
 // The page's policy refuses style attributes: Temml's are made classes, or dropped.
-markdownMath(md, { prefix: 'c-', inlineStyles: false, github: false });
+markdownMath(md, { prefix: 'c-', inlineStyles: false, github: false, streaming: true });
 
 md.validateLink = (url: string): boolean => {
   const scheme = linkScheme(url);

@@ -1354,7 +1354,10 @@ and Day: inline ones, a long inline one broken, display ones centred, a wide one
 cases, a matrix, an array's rules, `\cancel`, `\overline`, `\boxed`, and one Temml can't draw.
 The e2e checks a formula in the viewer of the app, not how it looks. Not looked at: the
 conversation in Day; a real agent's formulas as they come (a `$$` block shown as code until it
-closes); selecting and copying one; VoiceOver reading one; Chinese or Japanese text around them.
+closes); selecting and copying one; VoiceOver reading one; Chinese or Japanese text around them;
+a stop after a formula of its own, beside it; a real Markdown file with `$` in prose and shell
+lines. What a formula may cost is checked with the review's inputs and a time bound, not in the
+app's main.
 
 From M5 step 6: a session's menu, its + menu and the Session menu's conversation items are
 checked as data (`menus.test.ts`), not clicked in the app; the e2e dispatches their intents.

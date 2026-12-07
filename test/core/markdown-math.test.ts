@@ -6,26 +6,37 @@ import { drawMath, markdownMath, styleClasses } from '../../src/core/markdown-ma
 
 // As the conversations and the viewer set it up.
 const conversation = new MarkdownIt({ html: false, linkify: false });
-markdownMath(conversation, { prefix: 'c-', inlineStyles: false, github: false });
+markdownMath(conversation, { prefix: 'c-', inlineStyles: false, github: false, streaming: true });
 const viewer = new MarkdownIt({ html: true });
-markdownMath(viewer, { prefix: '', inlineStyles: true, github: true });
+markdownMath(viewer, { prefix: '', inlineStyles: true, github: true, streaming: false });
 const c = (s: string): string => conversation.render(s);
 const v = (s: string): string => viewer.render(s);
 const formulas = (html: string): number => html.match(/<math[ >]/g)?.length ?? 0;
 
 describe('delimiters', () => {
-  test('\\(…\\), \\[…\\] and $$…$$ always, $…$ too', () => {
+  test('$$…$$ and $…$, and in the conversations \\(…\\) and \\[…\\] too', () => {
     expect(c('a \\(x^2\\) b')).toBe('<p>a <math><msup><mi>x</mi><mn class="tml-sml-pad">2</mn></msup></math> b</p>\n');
     expect(c('a $x$ b')).toBe('<p>a <math><mi>x</mi></math> b</p>\n');
     expect(c('a \\[x\\] b')).toBe('<p>a <span class="c-math-display"><math display="block" class="tml-display"><mi>x</mi></math></span> b</p>\n');
     expect(c('a $$x$$ b')).toBe(c('a \\[x\\] b'));
-    expect(formulas(c('$a$, $b$. ($c$) **$d$** 设$x$为整数，$y$为实数'))).toBe(6);
+    expect(formulas(c('$a$, $b$. ($c$) **$d$** 设$x$为整数，$y$为实数 "$z$"'))).toBe(7);
+    expect(formulas(v('$a$ and $$b$$'))).toBe(2);
+  });
+  test("in a file, \\[ and \\( are Markdown's escapes, as Pandoc and HTML-to-Markdown tools write them", () => {
+    expect(v('\\[1\\] Smith et al.')).toBe('<p>[1] Smith et al.</p>\n');
+    expect(v('Escape as \\( and \\) in sed')).toBe('<p>Escape as ( and ) in sed</p>\n');
+    expect(v('\\[\nx\n\\]')).toBe('<p>[\nx\n]</p>\n');
   });
   test('$ as Pandoc reads it: prices and shell variables stay text', () => {
     for (const text of ['$5 and $10', 'from $5 to $10', '$HOME and $PATH', '$HOME/$USER', 'echo $PATH$HOME', '$(CC)$(LD)', '${HOME}/${USER}',
-      '$x $', '$ x$', '$x$5', 'the $n$th', 'US$5 or US$10', 'a lone $', 'pid $$ here']) {
+      '$x $', '$ x$', '$x$5', 'the $n$th', 'US$5 or US$10', 'a lone $', 'pid $$ here', 'PID is $$ and parent $$ too',
+      'foo$|bar$', '/^a$/ and /^b$/', 'sed s/a$/b/ and c$/', 'A$5 and C$6, or 5$–6$', '$a,$b', '{$a}{$b}', "'$1' and '$2'"]) {
       expect(c(text), text).toBe(`<p>${text}</p>\n`);
+      expect(v(text), text).toBe(`<p>${text}</p>\n`);
     }
+    for (const text of ['the "$" sign and the "$" prefix', '"$1" "$2"']) expect(c(text), text).toBe(`<p>${text.replaceAll('"', '&quot;')}</p>\n`);
+    expect(c('cost $5.$ and $x$')).toBe('<p>cost $5.$ and <math><mi>x</mi></math></p>\n');
+    expect(v('<kbd>$</kbd> and <kbd>$</kbd>')).toBe('<p><kbd>$</kbd> and <kbd>$</kbd></p>\n');
     // An escaped $ is a dollar, inside a formula too.
     expect(c('\\$x$')).toBe('<p>$x$</p>\n');
     expect(c('$\\$5$')).toContain('<mi>$</mi>');
@@ -49,19 +60,38 @@ describe('formulas of their own', () => {
     expect(c('Text\n$$\nE = mc^2\n$$\nmore')).toMatch(/^<p>Text<\/p>\n<div class="c-math-display"><math display="block" class="tml-display">.*<\/math><\/div>\n<p>more<\/p>\n$/s);
     expect(c('\\[\n\\frac12\n\\]')).toMatch(/^<div class="c-math-display"><math display="block" class="tml-display"><mfrac>/);
     expect(c('$$ x $$')).toBe('<div class="c-math-display"><math display="block" class="tml-display"><mi>x</mi></math></div>\n');
-    // A blank line in one doesn't end it.
+    // In a message, a blank line in one doesn't end it; in a file, there is none, as in TeX.
     expect(formulas(c('$$\na\n\nb\n$$'))).toBe(1);
+    expect(v('$$\na\n\nb\n$$')).toBe('<p>$$\na</p>\n<p>b\n$$</p>\n');
+  });
+  test("a sentence's stop after one is drawn with it", () => {
+    const x = '<math display="block" class="tml-display"><mi>x</mi></math>';
+    for (const [text, html] of [['$$\nx\n$$.\n\nmore text', `<div class="c-math-display">${x}.</div>\n<p>more text</p>\n`], ['\\[\nx\n\\],', `<div class="c-math-display">${x},</div>\n`],
+      ['$$ x $$.', `<div class="c-math-display">${x}.</div>\n`], ['see $$x$$, then \\[x\\]; and', `<p>see <span class="c-math-display">${x},</span> then <span class="c-math-display">${x};</span> and</p>\n`]]) {
+      expect(c(text ?? ''), text).toBe(html);
+    }
+    expect(v('$$\nx\n$$.\n\nmore text')).toBe(`<div class="math-display">${x}.</div>\n<p>more text</p>\n`);
+    expect(c('$$\nx\n$$ y')).toContain('No closing $$');
   });
   test("$$a$$ and $$b$$ on one line are a paragraph's", () => {
     expect(c('$$a$$ and $$b$$')).toMatch(/^<p><span class="c-math-display">.*<\/span> and <span class="c-math-display">.*<\/span><\/p>\n$/);
   });
   test('in a list item and a quote', () => {
-    expect(c('- one\n  $$\n  x\n  $$\n- two')).toMatch(/<li>one<div class="c-math-display"><math .*<\/div>\n<\/li>\n<li>two<\/li>/s);
-    expect(c('> $$\n> y\n> $$')).toMatch(/^<blockquote>\n<div class="c-math-display"><math .*<mi>y<\/mi>.*<\/blockquote>\n$/s);
+    for (const [r, p] of [[c, 'c-'], [v, '']] as const) {
+      expect(r('- one\n  $$\n  x\n  $$\n- two')).toMatch(new RegExp(`<li>one<div class="${p}math-display"><math .*</div>\n</li>\n<li>two</li>`, 's'));
+      expect(r('> $$\n> y\n> $$')).toMatch(new RegExp(`^<blockquote>\n<div class="${p}math-display"><math .*<mi>y</mi>.*</blockquote>\n$`, 's'));
+    }
+    // Lines less indented end the item: they are its paragraph's, as text after "- " is.
+    expect(v('- $$\nx\n$$')).toBe('<ul>\n<li><span class="math-display"><math display="block" class="tml-display"><mi>x</mi></math></span></li>\n</ul>\n');
   });
-  test('one never closed runs to the end, as a fence does, shown as written', () => {
+  test('in a message, one never closed runs to the end, as a fence does, shown as written', () => {
     expect(c('$$\nx\n\nmore text')).toBe('<pre class="c-math-error" title="No closing $$"><code>$$\nx\n\nmore text</code></pre>\n');
     expect(c('\\[\nx')).toBe('<pre class="c-math-error" title="No closing \\]"><code>\\[\nx</code></pre>\n');
+  });
+  test("in a file, one never closed is text, and the rest of the file is the file's", () => {
+    expect(v('$$\nx\n\nmore text')).toBe('<p>$$\nx</p>\n<p>more text</p>\n');
+    expect(v('$$ is the pid\n\nmore\n\n# heading')).toBe('<p>$$ is the pid</p>\n<p>more</p>\n<h1>heading</h1>\n');
+    expect(v('a\n$$ b\n\n$$\nx\n$$')).toBe(`<p>a\n$$ b</p>\n<div class="math-display"><math display="block" class="tml-display"><mi>x</mi></math></div>\n`);
   });
 });
 
@@ -78,12 +108,49 @@ describe("one that can't be drawn", () => {
     expect(c('$\\href{https://example.com}{x}$')).toContain('title="Unsupported function name: \\href"');
     expect(c('$\\includegraphics{x.png}$')).toContain('title="Function &quot;\\includegraphics&quot; is not trusted"');
     expect(c('$\\htmlStyle{color:red}{x}$')).toContain('c-math-error');
-    expect(drawMath('\\def\\a{\\a}\\a', false, { prefix: '', inlineStyles: true })).toEqual({ error: 'Too many expansions: infinite loop or need to increase maxExpand setting' });
+    expect(drawMath('\\iff'.repeat(300), false, { prefix: '', inlineStyles: true })).toEqual({ error: 'Too many expansions: infinite loop or need to increase maxExpand setting' });
     expect(v('$\\rule{100em}{100em}$')).toContain('width="10em" height="10em"');
   });
-  test("a macro one formula defines isn't another's", () => {
-    expect(formulas(c('$\\gdef\\foo{x}\\foo$'))).toBe(1);
-    expect(c('$\\foo$')).toContain('c-math-error');
+});
+
+describe('what one may cost', () => {
+  const o = { prefix: 'c-', inlineStyles: false };
+  // Each case took seconds, or the heap, before these bounds.
+  const quick = <T>(f: () => T): T => {
+    const t0 = performance.now();
+    const out = f();
+    expect(performance.now() - t0).toBeLessThan(500);
+    return out;
+  };
+  test("no command is defined, nor Temml's own called: \\def\\a{xx…}\\a\\a… would be megabytes", () => {
+    for (const word of ['\\def', '\\gdef', '\\edef', '\\xdef', '\\let', '\\futurelet', '\\global', '\\long', '\\newcommand', '\\renewcommand', '\\providecommand']) {
+      expect(drawMath(`${word}\\a{x}\\a`, false, o), word).toEqual({ error: `${word}: a formula can't define commands` });
+    }
+    expect(quick(() => drawMath(`\\def\\a{${'x'.repeat(2000)}}${'\\a'.repeat(900)}`, true, o))).toEqual({ error: "\\def: a formula can't define commands" });
+    expect(drawMath(`\\tag{${'x'.repeat(100)}}${'\\df@tag'.repeat(100)}`, true, o)).toEqual({ error: "\\df@tag is Temml's own" });
+    // \\ is a line break, and @ after it a character.
+    expect(drawMath('\\begin{aligned}a\\\\@\\end{aligned}', true, o)).not.toHaveProperty('error');
+  });
+  test('one has a length', () => {
+    expect(quick(() => drawMath(`\\def\\a{${'x'.repeat(20000)}}${'\\a'.repeat(900)}`, true, o))).toEqual({ error: 'Longer than 4,000 characters' });
+    expect(drawMath('x+'.repeat(1999), true, o)).not.toHaveProperty('error');
+    expect(drawMath('x+'.repeat(2001), true, o)).toEqual({ error: 'Longer than 4,000 characters' });
+  });
+  test("what Temml builds more than once can't be nested deep", () => {
+    for (const [open, close] of [['\\llap{', '}'], ['\\mathllap{', '}'], ['\\cancelto{0}{', '}'], ['\\equilibriumLeft{', '}']]) {
+      const deep = (n: number): string => `${(open ?? '').repeat(n)}x${(close ?? '').repeat(n)}`;
+      expect(quick(() => drawMath(deep(25), true, o)), open).toEqual({ error: 'Too large to draw' });
+      expect(drawMath(deep(3), true, o), open).not.toHaveProperty('error');
+    }
+  });
+  test("a text full of openers is read once, not once for each", () => {
+    expect(quick(() => c('\\('.repeat(50000)))).toBe(`<p>${'('.repeat(50000)}</p>\n`);
+    quick(() => c('a \\['.repeat(20000)));
+    quick(() => c('a $$'.repeat(20000)));
+    quick(() => v('$`'.repeat(50000)));
+    quick(() => v('$`` ` '.repeat(20000)));
+    expect(quick(() => v('$$ a\n'.repeat(10000)))).toMatch(/^<p>\$\$ a\n/);
+    expect(quick(() => v(`- a\n${'  $$ a\n'.repeat(5000)}b\n$$\n`))).toMatch(/^<ul>/);
   });
 });
 
@@ -141,7 +208,7 @@ describe("GitHub's ways, in the viewer only", () => {
   });
 });
 
-test('each formula is drawn once, and only so many are kept', () => {
+test('each formula is drawn once, and only so many are kept, none of them big', () => {
   const o = { prefix: 'c-', inlineStyles: false };
   const first = drawMath('a_0', false, o);
   expect(drawMath('a_0', false, o)).toBe(first);
@@ -149,4 +216,7 @@ test('each formula is drawn once, and only so many are kept', () => {
   for (let i = 1; i <= 600; i++) drawMath(`a_{${String(i)}}`, false, o);
   expect(drawMath('a_0', false, o)).not.toBe(first);
   expect(drawMath('a_0', false, o)).toEqual(first);
+  const big = drawMath('\\TeX'.repeat(300), true, o);
+  expect('html' in big && big.html.length).toBeGreaterThan(50_000);
+  expect(drawMath('\\TeX'.repeat(300), true, o)).not.toBe(big);
 });
