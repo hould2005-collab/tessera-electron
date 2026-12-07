@@ -910,7 +910,10 @@ addon too, and the others are kept hidden. The page's decisions are
     status and cursor reports, mode requests, the window reports, the colours (OSC 4, 10, 11,
     12 with `?`), DECRQSS and XTVERSION. A replay holds every question the program ever
     asked; answered again they would be typed into it. The page answers OSC 7501's `?` as
-    zellij does (`statusQueryAnswer`, step 7), which xterm.js doesn't know.
+    zellij does (`statusQueryAnswer`, step 7), which xterm.js doesn't know, ended as the
+    question was, with BEL or ST. xterm.js's handler isn't told which, so `StatusEnds`
+    (`src/core/pane-mirror.ts`) reads the same bytes beside it, as its parser does, and keeps
+    each such question's ending until the handler asks for it.
   - **What goes to the program** is told apart at its source. Keys and pastes pass through
     xterm.js inside a call the page makes, so they are the person's and go on even during a
     replay (the feed keeps them until it ends). What xterm.js sends by itself (an answer, a
@@ -1110,7 +1113,7 @@ keeps bytes, not screens, so the app keeps a terminal for every hold pane itself
   kept in the order xterm.js parses the output, as the page's `PaneView`): DSR 6 and what
   xterm.js answers itself, kitty's `CSI ? u` (`KittyKeys`), OSC 10, 11 and 12 with the
   app's colours (`colourAnswer`), which xterm.js answers only where it draws, and OSC 7501's
-  `?` (`statusQueryAnswer`, step 7). It never sets
+  `?` (`statusQueryAnswer`, step 7), ended as it was asked (`StatusEnds`). It never sets
   the pane's size, never takes the pane to answer, and a paused one takes nothing.
 - **Not as planned:** the plan had the page's terminal or a headless one for a pane, not
   both. Here the headless terminal stays attached under a page, so nothing switches in the
@@ -1276,7 +1279,8 @@ the same, so an agent is one row, with the same notices, in a session of either 
   blocked agent's ask.
 - **Claude Code asks first.** It sends `OSC 7501 ; ?` before a DA1 and reports only to a
   terminal that answers in time. zellij answers; so do hold while no terminal drives the pane,
-  and the app's terminals while they drive (`statusQueryAnswer`, with ST).
+  and the app's terminals while they drive (`statusQueryAnswer`). Each ends its answer as the
+  question ended, with BEL or ST.
 - **Not yet:** zellij's other sources (output not yet seen, a pane gone quiet, a command's end
   from OSC 133), a report's `progress`, OSC 7's folder (BACKLOG.md). A session an older hold
   started has no agents until it is started again.

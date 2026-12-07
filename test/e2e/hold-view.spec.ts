@@ -62,6 +62,7 @@ while IFS= read -r line; do
     size) printf 'size:%s\\n' "$(stty size)" ;;
     ask) stty -echo; printf '\\033[6n'; read -r at; stty echo; printf 'at:%s\\n' "$(printf '%s' "$at" | tr -d '\\033')" ;;
     status) stty -echo; printf '\\033]7501;?\\033\\\\'; read -r st; stty echo; printf 'status:%s\\n' "$(printf '%s' "$st" | tr -d '\\033\\\\')" ;;
+    statusbel) stty -echo; printf '\\033]7501;?\\007'; read -r st; stty echo; printf 'statusbel:%s\\n' "$(printf '%s' "$st" | tr '\\007\\033' '!E')" ;;
     keys) printf '\\033[>1u' ;;
     nokeys) printf '\\033[<u' ;;
     bye) exit 0 ;;
@@ -240,6 +241,11 @@ test("the terminal answers what the program asks, live; keys go in the form the 
   await page.waitForTimeout(300);
   await page.keyboard.press('Enter');
   await until('the states said', async () => (await text()).includes('status:]7501;?:states=idle,working'), 20_000);
+  // Asked with BEL, the answer ends with BEL: no ESC in it.
+  await type('statusbel');
+  await page.waitForTimeout(300);
+  await page.keyboard.press('Enter');
+  await until('ended as it was asked', async () => (await text()).replaceAll('\n', '').includes('statusbel:E]7501;?:states=idle,working,done,blocked,error:kinds=permission,question,auth!'), 20_000);
   // Asked for nothing, Shift+Return is Return.
   await page.keyboard.type('plain');
   await page.keyboard.press('Shift+Enter');

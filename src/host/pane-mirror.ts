@@ -11,7 +11,7 @@ import headless from '@xterm/headless';
 import type { IMarker, Terminal } from '@xterm/headless';
 import type { HoldColours } from '../core/hold-frames';
 import type { PaneEvent } from '../core/pane-feed';
-import { colourAnswer, mirrorScrollback, MirrorView, screenDump, statusQueryAnswer } from '../core/pane-mirror';
+import { colourAnswer, mirrorScrollback, MirrorView, screenDump, StatusEnds, statusQueryAnswer } from '../core/pane-mirror';
 import { KittyKeys } from '../core/pane-page';
 import { lastOutput, markKind, placeAt, rangeText, type MarkKind } from '../core/scrollback';
 import { utf8Encode } from '../core/utf8';
@@ -31,6 +31,8 @@ export class PaneMirror {
   readonly view = new MirrorView();
   private readonly term: Terminal;
   private readonly kitty = new KittyKeys();
+  /** How each OSC 7501 written to the terminal ended, for its answer. */
+  private readonly statusEnds = new StatusEnds();
   /** Told after each write it has parsed: what it shows may have changed. */
   private readonly changes = new Set<() => void>();
   /**
@@ -79,7 +81,7 @@ export class PaneMirror {
     }
     // Asked by an agent before it reports what it does (M7 step 7), as zellij answers it.
     P.registerOscHandler(7501, (data) => {
-      const a = statusQueryAnswer(data);
+      const a = statusQueryAnswer(data, this.statusEnds.take());
       if (a !== null) this.answer(a);
       return true;
     });
@@ -94,9 +96,12 @@ export class PaneMirror {
     if (this.disposed) return;
     if (e.kind === 'output') {
       const bytes = e.bytes;
+      this.statusEnds.read(bytes);
       this.term.write(bytes, () => { this.to.drawn(bytes.length); this.changed(); });
       return;
     }
+    // A replay starts the terminal afresh: nothing written yet is from after it.
+    if (e.kind === 'replay') this.statusEnds.reset();
     this.term.write('', () => {
       if (this.disposed) return;
       for (const d of this.view.apply(e)) {

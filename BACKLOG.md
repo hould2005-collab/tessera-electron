@@ -102,10 +102,6 @@ Known problems and work not started, most useful first. Take an item off when it
   the bell and a failed exit. Not output not yet seen, a pane gone quiet, nor a command's end
   from OSC 133; nor a report's `progress` ("working 40%" in zellij), nor OSC 7's folder (an
   agent's `cwd` is the folder its pane started in).
-- **The app's terminals answer OSC 7501's `?` with ST,** whatever the question ended with:
-  xterm.js's handler doesn't say. hold and zellij answer with the question's own ending. A
-  program that waits for BEL wouldn't read it (Claude Code's own isn't checked yet,
-  docs/TESTING.md).
 
 - **A pane shown in a page comes twice over the link** (M7 step 5, commit 5). The app's
   headless terminal for the pane stays attached under the page, so hold sends the page's

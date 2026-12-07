@@ -18,7 +18,7 @@ import { palettes } from '../core/appearance';
 import type { KeyPress } from '../core/keys';
 import { maxWrite } from '../core/hold-frames';
 import { refusedText, type PaneEvent } from '../core/pane-feed';
-import { statusQueryAnswer } from '../core/pane-mirror';
+import { StatusEnds, statusQueryAnswer } from '../core/pane-mirror';
 import { drawnEvery, drawnEveryMs, KittyKeys, noteMs, pageLine, paneKeyBytes, paneScrollback, PaneView, usablePane, type PageDo, type PanesBridge } from '../core/pane-page';
 import { dragCells, lineDrag, lineRange, pageView, termSize, type PageLine, type PageView } from '../core/page-panes';
 import { findLimit, findOptions, modeLabel, pageKeyUses, PageKeys, previewResize, type Found, type PageInput, type PageKeyDo, type PageMode } from '../core/page-keys';
@@ -69,6 +69,8 @@ interface Box {
   term: Terminal;
   view: PaneView;
   kitty: KittyKeys;
+  /** How each OSC 7501 written to its terminal ended, for its answer. */
+  statusEnds: StatusEnds;
   renderer: 'webgl' | 'dom';
   /** Its cells in the tab, where the page draws it (resize mode moves it before it is written). */
   rect: { x: number; y: number; cols: number; rows: number };
@@ -214,7 +216,7 @@ function start(bridge: PanesBridge, { bar, area: areaEl, stage, lines: linesEl, 
     term.unicode.activeVersion = '11';
     term.open(host);
     const b: Box = {
-      pane, el, strip, term, view: new PaneView(), kitty: new KittyKeys(), renderer: 'dom',
+      pane, el, strip, term, view: new PaneView(), kitty: new KittyKeys(), statusEnds: new StatusEnds(), renderer: 'dom',
       rect: { x: 0, y: 0, cols: term.cols, rows: term.rows }, size: { cols: term.cols, rows: term.rows }, paste: () => undefined, drawn: 0, drawnTimer: null, noteTimer: null, bracketed: false, appCursor: false, dropped: false, gl: null,
       hidden, search: null, found: null,
     };
@@ -751,7 +753,7 @@ function start(bridge: PanesBridge, { bar, area: areaEl, stage, lines: linesEl, 
     });
     // An agent asks it before it reports what it does (M7 step 7), as zellij answers.
     P.registerOscHandler(7501, (d) => {
-      const a = statusQueryAnswer(d);
+      const a = statusQueryAnswer(d, b.statusEnds.take());
       if (a !== null && b.view.answers) bridge.say({ kind: 'typed', pane: b.pane, data: a, binary: false, answer: true });
       return true;
     });
@@ -812,10 +814,12 @@ function start(bridge: PanesBridge, { bar, area: areaEl, stage, lines: linesEl, 
   const paneEvent = (b: Box, e: PaneEvent) => {
     if (e.kind === 'output') {
       const bytes = e.bytes;
+      b.statusEnds.read(bytes);
       b.term.write(bytes, () => { wrote(b, bytes.length); });
       return;
     }
-    if (e.kind === 'replay') { waiting = null; stripPage(); }
+    // A replay starts the terminal afresh: nothing written yet is from after it.
+    if (e.kind === 'replay') { waiting = null; stripPage(); b.statusEnds.reset(); }
     b.term.write('', () => { for (const d of b.view.apply(e)) act(b, d); });
   };
 

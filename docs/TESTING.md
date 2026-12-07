@@ -1636,8 +1636,9 @@ stand-in hold (`test/host/hold-panes.test.ts`) and in Vitest (`test/core/hold-ag
 `attention.test.ts`). Not tried:
 - **The real Codex and Claude Code in a hold pane,** on This Mac and over ssh: Codex's row
   as it works, asks and ends; whether Claude Code reports once answered (its question's
-  timing against its DA1, and whether it reads an answer ended with ST when it asked with
-  BEL: the page and the headless terminal answer with ST, BACKLOG.md); Claude Code named by
+  timing against its DA1; every terminal answers with the ending it asked with, checked for
+  the bytes in `test/core/pane-mirror.test.ts` beside xterm.js's own parser, and for a
+  stand-in that asks with BEL in `hold-view.spec.ts`); Claude Code named by
   the program in front (`front`) before it reports.
 - **Two Macs on one session:** a bell looked at on one taken off the other's sidebar (`m`
   sets hold's `seen` for both).

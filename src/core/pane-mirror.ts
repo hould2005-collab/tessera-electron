@@ -83,13 +83,88 @@ export function colourAnswer(osc: number, data: string, colours: HoldColours): s
   return out === '' ? null : out;
 }
 
+/** How an OSC ended: with BEL, or with ST (ESC \). */
+export type OscEnd = 'bel' | 'st';
+
 /**
  * The answer to OSC 7501's "?" (`OSC 7501 ; ?`), as zellij 0.46.1 gives it and hold does while
- * no terminal drives the pane: the states and kinds a program may report. Claude Code reports
- * them only to a terminal that answers. Null for anything else.
+ * no terminal drives the pane: the states and kinds a program may report, ended as the question
+ * was. Claude Code reports them only to a terminal that answers. Null for anything else.
  */
-export function statusQueryAnswer(data: string): string | null {
-  return data.trim() === '?' ? '\x1b]7501;?:states=idle,working,done,blocked,error:kinds=permission,question,auth\x1b\\' : null;
+export function statusQueryAnswer(data: string, end: OscEnd = 'st'): string | null {
+  return data.trim() === '?' ? `\x1b]7501;?:states=idle,working,done,blocked,error:kinds=permission,question,auth${end === 'bel' ? '\x07' : '\x1b\\'}` : null;
+}
+
+/** As many ends as are kept for OSCs the terminal hasn't read yet: more than a write holds. */
+const keptEnds = 256;
+/** xterm.js gives up on an OSC longer than this, and tells no handler. */
+const oscLimit = 10_000_000;
+
+/**
+ * How each OSC 7501 in a pane's output ended, for the answer to end the same way: xterm.js
+ * tells a handler an OSC's text and not its end. It reads the bytes on their way into the
+ * terminal, as xterm.js's parser takes them (ESC starts a sequence anywhere, BEL, ESC or C1's ST
+ * ends an OSC, CAN and SUB drop it), and the terminal's handler takes one end for each OSC 7501
+ * it is told, in the same order.
+ */
+export class StatusEnds {
+  private state: 'ground' | 'esc' | 'osc' = 'ground';
+  /** The OSC's number so far (none yet: -1); NaN once it isn't one. */
+  private id = -1;
+  private inId = true;
+  private length = 0;
+  /** The byte before was C2: the C1 controls are C2 80 to C2 9F in UTF-8. */
+  private c2 = false;
+  private readonly ends: OscEnd[] = [];
+
+  /** Output on its way into the terminal. */
+  read(bytes: Uint8Array): void {
+    for (const b of bytes) {
+      const c1 = this.c2 && b >= 0x80 && b <= 0x9f ? b : 0;
+      this.c2 = b === 0xc2;
+      if (b === 0x1b) {
+        if (this.state === 'osc') this.ended('st');
+        this.state = 'esc';
+      } else if (b === 0x18 || b === 0x1a) {
+        this.state = 'ground';
+      } else if (c1 === 0x9d || (this.state === 'esc' && b === 0x5d)) {
+        this.state = 'osc';
+        this.id = -1;
+        this.inId = true;
+        this.length = 0;
+      } else if (c1 !== 0) {
+        // C1's ST ends an OSC; any other C1 control drops it.
+        if (this.state === 'osc' && c1 === 0x9c) this.ended('st');
+        this.state = 'ground';
+      } else if (this.state === 'osc') {
+        if (b === 0x07) {
+          this.ended('bel');
+          this.state = 'ground';
+        } else if (b >= 0x20 && !this.c2) {
+          this.length += 1;
+          if (!this.inId) continue;
+          if (b === 0x3b) this.inId = false;
+          else if (b >= 0x30 && b <= 0x39) this.id = Math.min(Math.max(this.id, 0) * 10 + (b - 0x30), 1e12);
+          else this.id = NaN;
+        }
+      } else if (this.state === 'esc' && b >= 0x20 && b !== 0x7f && !this.c2) {
+        // Any other sequence: where it ends doesn't matter here, only that no OSC began.
+        this.state = 'ground';
+      }
+    }
+  }
+
+  private ended(end: OscEnd): void {
+    if (this.id !== 7501 || this.length > oscLimit) return;
+    this.ends.push(end);
+    if (this.ends.length > keptEnds) this.ends.shift();
+  }
+
+  /** The terminal was told an OSC 7501: how that one ended. ST when it isn't known. */
+  take(): OscEnd { return this.ends.shift() ?? 'st'; }
+
+  /** The terminal was reset: a sequence half read is forgotten, as its parser forgets it. */
+  reset(): void { this.state = 'ground'; this.c2 = false; }
 }
 
 // MARK: Screens
