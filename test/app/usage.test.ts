@@ -73,3 +73,33 @@ test("one that can't be read at all is left as it is, and not written", async ()
   expect(readdirSync(a.file)).toEqual([]);
   expect(a.logged.join('\n')).toMatch(/isn't written this time/);
 });
+
+test('one read only in part is kept aside, and counting goes on from the part read', async () => {
+  const a = usage({ text: JSON.stringify({ version: 1, counts: { back: { key: 2, menu: -1 }, forward: 'x' } }) });
+  await a.u.load();
+  expect(a.u.counts).toEqual({ back: { key: 2 } });
+  expect(readdirSync(a.dir)).toEqual(['usage 2026-12-07T09-30-00Z partly read.json']);
+  a.u.add('back', 'key');
+  await a.u.flush();
+  expect(a.read()).toBe(usageText({ back: { key: 3 } }));
+  expect(a.logged.join('\n')).toMatch(/couldn't read all of .*; kept as .*partly read\.json/);
+});
+
+test('what is done once quitting has begun is written at once', async () => {
+  const a = usage();
+  await a.u.load();
+  a.u.add('back', 'key');
+  await a.u.stop();
+  a.u.add('back', 'menu');
+  // No timer to wait for (writeMs is a minute here): flush only waits for the write begun.
+  await a.u.flush();
+  expect(a.read()).toBe(usageText({ back: { key: 1, menu: 1 } }));
+});
+
+test('a .part left by a write cut short is removed at start; other files are not', async () => {
+  const a = usage({ text: usageText({ back: { key: 1 } }) });
+  for (const f of ['usage.json.123.part', 'usage.json.part', 'usage.json.x.part', 'other.json.123.part']) writeFileSync(join(a.dir, f), '{');
+  await a.u.load();
+  expect(readdirSync(a.dir).sort()).toEqual(['other.json.123.part', 'usage.json', 'usage.json.part', 'usage.json.x.part']);
+  expect(a.u.counts).toEqual({ back: { key: 1 } });
+});

@@ -110,7 +110,8 @@ function useDrag(s: Snapshot, page: Page): Drag {
           e.preventDefault();
           e.stopPropagation();
           const p = where(e);
-          if (dragged !== null && p !== null) act(page, () => { for (const i of dropIntents(dragged, p, s)) page.send(i); });
+          // One drop, one act: a favourite dragged home is two intents, and only the first is counted.
+          if (dragged !== null && p !== null) act(page, () => { dropIntents(dragged, p, s).forEach((i, n) => { page.send(i, n === 0); }); });
           end();
         },
       };

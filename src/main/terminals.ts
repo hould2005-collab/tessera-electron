@@ -333,10 +333,7 @@ export class TerminalPool implements Terminals {
     const p = this.d.platform();
     switch (m.kind) {
       case 'copy': if (m.text !== '') p.writeClipboard(m.text); break;
-      case 'open':
-        this.store?.used(linkIds.terminalLink, 'mouse');
-        this.openLink(v, m.link, 'link in the terminal');
-        break;
+      case 'open': if (this.openLink(v, m.link, 'link in the terminal')) this.store?.used(linkIds.terminalLink, 'mouse'); break;
       case 'openPath':
         this.store?.used(linkIds.terminalPath, 'mouse');
         this.store?.viewer.open(v.host, m.hit.path, m.hit.line, v.name);
@@ -361,8 +358,7 @@ export class TerminalPool implements Terminals {
     const m = pageSaid(body);
     const p = v?.panes ?? null;
     if (v === undefined || p === null || m === null) return;
-    const use = pageUse(m);
-    if (use !== null) this.store?.used(use.id, use.via);
+    const count = () => { const u = pageUse(m); if (u !== null) this.store?.used(u.id, u.via); };
     switch (m.kind) {
       case 'ready': this.feed(v, p, m.cols, m.rows); break;
       case 'resize': p.handle?.resize({ cols: m.cols, rows: m.rows }); break;
@@ -371,7 +367,10 @@ export class TerminalPool implements Terminals {
       case 'modes': p.handle?.modes(m.pane, { bracketed: m.bracketed, appCursor: m.appCursor }); break;
       case 'endShown': p.ends.endShown(m.pane, m.gen); this.seen(v); break;
       case 'intent': {
-        const why = p.handle?.intent(m.intent) ?? null;
+        const handle = p.handle;
+        const why = handle?.intent(m.intent) ?? null;
+        // Counted once the session took it: not with no session yet, nor refused.
+        if (handle !== null && why === null) count();
         const note = why === null ? null : refusedIntent(why).note;
         if (note !== null) v.wc.send(paneChannels.event, { kind: 'note', text: note } satisfies SessionEvent);
         break;
@@ -379,6 +378,7 @@ export class TerminalPool implements Terminals {
       case 'scrollback': {
         const handle = p.handle;
         if (handle === null) break;
+        count();
         // Said to the page that asked, while it still shows the session.
         const say = (text: string) => { if (p.handle === handle && !v.wc.isDestroyed()) v.wc.send(paneChannels.event, { kind: 'note', text } satisfies SessionEvent); };
         void handle.scrollback(m.pane, m.ask).then((r) => {
@@ -396,8 +396,8 @@ export class TerminalPool implements Terminals {
         else if (r.do === 'let pane go') p.handle?.seen(m.pane, r.gen);
         break;
       }
-      // Only counted, above.
-      case 'used': break;
+      // The page's own, done: only counted.
+      case 'used': count(); break;
     }
   }
 
@@ -482,14 +482,15 @@ export class TerminalPool implements Terminals {
     return screenRows(await v.wc.executeJavaScript(pageCalls.screenPaths).catch(() => null), v.panes !== null);
   }
 
-  /** A link from a terminal: web pages and mail to the browser, file links to the viewer. */
-  private openLink(v: View, text: string, via: string): void {
+  /** A link from a terminal: web pages and mail to the browser, file links to the viewer. Whether it went anywhere. */
+  private openLink(v: View, text: string, via: string): boolean {
     const t = linkTarget(text);
-    if (t === null) { this.webLog(v, `link not opened (${via})`); return; }
-    if (t.kind === 'file') { this.store?.viewer.open(v.host, t.path, null, v.name); return; }
+    if (t === null) { this.webLog(v, `link not opened (${via})`); return false; }
+    if (t.kind === 'file') { this.store?.viewer.open(v.host, t.path, null, v.name); return true; }
     // Logged with where it came from, so an open nobody asked for can be traced.
     this.webLog(v, `link to the browser (${via}): ${t.url.slice(0, 200)}`);
     this.d.platform().openExternal(t.url);
+    return true;
   }
 
   private webLog(v: View, text: string): void {

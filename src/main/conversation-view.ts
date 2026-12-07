@@ -18,7 +18,6 @@ import { conversationPatch } from '../core/conversation-patch';
 import { detailState, viewerFills } from '../core/detail';
 import type { Layout } from '../core/layout';
 import { displayPathForName } from '../core/session-name';
-import { linkIds, queueActId } from '../core/usage';
 import type { AppWindow } from './window';
 import { background } from './appearance';
 
@@ -246,17 +245,14 @@ export class ConversationView {
       // Its only way is a button.
       case 'startAgain': this.d.store.dispatch({ kind: 'agentStartAgain', tab }, 'mouse').catch(fail); break;
       case 'answer': this.d.store.dispatch({ kind: 'agentAnswer', tab, key: m.key, approve: m.approve }, m.via).catch(fail); break;
-      case 'queued':
-        this.d.store.used(queueActId(m.act), 'mouse');
-        this.d.store.pageQueued(tab, m.tab, m.id, m.act).then((back) => { if (back !== null) this.send(back); }, fail);
-        break;
+      // Its buttons are the only way.
+      case 'queued': this.d.store.pageQueued(tab, m.tab, m.id, m.act, 'mouse').then((back) => { if (back !== null) this.send(back); }, fail); break;
       case 'link': {
         // Only as fast as a person clicks: a page clicking for itself doesn't get a browser full of tabs.
         const now = Date.now();
         if (this.covered || !linkAllowed(this.lastLink, this.lastInput, now)) { this.d.log('conversation page: a link not from a click'); break; }
         this.lastLink = now;
-        this.d.store.used(linkIds.conversationLink, 'mouse');
-        const url = this.d.store.followAgentLink(tab, m.href);
+        const url = this.d.store.followAgentLink(tab, m.href, 'mouse');
         if (url !== null) this.d.openExternal(url);
         break;
       }

@@ -131,8 +131,12 @@ export const mainActionId = (a: MainAction): string => a;
 /** A menu item: a context menu's, or the menu bar's, clicked or by its key equivalent. */
 export const menuVia = (where: 'bar' | 'context', byKey: boolean | undefined): Via => (where === 'context' ? 'context' : byKey === true ? 'key' : 'menu');
 
-/** How the app's pages do things: the window's and the corner's by the pointer, the overlay's from the palette. */
-export const pageVia = (page: PageKind): Via => (page === 'overlay' ? 'palette' : 'mouse');
+/**
+ * How the app's pages do things: the window's and the corner's by the pointer, the overlay's from
+ * the palette. Not counted when the page says the act was counted already (`AppBridge.send`).
+ */
+export const pageVia = (page: PageKind, counted?: unknown): Via | undefined =>
+  (counted === false ? undefined : page === 'overlay' ? 'palette' : 'mouse');
 
 /** A hold page's intent, with the menu's id for the same move (`moveIntent`). */
 export function pageActionId(i: PageIntent): string {
@@ -197,24 +201,32 @@ export function addUse(c: UsageCounts, id: string, via: Via): UsageCounts {
   return { ...c, [id]: { ...was, [via]: n + 1 } };
 }
 
+/** usage.json read: `lost` when some of it was left out, so the file is kept before it's written over. */
+export interface UsageRead { counts: UsageCounts; lost: boolean }
+
 /**
- * usage.json read. A count that isn't a whole number from 0 is left out, and a way this app
- * doesn't know is kept, for the version that wrote it. null when the file isn't one this app
- * reads (another version, another shape): kept aside, not written over.
+ * usage.json read. An action whose counts aren't an object, a count that isn't a whole number
+ * from 0, or anything beside `version` and `counts` is left out, and `lost` says so. A way this
+ * app doesn't know is kept, for the version that wrote it. null when the file isn't one this
+ * app reads (another version, another shape): kept aside, not written over.
  */
-export function parseUsage(text: string): UsageCounts | null {
+export function parseUsage(text: string): UsageRead | null {
   let v: unknown;
   try { v = JSON.parse(text); } catch { return null; }
   const o = asObject(v);
   const counts = asObject(o?.counts);
   if (o?.version !== usageVersion || counts === null) return null;
-  return Object.fromEntries(Object.entries(counts).flatMap(([id, byVia]) => {
-    const kept = Object.entries(asObject(byVia) ?? {}).flatMap(([via, n]) => {
+  let lost = Object.keys(o).some((k) => k !== 'version' && k !== 'counts');
+  const kept = Object.fromEntries(Object.entries(counts).flatMap(([id, byVia]) => {
+    const ways = asObject(byVia);
+    const good = Object.entries(ways ?? {}).flatMap(([via, n]) => {
       const i = asInt(n);
       return i !== null && i >= 0 ? [[via, i] as const] : [];
     });
-    return kept.length === 0 ? [] : [[id, Object.fromEntries(kept)] as const];
+    if (ways === null || good.length < Object.keys(ways).length) lost = true;
+    return good.length === 0 ? [] : [[id, Object.fromEntries(good)] as const];
   }));
+  return { counts: kept, lost };
 }
 
 /** usage.json as written: its ids sorted, so it reads and compares easily. */

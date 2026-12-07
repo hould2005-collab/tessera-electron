@@ -1,7 +1,7 @@
 // Favourites and the dragged order in the real app: dragged in the window's sidebar, kept in
 // the settings (FavoriteSessions, SessionOrder), and the same after a restart; ⌘1–9 and the
-// neighbours (⌘↑↓), through the menu bar's items and the keys, follow it. The rows are This Mac's
-// remembered folders; no session runs.
+// neighbours (⌘↑↓), through the menu bar's items and the keys, follow it; a favourite dragged
+// home counts once. The rows are This Mac's remembered folders; no session runs.
 
 import { randomUUID } from 'node:crypto';
 import { readFileSync } from 'node:fs';
@@ -97,4 +97,13 @@ test('a dragged order and a favourite are kept in the settings, and are the same
   await expect.poll(selected).toBe(nameForDisplayPath('~/a'));
   await key(']', ['meta', 'alt']);
   await expect.poll(selected).toBe(nameForDisplayPath('~/c'));
+
+  // b dragged home, above c: two intents (off, then moved), and one act counted.
+  const counts = () => a().app.evaluate(() => (globalThis as unknown as { tesseraTest: { store: Store } }).tesseraTest.store.usage.counts);
+  const was = await counts();
+  await drag(q, favourites(q).getByRole('button', { name: 'b', exact: true }), () => host(q).getByRole('button', { name: 'c', exact: true }));
+  await expect.poll(() => rows(host(q))).toEqual(['b', 'c', 'a']);
+  const now = await counts();
+  expect(now['favourite.remove']?.mouse).toBe((was['favourite.remove']?.mouse ?? 0) + 1);
+  expect(now.moveSession).toEqual(was.moveSession);
 });

@@ -12,7 +12,7 @@ const bridge: AppBridge = {
     ipcRenderer.on(appChannels.snapshot, listener);
     return () => { ipcRenderer.off(appChannels.snapshot, listener); };
   },
-  send: (i: Intent) => { ipcRenderer.send(appChannels.intent, i); },
+  send: (i: Intent, counted?: boolean) => { ipcRenderer.send(appChannels.intent, i, counted); },
   request: (r: PageRequest) => { ipcRenderer.send(appChannels.request, r); },
   ask: (q) => ipcRenderer.invoke(appChannels.query, q) as Promise<never>,
 };

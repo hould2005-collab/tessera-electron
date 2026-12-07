@@ -58,7 +58,8 @@ export interface AppBridge {
   hello(): Promise<Hello>;
   /** Called with each snapshot sent; returns a function that stops it. */
   onSnapshot(f: (s: Snapshot, seq: number) => void): () => void;
-  send(i: Intent): void;
+  /** `counted` false: an intent after the first of one act's (a drop's), so the act counts once. */
+  send(i: Intent, counted?: boolean): void;
   request(r: PageRequest): void;
   /** A question with an answer: the palette's commands, folders, Add Host's check. */
   ask<Q extends Query>(q: Q): Promise<AnswerTo<Q>>;

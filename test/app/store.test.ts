@@ -725,10 +725,12 @@ describe('agent tabs (M5)', () => {
     l.send = () => Promise.resolve({ ok: false, message: 'Codex stopped.' });
     expect(await s.pagePrompt(ref, 'key', 'Other')).toEqual({ kind: 'unsent', tab: 'key', text: 'Other' });
     expect(s.snapshot().alert).toBe('Codex stopped.');
-    expect(await s.pageQueued(ref, 'key', q.rows[0]?.id ?? 0, 'edit')).toEqual({ kind: 'unsent', tab: 'key', text: 'Fix it' });
+    expect(await s.pageQueued(ref, 'key', q.rows[0]?.id ?? 0, 'edit', 'mouse')).toEqual({ kind: 'unsent', tab: 'key', text: 'Fix it' });
     expect(s.queueOf(ref).rows).toEqual([]);
-    // Gone already: nothing comes back.
-    expect(await s.pageQueued(ref, 'key', q.rows[0]?.id ?? 0, 'edit')).toBeNull();
+    // Gone already: nothing comes back, and it isn't counted.
+    expect(await s.pageQueued(ref, 'key', q.rows[0]?.id ?? 0, 'edit', 'mouse')).toBeNull();
+    expect(await s.pageQueued(ref, 'key', q.rows[0]?.id ?? 0, 'now', 'mouse')).toBeNull();
+    expect(s.usage.counts).toEqual({ 'agentQueue.edit': { mouse: 1 } });
   });
 
   test("a forgotten folder takes its tabs; a removed host ends its link", async () => {

@@ -1351,12 +1351,18 @@ or a notification. Nothing shows the counts yet, and they never leave this Mac.
 - **How** (`Via`: `key`, `menu`, `context`, `mouse`, `palette`, `notification`) is said by
   the caller. The store counts an intent only when it comes with one (`dispatch(intent, via)`),
   so its own intents, the ones it runs for another, and `tessera`'s count nothing.
-  - main's keys (`appKey`): `key`. A key held down counts once.
+  - main's keys (`appKey`): `key`. A key held down counts once: Electron marks the repeats
+    (`isAutoRepeat`).
   - The menu bar: `menu`, or `key` when Electron says its key equivalent did it
-    (`triggeredByAccelerator`). A context menu's items: `context` (`menuVia`).
+    (`triggeredByAccelerator`). A context menu's items: `context` (`menuVia`). A key
+    equivalent held down counts each repeat macOS sends: the event in the menu's click doesn't
+    say which is one. An item clicked from code (`MenuItem.click()`, the e2e) has no event,
+    and counts as `menu`.
   - The window's and the corner's pages: `mouse`. The overlay's, a session or agent chosen in
     the palette: `palette` (`pageVia`). A palette command counts once as `palette`, in
     `runCommand`, not again as the intent it runs. A refused one doesn't count.
+  - One act is one count. A favourite dragged back to its host's list sends two intents
+    (`dropIntents`): the page sends the second with `counted` false (`AppBridge.send`).
   - A notification clicked: `notification`.
   - The hold page says how with each intent (`via` in `PageSaid`): its keys `key`; a click on a
     pane or a tab, and a line dragged (once, when let go), `mouse`. What the page does by itself
@@ -1368,6 +1374,12 @@ or a notification. Nothing shows the counts yet, and they never leave this Mac.
     button. Start Again and a queued prompt's buttons are `mouse`.
   - Links and paths followed by a click in a terminal, the viewer and a conversation, and the
     menu bar's own actions (Paste, Close Window, About), are counted where main does them.
+- **Counted when asked, not when done.** An intent counts as the store takes it, before it
+  knows how it ends: a delete that fails, Remove Host… answered Cancel, and a sheet put away
+  all count. Where main can tell at once that nothing happened, it doesn't count: a hold
+  page's move with no session yet or refused (`intent`), a link that goes nowhere or isn't
+  allowed (`openLink`, `followAgentLink`), a queued prompt already gone or Send Now refused
+  (`pageQueued`), and a palette command with a problem.
 - **Not counted:**
   - Electron's role items (Copy, Cut, Undo, Select All, Quit, Hide, Minimize, Full Screen):
     Electron gives them no click to count in.
@@ -1380,10 +1392,16 @@ or a notification. Nothing shows the counts yet, and they never leave this Mac.
   n } } }`, with the ids sorted.
   - `Usage` (`src/app/usage.ts`) reads it at start. It writes it whole (`.part`, then renamed),
     2 s after a change and at quit; quitting begins that first, before the hosts are waited
-    for.
+    for. Once quitting has begun, each change is written at once: main stops waiting for the
+    hosts after `quitWaitMs`, and a write begun then may still be cut short.
+  - A `.part` there at start is from a write cut short (one app runs per profile), and is
+    removed.
   - A file of another version or shape is kept aside ("usage <date> unreadable.json") and
-    counting starts again. One that can't be read at all is left alone, and not written that
-    run. A way of doing things this build doesn't know is kept as it is.
+    counting starts again. One read only in part (a count that isn't one, an action that
+    isn't an object, a key beside `version` and `counts`) is kept aside too ("usage <date>
+    partly read.json"), and counting goes on from the part read. One that can't be read at
+    all is left alone, and not written that run. A way of doing things this build doesn't
+    know is kept as it is.
   - It isn't in `state.json`, which 0.2 reads, nor in the settings.
   - It is data a later run reads back. So it goes with the data version of
     [ISOLATION.md](ISOLATION.md), part A, when that is built: into `data-v<D>/`, and into the

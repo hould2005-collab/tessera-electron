@@ -201,6 +201,8 @@ describe('the menus', () => {
   test('a menu item is the menu\'s, a key\'s by its key equivalent, or a context menu\'s', () => {
     expect([U.menuVia('bar', undefined), U.menuVia('bar', false), U.menuVia('bar', true), U.menuVia('context', true)]).toEqual(['menu', 'menu', 'key', 'context']);
     expect([U.pageVia('window'), U.pageVia('corner'), U.pageVia('overlay')]).toEqual(['mouse', 'mouse', 'palette']);
+    // One drop that sends two intents counts once; only `false` itself says so.
+    expect([U.pageVia('window', true), U.pageVia('window', false), U.pageVia('overlay', false), U.pageVia('window', 0)]).toEqual(['mouse', undefined, undefined, 'mouse']);
     expect(U.mainActionId('pasteAsPaths')).toBe('pasteAsPaths');
   });
 });
@@ -264,14 +266,20 @@ describe('usage.json', () => {
     expect(c).toEqual({ 'sidebar.hide': { menu: 2, palette: 1 }, 'fontStep.+1': { key: 1 } });
     const text = U.usageText(c);
     expect(text).toBe(`${JSON.stringify({ version: 1, counts: { 'fontStep.+1': { key: 1 }, 'sidebar.hide': { menu: 2, palette: 1 } } }, null, 2)}\n`);
-    expect(U.parseUsage(text)).toEqual(c);
+    expect(U.parseUsage(text)).toEqual({ counts: c, lost: false });
   });
 
-  test("one this app doesn't read is null, to be kept aside; a count that isn't one is left out, a way it doesn't know kept", () => {
+  test("one this app doesn't read is null, to be kept aside; a count that isn't one is left out and said, a way it doesn't know kept", () => {
     for (const t of ['', 'not json', '[]', '{"counts": {}}', '{"version": 2, "counts": {}}', '{"version": 1, "counts": []}', '{"version": 1}']) expect(U.parseUsage(t)).toBeNull();
-    expect(U.parseUsage(JSON.stringify({ version: 1, counts: {
-      a: { key: 3, menu: -1, mouse: 1.5, palette: '2' }, b: 'x', c: {}, d: { shortcut: 4 },
-    } }))).toEqual({ a: { key: 3 }, d: { shortcut: 4 } });
+    const read = (counts: unknown, more = {}) => U.parseUsage(JSON.stringify({ version: 1, counts, ...more }));
+    expect(read({ a: { key: 3 }, c: {}, d: { shortcut: 4 } })).toEqual({ counts: { a: { key: 3 }, d: { shortcut: 4 } }, lost: false });
+    // Each of these loses something the file had, so the file is kept before it's written over.
+    for (const bad of [{ menu: -1 }, { mouse: 1.5 }, { palette: '2' }, { menu: null }]) {
+      expect(read({ a: { key: 3, ...bad }, d: { shortcut: 4 } })).toEqual({ counts: { a: { key: 3 }, d: { shortcut: 4 } }, lost: true });
+    }
+    expect(read({ a: { key: 3 }, b: 'x' })).toEqual({ counts: { a: { key: 3 } }, lost: true });
+    expect(read({ a: { key: 3 }, b: [1] })).toEqual({ counts: { a: { key: 3 } }, lost: true });
+    expect(read({ a: { key: 3 } }, { since: '2026' })).toEqual({ counts: { a: { key: 3 } }, lost: true });
   });
 
   test('the ways, all of them', () => {

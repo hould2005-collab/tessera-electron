@@ -21,10 +21,10 @@ export function connectPages(store: Store, w: AppWindow, d: PagesDeps): void {
     if (page === undefined) throw new Error('not an app page');
     return { page, seq, snapshot: store.snapshot() };
   });
-  ipcMain.on(appChannels.intent, (e, i: unknown) => {
+  ipcMain.on(appChannels.intent, (e, i: unknown, counted: unknown) => {
     const page = w.pages.get(e.sender);
     if (page === undefined || !isMessage(i)) return;
-    store.dispatch(i as Intent, pageVia(page)).catch((err: unknown) => { log(`intent ${i.kind} failed: ${err instanceof Error ? err.stack ?? err.message : String(err)}`); });
+    store.dispatch(i as Intent, pageVia(page, counted)).catch((err: unknown) => { log(`intent ${i.kind} failed: ${err instanceof Error ? err.stack ?? err.message : String(err)}`); });
   });
   ipcMain.handle(appChannels.query, (e, q: unknown) => {
     if (!w.pages.has(e.sender) || !isMessage(q)) throw new Error('not an app page');

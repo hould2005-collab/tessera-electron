@@ -98,11 +98,13 @@ export class Menus {
         return o;
       }
       if (e.submenu !== undefined) { o.submenu = this.template(e.submenu, where); return o; }
-      o.click = (mi, _w, ev) => {
+      // No event when the item is clicked from code (`MenuItem.click()`, as the e2e does).
+      o.click = (mi, _w, ev: Electron.KeyboardEvent | undefined) => {
         // Electron ticks a checkbox as it is clicked. The menu is built again only when the app's
         // state changes, which an item that asks first (Full Access) doesn't do until answered.
         if (e.type === 'checkbox') mi.checked = e.checked ?? false;
-        this.run(e, menuVia(where, ev.triggeredByAccelerator));
+        // A key equivalent held down may count each repeat: the event doesn't say which is one.
+        this.run(e, menuVia(where, ev?.triggeredByAccelerator));
       };
       return o;
     });

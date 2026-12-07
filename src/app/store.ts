@@ -42,7 +42,7 @@ import { NavHistory } from '../core/navigation';
 import { abbreviate, displayPathForName, nameForDisplayPath } from '../core/session-name';
 import * as S from '../core/sidebar';
 import { tabShown } from '../core/tabs';
-import { actionId, runId, type Via } from '../core/usage';
+import { actionId, linkIds, queueActId, runId, type Via } from '../core/usage';
 import { callerSocket } from '../core/socket-paths';
 import { HostAgentLink } from '../host/agent-link';
 import { CommandServer } from '../host/command-server';
@@ -1287,11 +1287,12 @@ export class Store {
    * A link clicked in the tab's conversation: a file opens in the viewer, on the tab's host and
    * in its folder. Returns a web address for the browser.
    */
-  followAgentLink(tab: AT.TabRef, href: string): string | null {
+  followAgentLink(tab: AT.TabRef, href: string, via?: Via): string | null {
     const t = this.conversations.find(tab);
     const h = t === undefined ? undefined : this.host(t.host);
     if (t === undefined || h === undefined) return null;
     const to = conversationLink(href, t.folder, h.home);
+    if (to !== null && via !== undefined) this.used(linkIds.conversationLink, via);
     if (to?.kind === 'external') return to.url;
     if (to?.kind === 'file') this.viewer.open(t.host, to.path, to.line, t.session);
     return null;
@@ -1348,9 +1349,18 @@ export class Store {
   }
 
   /** Edit, Remove or Send Now on a queued prompt, from the page: Edit's text goes back to the composer. */
-  async pageQueued(tab: AT.TabRef, key: string, id: number, act: 'edit' | 'remove' | 'now'): Promise<ToPage | null> {
-    if (act === 'now') { this.say(await this.conversations.sendQueuedNow(tab, id)); return null; }
+  async pageQueued(tab: AT.TabRef, key: string, id: number, act: 'edit' | 'remove' | 'now', via?: Via): Promise<ToPage | null> {
+    // Counted once it was done: a prompt already gone, or Send Now refused, isn't.
+    const done = () => { if (via !== undefined) this.used(queueActId(act), via); };
+    if (act === 'now') {
+      const queued = this.queueOf(tab).rows.some((r) => r.id === id);
+      const problem = await this.conversations.sendQueuedNow(tab, id);
+      if (queued && problem === null) done();
+      this.say(problem);
+      return null;
+    }
     const text = this.conversations.unqueue(tab, id);
+    if (text !== null) done();
     return act === 'edit' && text !== null ? { kind: 'unsent', tab: key, text } : null;
   }
 
@@ -1707,6 +1717,8 @@ export class Store {
     await this.conversations.stop();
     await Promise.all(this.hostList.map((h) => h.stop()));
     await usage;
+    // And what was done while the hosts were let go.
+    await this.usage.flush();
     await this.saving;
   }
 }
