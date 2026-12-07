@@ -1808,6 +1808,15 @@ buttons. Edit is shown for a file, not a folder. `demo.html` is the same pages w
 - **CLIRunner** (`src/app/cli-runner.ts`): 0.2's, with the scope. Problems are answered, not
   shown; only `go`, `open` and `--go` change what is on screen. `tessera context` now says
   which hosts this `tessera` reaches (`access`).
+- **Where it was typed** (M7 step 7's second part). The script posts two pairs of names: zellij's
+  (`ZELLIJ_SESSION_NAME`, `ZELLIJ_PANE_ID`) and hold's (`TESSERA_SESSION`, `TESSERA_PANE`), each
+  empty outside its kind of pane. `ranIn` (`src/core/cli.ts`) picks one: hold's when the
+  caller's host lists that session, or when it lists neither (a pane's program outlives a
+  poll); zellij's only when it lists zellij's session and not hold's. hold's names are
+  Tessera's own, while zellij's may be those of a zellij the person started inside a hold pane. `.`, `#N`, `context`, `tab`, `agent` and `agents`' own row all go by
+  it. Past that, a verb reaches a hold session as any other: the host gives the session's
+  holder (`Host.holderOf`), and the "name a pane" hint counts from the holder's first pane
+  (`firstPane`: 0 in zellij, 1 in hold).
 - **commands.log** has a line per command, as 0.2 writes it (`commandNote`), naming the caller
   by its socket. When the request posted another via, that is added, quoted, since a program
   on a host can post anything.

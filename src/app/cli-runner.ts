@@ -19,7 +19,7 @@ import { callerFor, checkScope, mayReach, pathFor, refusal, removedHost, resolve
 import { displayPathForName, nameForDisplayPath } from '../core/session-name';
 import type { SessionItem, SessionRef } from '../core/store-rules';
 import { isStream, type Answer, type Asked, type CLIStream } from '../host/command-server';
-import type { WatchEnd } from '../core/holder';
+import { firstPane, type WatchEnd } from '../core/holder';
 import type { Host } from '../host/host';
 import type { Store } from './store';
 
@@ -77,6 +77,8 @@ class Context {
   readonly cliHosts: C.CLIHost[];
   readonly cliSessions: C.CLISession[];
   readonly place: C.Place;
+  /** The session and pane it ran in, as its script said (`ranIn`). */
+  readonly ran: { session: string; pane: string };
 
   constructor(readonly store: Store, readonly asked: Asked, readonly caller: Caller) {
     this.request = asked.request;
@@ -91,7 +93,8 @@ class Context {
     });
     this.cliHosts = this.hosts.map((h) => ({ name: h.name, home: h.home }));
     this.cliSessions = this.rows.map((r) => ({ host: this.hosts.indexOf(r.h), name: r.ref.name }));
-    this.place = C.place(caller.host, this.request.session, this.request.cwd === '' ? null : this.request.cwd);
+    this.ran = C.ranIn(this.request, (name) => this.cliSessions.some((x) => x.name === name && x.host === caller.host));
+    this.place = C.place(caller.host, this.ran.session, this.request.cwd === '' ? null : this.request.cwd);
   }
 
   get cwd(): string | null { return this.place.cwd; }
@@ -145,7 +148,7 @@ class Context {
     const agents = h.agents.get(ref.name) ?? [];
     const only = agents.length === 1 ? agents[0] : undefined;
     if (only !== undefined) return { ref, h, pane: only.paneID };
-    if (agents.length === 0) return refuse(C.replyNotFound(`${this.id(ref)} has no agent: name a pane, as in ${this.id(ref, 0)}.`));
+    if (agents.length === 0) return refuse(C.replyNotFound(`${this.id(ref)} has no agent: name a pane, as in ${this.id(ref, firstPane(h.holderOf(ref.name)))}.`));
     const ids = agents.map((x) => this.id(ref, x.paneID)).join(', ');
     return refuse(C.replyNotFound(`${this.id(ref)} has ${String(agents.length)} agents: ${ids}. Say which.`));
   }
@@ -198,7 +201,7 @@ async function run(inv: C.CLIInvocation, c: Context): Promise<Answer> {
     case 'context': {
       const entry = c.place.host === null ? undefined : c.cliHosts[c.place.host];
       const session = c.session;
-      const pane = C.swiftInt(c.request.pane);
+      const pane = C.swiftInt(c.ran.pane);
       const ctx: C.Context = {
         host: c.host?.name ?? null,
         session: entry !== undefined && session !== null ? C.targetID(entry, session) : null,

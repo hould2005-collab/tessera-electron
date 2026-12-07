@@ -156,8 +156,9 @@ function deletingLastPathComponent(path: string): string {
 }
 
 /**
- * The `tessera` script. It posts its arguments, where it runs ($ZELLIJ_SESSION_NAME,
- * $ZELLIJ_PANE_ID, $PWD) and which socket it used to the app, and prints the answer. Sockets
+ * The `tessera` script. It posts its arguments, where it runs ($ZELLIJ_SESSION_NAME and
+ * $ZELLIJ_PANE_ID in a zellij pane, $TESSERA_SESSION and $TESSERA_PANE in a hold pane, $PWD)
+ * and which socket it used to the app, and prints the answer. Sockets
  * that refuse (left from an old connection, or another machine's) are skipped.
  */
 export function cliScript(h: HostSide): string {

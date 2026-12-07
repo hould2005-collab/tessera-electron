@@ -1647,6 +1647,20 @@ stand-in hold (`test/host/hold-panes.test.ts`) and in Vitest (`test/core/hold-ag
 - **By hand:** the rows and notices as they look; Dock badge and Notification Center (the
   test profile records them).
 
+From M7 step 7's second part (`tessera` typed in a hold pane): the decision in Vitest
+(`test/core/cli.test.ts`: `ranIn`, the form's fields, the real script with hold's names in its
+environment); the store on the stand-in hold (`test/host/hold-tessera.test.ts`: every pane
+verb through the real script and socket); a real hold on This Mac
+(`test/thismac/hold-tessera.test.ts`: `new`, `context` typed in the pane, `read`, `type`,
+`keys`, `write`, `wait --match`, `watch`, `tab claude --prompt` with a stand-in that asks
+first, `agents`, `wait`, `seen`, `go`, `open`, `quit`, `delete`); and the app
+(`test/e2e/hold-tessera.spec.ts`: the verbs typed into the page). Not tried:
+- **A real ssh host:** the Docker hosts stand for it (`test/hosts/hold-tessera.test.ts`).
+- **A real agent's `tessera`** from a hold pane (Codex or Claude Code calling `tessera send`
+  on the pane beside it): the stand-ins never call it.
+- **zellij started by hand inside a hold pane** while both sessions run: its panes say both
+  pairs of names, and hold's wins. Reasoned in `ranIn`'s cases, not run.
+
 From the review of commit 3 (the fixes after it): what a host does when it isn't reached is
 checked only against a stand-in host (`test/host/hold-holder.test.ts`) and in the decisions
 (`test/core`). Not tried:

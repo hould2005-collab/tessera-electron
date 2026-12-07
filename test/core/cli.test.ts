@@ -25,6 +25,30 @@ describe('requests', () => {
   test('no stdin unless sent', () => { expect(req.stdin).toBeNull(); });
   test('bad escape kept as typed', () => { expect(C.decodeForm('arg=%zz').map((p) => p[1])).toEqual(['%zz']); });
 
+  // Where it ran: zellij's names and hold's are both posted, and one is chosen (M7 step 7).
+  const from = (form: string) => C.requestFromForm(C.decodeForm(form));
+  const zellij = from('arg=context&session=z&pane=3&hold_session=&hold_pane=');
+  const hold = from('arg=context&session=&pane=&hold_session=~%E2%88%95a&hold_pane=2');
+  const both = from('arg=context&session=mine&pane=0&hold_session=~%E2%88%95a&hold_pane=2');
+  test("hold's session and pane, when posted", () => {
+    expect([zellij.session, zellij.pane, zellij.hold]).toEqual(['z', '3', { session: '', pane: '' }]);
+    expect(hold.hold).toEqual({ session: '~∕a', pane: '2' });
+    expect(from('arg=context&session=z&pane=3').hold).toBeUndefined();
+  });
+  test.each([
+    ['a zellij pane', zellij, ['z'], { session: 'z', pane: '3' }],
+    ["an older script's request, with no word of hold", from('arg=x&session=z&pane=3'), ['z'], { session: 'z', pane: '3' }],
+    ['a hold pane', hold, ['~∕a'], { session: '~∕a', pane: '2' }],
+    ['outside both', from('arg=x&hold_session=&hold_pane='), [], { session: '', pane: '' }],
+    ["the person's own zellij inside a hold pane: hold's is Tessera's", both, ['~∕a'], { session: '~∕a', pane: '2' }],
+    ["both listed: hold's, the pane's own word", both, ['~∕a', 'mine'], { session: '~∕a', pane: '2' }],
+    ["hold's not listed and zellij's is: zellij's", both, ['mine'], { session: 'mine', pane: '0' }],
+    ["neither listed: hold's, so the answer names it", both, [], { session: '~∕a', pane: '2' }],
+    ['a pane of hold with no number', from('arg=x&hold_session=h'), ['h'], { session: 'h', pane: '' }],
+  ] as const)('where it ran, %s', (_what, r, listed, want) => {
+    expect(C.ranIn(r, (n) => (listed as readonly string[]).includes(n))).toEqual(want);
+  });
+
   const body = 'arg=agents';
   const raw = `POST /run HTTP/1.1\r\nHost: tessera\r\nContent-Length: ${String(body.length)}\r\nContent-Type: application/x-www-form-urlencoded\r\n\r\n`;
   test('http: body still to come', () => { expect(C.parseHTTP(utf8Encode(raw)).kind).toBe('incomplete'); });
@@ -291,10 +315,9 @@ describe('the tessera script', () => {
   afterAll(() => { server.close(); rmSync(dir, { recursive: true, force: true }); });
 
   // Not spawnSync: the server answering it runs in this process.
-  const run = (args: string[], stdin?: string) => new Promise<{ status: number | null; out: string; err: string }>((resolve, reject) => {
-    const p = spawn('/bin/sh', [script, ...args], {
-      cwd: dir, env: { HOME: home, PATH: '/usr/bin:/bin', ZELLIJ_SESSION_NAME: '~∕a b', ZELLIJ_PANE_ID: '7' },
-    });
+  const inZellij = { ZELLIJ_SESSION_NAME: '~∕a b', ZELLIJ_PANE_ID: '7' };
+  const run = (args: string[], stdin?: string, where: Record<string, string> = inZellij) => new Promise<{ status: number | null; out: string; err: string }>((resolve, reject) => {
+    const p = spawn('/bin/sh', [script, ...args], { cwd: dir, env: { HOME: home, PATH: '/usr/bin:/bin', ...where } });
     let out = '';
     let err = '';
     p.stdout.setEncoding('utf8').on('data', (d: string) => { out += d; });
@@ -310,6 +333,15 @@ describe('the tessera script', () => {
     const last = seen.at(-1);
     expect([last?.via, last?.session, last?.pane]).toEqual(['1a2b3c4d', '~∕a b', '7']);
     expect(last?.cwd.endsWith(dir)).toBe(true);
+  });
+  test("in a hold pane it posts hold's session and pane; in neither, nothing; `watch` posts them too", async () => {
+    await run(['200'], undefined, { TESSERA_SESSION: "~∕it's", TESSERA_PANE: '2' });
+    expect([seen.at(-1)?.session, seen.at(-1)?.pane, seen.at(-1)?.hold]).toEqual(['', '', { session: "~∕it's", pane: '2' }]);
+    expect(seen.at(-2)?.hold).toEqual({ session: '', pane: '' });
+    await run(['200'], undefined, {});
+    expect([seen.at(-1)?.session, seen.at(-1)?.pane, seen.at(-1)?.hold]).toEqual(['', '', { session: '', pane: '' }]);
+    await run(['watch', 'x'], undefined, { TESSERA_SESSION: 'w', TESSERA_PANE: '5', ...inZellij });
+    expect([seen.at(-1)?.session, seen.at(-1)?.pane, seen.at(-1)?.hold]).toEqual(['~∕a b', '7', { session: 'w', pane: '5' }]);
   });
   test('400 exits 2, on stderr', async () => { const b = await run(['400', 'usage']); expect([b.status, b.out, b.err]).toEqual([2, '', 'usage\n']); });
   test('504 exits 124', async () => { expect((await run(['504', 'still working'])).status).toBe(124); });

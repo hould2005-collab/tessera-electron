@@ -498,10 +498,16 @@ export class Host implements HostSessions {
     };
   }
 
-  /** The holder a session belongs to: the one that lists it, else the one a new session starts in. */
-  private of(session: string): SessionHolder {
+  /**
+   * The holder a session belongs to: the one that lists it, else the one a new session starts
+   * in. Not private: a test's host gives a holder of its own (test/host/hold-tessera.test.ts).
+   */
+  protected of(session: string): SessionHolder {
     return this.holders.get(holderFor(this.live, session, this.fresh)) ?? this.zellij;
   }
+
+  /** Which holder a session is in, for what differs by it in words (`firstPane`). */
+  holderOf(session: string): HolderKind { return this.of(session).holder; }
 
   /** A holder listed its sessions: every holder's as one list, then the store is told. */
   private listed(holder: HolderKind): void {

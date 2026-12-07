@@ -267,6 +267,12 @@ export function mergeAgents(
   return out;
 }
 
+/**
+ * A pane to name as an example ("name a pane, as in ~/x#1"): the number each holder gives a
+ * session's first pane. zellij counts its terminals from 0, hold its panes from 1.
+ */
+export const firstPane = (holder: HolderKind): number => (holder === 'hold' ? 1 : 0);
+
 export function sessionStatus(live: readonly ListedSession[], name: string): SessionStatus {
   const s = live.find((l) => l.name === name);
   return s === undefined ? 'closed' : s.exited ? 'exited' : 'running';

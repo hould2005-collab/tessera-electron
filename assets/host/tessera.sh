@@ -73,11 +73,13 @@ for s in "$d/mac.sock" "$d"/*.sock; do
     { curl -sN -H 'Expect:' --unix-socket "$s" -w '\n%{http_code}\n' \
         --data-urlencode "via=${v%.sock}" --data-urlencode "session=${ZELLIJ_SESSION_NAME-}" \
         --data-urlencode "pane=${ZELLIJ_PANE_ID-}" --data-urlencode "cwd=$PWD" \
+        --data-urlencode "hold_session=${TESSERA_SESSION-}" --data-urlencode "hold_pane=${TESSERA_PANE-}" \
         "$@" http://tessera/run; echo "ZMRC $?"; } | stream
   else
     out=$(curl -s -H 'Expect:' --unix-socket "$s" -w '\n%{http_code}' \
       --data-urlencode "via=${v%.sock}" --data-urlencode "session=${ZELLIJ_SESSION_NAME-}" \
       --data-urlencode "pane=${ZELLIJ_PANE_ID-}" --data-urlencode "cwd=$PWD" \
+      --data-urlencode "hold_session=${TESSERA_SESSION-}" --data-urlencode "hold_pane=${TESSERA_PANE-}" \
       "$@" http://tessera/run)
     answer "$out" $?
   fi

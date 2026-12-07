@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'vitest';
 import type { AgentPane } from '../../src/core/agents';
-import { agentsAfterPoll, holderFor, mergeAgents, MergedSessions, mergeLists, sameAgents, sessionStatus, startProblem, type HolderKind } from '../../src/core/holder';
+import { agentsAfterPoll, firstPane, holderFor, mergeAgents, MergedSessions, mergeLists, sameAgents, sessionStatus, startProblem, type HolderKind } from '../../src/core/holder';
 import type { ListedSession } from '../../src/core/parsing';
 
 const pane = (title: string) =>
@@ -11,6 +11,10 @@ describe('a session by name', () => {
   test('running, ended but kept, or not there', () => {
     expect(['a', 'b', 'c'].map((n) => sessionStatus(live, n))).toEqual(['running', 'exited', 'closed']);
   });
+});
+
+test("a pane to name as an example: each holder's first", () => {
+  expect([firstPane('zellij'), firstPane('hold')]).toEqual([0, 1]);
 });
 
 describe('the sessions of two holders', () => {

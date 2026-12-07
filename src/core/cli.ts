@@ -31,6 +31,8 @@ export interface CLIRequest {
   /** $ZELLIJ_SESSION_NAME and $ZELLIJ_PANE_ID where it ran ("" outside zellij). */
   session: string;
   pane: string;
+  /** $TESSERA_SESSION and $TESSERA_PANE, which hold gives each pane's program ("" outside hold). */
+  hold?: { session: string; pane: string };
   cwd: string;
   /** What it read from stdin, when an argument was "-". */
   stdin: string | null;
@@ -45,10 +47,24 @@ export function requestFromForm(form: readonly (readonly [string, string])[]): C
     else if (same(k, 'via')) r.via = v;
     else if (same(k, 'session')) r.session = v;
     else if (same(k, 'pane')) r.pane = v;
+    else if (same(k, 'hold_session')) r.hold = { session: v, pane: r.hold?.pane ?? '' };
+    else if (same(k, 'hold_pane')) r.hold = { session: r.hold?.session ?? '', pane: v };
     else if (same(k, 'cwd')) r.cwd = v;
     else if (same(k, 'stdin')) r.stdin = v;
   }
   return r;
+}
+
+/**
+ * The session and pane `tessera` ran in, of the two its script posts. hold's names are
+ * Tessera's own, so they count first: a zellij the person started inside a hold pane sets
+ * zellij's for a session that isn't Tessera's. zellij's count when hold's session isn't one
+ * the host lists (`listed`) and zellij's is.
+ */
+export function ranIn(r: CLIRequest, listed: (session: string) => boolean): { session: string; pane: string } {
+  const zellij = { session: r.session, pane: r.pane };
+  if (r.hold === undefined || r.hold.session === '') return zellij;
+  return listed(r.hold.session) || !listed(r.session) ? r.hold : zellij;
 }
 
 /** application/x-www-form-urlencoded, as `curl --data-urlencode` sends it. */
