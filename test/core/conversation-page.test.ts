@@ -257,6 +257,17 @@ describe("the agent's Markdown", () => {
     expect(html).toContain('<th class="c-align-center">a</th>');
     expect(html).toContain('<td class="c-align-right">2</td>');
   });
+  test("formulas, as MathML, with no style the page's policy refuses (markdown-math.test.ts has the rest)", () => {
+    const html = agentHTML('So $x^2$ and \\(y\\):\n\n$$\n\\boxed{\\color{red}{a}} = \\begin{pmatrix}1&2\\end{pmatrix}\n$$\n\n| $p$ | q |\n|:-:|--|\n| 1 | 2 |');
+    expect(html.match(/<math[ >]/g)).toHaveLength(4);
+    expect(html).toContain('<div class="c-math-display"><math display="block"');
+    expect(html).not.toMatch(/\sstyle=/);
+  });
+  test('a formula of its own is one part, open to the end until it closes, as a fence is', () => {
+    expect(settledParts('A.\n\n$$\nx\n\ny\n\nz')).toEqual({ parts: ['A.\n\n'], rest: '$$\nx\n\ny\n\nz' });
+    expect(settledParts('A.\n\n\\[\nx\n\n\\]\n\nB\n')).toEqual({ parts: ['A.\n\n', '\\[\nx\n\n\\]\n\n'], rest: 'B\n' });
+    expect(settledParts('A.\n$$\nx\n\ny\n$$\n\nB\n')).toEqual({ parts: ['A.\n$$\nx\n\ny\n$$\n\n'], rest: 'B\n' });
+  });
   test('a text being written: its ended blocks, each a part of its own, outside a fence', () => {
     expect(settledParts('One.\n\nTwo.\n\nThree\n')).toEqual({ parts: ['One.\n\n', 'Two.\n\n'], rest: 'Three\n' });
     expect(settledParts('One.\n\n```\na\n\nb')).toEqual({ parts: ['One.\n\n'], rest: '```\na\n\nb' });
@@ -310,7 +321,7 @@ describe("the agent's Markdown", () => {
   test('random Markdown: no part changes as it grows, and the parts draw as the whole does', () => {
     const lines = ['Para one.', '- a', '- b', '* c', '  continued', '1. x', '2. y', '2', '```', '```js', '~~~', '   ```', '    ```', '``` a`b',
       '    indented', '> quote', '# Head', '#', '===', '---', '***', '| a | b |', '|---|---|', '<div>', '</div>', '<pre>', '</pre>', '<!--', '-->',
-      'text with `code`', ' ', '', '', '', '\t'];
+      'text with `code`', '$$', '\\[', '\\]', '$x$ and $5', '$$ a $$', '\\(y\\)', ' ', '', '', '', '\t'];
     let seed = 7;
     const next = (k: number): number => { seed = (seed * 1103515245 + 12345) % 2147483648; return seed % k; };
     for (let run = 0; run < 150; run++) {

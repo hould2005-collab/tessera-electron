@@ -135,6 +135,10 @@ Versions before 1.0 were built in Swift. Their changes are in that repository's 
   tab and never changes a kept tab: from a kept tab the next file opens in the preview tab,
   and a file a kept tab shows is shown there. A click on the file's name in the viewer's bar
   lists the folder's files to pick one.
+- Formulas in Markdown, in the viewer and in Codex and Antigravity conversations: TeX between
+  `\(…\)`, `\[…\]`, `$$…$$` or `$…$` is drawn as math, and in the viewer GitHub's
+  ```` ```math ```` blocks and `` $`…`$ `` too. Prices and shell variables (`$5 and $10`,
+  `$HOME/$USER`) stay text. A formula that can't be drawn shows as written, with why on hover.
 
 ### Changed
 - Keys for going between sessions and agents, by how often they are used: ⌘↓ and ⌘↑ the next

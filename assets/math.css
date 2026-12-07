@@ -1,0 +1,42 @@
+/* Formulas (src/core/markdown-math.ts), on the viewer's pages and the conversations': MathML,
+   which Chromium lays out itself, in STIX Two Math, which macOS has. After Temml's
+   Temml-STIX2.css (MIT), its Chromium parts: Chromium draws no <menclose>, so \overline,
+   \cancel, \fbox and the like are drawn here, and Temml's classes nudge accents and scripts.
+   Each page centres a formula of its own (math-display) in its own file. */
+math {
+  font-family: "STIX Two Math", math; font-size: 1.1em; font-style: normal; font-weight: normal;
+  letter-spacing: normal; line-height: normal; text-indent: 0; text-transform: none; direction: ltr;
+  overflow-wrap: normal;
+}
+math * { border-color: currentColor; }
+/* Temml cuts an inline formula after its relations and operators: it may break there. */
+math:not([display="block" i]) { display: inline-flex; flex-wrap: wrap; align-items: baseline; }
+
+.mathscr { font-feature-settings: 'ss01'; }
+mo.tml-prime { font-feature-settings: 'ss04'; }
+mfrac > :nth-child(2), msqrt, mover > :first-child { math-shift: compact; }
+.tml-sml-pad { padding-left: 0.05em; } .tml-med-pad { padding-left: 0.10em; } .tml-lrg-pad { padding-left: 0.15em; }
+.chr-sml { transform: translate(0.07em, 0); } .chr-med { transform: translate(0.14em, 0); } .chr-lrg { transform: translate(0.21em, 0); }
+.chr-sml-vec { transform: scale(0.75) translate(0.07em, 0); } .chr-med-vec { transform: scale(0.75) translate(0.14em, 0); }
+.chr-lrg-vec { transform: scale(0.75) translate(0.21em, 0); }
+.tml-hat-1 { transform: scale(1.9, 1.0); } .tml-hat-2 { transform: scale(3.9, 1.0); }
+.tml-hat-3 { transform: scale(5.8, 1.1); } .tml-hat-4 { transform: scale(7.8, 1.1); }
+.tml-tilde-2 { transform: scale(2.0, 1.1); } .tml-tilde-3 { transform: scale(3.0, 1.1); } .tml-tilde-4 { transform: scale(4.0, 1.1); }
+.tml-right { text-align: -webkit-right; } .tml-left { text-align: -webkit-left; }
+mtable.tml-jot > mtr > mtd { padding-top: 0.7ex; padding-bottom: 0.7ex; }
+mtable.tml-small mtd { padding-top: 0.35ex; padding-bottom: 0.35ex; }
+
+menclose { position: relative; padding: 0.5ex 0; }
+.tml-overline { padding: 0.1em 0 0 0; border-top: 0.065em solid; }
+.tml-underline { padding: 0 0 0.1em 0; border-bottom: 0.065em solid; }
+.tml-fbox { padding: 3pt; border: 1px solid; }
+.tml-cancel { display: inline-block; position: absolute; left: 0.5px; bottom: 0; width: 100%; height: 100%; background-color: currentColor; }
+.upstrike { clip-path: polygon(0.05em 100%, 0em calc(100% - 0.05em), calc(100% - 0.05em) 0em, 100% 0.05em); }
+.downstrike { clip-path: polygon(0em 0.05em, 0.05em 0em, 100% calc(100% - 0.05em), calc(100% - 0.05em) 100%); }
+.sout { clip-path: polygon(0em calc(55% + 0.0333em), 0em calc(55% - 0.0333em), 100% calc(55% - 0.0333em), 100% calc(55% + 0.0333em)); }
+.tml-xcancel {
+  clip-path: polygon(0.05em 0em, 0em 0.05em, calc(50% - 0.05em) 50%, 0em calc(100% - 0.05em), 0.05em 100%, 50% calc(50% + 0.05em),
+    calc(100% - 0.05em) 100%, 100% calc(100% - 0.05em), calc(50% + 0.05em) 50%, 100% 0.05em, calc(100% - 0.05em) 0%, 50% calc(50% - 0.05em));
+}
+.circle-pad { padding: 0.267em; }
+.textcircle { position: absolute; inset: 0; border: 0.067em solid; border-radius: 50%; }

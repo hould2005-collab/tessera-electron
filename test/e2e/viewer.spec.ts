@@ -41,7 +41,7 @@ test.beforeAll(async () => {
   mkdirSync(join(docs, 'src'), { recursive: true });
   mkdirSync(join(docs, 'site'));
   mkdirSync(join(t.home, 'proj'));
-  writeFileSync(join(docs, 'a.md'), '# First title\n\n![pic](pic.png)\n\n[the code](src/b.ts#L2)\n\n<script>document.title = "ran"</script>\n');
+  writeFileSync(join(docs, 'a.md'), '# First title\n\n![pic](pic.png)\n\n[the code](src/b.ts#L2)\n\n$$\n\\frac{1}{2}\n$$\n\n<script>document.title = "ran"</script>\n');
   writeFileSync(join(docs, 'src/b.ts'), 'const one = 1;\nconst two = 2;\nconst three = 3;\n');
   writeFileSync(join(docs, 'pic.png'), png);
   writeFileSync(join(docs, 'doc.pdf'), tinyPDF());
@@ -86,10 +86,12 @@ async function shows(end: RegExp): Promise<Page> {
   return p;
 }
 
-test('Markdown: rendered in the viewer\'s view, with its picture, and none of the file\'s scripts run', async () => {
+test('Markdown: rendered in the viewer\'s view, with its picture and formula, and none of the file\'s scripts run', async () => {
   await open('~/docs/a.md');
   const page = await shows(/\/docs\/a\.md\?page=1$/);
   await expect(page.locator('h1')).toHaveText('First title');
+  await expect(page.locator('article .math-display > math mfrac')).toBeVisible();
+  await expect(page.locator('article math')).toHaveCSS('font-family', '"STIX Two Math", math');
   await until('the picture', () => page.locator('article img').evaluate((i: HTMLImageElement) => i.naturalWidth === 2 && i.naturalHeight === 3));
   expect(await page.title()).not.toBe('ran');
   const v = await views();

@@ -1,6 +1,5 @@
-// The file viewer: what a file is, paths written in terminals, Markdown, the scripts that read
-// files on a host, and where each pane is on screen.
-import MarkdownIt from 'markdown-it';
+// The file viewer: what a file is, paths written in terminals, the scripts that read files on
+// a host, and where each pane is on screen. Its pages, Markdown's too, are viewer-page.ts'.
 import { asBool, asInt, asObject, asObjects, asString, parseJSON } from './json';
 import { deletingLastPathComponent, lastPathComponent, pathExtension, standardizingPath } from './ns-path';
 import { shq } from './shell';
@@ -97,50 +96,6 @@ export function escapeHTML(s: string): string {
 /** For an attribute value: `escapeHTML`, and `"` too. */
 export function escapeAttribute(s: string): string {
   return escapeHTML(s).replaceAll('"', '&quot;');
-}
-
-const markdown = new MarkdownIt({ html: true });
-// As 0.2 wrote them: struck text as <del>, and pictures loaded as they scroll in.
-markdown.renderer.rules.s_open = () => '<del>';
-markdown.renderer.rules.s_close = () => '</del>';
-const image = markdown.renderer.rules.image;
-markdown.renderer.rules.image = (tokens, i, options, env, self) => {
-  tokens[i]?.attrSet('loading', 'lazy');
-  return image ? image(tokens, i, options, env, self) : self.renderToken(tokens, i, options);
-};
-// GitHub's task lists: "- [ ] x" and "- [x] x" as check boxes (0.2's page script did this).
-markdown.core.ruler.after('inline', 'task-lists', (state) => {
-  const tokens = state.tokens;
-  for (let i = 2; i < tokens.length; i++) {
-    const t = tokens[i], para = tokens[i - 1], item = tokens[i - 2];
-    if (t?.type !== 'inline' || para?.type !== 'paragraph_open' || item?.type !== 'list_item_open') continue;
-    const first = t.children?.[0];
-    const m = first?.type === 'text' ? /^\[([ xX])\]\s+/.exec(first.content) : null;
-    if (!m || !first) continue;
-    first.content = first.content.slice(m[0].length);
-    const box = new state.Token('html_inline', '', 0);
-    box.content = `<input type="checkbox" disabled${m[1] === ' ' ? '' : ' checked'}> `;
-    t.children?.unshift(box);
-    item.attrJoin('class', 'task');
-  }
-});
-
-/**
- * Markdown to HTML: CommonMark with GitHub's tables, strikethrough and task lists. Raw HTML is
- * kept; the page's policy keeps its scripts from running.
- */
-export function markdownBody(source: string): string {
-  let text = source;
-  let html = '';
-  // YAML front matter: shown as a quiet block rather than parsed as a rule and text.
-  if (text.startsWith('---\n')) {
-    const end = text.indexOf('\n---\n', 4);
-    if (end >= 0) {
-      html += `<pre class="front-matter">${escapeHTML(text.slice(4, end))}</pre>\n`;
-      text = text.slice(end + 5);
-    }
-  }
-  return html + markdown.render(text);
 }
 
 /** "d" for a folder, "f SIZE MTIME" for a file, "none" otherwise. */

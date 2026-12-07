@@ -1,5 +1,6 @@
 /* The conversation's page: an agent tab's turns, its questions and the composer, on the
    terminal's colours (velvet.css). Its classes start with c-. */
+@import '../../assets/math.css';
 
 .c-page { display: flex; flex-direction: column; height: 100%; background: var(--background); }
 
@@ -112,6 +113,28 @@
 .c-md .c-align-right { text-align: right; }
 .c-image { color: var(--comment); font-style: italic; }
 .c-plain { white-space: pre-wrap; font: 12px var(--mono); }
+/* Formulas (math.css): one of its own centred, scrolled sideways when wider than the turn. */
+.c-md .c-math-display { display: block; margin: 0 0 8px; padding: 2px 0; overflow-x: auto; overflow-y: hidden; text-align: center; }
+.c-md p > .c-math-display { margin: 4px 0; }
+.c-md .c-math-display > math { display: inline math; }
+.c-md .c-math-error { cursor: help; }
+/* Temml's styles, which the policy refuses, as classes (styleClasses). */
+.c-md .c-math-pl0 { padding-left: 0; }
+.c-md .c-math-pl1 { padding-left: 1em; }
+.c-md .c-math-pr0 { padding-right: 0; }
+.c-md .c-math-p0 { padding: 0; }
+.c-md .c-math-bt-solid { border-top: 0.06em solid; }
+.c-md .c-math-bb-solid { border-bottom: 0.06em solid; }
+.c-md .c-math-bl-solid { border-left: 0.06em solid; }
+.c-md .c-math-br-solid { border-right: 0.06em solid; }
+.c-md .c-math-bt-dashed { border-top: 0.06em dashed; }
+.c-md .c-math-bb-dashed { border-bottom: 0.06em dashed; }
+.c-md .c-math-bl-dashed { border-left: 0.06em dashed; }
+.c-md .c-math-br-dashed { border-right: 0.06em dashed; }
+.c-md .c-math-bt-double { border-top: 0.15em double; }
+.c-md .c-math-bb-double { border-bottom: 0.15em double; }
+.c-md .c-math-bold { font-weight: bold; }
+.c-md .c-math-depth0 { math-depth: 0; }
 
 /* Commands, file changes, tools and thinking: folded. */
 .c-fold { border-radius: 6px; background: color-mix(in srgb, var(--sidebar) 70%, transparent); }

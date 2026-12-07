@@ -1348,6 +1348,14 @@ browser or the viewer, which now needs a real click or key in the page first (th
 the asks; `linkAllowed` is checked in core); a link followed with VoiceOver, whose press may
 raise no input event and so be refused; a page that fails to load being loaded again.
 
+Formulas (`markdown-math.ts`): looked at in the conversation demo's picture (Night), and in a
+viewer page made from the same Markdown and CSS in a plain Electron window 520 px wide, Night
+and Day: inline ones, a long inline one broken, display ones centred, a wide one scrolled,
+cases, a matrix, an array's rules, `\cancel`, `\overline`, `\boxed`, and one Temml can't draw.
+The e2e checks a formula in the viewer of the app, not how it looks. Not looked at: the
+conversation in Day; a real agent's formulas as they come (a `$$` block shown as code until it
+closes); selecting and copying one; VoiceOver reading one; Chinese or Japanese text around them.
+
 From M5 step 6: a session's menu, its + menu and the Session menu's conversation items are
 checked as data (`menus.test.ts`), not clicked in the app; the e2e dispatches their intents.
 How a tab's line reads beside a Codex pane's in the sidebar hasn't been looked at by eye (the

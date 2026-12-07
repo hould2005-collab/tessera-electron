@@ -40,6 +40,11 @@ a { color: var(--cyan); text-decoration: none; } a:hover { text-decoration: unde
 .markdown th { background: var(--sunk); color: var(--purple); }
 .markdown img { max-width: 100%; border-radius: 4px; }
 .markdown strong { color: var(--orange); } .markdown em { color: var(--yellow); } .markdown del { color: var(--comment); }
+/* Formulas (math.css): one of its own centred, scrolled sideways when wider than the page. */
+.markdown .math-display { display: block; margin: 0 0 1em; padding: .2em 0; overflow-x: auto; overflow-y: hidden; text-align: center; }
+.markdown p > .math-display { margin: .5em 0; }
+.markdown .math-display > math { display: inline math; }
+.markdown .math-error { cursor: help; }
 pre.front-matter { color: var(--comment); background: var(--sunk); border-radius: 8px; padding: 10px 14px; margin: 24px auto 0; max-width: 788px; }
 .code { padding: 10px 0 60px; line-height: 1.5; white-space: pre; }
 .code .ln { display: flex; min-height: 1.5em; }

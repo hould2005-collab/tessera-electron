@@ -28,6 +28,12 @@ Known problems and work not started, most useful first. Take an item off when it
   has no verbs for them: an agent using Tessera can't branch a conversation or edit its last
   prompt.
 
+- **Copying a formula copies its MathML's text, not its TeX** (formulas). `$x^2$` selected
+  and copied gives "x2". Temml can put the TeX beside the MathML (`annotate`); a copy handler
+  on both pages could then use it. Also left to Temml's CSS, and not drawn: `\cancelto`'s arrow
+  (a `data:` mask, which the conversation's policy refuses), `align`'s equation numbers, and
+  `\rule` in a conversation (its colour is dropped with the rest).
+
 - **`npm run test:host` and `npm run e2e` fail on a Mac with Codex 0.173** (`sessions.test.ts`;
   `hold-view.spec.ts`, where the app quits and starts again). Its agent tab types `codex` into a
   shell in the test's HOME, and that Codex starts an app-server daemon of its own

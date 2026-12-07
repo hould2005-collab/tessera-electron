@@ -1,7 +1,7 @@
 // A conversation for the page's demo and its tests: every kind of item, Markdown with raw HTML
-// and an image (both to be shown inert) and an aligned table, a cut-off turn, a running one,
-// and a question whose command hides a bidi override; the same with its last turn over; and
-// one of many turns.
+// and an image (both to be shown inert), formulas and an aligned table, a cut-off turn, a
+// running one, and a question whose command hides a bidi override; the same with its last
+// turn over; and one of many turns.
 
 import { makeItem, type Conversation } from '../../core/conversation';
 import type { ConversationHead, FromPage, ToPage } from '../../core/conversation-page';
@@ -33,6 +33,12 @@ export const demoMarkdown = [
   '```ts',
   'const lines = text.split("\\n");',
   '```',
+  '',
+  'So a text with $n$ line ends has \\(n + 1\\) lines, the last one too:',
+  '',
+  '$$',
+  'L(t) = 1 + \\sum_{i=1}^{|t|} [\\, t_i = \\text{LF} \\,] = \\boxed{n + 1}',
+  '$$',
   '',
   '| Case | Lines |',
   '|:-----|------:|',

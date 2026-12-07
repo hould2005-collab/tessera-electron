@@ -1,7 +1,7 @@
 // The conversation's page on its own (conversation-demo.html), in Electron's Chromium with the
-// page's own policy and no main: the agent's Markdown drawn inert, links asked of main, the
-// composer's keys, the viewer's step keys outside it, the approval bar, the queue, and patches;
-// Copy, Branch and Edit asked of main; ⌘F; Jump to the End and moving by turns.
+// page's own policy and no main: the agent's Markdown drawn inert, its formulas, links asked of
+// main, the composer's keys, the viewer's step keys outside it, the approval bar, the queue, and
+// patches; Copy, Branch and Edit asked of main; ⌘F; Jump to the End and moving by turns.
 
 import { join } from 'node:path';
 import { _electron as electron, expect, test, type ElectronApplication, type Page } from '@playwright/test';
@@ -44,6 +44,25 @@ test("the agent's Markdown: raw HTML is text, an image is its words, nothing in 
   expect(await page.evaluate(() => (window as { __pwned?: unknown }).__pwned)).toBeUndefined();
   // A column's alignment, as a class: the page's policy refuses style attributes.
   await expect(md.locator('td').filter({ hasText: '0' })).toHaveCSS('text-align', 'right');
+});
+
+test("formulas: MathML Chromium draws in STIX Two Math, with nothing the page's policy refuses", async () => {
+  const refused: string[] = [];
+  const log = (m: { text(): string }) => { if (m.text().includes('Content Security Policy')) refused.push(m.text()); };
+  page.on('console', log);
+  await open();
+  const md = page.locator('.c-md').filter({ hasText: 'drops the last line' });
+  await expect(md.locator('p math')).toHaveCount(2);
+  await expect(md.locator('p math').first()).toBeVisible();
+  const display = md.locator('.c-math-display > math[display="block"]');
+  await expect(display).toBeVisible();
+  await expect(display).toHaveCSS('font-family', '"STIX Two Math", math');
+  // Laid out as a formula, not as a line of text: the sum's limits make it tall.
+  expect((await display.boundingBox())?.height).toBeGreaterThan(30);
+  // \boxed's frame: a class where Temml writes a style.
+  await expect(md.locator('.tml-fbox')).toHaveCSS('border-top-style', 'solid');
+  page.off('console', log);
+  expect(refused).toEqual([]);
 });
 
 test('a link is asked of main; the page stays where it is', async () => {

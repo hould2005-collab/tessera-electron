@@ -198,6 +198,16 @@ first), 98 for `web_server_bus`. Test roots are under `/tmp/zmT.*` for this reas
 - **Overlays.** Views draw above the window's page, so the palette, sheets and alerts go in a full-window overlay view. The transfer panel goes in a corner one.
 - **The viewer** is a view of its own with its own partition and no preload, because HTML files run their own scripts there.
   - Its pages (`src/core/viewer-page.ts`) carry their script inline under a fresh nonce. The script and CSS are `assets/viewer/page.js` and `page.css`.
+  - Formulas in Markdown (`src/core/markdown-math.ts`, a markdown-it plugin the conversations use too): TeX drawn by Temml 0.14 as MathML, which Chromium lays out itself, in macOS's STIX Two Math. Nothing is loaded.
+    - `\(…\)`, `\[…\]` and `$$…$$` always. `$…$` as Pandoc reads it (no space just inside either `$`, no digit just after the closing one), and with no letter, `_`, `{` or `(` just after it either; the first `$` after the opening one decides. So `$5 and $10`, `$HOME/$USER` and `$(CC)$(LD)` stay text, and so does `the $n$th`. Read before markdown-it's escape, which makes `\(` a `(`.
+    - A line that starts with `$$` or `\[` opens a formula of its own (also after a line of text), which ends with the first line that ends with its closer. With none it runs to the end, as a fence does, and shows as code: words are never drawn as one long formula. `$$a$$ and $$b$$` on one line are a paragraph's.
+    - Code spans and code blocks stay code; a formula holding a backtick isn't one.
+    - The viewer also reads GitHub's ` ```math ` fences and `` $`…`$ ``; the conversations don't.
+    - One Temml can't draw shows as written, as code, with Temml's reason on hover.
+    - Temml trusts nothing (no `\href`, `\includegraphics` or `\html…`); sizes are held to 10em and 100pt, macros to 1,000 expansions, and `\ref` and `\eqref`, which are links, are refused. Each formula is drawn once and kept (the last 500).
+    - The viewer keeps Temml's style attributes, which its policy allows. Equation numbers that Temml leaves to CSS (`align`, `equation`) aren't drawn; `\tag` is.
+    - The CSS is `assets/math.css`, on both pages: after Temml's own, for Chromium, which draws no `<menclose>` (`\overline`, `\cancel`, `\fbox`). A formula of its own is centred, and scrolls sideways when wider than the page; an inline one may break after a relation or an operator.
+    - Markdown is drawn in `viewer-page.ts`, which only main uses, not in `viewer.ts`, which the window's pages import for paths: so they don't load markdown-it and Temml.
   - A PDF opens in Chromium's PDF viewer (`plugins: true`); 0.2 used PDFKit.
   - How a page is kept to its own tab's files is under "The window", `viewer-doc.ts` and `viewer.ts`.
   - They name the installed JetBrainsMono Nerd Font Mono. 0.2 had to send the font files to the page, because WebKit hides installed fonts from pages; Chromium doesn't.
@@ -2273,6 +2283,13 @@ session's panes ([M5-PLAN.md](M5-PLAN.md)).
     markdown-it 15, which the parts rely on: a test says so.) Each block of code is drawn with
     a Copy button of the app's (the agent's own HTML is text, so it can't make one), numbered
     in the order drawn, which is the order `codeBlocks` finds them in.
+    Formulas are drawn as in the viewer (`markdown-math.ts`, under "zellij's page inside
+    Electron"), with no style attributes, so the policy stays as it is: the few of Temml's
+    styles that change how a formula reads (an array's rules and gaps, `\boxed`,
+    `\boldsymbol`, an accent's size) become classes (`styleClasses`), and the rest go, with
+    colours and ids. A formula of its own is a block, so the parts never end inside one; one
+    not closed yet shows as code, as a fence does. The thinking, plans, prompts and questions
+    are plain text, with no formulas.
     A click asks main, which sends a web page or mail to the browser and opens a file in the
     viewer on the tab's host (a relative path in the tab's folder, `path:line` and `#L12`
     kept). Past 200,000 characters a text is shown as it is.

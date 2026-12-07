@@ -3,15 +3,19 @@
 // or a file; where a link goes is decided in main (`conversationLink`) when it is clicked. A
 // block of code has a Copy button, which the agent's own text can't make: main copies the
 // block by its place (`codeBlocks`).
+// Formulas are drawn as MathML (markdown-math.ts).
 
 import MarkdownIt, { type Token } from 'markdown-it';
 import { linkScheme } from './conversation-page';
+import { markdownMath } from './markdown-math';
 
 /** Past this, a text is shown as it is, not as Markdown: drawing it again on every word would be slow. */
 export const markdownLimit = 200_000;
 
 const md = new MarkdownIt({ html: false, linkify: false });
 const escape = md.utils.escapeHtml;
+// The page's policy refuses style attributes: Temml's are made classes, or dropped.
+markdownMath(md, { prefix: 'c-', inlineStyles: false, github: false });
 
 md.validateLink = (url: string): boolean => {
   const scheme = linkScheme(url);
