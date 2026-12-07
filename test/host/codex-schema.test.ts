@@ -110,7 +110,7 @@ describe('the messages, against Codex\'s schema', () => {
     symlinkSync(process.execPath, join(home, 'bin/node'));
     const log = join(home, 'codex.log');
     const env = { HOME: home, LANG: 'en_US.UTF-8', PATH: `${join(home, 'bin')}:/usr/bin:/bin`, FAKE_CODEX_LOG: log, FAKE_CODEX_STATE: join(home, 'threads.json') };
-    const side = { folder: '.config/zellij-manager-test', webPort: null, writtenBy: 'Tessera test' };
+    const side = { folder: '.config/tessera-test', webPort: null, writtenBy: 'Tessera test' };
 
     let c: Conversation = emptyConversation;
     let changed: () => void = () => undefined;

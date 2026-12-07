@@ -40,7 +40,7 @@ Object.assign(scripts, {
   probe: hs.probe, freshToken: hs.freshToken(z, 'token_1'), revokeToken: hs.revokeToken(z, 'token_1'), listSessions: hs.listSessions(z),
   resolveFolder: hs.resolveFolder('/home/zm/x y'), shareSession: hs.shareSession(z, s), waitForClient: hs.waitForClient(z, s),
   killSession: hs.killSession(z, s), deleteSession: hs.deleteSession(z, s), listFolders: hs.listFolders('/home/zm'),
-  prepareSocket: setup.prepareSocket('/home/zm/.config/zellij-manager/sockets/1a2b3c4d.sock'),
+  prepareSocket: setup.prepareSocket('/home/zm/.config/tessera/sockets/1a2b3c4d.sock'),
   installZellij: setup.installZellij, installZellijFromInput: setup.installZellijFromInput('aarch64-unknown-linux-musl', 'ab'.repeat(32)),
   channelLoop: tr.channelLoop, placeFolder: tr.placeScript({ kind: 'folder', path: '/home/zm/x' }), placeTemporary: tr.placeScript({ kind: 'temporary' }),
   cat: tr.catScript('/x'), tar: tr.tarScript('/x'), size: tr.sizeScript('/x'), focusedPane: tr.focusedPaneScript(z, s),

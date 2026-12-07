@@ -42,6 +42,7 @@ export async function startDevData(o: {
     }
   }
 
+  // Only those with folders of their own (`olderDevVersions`): never this version's.
   for (const v of older.filter((x) => !keep.includes(x))) {
     for (const f of Object.values(devProfile(o.home, o.tmp, v).folders)) rmSync(f, { recursive: true, force: true });
   }

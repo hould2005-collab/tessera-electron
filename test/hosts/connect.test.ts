@@ -64,7 +64,7 @@ describe.each<HostKind>(['debian', 'alpine'])('%s', (kind) => {
     expect(z('web --stop').status).toBe(0);
     await k.until(() => k.host.state.kind === 'connecting', 15_000);
     await k.until(ready(k), 60_000);
-    expect(z('--config "$HOME/.config/zellij-manager-test/config.kdl" web --status').stdout).toContain('online');
+    expect(z('--config "$HOME/.config/tessera-test/config.kdl" web --status').stdout).toContain('online');
   });
 
   test('a token revoked there: the next sign-in makes a new one', async () => {
@@ -101,7 +101,7 @@ describe.each<HostKind>(['debian', 'alpine'])("%s: a web server someone started 
       k.host.connect();
       await k.until(ready(k), 60_000);
       expect(k.host.live.map((s) => s.name)).toEqual(['zm-hand']);
-      expect(h.exec(`${there} --config "$HOME/.config/zellij-manager-test/config.kdl" web --status`).stdout).toContain('online');
+      expect(h.exec(`${there} --config "$HOME/.config/tessera-test/config.kdl" web --status`).stdout).toContain('online');
       expect(h.exec('ps -o args= 2>/dev/null || ps w').stdout).not.toContain('/tmp/hand.kdl');
       // A command over ssh, without the server's variables, sees none of it.
       expect(h.exec('zellij list-sessions --no-formatting 2>&1').stdout).not.toContain('zm-hand');
@@ -111,7 +111,7 @@ describe.each<HostKind>(['debian', 'alpine'])("%s: a web server someone started 
       expect(h.exec(`${there} web --stop`).status).toBe(0);
       await k.until(() => k.rec.log.includes(`${h.alias}: the zellij web server changed`), 15_000);
       await k.until(ready(k), 60_000);
-      expect(h.exec(`${there} --config "$HOME/.config/zellij-manager-test/config.kdl" web --status`).stdout).toContain('online');
+      expect(h.exec(`${there} --config "$HOME/.config/tessera-test/config.kdl" web --status`).stdout).toContain('online');
       expect(await k.host.refreshSessions()).toBe(true);
       expect(k.host.live.map((s) => s.name)).toEqual(['zm-hand']);
     } finally {

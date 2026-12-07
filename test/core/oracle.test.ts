@@ -21,8 +21,10 @@ import { hostSide, standardProfile } from '../../src/core/profile';
 import { shq } from '../../src/core/shell';
 import { same } from '../../src/core/text';
 
-// 0.2's host side: the standard profile. Its default stamp, for the scripts that don't set one.
-const std = (writtenBy = 'Tessera (development build)') => hostSide(standardProfile('/Users/me', '/tmp'), writtenBy);
+// 0.2's host side: the standard profile's, in the folder 0.2 had (1.0's has a name of its own,
+// docs/ISOLATION.md). Its default stamp, for the scripts that don't set one.
+const folder02 = '.config/zellij-manager';
+const std = (writtenBy = 'Tessera (development build)') => ({ ...hostSide(standardProfile('/Users/me', '/tmp'), writtenBy), folder: folder02 });
 
 type Fn = (...args: never[]) => unknown;
 const ported: Record<string, Fn> = {
@@ -57,7 +59,7 @@ const ported: Record<string, Fn> = {
   modeScript: preview.modeScript,
   sshCommand: prompt.sshCommand,
   fillSetupPrompt: (template: string | null, host: string, ssh: string | null, system: string, zsh: string) =>
-    prompt.fillSetupPrompt(template ?? prompt.defaultTemplate, { host, ssh, system, zsh }),
+    prompt.fillSetupPrompt(template ?? prompt.defaultTemplate, { host, ssh, system, zsh }, `${folder02}/config.kdl`),
   writeConfig: (stamp: string) => setup.preferredShell + setup.writeConfig(std(stamp)),
   cliScript: () => setup.cliScript(std()),
   writeCLI: () => setup.writeCLI(std()),

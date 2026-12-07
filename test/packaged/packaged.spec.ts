@@ -1,5 +1,5 @@
 // The packaged app, as scripts/build.sh builds it, with the test bundle id
-// (`local.zellij-manager.test`, in dist/test): `npm run e2e:packaged` builds it first. It runs
+// (`local.tessera.test`, in dist/test): `npm run e2e:packaged` builds it first. It runs
 // in the test profile, as the e2e's app does, with its settings in UserDefaults
 // (`TESSERA_TEST_DEFAULTS`) in its own domain, and Chromium's mock keychain. Nothing here has
 // 0.2's bundle id. Afterwards the domain is deleted and the app unregistered from
@@ -20,7 +20,7 @@ import type { XtermTerminal } from '../../src/shims/page';
 const repo = join(import.meta.dirname, '../..');
 const app = join(repo, 'dist/test/Tessera.app');
 const executable = join(app, 'Contents/MacOS/Tessera');
-const domain = 'local.zellij-manager.test';
+const domain = 'local.tessera.test';
 const version = readFileSync(join(repo, 'VERSION'), 'utf8').trim();
 const lsregister = '/System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister';
 const MAC = randomUUID().toUpperCase();
@@ -206,7 +206,7 @@ test("switched on, the packaged app finds hold in its Resources and writes it on
   const manifest = parseHoldManifest(readFileSync(join(app, 'Contents/Resources/hold/manifest.json'), 'utf8'));
   if (manifest === null) throw new Error('no manifest');
   expect(await hold()).toEqual({ state: 'ready', version: { build: manifest.build, protocol: manifest.protocol }, problem: null, writes: 1 });
-  const written = join(a().home, '.config/zellij-manager-test/bin/hold');
+  const written = join(a().home, '.config/tessera-test/bin/hold');
   expect(execFileSync(written, ['version'], { encoding: 'utf8' }).trim()).toBe(holdVersionLine(manifest));
 });
 

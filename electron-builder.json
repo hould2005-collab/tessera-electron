@@ -1,5 +1,5 @@
 {
-  "appId": "local.zellij-manager",
+  "appId": "local.tessera",
   "productName": "Tessera",
   "directories": { "output": "dist/electron-builder", "buildResources": "assets" },
   "files": ["out/main/**", "out/preload/**", "out/renderer/index.html", "out/renderer/conversation.html", "out/renderer/panes.html", "out/renderer/assets/**", "package.json"],

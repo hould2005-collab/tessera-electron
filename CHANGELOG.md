@@ -68,12 +68,14 @@ Versions before 1.0 were built in Swift. Their changes are in that repository's 
   `read` prints one as Markdown or `--json`, `send`, `wait`, `go` and `seen` take them,
   `approve` and `deny` answer a question by its key (from a host only with Full Access for
   tessera), `interrupt` stops a turn, and `tessera new --agent codex FOLDER` (or `agy`) starts one.
-- A release build runs in 0.2's place, with 0.2's settings, window place, hosts and saved
-  state, and keeps them where 0.2 reads them. It won't start while 0.2 runs, and says so.
-  About and each host's config say which build it is, as 0.2's did ("Tessera 1.0.0 (build
-  412, 1a2b3c4)").
-- `scripts/build.sh --install` puts the app in /Applications in 0.2's place, as 0.2's
-  `build.sh` did, keeping the app it replaces; `--rollback` puts that one back.
+- Tessera 1.0 is an app of its own, not 0.2 in place: its bundle id is `local.tessera`, its
+  folders are `~/Library/{Application Support,Caches,Logs}/Tessera`, and on every host, this
+  Mac included, it keeps its files in `~/.config/tessera`. It reads nothing 0.2 left: add your
+  hosts again, and macOS asks once more for the permissions. Until zellij goes it uses the
+  same zellij web server as 0.2, so it won't start while 0.2 runs, and says so. About and each
+  host's config say which build it is ("Tessera 1.0.0 (build 412, 1a2b3c4)").
+- `scripts/build.sh --install` puts the app in /Applications, keeping the app it replaces;
+  `--rollback` puts that one back.
 - `tessera keys` presses keys in a pane (`Esc`, `Up`, `"Ctrl c"`), `tessera type` types text
   without pressing Return, and `tessera write` writes bytes as they are, from stdin.
 - `tessera read --full` adds the scrollback, and `--ansi` the colours and styles.

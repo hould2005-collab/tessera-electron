@@ -16,10 +16,10 @@ const dev = hostSide(devProfile('/Users/me', '/tmp/'), 'Tessera 1.0.0-dev');
 describe('profiles', () => {
   const home = '/Users/me', tmp = '/var/folders/xy/abcdefghij0123456789abcdefgh/T/';
   const s = standardProfile(home, tmp), d = devProfile(home, tmp);
-  test("standard is 0.2's", () => {
+  test("standard has Tessera's own names", () => {
     expect([s.bundleId, s.folders.support, s.folders.logs, s.folders.caches, s.hostFolder, s.webPort, s.zellijSocketDir, macSocket(s, home)])
-      .toEqual(['local.zellij-manager', '/Users/me/Library/Application Support/ZellijManager', '/Users/me/Library/Logs/ZellijManager',
-        '/Users/me/Library/Caches/ZellijManager', '.config/zellij-manager', null, null, '/Users/me/.config/zellij-manager/sockets/mac.sock']);
+      .toEqual(['local.tessera', '/Users/me/Library/Application Support/Tessera', '/Users/me/Library/Logs/Tessera',
+        '/Users/me/Library/Caches/Tessera', '.config/tessera', null, null, '/Users/me/.config/tessera/sockets/mac.sock']);
   });
   test('dev shares nothing outside with standard', () => {
     const outside = (p: Profile) => [p.bundleId, ...Object.values(p.folders), p.hostFolder, p.webPort ?? 8082, p.zellijSocketDir, macSocket(p, home)];
@@ -31,14 +31,24 @@ describe('profiles', () => {
     // zellij's own on macOS: $TMPDIR/zellij-<uid>/; a version takes up to two digits.
     expect(`${devProfile(home, tmp, 99).zellijSocketDir ?? ''}/`.length).toBeLessThanOrEqual(`${tmp}zellij-501/`.length);
   });
-  test('each dev data version has its own folders, here and on hosts', () => {
+  test('each dev data version has its own host folder and zellij; this Mac\'s folders are one, with the data in a folder of its own', () => {
+    const at = (v: number) => devProfile(home, tmp, v);
+    expect([at(3).bundleId, at(3).folders.support, at(3).folders.temp, at(3).hostFolder, at(3).zellijSocketDir, at(3).hostZellijSocketDir, macSocket(at(3), home)]).toEqual([
+      'local.tessera.dev', '/Users/me/Library/Application Support/Tessera-dev', `${tmp}Tessera-dev`, '.config/tessera-dev-3',
+      `${tmp}zm-dev3`, 'zm-dev3', '/Users/me/.config/tessera-dev-3/sockets/mac.sock']);
+    const outside = (p: Profile) => [p.hostFolder, p.zellijSocketDir, p.hostZellijSocketDir, macSocket(p, home)];
+    expect(outside(at(3)).filter((x) => outside(at(4)).includes(x))).toEqual([]);
+    expect(outside(at(3)).filter((x) => outside(at(33)).includes(x))).toEqual([]);
+    expect(at(3).folders).toEqual(at(4).folders);
+  });
+  test("the versions before Tessera's own names are found under 0.2's", () => {
     const at = (v: number) => devProfile(home, tmp, v);
     expect([at(2).folders.support, at(2).folders.temp, at(2).hostFolder, at(2).zellijSocketDir, at(2).hostZellijSocketDir, macSocket(at(2), home)]).toEqual([
       '/Users/me/Library/Application Support/ZellijManager-dev-2', `${tmp}ZellijManager-dev-2`, '.config/zellij-manager-dev-2',
       `${tmp}zm-dev2`, 'zm-dev2', '/Users/me/.config/zellij-manager-dev-2/sockets/mac.sock']);
     const outside = (p: Profile) => [...Object.values(p.folders), p.hostFolder, p.zellijSocketDir, p.hostZellijSocketDir];
     expect(outside(at(1)).filter((x) => outside(at(2)).includes(x))).toEqual([]);
-    expect(outside(at(1)).filter((x) => outside(at(11)).includes(x))).toEqual([]);
+    expect(outside(at(2)).filter((x) => outside(at(3)).includes(x))).toEqual([]);
   });
   test('version 0 is the dev profile from before versions, with no zellij home of its own', () => {
     const old = devProfile(home, tmp, 0);
@@ -50,7 +60,7 @@ describe('profiles', () => {
   });
   test('the profile at launch: dev unless packaged; test needs its folder and port', () => {
     const o = { home, tmp, packaged: false };
-    const name = (env: Record<string, string>, packaged = false, bundleId: string | null = packaged ? 'local.zellij-manager' : null) => {
+    const name = (env: Record<string, string>, packaged = false, bundleId: string | null = packaged ? 'local.tessera' : null) => {
       const l = chooseProfile(env, { ...o, packaged, bundleId });
       return typeof l === 'string' ? l : l.profile.name;
     };
@@ -59,9 +69,9 @@ describe('profiles', () => {
     // The standard profile only in a release build, with 0.2's bundle id: never unpackaged, and
     // never the test builds, which must not meet the person's sessions.
     expect(name({ TESSERA_PROFILE: 'standard' })).toBe('The standard profile is for a packaged build: set TESSERA_PROFILE to dev or test.');
-    expect(name({}, true, 'local.zellij-manager.test')).toBe('This build is local.zellij-manager.test, not local.zellij-manager: set TESSERA_PROFILE to dev or test.');
-    expect(name({}, true, null)).toBe('This build is unnamed, not local.zellij-manager: set TESSERA_PROFILE to dev or test.');
-    expect(name({ TESSERA_PROFILE: 'test', TESSERA_TEST_ROOT: '/r', TESSERA_TEST_PORT: '9000' }, true, 'local.zellij-manager.test')).toBe('test');
+    expect(name({}, true, 'local.tessera.test')).toBe('This build is local.tessera.test, not local.tessera: set TESSERA_PROFILE to dev or test.');
+    expect(name({}, true, null)).toBe('This build is unnamed, not local.tessera: set TESSERA_PROFILE to dev or test.');
+    expect(name({ TESSERA_PROFILE: 'test', TESSERA_TEST_ROOT: '/r', TESSERA_TEST_PORT: '9000' }, true, 'local.tessera.test')).toBe('test');
     expect(name({ TESSERA_PROFILE: 'prod' })).toBe('TESSERA_PROFILE is prod: it can be standard, dev or test.');
     expect(name({ TESSERA_PROFILE: 'test', TESSERA_TEST_PORT: '9000' })).toBe('TESSERA_TEST_ROOT must be an absolute folder.');
     expect(name({ TESSERA_PROFILE: 'test', TESSERA_TEST_ROOT: '/tmp/zmT.1', TESSERA_TEST_PORT: '80' })).toBe('TESSERA_TEST_PORT must be a port above 1023.');
@@ -76,18 +86,18 @@ describe('profiles', () => {
     expect(chooseProfile({}, o)).toMatchObject({ home, ssh: null, pasteboard: null });
   });
   test('the settings: UserDefaults for standard, a file for dev and test unless a packaged test build asks', () => {
-    const o = { home, tmp, packaged: true, bundleId: 'local.zellij-manager.test' };
+    const o = { home, tmp, packaged: true, bundleId: 'local.tessera.test' };
     const test = { TESSERA_PROFILE: 'test', TESSERA_TEST_ROOT: '/r', TESSERA_TEST_PORT: '9000' };
     const settings = (env: Record<string, string>, packaged = true, bundleId: string | null = o.bundleId) => {
       const l = chooseProfile(env, { ...o, packaged, bundleId });
       return typeof l === 'string' ? l : l.settings;
     };
-    expect([settings({}, true, 'local.zellij-manager'), settings({ TESSERA_PROFILE: 'dev' }), settings(test), settings({ ...test, TESSERA_TEST_DEFAULTS: '1' })])
+    expect([settings({}, true, 'local.tessera'), settings({ TESSERA_PROFILE: 'dev' }), settings(test), settings({ ...test, TESSERA_TEST_DEFAULTS: '1' })])
       .toEqual(['defaults', 'file', 'file', 'defaults']);
     expect(settings({ ...test, TESSERA_TEST_DEFAULTS: '0' })).toBe('file');
     // Never 0.2's domain (a release build run as test), nor Electron's own (unpackaged).
     const refused = 'TESSERA_TEST_DEFAULTS needs a packaged build with a test bundle id.';
-    expect(settings({ ...test, TESSERA_TEST_DEFAULTS: '1' }, true, 'local.zellij-manager')).toBe(refused);
+    expect(settings({ ...test, TESSERA_TEST_DEFAULTS: '1' }, true, 'local.tessera')).toBe(refused);
     expect(settings({ ...test, TESSERA_TEST_DEFAULTS: '1' }, true, null)).toBe(refused);
     expect(settings({ ...test, TESSERA_TEST_DEFAULTS: '1' }, false, null)).toBe(refused);
   });
@@ -119,17 +129,17 @@ describe('host setup: the parts that need no host', () => {
     expect(setup.agentForNewTab('claude', { claude: { kind: 'missing' }, codex: { kind: 'offPath', path: '/x' }, agy: { kind: 'missing' } })).toBeNull();
   });
   test('host socket path', () => {
-    expect(setup.socketPath(std, '/home/me', '1a2b3c4d')).toBe('/home/me/.config/zellij-manager/sockets/1a2b3c4d.sock');
+    expect(setup.socketPath(std, '/home/me', '1a2b3c4d')).toBe('/home/me/.config/tessera/sockets/1a2b3c4d.sock');
   });
   test('socket path fits a sockaddr', () => {
     for (const h of [std, dev]) expect(Buffer.byteLength(setup.socketPath(h, '/home/a-rather-long-user-name', '1a2b3c4d'))).toBeLessThan(104);
   });
   test("dev's tessera command looks in dev's sockets", () => {
-    expect(setup.cliScript(dev)).toContain(`d="$HOME/.config/zellij-manager-dev-${String(devDataVersion)}/sockets"`);
+    expect(setup.cliScript(dev)).toContain(`d="$HOME/.config/tessera-dev-${String(devDataVersion)}/sockets"`);
     expect(setup.cliScript(dev)).not.toContain('{{');
   });
   test("dev's terminals find dev's tessera first", () => {
-    expect(setup.terminalEnvironment(dev)).toContain(`export PATH="$HOME/.config/zellij-manager-dev-${String(devDataVersion)}/bin:$PATH"`);
+    expect(setup.terminalEnvironment(dev)).toContain(`export PATH="$HOME/.config/tessera-dev-${String(devDataVersion)}/bin:$PATH"`);
   });
 });
 
@@ -147,7 +157,7 @@ const scripts = (h: HostSide, label: string): [string, string][] => ([
   ['wait', hs.waitForClient('/z', "a'b")],
   ['tessera', setup.cliScript(h)],
   ['write-tessera', setup.writeCLI(h)],
-  ['prepare-socket', setup.prepareSocket('/h/a b/.config/zellij-manager/sockets/1a2b3c4d.sock')],
+  ['prepare-socket', setup.prepareSocket('/h/a b/.config/tessera/sockets/1a2b3c4d.sock')],
   ['config', setup.preferredShell + setup.writeConfig(h)],
   ['zellij-wrapper', setup.writeZellijHome(h, "/h/a b'c", "/opt/z $(x)/zellij")],
   ['install-zellij', setup.installZellij],

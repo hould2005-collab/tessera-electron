@@ -19,7 +19,7 @@
     "check": "npm run typecheck && npm run lint && npm run test && npm run check:hold",
     "check:hold": "scripts/hold.sh --check",
     "e2e": "electron-vite build && playwright test --project=renderer --project=app",
-    "e2e:packaged": "TESSERA_BUNDLE_ID=local.zellij-manager.test TESSERA_DIST=dist/test scripts/build.sh && playwright test --project=packaged",
+    "e2e:packaged": "TESSERA_BUNDLE_ID=local.tessera.test TESSERA_DIST=dist/test scripts/build.sh && playwright test --project=packaged",
     "test:renderer": "electron-vite build && playwright test --project=renderer",
     "test:host": "vitest run -c vitest.thismac.config.ts",
     "check:hosts": "vitest run -c vitest.hosts.config.ts"

@@ -21,8 +21,8 @@ interface TesseraTest { store: Store; menus: Menus; recorded: Recorded }
 let t: TestApp | undefined;
 printLogsOnFailure(() => t);
 const a = (): TestApp => { if (t === undefined) throw new Error('not launched'); return t; };
-const holdBin = () => join(a().home, '.config/zellij-manager-test/bin/hold');
-const holdDir = () => join(a().home, '.config/zellij-manager-test/hold');
+const holdBin = () => join(a().home, '.config/tessera-test/bin/hold');
+const holdDir = () => join(a().home, '.config/tessera-test/hold');
 const listed = (): { name: string }[] => (existsSync(holdBin()) ? execFileSync(holdBin(), ['list', '-d', holdDir()], { encoding: 'utf8' }) : '')
   .split('\n').filter((l) => l !== '').map((l) => JSON.parse(l) as { name: string });
 const name = nameForDisplayPath('~/agents');

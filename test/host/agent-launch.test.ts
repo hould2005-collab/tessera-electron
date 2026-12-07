@@ -11,7 +11,7 @@ import { devProfile, hostSide, standardProfile, testProfile } from '../../src/co
 import { shSyntaxError } from '../core/sh-syntax';
 import { start, stopGroup } from '../../src/host/process';
 
-const side = { folder: '.config/zellij-manager-test', webPort: null, writtenBy: 'Tessera test' };
+const side = { folder: '.config/tessera-test', webPort: null, writtenBy: 'Tessera test' };
 const homes: string[] = [];
 afterAll(() => { for (const h of homes) rmSync(h, { recursive: true, force: true }); });
 

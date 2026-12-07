@@ -17,7 +17,7 @@ import { HostAgentLink } from '../../src/host/agent-link';
 import { start, type PipedChild } from '../../src/host/process';
 
 const fake = join(import.meta.dirname, '../support/fake-codex.mjs');
-const side = { folder: '.config/zellij-manager-test', webPort: null, writtenBy: 'Tessera test' };
+const side = { folder: '.config/tessera-test', webPort: null, writtenBy: 'Tessera test' };
 const dirs: string[] = [];
 const links: HostAgentLink[] = [];
 afterEach(() => {

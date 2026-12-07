@@ -45,8 +45,8 @@ let page: Page;
 let name = '';
 
 const a = (): TestApp => { if (t === undefined) throw new Error('not launched'); return t; };
-const holdBin = () => join(a().home, '.config/zellij-manager-test/bin/hold');
-const holdDir = () => join(a().home, '.config/zellij-manager-test/hold');
+const holdBin = () => join(a().home, '.config/tessera-test/bin/hold');
+const holdDir = () => join(a().home, '.config/tessera-test/hold');
 /** What hold itself lists, asked apart from the app. */
 const listed = (): { name: string; panes: { id: number; cols: number; rows: number; ended: boolean }[] }[] => (existsSync(holdBin()) ? execFileSync(holdBin(), ['list', '-d', holdDir()], { encoding: 'utf8' }) : '')
   .split('\n').filter((l) => l !== '').map((l) => JSON.parse(l) as { name: string; panes: { id: number; cols: number; rows: number; ended: boolean }[] });

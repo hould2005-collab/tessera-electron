@@ -13,7 +13,7 @@ import { CodexClient } from '../../src/host/codex-client';
 import { start } from '../../src/host/process';
 
 const fake = join(import.meta.dirname, '../support/fake-codex.mjs');
-const side = { folder: '.config/zellij-manager-test', webPort: null, writtenBy: 'Tessera test' };
+const side = { folder: '.config/tessera-test', webPort: null, writtenBy: 'Tessera test' };
 const dirs: string[] = [];
 const clients: CodexClient[] = [];
 

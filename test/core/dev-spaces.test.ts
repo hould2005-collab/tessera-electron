@@ -10,7 +10,9 @@ import { shSyntaxError } from './sh-syntax';
 describe('older dev data versions', () => {
   test('found by their folders in Application Support, oldest first', () => {
     const names = ['ZellijManager', 'ZellijManager-dev-3', 'ZellijManager-dev', 'ZellijManager-dev-1', 'ZellijManager-dev-01', 'ZellijManager-dev-x', 'ZellijManager-dev-4', 'ZellijManager-devx'];
-    expect(olderDevVersions(names, 4)).toEqual([0, 1, 3]);
+    // 3 and 4 never had folders of their own there: from 3 on the data is in Tessera-dev.
+    expect(olderDevVersions(names, 4)).toEqual([0, 1]);
+    expect(olderDevVersions([...names, 'ZellijManager-dev-2'], 4)).toEqual([0, 1, 2]);
     expect(olderDevVersions(names, 1)).toEqual([0]);
     expect(olderDevVersions(['ZellijManager'], 1)).toEqual([]);
   });
@@ -58,15 +60,18 @@ describe('ending older versions on a host', () => {
   const sockets = (v: number) => devProfile('', tmp, v).zellijSocketDir ?? '';
   const stub = (file: string, body: string) => { writeFileSync(file, `#!/bin/sh\n${body}\n`); chmodSync(file, 0o755); };
 
-  // Versions 0, 1 and 2 left folders; 1's app is running; 3 is the one connecting, 4 a newer one.
+  // Versions 0 to 3 left folders, 3 under Tessera's own name; 1's app is running; 4 is the one
+  // connecting, 5 a newer one. A folder with a version under the other name is nobody's.
   const sleeper = spawn('/bin/sleep', ['600'], { detached: true, stdio: 'ignore' });
   sleepers.push(sleeper.pid ?? 0);
   const ended = new Promise<NodeJS.Signals | null>((resolve) => { sleeper.once('exit', (_code, signal) => { resolve(signal); }); });
-  for (const v of [0, 1, 2, 3, 4]) {
+  for (const v of [0, 1, 2, 3, 4, 5]) {
     mkdirSync(join(folder(v), 'bin'), { recursive: true });
     mkdirSync(sockets(v), { recursive: true });
     writeFileSync(join(folder(v), 'config.kdl'), '');
   }
+  const strays = [join(home, '.config/zellij-manager-dev-3'), join(home, '.config/tessera-dev-2'), join(home, '.config/tessera-dev')];
+  for (const f of strays) mkdirSync(f, { recursive: true });
   mkdirSync(join(folder(0), 'hold'));
   stub(join(folder(0), 'bin/hold'), `printf '%s\\n' '{"name":"a","pid":${String(sleeper.pid)}}' '{"answering":false,"socket":"x"}'`);
   // 0 had no zellij of its own: the host's is used for it.
@@ -75,21 +80,23 @@ describe('ending older versions on a host', () => {
   stub(join(folder(2), 'bin/zellij'), `echo "own $ZELLIJ_SOCKET_DIR $*" >> "$HOME/notes"`);
 
   test('found: the older ones not kept, with their hold servers', () => {
-    const r = sh(olderSpacesScript(3, [1]));
+    const r = sh(olderSpacesScript(4, [1]));
     expect(r.status).toBe(0);
-    expect(parseOlderSpaces(r.stdout)).toEqual([{ version: 0, holdServers: [sleeper.pid] }, { version: 2, holdServers: [] }]);
+    expect(parseOlderSpaces(r.stdout)).toEqual([{ version: 0, holdServers: [sleeper.pid] }, { version: 2, holdServers: [] }, { version: 3, holdServers: [] }]);
   });
 
   test('ended and removed; the kept, current and newer ones untouched', () => {
-    const spaces = parseOlderSpaces(sh(olderSpacesScript(3, [1])).stdout);
+    const spaces = parseOlderSpaces(sh(olderSpacesScript(4, [1])).stdout);
     const r = sh(cleanSpacesScript(spaces, hostZellij, { tmp }));
     expect(r.status).toBe(0);
-    expect(removedVersions(r.stdout)).toEqual([0, 2]);
-    expect([0, 1, 2, 3, 4].map((v) => existsSync(folder(v)))).toEqual([false, true, false, true, true]);
-    expect([0, 1, 2, 3, 4].map((v) => existsSync(sockets(v)))).toEqual([false, true, false, true, true]);
+    expect(removedVersions(r.stdout)).toEqual([0, 2, 3]);
+    expect([0, 1, 2, 3, 4, 5].map((v) => existsSync(folder(v)))).toEqual([false, true, false, false, true, true]);
+    expect([0, 1, 2, 3, 4, 5].map((v) => existsSync(sockets(v)))).toEqual([false, true, false, false, true, true]);
+    expect(strays.map((f) => existsSync(f))).toEqual([true, true, true]);
     expect(readFileSync(notes, 'utf8').split('\n').filter((l) => l.includes('kill-all-sessions') || l.includes('--stop'))).toEqual([
       `host ${sockets(0)} kill-all-sessions --yes`, `host ${sockets(0)} --config ${folder(0)}/config.kdl web --stop`,
       `own ${sockets(2)} kill-all-sessions --yes`, `own ${sockets(2)} --config ${folder(2)}/config.kdl web --stop`,
+      `host ${sockets(3)} kill-all-sessions --yes`, `host ${sockets(3)} --config ${folder(3)}/config.kdl web --stop`,
     ]);
   });
 
@@ -98,7 +105,7 @@ describe('ending older versions on a host', () => {
   });
 
   test('nothing older left: nothing found, and the script still ends well', () => {
-    const r = sh(olderSpacesScript(3, [1]));
+    const r = sh(olderSpacesScript(4, [1]));
     expect([r.status, parseOlderSpaces(r.stdout)]).toEqual([0, []]);
   });
 });

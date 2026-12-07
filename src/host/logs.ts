@@ -11,7 +11,7 @@ export class LogFile {
   private chain: Promise<void> = Promise.resolve();
   private opened = false;
 
-  /** `displayPath` is what messages show, e.g. "~/Library/Logs/ZellijManager/install.log". */
+  /** `displayPath` is what messages show, e.g. "~/Library/Logs/Tessera/install.log". */
   constructor(readonly path: string, readonly displayPath: string) {}
 
   write(text: string): Promise<void> {

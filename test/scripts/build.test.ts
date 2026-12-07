@@ -146,7 +146,7 @@ describe('scripts/build.sh --install and --rollback', { timeout: 20_000 }, () =>
     expect(r.status).toBe(0);
     const steps = r.calls.filter((c) => !c.startsWith('pgrep'));
     expect(steps).toEqual([
-      'osascript -e tell application id "local.zellij-manager" to quit',
+      'osascript -e tell application id "local.tessera" to quit',
       `open -a ${installed()}`,
     ]);
     expect(r.calls[0]).toBe(`pgrep -f ${installed()}/Contents/MacOS/`);
@@ -230,9 +230,9 @@ describe('scripts/build.sh --install and --rollback', { timeout: 20_000 }, () =>
     // An app that isn't there and an empty keep: were the refusal missing, each would stop
     // before /Applications was touched.
     for (const flag of ['--install', '--rollback']) {
-      const r = run([flag], join(t, 'nowhere/Tessera.app'), { TESSERA_BUNDLE_ID: 'local.zellij-manager.test', TESSERA_APPLICATIONS: '', TESSERA_KEEP: '' });
+      const r = run([flag], join(t, 'nowhere/Tessera.app'), { TESSERA_BUNDLE_ID: 'local.tessera.test', TESSERA_APPLICATIONS: '', TESSERA_KEEP: '' });
       expect(r.status).toBe(2);
-      expect(r.out).toContain("A build with the bundle id local.zellij-manager.test isn't installed in /Applications");
+      expect(r.out).toContain("A build with the bundle id local.tessera.test isn't installed in /Applications");
       expect(r.calls).toEqual([]);
     }
   });
@@ -254,9 +254,9 @@ test("electron-builder's config keeps the version, build and commit as strings",
     mac: { identity: '-', extendInfo: { NSSupportsAutomaticTermination: false } },
   }));
   writeFileSync(join(t, 'out/build-info.json'), JSON.stringify({ version: '1.10', build: '412', commit: '12345e1' }));
-  execFileSync(process.execPath, [join(repo, 'scripts/builder-config.mjs'), 'local.zellij-manager.test', 'dist/test/electron-builder', 'out/electron-builder.json'], { cwd: t });
+  execFileSync(process.execPath, [join(repo, 'scripts/builder-config.mjs'), 'local.tessera.test', 'dist/test/electron-builder', 'out/electron-builder.json'], { cwd: t });
   expect(JSON.parse(readFileSync(join(t, 'out/electron-builder.json'), 'utf8'))).toEqual({
-    appId: 'local.zellij-manager.test', productName: 'Tessera',
+    appId: 'local.tessera.test', productName: 'Tessera',
     directories: { buildResources: 'b', output: 'dist/test/electron-builder' },
     extraMetadata: { version: '1.10' }, buildVersion: '412',
     mac: { identity: '-', bundleShortVersion: '1.10', extendInfo: { NSSupportsAutomaticTermination: false, TesseraCommit: '12345e1' } },

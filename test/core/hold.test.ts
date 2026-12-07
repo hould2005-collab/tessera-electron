@@ -17,7 +17,7 @@ import { shSyntaxError } from './sh-syntax';
 const hold = { ...holdCore, ...holdScripts };
 const dev = hostSide(devProfile('/Users/me', '/tmp/'), 'Tessera 1.0.0-dev');
 const std = hostSide(standardProfile('/Users/me', '/tmp/'), 'Tessera 1.0.0');
-const devFolder = `.config/zellij-manager-dev-${String(devDataVersion)}`;
+const devFolder = `.config/tessera-dev-${String(devDataVersion)}`;
 const carried = { build: '4dbdd0eefb4f9c96', protocol: 1 };
 
 describe('the switch', () => {
@@ -30,11 +30,11 @@ describe('the switch', () => {
   test('zellij unless TESSERA_HOLDER=hold asks the dev or test profile', () => {
     expect([holder({}), holder(test_), holder({ TESSERA_HOLDER: 'zellij' }), holder({ TESSERA_HOLDER: '' })]).toEqual(['zellij', 'zellij', 'zellij', 'zellij']);
     expect([holder({ TESSERA_HOLDER: 'hold' }), holder({ ...test_, TESSERA_HOLDER: 'hold' })]).toEqual(['hold', 'hold']);
-    expect(holder({ TESSERA_PROFILE: 'dev', TESSERA_HOLDER: 'hold' }, true, 'local.zellij-manager')).toBe('hold');
+    expect(holder({ TESSERA_PROFILE: 'dev', TESSERA_HOLDER: 'hold' }, true, 'local.tessera')).toBe('hold');
   });
   test('the standard profile never reads it', () => {
-    expect(holder({ TESSERA_HOLDER: 'hold' }, true, 'local.zellij-manager')).toBe('zellij');
-    expect(holder({ TESSERA_PROFILE: 'standard', TESSERA_HOLDER: 'tmux' }, true, 'local.zellij-manager')).toBe('zellij');
+    expect(holder({ TESSERA_HOLDER: 'hold' }, true, 'local.tessera')).toBe('zellij');
+    expect(holder({ TESSERA_PROFILE: 'standard', TESSERA_HOLDER: 'tmux' }, true, 'local.tessera')).toBe('zellij');
     expect(chosenHolder('hold', 'standard')).toEqual({ ok: true, value: 'zellij' });
   });
   test('another value is said, not passed over', () => {
@@ -228,7 +228,7 @@ describe("hold's scripts", () => {
     '%s parses as sh and dash', (_label, s) => { expect(shSyntaxError(s)).toBeNull(); });
   test("in the profile's config folder: bin/hold, and the sockets in hold/", () => {
     expect([hold.holdPath(dev), hold.holdFolder(dev), hold.holdPath(std), hold.holdFolder(std)])
-      .toEqual([`${devFolder}/bin/hold`, `${devFolder}/hold`, '.config/zellij-manager/bin/hold', '.config/zellij-manager/hold']);
+      .toEqual([`${devFolder}/bin/hold`, `${devFolder}/hold`, '.config/tessera/bin/hold', '.config/tessera/hold']);
     expect(hold.holdList(dev)).toBe(`H="$HOME/${devFolder}/bin/hold"; D="$HOME/${devFolder}/hold"\n"$H" list -d "$D"`);
   });
   test('every value is quoted', () => {

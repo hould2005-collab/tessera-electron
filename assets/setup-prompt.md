@@ -64,7 +64,7 @@ The standard
      }
      ```
 8. A UTF-8 locale: `locale` should show UTF-8 (for example `LANG=en_US.UTF-8` or `C.UTF-8`). If none is installed, tell me what to run.
-9. zellij started by hand should use the same config as Tessera: `export ZELLIJ_CONFIG_FILE="$HOME/.config/zellij-manager/config.kdl"` in `~/.zshenv`.
+9. zellij started by hand should use the same config as Tessera: `export ZELLIJ_CONFIG_FILE="$HOME/.config/tessera/config.kdl"` in `~/.zshenv`.
 
 When you're done
 - Check on {{HOST}} that `zsh -ic exit` prints no errors, that `zsh -ic 'echo $ZSH_THEME; print -l $plugins'` shows the theme and plugins above, that `zsh -ic 'bindkey "^R"'` names Atuin, and that `nvim --headless +qa` prints no errors (a message that something is installing is fine).

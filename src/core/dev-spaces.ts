@@ -9,17 +9,20 @@
 // cache (sessions it ended, its login token) stays.
 
 import { asInt, asObject, parseJSON } from './json';
-import { devProfile } from './profile';
+import { devProfile, firstNamedDevVersion } from './profile';
 import { shq } from './shell';
 import type { SavedState } from './state-file';
 
-/** The data versions below `current` among the folder names in Application Support, oldest first. */
+/**
+ * The data versions below `current` that kept folders of their own in Application Support
+ * (those before `firstNamedDevVersion`), among the names there, oldest first.
+ */
 export function olderDevVersions(names: readonly string[], current: number): number[] {
   const found = new Set<number>();
   for (const name of names) {
     if (name === 'ZellijManager-dev') found.add(0);
     const m = /^ZellijManager-dev-([1-9][0-9]*)$/.exec(name);
-    if (m !== null && Number(m[1]) < current) found.add(Number(m[1]));
+    if (m !== null && Number(m[1]) < firstNamedDevVersion) found.add(Number(m[1]));
   }
   return [...found].filter((v) => v < current).sort((a, b) => a - b);
 }
@@ -48,17 +51,23 @@ function place(version: number, local: { tmp: string } | null): Place {
 /**
  * Prints `older=N` for each older version that has a folder here and isn't in `keep`, then
  * `hold N` and each line of its `hold list`, from its own binary: it speaks that version's
- * protocol.
+ * protocol. A version is looked for under the name it had: 0.2's before
+ * `firstNamedDevVersion`, Tessera's own from it on.
  */
 export function olderSpacesScript(current: number, keep: readonly number[]): string {
-  const base = place(0, null).folder;
+  const old = place(0, null).folder, named = place(firstNamedDevVersion, null).folder.replace(/-[0-9]+$/, '');
   // The kept versions as a word with a space on each side, so `case` finds " N " in it.
   return `keep=' ${keep.map(String).join(' ')} '
-for d in "$HOME/${base}" "$HOME/${base}"-*; do
+for d in "$HOME/${old}" "$HOME/${old}"-* "$HOME/${named}"-*; do
   [ -d "$d" ] || continue
-  v=\${d##*/${base.slice(base.lastIndexOf('/') + 1)}}
+  b=\${d##*/}
+  v=\${b##*-dev}
   v=\${v#-}
   case "$v" in '') v=0 ;; *[!0-9]*|0*) continue ;; esac
+  case "$b" in
+    ${named.slice(named.lastIndexOf('/') + 1)}-*) [ "$v" -ge ${String(firstNamedDevVersion)} ] || continue ;;
+    *) [ "$v" -lt ${String(firstNamedDevVersion)} ] || continue ;;
+  esac
   [ "$v" -lt ${String(current)} ] || continue
   case "$keep" in *" $v "*) continue ;; esac
   printf 'older=%s\\n' "$v"

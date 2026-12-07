@@ -1,7 +1,6 @@
-// What a build of the app touches outside itself. The standard profile is 0.2's, so a release
-// finds the settings, host configs and permissions 0.2 left. dev and test have their own, so
-// development never meets the user's sessions, nor the Swift app's web server, config.kdl or
-// mac.sock.
+// What a build of the app touches outside itself: its identity, fixed once (docs/ISOLATION.md).
+// Each profile has a bundle id, folders and a host root of its own, so a release, a dev app and
+// a test never share a folder, a socket or a lock. Nothing here is 0.2's.
 
 import type { Result } from './cli';
 import type { HolderKind } from './holder';
@@ -13,9 +12,9 @@ export interface Profile {
   bundleId: string;
   /** The app's own folders on this Mac. */
   folders: {
-    /** state.json and Setup Prompt.md, as in 0.2. */
+    /** The profile's own folder in Application Support. */
     support: string;
-    /** Chromium's data, kept out of `support` so 0.2 finds only its own files there. */
+    /** Chromium's data, and with it the lock that keeps the profile to one running app. */
     chromium: string;
     logs: string;
     caches: string;
@@ -58,17 +57,20 @@ function trimSlash(p: string): string {
   return p.length > 1 ? p.replace(/\/+$/, '') : p;
 }
 
-/** 0.2's bundle id, so its UserDefaults domain. */
-export const standardBundleId = 'local.zellij-manager';
+/** A release's bundle id: macOS keeps its permissions by it. */
+export const standardBundleId = 'local.tessera';
 
-/** Releases: 0.2's identity. `tmp` is os.tmpdir(). */
+/**
+ * Releases. `tmp` is os.tmpdir(). Until zellij goes it runs zellij as 0.2 did, in zellij's own
+ * socket folder and on its port, so it doesn't start while 0.2 runs (standard-conflict.ts).
+ */
 export function standardProfile(home: string, tmp: string): Profile {
   return {
     name: 'standard',
     bundleId: standardBundleId,
-    folders: macFolders(home, tmp, 'ZellijManager'),
+    folders: macFolders(home, tmp, 'Tessera'),
     downloads: `${home}/Downloads`,
-    hostFolder: '.config/zellij-manager',
+    hostFolder: '.config/tessera',
     webPort: null,
     zellijSocketDir: null,
     hostZellijSocketDir: null,
@@ -77,27 +79,36 @@ export function standardProfile(home: string, tmp: string): Profile {
 }
 
 /**
- * The dev profile's data version. Each has folders of its own, on this Mac and on hosts, and a
- * zellij of its own, so a new one starts empty: the dev app never reads an older one's data but
- * its hosts (`seededState`), and ends what an older one left (dev-spaces.ts). Raised with a
+ * The dev profile's data version. Its data on this Mac, its folder on hosts and its zellij are
+ * named with it, so a new one starts empty: the dev app never reads an older one's data but
+ * its hosts (`seededState`), and ends what an older one left (spaces.ts). Raised with a
  * change that an older dev app's data can't take (AGENTS.md, rule 11).
  */
-export const devDataVersion = 2;
+export const devDataVersion = 3;
 
 /**
- * `npm run dev`, at a data version (`devDataVersion`; 0 is the one from before there were
- * versions, which had no zellij home). Its zellij socket folder is in the temp folder, as
- * zellij's own is: a socket's path (folder, `contract_version_1/`, session name) must fit in
- * 104 bytes.
+ * The first dev data version under Tessera's own names. Those before it had 0.2's
+ * (`ZellijManager-dev-<n>`, `~/.config/zellij-manager-dev-<n>`), and are still found by them,
+ * to take their hosts and end what they left.
+ */
+export const firstNamedDevVersion = 3;
+
+/**
+ * `npm run dev`, at a data version (`devDataVersion`). An older version's is where that
+ * version kept its things: 0 is the one from before there were versions, which had no zellij
+ * home. Its zellij socket folder is in the temp folder, as zellij's own is, with a short name:
+ * a socket's path (folder, `contract_version_1/`, session name) must fit in 104 bytes.
  */
 export function devProfile(home: string, tmp: string, version = devDataVersion): Profile {
   const n = version === 0 ? '' : String(version);
+  const old = version < firstNamedDevVersion;
+  const oldName = version === 0 ? 'ZellijManager-dev' : `ZellijManager-dev-${n}`;
   return {
     name: 'dev',
-    bundleId: 'local.zellij-manager.dev',
-    folders: macFolders(home, tmp, version === 0 ? 'ZellijManager-dev' : `ZellijManager-dev-${n}`),
+    bundleId: old ? 'local.zellij-manager.dev' : 'local.tessera.dev',
+    folders: macFolders(home, tmp, old ? oldName : 'Tessera-dev'),
     downloads: `${home}/Downloads`,
-    hostFolder: version === 0 ? '.config/zellij-manager-dev' : `.config/zellij-manager-dev-${n}`,
+    hostFolder: old ? (version === 0 ? '.config/zellij-manager-dev' : `.config/zellij-manager-dev-${n}`) : `.config/tessera-dev-${n}`,
     webPort: 8182,
     zellijSocketDir: `${trimSlash(tmp)}/zm-dev${n}`,
     hostZellijSocketDir: `zm-dev${n}`,
@@ -110,10 +121,10 @@ export function testProfile(root: string, webPort: number): Profile {
   const r = trimSlash(root);
   return {
     name: 'test',
-    bundleId: 'local.zellij-manager.test',
+    bundleId: 'local.tessera.test',
     folders: { support: `${r}/support`, chromium: `${r}/chromium`, logs: `${r}/logs`, caches: `${r}/caches`, temp: `${r}/temp` },
     downloads: `${r}/downloads`,
-    hostFolder: '.config/zellij-manager-test',
+    hostFolder: '.config/tessera-test',
     webPort,
     zellijSocketDir: `${r}/zellij`,
     hostZellijSocketDir: 'zm-test',

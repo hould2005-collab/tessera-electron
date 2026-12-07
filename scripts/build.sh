@@ -1,10 +1,11 @@
 #!/bin/sh
-# Builds dist/Tessera.app (ad-hoc signed), as 0.2's build.sh builds build/Tessera.app, and
-# installs it in the same place with the same keeping, so either app replaces the other.
+# Builds dist/Tessera.app (ad-hoc signed) and installs it in /Applications, keeping the app it
+# replaces.
 #
 #   scripts/build.sh              build
 #   scripts/build.sh --install    build, then replace /Applications/Tessera.app with it; the app
-#                                 it replaces (0.2, or an earlier 1.0) is kept for --rollback.
+#                                 it replaces is kept for --rollback. Its data is kept too:
+#                                 each data version has a folder of its own (docs/ISOLATION.md).
 #                                 Quits Tessera first and opens it again if it was running.
 #                                 Sessions keep running on their hosts.
 #   scripts/build.sh --rollback   put back the app the last install replaced (again: undo that)
@@ -32,12 +33,12 @@ if [ -n "${TESSERA_KEEP:-}" ]; then TESSERA_KEEP=$(absolute "$TESSERA_KEEP"); fi
 cd "$(dirname "$0")/.."
 
 name="Tessera"
-standard_id="local.zellij-manager"
+standard_id="local.tessera"
 bundle_id="${TESSERA_BUNDLE_ID:-$standard_id}"
 dist="${TESSERA_DIST:-dist}"
 app="${TESSERA_BUILT:-$dist/$name.app}"
 installed="${TESSERA_APPLICATIONS:-/Applications}/$name.app"
-keep="${TESSERA_KEEP:-$HOME/Library/Application Support/ZellijManager/Previous}"
+keep="${TESSERA_KEEP:-$HOME/Library/Application Support/Tessera/Previous}"
 previous="$keep/$name.app"
 
 # A test build must never replace the real app, nor the kept one.
@@ -50,7 +51,7 @@ if [ "${1:-}" != "" ] && [ "$bundle_id" != "$standard_id" ] && [ -z "${TESSERA_A
 fi
 was_running=0
 
-# 0.2's executable is ZellijManager, 1.0's Tessera: either may be the installed one.
+# By its folder, whatever its executable is called.
 running() { pgrep -f "$installed/Contents/MacOS/" >/dev/null 2>&1; }
 
 # Quits the installed app; was_running says whether it was.
@@ -65,8 +66,8 @@ quit_app() {
   if running; then pkill -f "$installed/Contents/MacOS/" || true; wait_gone 20; fi
 }
 
-# Waits up to $1 quarter seconds for the installed app to be gone: 1.0 opened again while 0.2
-# is still there refuses to start.
+# Waits up to $1 quarter seconds for the installed app to be gone: opened again while the old
+# one is still there, the new one would find the profile taken and exit.
 wait_gone() {
   i=0
   while running && [ "$i" -lt "$1" ]; do sleep 0.25; i=$((i + 1)); done
@@ -158,7 +159,7 @@ fi
 if [ "${1:-}" = "--install" ]; then
   [ -d "$app" ] || { echo "No app at $app." >&2; exit 1; }
   has_hold "$app" || { echo "$app has no hold (Contents/Resources/hold/manifest.json), so it isn't installed: build it with scripts/build.sh, which needs Go." >&2; exit 1; }
-  # Whatever TESSERA_BUNDLE_ID says, only 0.2's bundle id goes into /Applications.
+  # Whatever TESSERA_BUNDLE_ID says, only a release's bundle id goes into /Applications.
   if [ -z "${TESSERA_APPLICATIONS:-}" ] && [ "$(plist CFBundleIdentifier "$app" 2>/dev/null || true)" != "$standard_id" ]; then
     echo "$app isn't $standard_id: only that is installed in /Applications." >&2
     exit 2

@@ -5,7 +5,7 @@ describe('the setup prompt', () => {
   const prompt = fillSetupPrompt(defaultTemplate, { host: 'gpu', ssh: 'me@gpu', system: 'Linux x86_64', zsh: '' });
   test('every field filled', () => { expect(prompt).not.toContain('{{'); });
   test('says zsh is missing', () => { expect(prompt).toContain('no zsh yet'); });
-  test('names the standard config', () => { expect(prompt).toContain('~/.config/zellij-manager/config.kdl'); });
+  test('names the standard config', () => { expect(prompt).toContain('~/.config/tessera/config.kdl'); });
   test('runs host commands over ssh', () => { expect(prompt).toContain("`ssh -o BatchMode=yes me@gpu '<command>'`"); });
   test('checks whether the host is online', () => { expect(prompt).toContain('echo offline'); });
   test("sets up Atuin, without fzf's key bindings", () => {
