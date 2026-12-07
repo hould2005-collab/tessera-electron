@@ -58,6 +58,13 @@ Versions before 1.0 were built in Swift. Their changes are in that repository's 
   its turn. Both go back only in the conversation: files stay as they are, as the app says
   where you choose them. Not yet past a turn that had a prompt added as it ran. Antigravity
   offers neither.
+- A block of HTML or SVG in an agent's message has Code and Preview once it has been written.
+  An SVG is drawn as a picture. A page runs in a box in the message, cut off from the app and
+  the network; Open in Viewer opens it in the viewer, where Fill Window shows it whole.
+- Pictures in a conversation: an image attached to a prompt, one the agent looked at or made,
+  and a tool's, as thumbnails in their turn, and an image of a file in an agent's message, in
+  place. They load as they come into view, from the conversation's host. A click opens one in
+  the viewer. An image on the web is not loaded: its address is shown.
 - ⌘F finds text in a conversation: ⌘G and ⇧⌘G (or Return and ⇧Return) go to the next and
   previous match, Esc closes it. Jump to the End shows while the conversation is scrolled
   up; ⌥⌘↑ and ⌥⌘↓ go to the turn above or below.

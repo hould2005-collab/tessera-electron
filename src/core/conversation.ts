@@ -17,14 +17,27 @@ export interface PlanStep { step: string; status: 'pending' | 'inProgress' | 'co
  */
 export interface Look { kind: 'read' | 'list' | 'search' | 'fetch'; name: string }
 
+/**
+ * A picture in a turn: one the person attached, one the agent looked at or made, or a tool's
+ * (conversation-pictures.ts). A file is on the conversation's host. Data came with the item
+ * (base64, `type` as the agent says it: what it is is read from its bytes); empty when it was
+ * too large to keep, `bytes` saying how large. A web address is never loaded.
+ */
+export type Picture =
+  | { kind: 'file'; path: string }
+  | { kind: 'data'; type: string; data: string; bytes: number }
+  | { kind: 'web'; url: string };
+
 export type ItemBody =
-  | { kind: 'user'; text: string }
+  /** `pictures`: what the person attached. */
+  | { kind: 'user'; text: string; pictures?: Picture[] }
   | { kind: 'agent'; text: string }
   | { kind: 'reasoning'; text: string }
   /** `looks`: all it does is look (`look-runs.ts`); none, or something more. */
   | { kind: 'command'; command: string; cwd: string; output: string; exitCode: number | null; looks?: Look[] }
   | { kind: 'fileChange'; changes: FileChange[] }
-  | { kind: 'tool'; name: string; detail: string; output: string; looks?: Look[] }
+  /** `pictures`: an image it looked at, made, or gave (Codex's `imageView`, `imageGeneration`, a tool's image content). */
+  | { kind: 'tool'; name: string; detail: string; output: string; looks?: Look[]; pictures?: Picture[] }
   | { kind: 'plan'; text: string; steps: PlanStep[] }
   /** All a turn changed, as Codex says it (`turn/diff/updated`): shown at the turn's end (turn-changes.ts), not in its place. */
   | { kind: 'turnDiff'; changes: FileChange[] }
@@ -137,12 +150,16 @@ function capItem(item: Item): Item {
 }
 
 const lookSize = (looks: readonly Look[] | undefined): number => (looks ?? []).reduce((n, l) => n + l.name.length, 0);
+/** A picture's data counts as the text it is: it is kept, and sent to the page, as one. */
+const pictureSize = (pictures: readonly Picture[] | undefined): number =>
+  (pictures ?? []).reduce((n, p) => n + (p.kind === 'file' ? p.path.length : p.kind === 'web' ? p.url.length : p.data.length), 0);
 
 /** The characters an item keeps, for `maxTotalText`. */
 function size(i: Item): number {
   switch (i.kind) {
     case 'command': return i.command.length + i.cwd.length + i.output.length + lookSize(i.looks);
-    case 'tool': return i.name.length + i.detail.length + i.output.length + lookSize(i.looks);
+    case 'tool': return i.name.length + i.detail.length + i.output.length + lookSize(i.looks) + pictureSize(i.pictures);
+    case 'user': return i.text.length + pictureSize(i.pictures);
     case 'fileChange': case 'turnDiff': return i.changes.reduce((n, f) => n + f.path.length + f.diff.length, 0);
     case 'plan': return i.text.length + i.steps.reduce((n, s) => n + s.step.length, 0);
     default: return i.text.length;

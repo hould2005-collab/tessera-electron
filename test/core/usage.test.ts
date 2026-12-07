@@ -267,10 +267,13 @@ test("a conversation page's Stop and answers say how; anything else isn't kept",
 });
 
 test("a conversation page's own acts are counted only by their fixed ids, with how", () => {
-  expect(U.conversationIds).toEqual({ copy: 'conversation.copy', copyCode: 'conversation.copyCode', branch: 'conversation.branch', edit: 'conversation.edit' });
+  expect(U.conversationIds).toEqual({
+    copy: 'conversation.copy', copyCode: 'conversation.copyCode', branch: 'conversation.branch', edit: 'conversation.edit',
+    openPreview: 'conversation.openPreview', openPicture: 'conversation.openPicture',
+  });
   expect(conversationUses).toEqual([
     'conversation.find', 'conversation.findMatch.next', 'conversation.findMatch.previous', 'conversation.jumpToEnd',
-    'conversation.turn.previous', 'conversation.turn.next',
+    'conversation.turn.previous', 'conversation.turn.next', 'conversation.showPreview', 'conversation.showCode',
   ]);
   for (const id of conversationUses) for (const via of ['key', 'mouse']) expect(parseFromPage({ kind: 'used', tab: 't', id, via })).toEqual({ kind: 'used', tab: 't', id, via });
   // Any other id, a way the page has none of, or none at all: nothing is counted.

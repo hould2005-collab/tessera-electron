@@ -39,6 +39,8 @@ export interface ViewerDeps {
    * null if it couldn't be. Without it, it is drawn here.
    */
   drawMarkdown?(text: string): Promise<string | null>;
+  /** The policy for a file of the app's own (a conversation's preview), served in place of the viewer's rules; null for any other. */
+  ownPolicy?(host: string, path: string): string | null;
 }
 
 /** A tab's folder, listed: its files in the viewer's order, and the tab's own file's name. */
@@ -379,7 +381,8 @@ export class Viewer {
       }
       case 'file': {
         const data = a.within === null ? await h.readFile(r.path, D.fileLimit) : await h.readFileWithin(r.path, D.fileLimit, a.within);
-        return data === null ? null : { body: data, type: D.mimeType(r.path, data), policy: a.sandbox ? D.sandboxPolicy : null };
+        const own = r.path === doc.path ? this.d.ownPolicy?.(doc.host, r.path) ?? null : null;
+        return data === null ? null : { body: data, type: D.mimeType(r.path, data), policy: a.sandbox ? D.sandboxPolicy : own };
       }
     }
   }

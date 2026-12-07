@@ -153,6 +153,9 @@ describe('the messages, against Codex\'s schema', () => {
     await turn('look');
     expect(c.turns.at(-1)?.items.map((i) => (i.kind === 'command' ? i.looks?.map((l) => l.kind).join() : i.kind))).toEqual(['user', 'read', 'reasoning', 'search', 'list', 'agent']);
     await turn('code');
+    await turn('pictures');
+    expect(c.turns.at(-1)?.items.map((i) => `${i.kind} ${String('pictures' in i ? i.pictures?.length ?? 0 : 0)}`)).toEqual(['user 2', 'tool 1', 'tool 1', 'tool 1', 'agent 0']);
+    await turn('preview');
     // A branch's three steps: the record read, the thread copied, the copy's last turns dropped.
     const read = await client.read(id);
     const fork = await client.fork(id);

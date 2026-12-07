@@ -2,13 +2,18 @@
 // runs in a view of its own with no privileges (src/main/conversation-view.ts): what it shows
 // comes from main, and all it can do is ask (src/core/conversation-page.ts). Copy, Branch and
 // Edit are asks too (src/core/conversation-actions.ts); finding text (⌘F) and moving by turns
-// are the page's own (src/core/conversation-find.ts).
+// are the page's own (src/core/conversation-find.ts). A block of HTML or SVG shows its preview
+// (src/core/conversation-preview.ts, previews.ts), and pictures are drawn from main
+// (src/core/conversation-pictures.ts); opening either in the viewer is an ask.
 
 import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import { agentTitles, emptyConversation, runningTurn, type AgentKind, type Conversation, type Item, type Turn, type Waiting } from '../core/conversation';
+import { agentTitles, emptyConversation, runningTurn, type AgentKind, type Conversation, type Item, type Picture, type Turn, type Waiting } from '../core/conversation';
 import { branchNote, editHeld, editKey, editNote, rewindOffers } from '../core/conversation-actions';
 import { conversationKey, findFieldKey, findLabel, findMatches, firstInView, stepMatch, turnJump, type FindPiece } from '../core/conversation-find';
-import { AgentDrawing, agentHTML } from '../core/conversation-markdown';
+import { AgentDrawing, agentHTML, codeFences, type DrawOptions } from '../core/conversation-markdown';
+import { pictureName, pictureURL, pictureWhere } from '../core/conversation-pictures';
+import { mathBudget } from '../core/markdown-math';
+import { showBlock } from './previews';
 import { approvesOnce, askView, composerHint, fileHref, withUnsent, type ComposerKey, type ConversationBridge, type ConversationHead, type ConversationUse, type QueueAct } from '../core/conversation-page';
 import { fileStepKey } from '../core/app-keys';
 import { applyPatch } from '../core/conversation-patch';
@@ -38,11 +43,18 @@ const keyOf = (e: KeyboardEvent | React.KeyboardEvent): ComposerKey => {
 
 /** What a turn's rows may ask of main. The same object while the tab is shown, so turns aren't drawn again for it. */
 interface TurnActs {
+  /** The tab's key: a preview's and a picture's address name it. */
+  tab: string;
   copy: (turn: string, item: string, block: number | null) => void;
   branch: (turn: string) => void;
   edit: (turn: string, text: string) => void;
   /** Text put in the composer, before what is there: an edit that can't go now isn't lost. */
   keep: (text: string) => void;
+  /** Open in Viewer on a block's preview. */
+  preview: (turn: string, item: string, block: number) => void;
+  /** A picture clicked: its own `n`th of the item, or the agent's image at `src`. */
+  picture: (turn: string, item: string, n: number | null, src: string | null) => void;
+  used: (id: ConversationUse, via: 'key' | 'mouse') => void;
 }
 
 export function ConversationPage({ bridge }: { bridge: ConversationBridge }): React.JSX.Element | null {
@@ -131,11 +143,15 @@ function Shown({ head, conv, queue, bridge, stick }: {
   /** What the page did by itself, said to main to count. */
   const used = useCallback((id: ConversationUse, via: 'key' | 'mouse') => { bridge.ask({ kind: 'used', tab, id, via }); }, [bridge, tab]);
   const acts = useMemo<TurnActs>(() => ({
+    tab,
     copy: (turn, item, block) => { bridge.ask({ kind: 'copy', tab, turn, item, block }); },
     branch: (turn) => { bridge.ask({ kind: 'branch', tab, turn }); },
     edit: (turn, text) => { bridge.ask({ kind: 'edit', tab, turn, text }); },
     keep: (text) => { unsent(tab, text); },
-  }), [bridge, tab]);
+    preview: (turn, item, block) => { bridge.ask({ kind: 'preview', tab, turn, item, block }); },
+    picture: (turn, item, n, src) => { bridge.ask({ kind: 'picture', tab, turn, item, n, src }); },
+    used,
+  }), [bridge, tab, used]);
 
   // Esc or ⌘. stops the turn, wherever the keys are in the page; not while an input method composes.
   useEffect(() => {
@@ -299,7 +315,8 @@ function findRanges(root: Element, query: string): Range[] {
   const nodes: Text[] = [];
   const pieces: FindPiece[] = [];
   const walk = document.createTreeWalker(root, NodeFilter.SHOW_TEXT, {
-    acceptNode: (n) => (n.parentElement?.closest('button, textarea') == null ? NodeFilter.FILTER_ACCEPT : NodeFilter.FILTER_REJECT),
+    // Not a block's code hidden under its preview.
+    acceptNode: (n) => (n.parentElement?.closest('button, textarea, .previewing > pre') == null ? NodeFilter.FILTER_ACCEPT : NodeFilter.FILTER_REJECT),
   });
   let last: Element | null = null;
   for (let n = walk.nextNode(); n !== null; n = walk.nextNode()) {
@@ -584,7 +601,16 @@ const TurnView = memo(function TurnView({ turn, send, acts, last, held, branch, 
       {lookRuns(turn.items).map((p) => {
         if (p.kind !== 'item') return <LookRow key={`looks:${p.id}`} run={p} />;
         const i = p.item;
-        if (i.kind === 'agent') return <AgentItem key={i.id} item={i} turnId={turn.id} copy={acts.copy} />;
+        if (i.kind === 'agent') return <AgentItem key={i.id} item={i} turnId={turn.id} acts={acts} />;
+        // An image it looked at, made or was given: in view, under its row.
+        if (i.kind === 'tool' && i.pictures !== undefined) {
+          return (
+            <div key={i.id} className="c-pictured">
+              <ItemView item={i} />
+              <Pictures pictures={i.pictures} turn={turn.id} item={i.id} acts={acts} />
+            </div>
+          );
+        }
         if (i.kind !== 'user') return <ItemView key={i.id} item={i} />;
         // Open while it can't go for now, keeping what is written; once the turn isn't the last, that goes to the composer.
         if (editing && i === prompt) {
@@ -594,13 +620,18 @@ const TurnView = memo(function TurnView({ turn, send, acts, last, held, branch, 
               send={(text) => { setEditing(false); acts.edit(turn.id, text); }} />
           );
         }
-        const bubble = <div key={i.id} className="c-user"><Cut n={i.cut} />{i.text}</div>;
-        if (i !== prompt || edit === null) return bubble;
+        // What the person attached, over their words.
+        const attached = i.pictures === undefined ? null : <Pictures key={`${i.id}:pictures`} pictures={i.pictures} turn={turn.id} item={i.id} acts={acts} mine />;
+        const bubble = i.text === '' && attached !== null ? null : <div key={i.id} className="c-user"><Cut n={i.cut} />{i.text}</div>;
+        if (i !== prompt || edit === null) return attached === null ? bubble : <div key={i.id} className="c-user-pictured">{attached}{bubble}</div>;
         return (
-          <div key={i.id} className="c-user-row">
-            <button type="button" className="c-edit-prompt" disabled={editRefused !== null} title={editRefused ?? 'Edit this prompt and send it again'}
-              onClick={() => { setEditing(true); }}>Edit</button>
-            {bubble}
+          <div key={i.id} className="c-user-pictured">
+            {attached}
+            <div className="c-user-row">
+              <button type="button" className="c-edit-prompt" disabled={editRefused !== null} title={editRefused ?? 'Edit this prompt and send it again'}
+                onClick={() => { setEditing(true); }}>Edit</button>
+              {bubble}
+            </div>
           </div>
         );
       })}
@@ -696,9 +727,11 @@ const copiedMs = 1500;
 /**
  * The agent's message, with Copy (its Markdown) under it, and Copy on each block of code in
  * it (drawn with the Markdown, `agentHTML`): main copies either from the conversation it has.
+ * A block of HTML or SVG that has ended has Code and Preview, and its preview Open in Viewer;
+ * an image of a file in it is drawn, and opens in the viewer.
  */
-const AgentItem = memo(function AgentItem({ item, turnId, copy }: {
-  item: Item & { kind: 'agent' }; turnId: string; copy: TurnActs['copy'];
+const AgentItem = memo(function AgentItem({ item, turnId, acts }: {
+  item: Item & { kind: 'agent' }; turnId: string; acts: TurnActs;
 }): React.JSX.Element {
   const [copied, setCopied] = useState(0);
   useEffect(() => {
@@ -706,20 +739,72 @@ const AgentItem = memo(function AgentItem({ item, turnId, copy }: {
     const t = setTimeout(() => { setCopied(0); }, copiedMs);
     return () => { clearTimeout(t); };
   }, [copied]);
-  const block = (e: React.MouseEvent<HTMLDivElement>): void => {
-    const b = e.target instanceof Element ? e.target.closest('.c-copy-block') : null;
-    if (b === null) return;
-    copy(turnId, item.id, [...e.currentTarget.querySelectorAll('.c-copy-block')].indexOf(b));
-    b.textContent = 'Copied';
-    setTimeout(() => { b.textContent = 'Copy'; }, copiedMs);
+  /** The blocks showing their preview, by their place in the message. */
+  const [previewing, setPreviewing] = useState<ReadonlySet<number>>(() => new Set());
+  const root = useRef<HTMLDivElement>(null);
+  const { tab } = acts;
+  const draw = useMemo<DrawOptions>(() => ({ picture: (src) => pictureURL({ tab, turn: turnId, item: item.id, which: { src } }) }), [tab, turnId, item.id]);
+  // After each draw, each block as its state says: one drawn again keeps its preview.
+  const text = item.text;
+  useLayoutEffect(() => {
+    const blocks = [...(root.current?.querySelectorAll<HTMLElement>('.c-block') ?? [])];
+    blocks.forEach((b, n) => {
+      if (b.classList.contains('c-previewable')) showBlock(b, previewing.has(n), { tab, turn: turnId, item: item.id, block: n }, () => codeFences(text)[n]?.content ?? null);
+    });
+  });
+  // An image of a file that can't be drawn (gone, or not an image) is its name. `error` doesn't bubble.
+  useEffect(() => {
+    const el = root.current;
+    if (el === null) return;
+    const failed = (e: Event): void => {
+      const img = e.target;
+      if (!(img instanceof HTMLImageElement) || !img.classList.contains('c-md-picture')) return;
+      const name = document.createElement('span');
+      name.className = 'c-image';
+      name.title = `Couldn’t show ${img.title}`;
+      name.textContent = `[image: ${img.alt}]`;
+      img.replaceWith(name);
+    };
+    el.addEventListener('error', failed, true);
+    return () => { el.removeEventListener('error', failed, true); };
+  }, []);
+  const clicked = (e: React.MouseEvent<HTMLDivElement>): void => {
+    const t = e.target instanceof Element ? e.target : null;
+    const blockOf = (b: Element | null | undefined): number => [...e.currentTarget.querySelectorAll('.c-block')].indexOf(b?.closest('.c-block') ?? e.currentTarget);
+    // A click from Return or Space on a button has no count of clicks.
+    const via = e.detail === 0 ? 'key' : 'mouse';
+    const picture = t?.closest('img.c-md-picture');
+    if (picture instanceof HTMLImageElement) {
+      // Not the link it may be in: the picture opens.
+      e.preventDefault();
+      e.stopPropagation();
+      acts.picture(turnId, item.id, null, picture.dataset.src ?? '');
+      return;
+    }
+    const b = t?.closest('.c-copy-block, .c-switch-code, .c-switch-preview, .c-open-preview');
+    if (b == null) return;
+    const n = blockOf(b);
+    if (b.classList.contains('c-open-preview')) { acts.preview(turnId, item.id, n); return; }
+    if (b.classList.contains('c-copy-block')) {
+      acts.copy(turnId, item.id, [...e.currentTarget.querySelectorAll('.c-copy-block')].indexOf(b));
+      b.textContent = 'Copied';
+      setTimeout(() => { b.textContent = 'Copy'; }, copiedMs);
+      return;
+    }
+    const on = b.classList.contains('c-switch-preview');
+    if (previewing.has(n) === on) return;
+    const next = new Set(previewing);
+    if (on) next.add(n); else next.delete(n);
+    setPreviewing(next);
+    acts.used(on ? 'conversation.showPreview' : 'conversation.showCode', via);
   };
   return (
-    <div className="c-agent" onClick={block}>
+    <div className="c-agent" onClick={clicked} ref={root}>
       <Cut n={item.cut} />
-      <AgentText text={item.text} running={item.status === 'running'} />
+      <AgentText text={item.text} running={item.status === 'running'} draw={draw} />
       {item.text.trim() === '' ? null : (
         <div className="c-actions">
-          <button type="button" className="c-copy" title="Copy the message as Markdown" onClick={() => { copy(turnId, item.id, null); setCopied((n) => n + 1); }}>
+          <button type="button" className="c-copy" title="Copy the message as Markdown" onClick={() => { acts.copy(turnId, item.id, null); setCopied((n) => n + 1); }}>
             {copied > 0 ? 'Copied' : 'Copy'}
           </button>
         </div>
@@ -776,6 +861,37 @@ function ChangedFileView({ file: f }: { file: ChangedFile }): React.JSX.Element 
       {diffs.length === 0 ? <div className="c-meta">No lines changed.</div> : null}
       {diffs.map((d, i) => <Diff key={String(i)} text={d.replace(/\n+$/, '')} />)}
     </Fold>
+  );
+}
+
+/**
+ * A row of pictures: each drawn from main as it comes into view, opening in the viewer when
+ * clicked. One that can't be drawn (a file gone, data too large to keep, a web address, which is
+ * never loaded) is its name.
+ */
+function Pictures({ pictures, turn, item, acts, mine = false }: {
+  pictures: readonly Picture[]; turn: string; item: string; acts: TurnActs; mine?: boolean;
+}): React.JSX.Element {
+  return (
+    <div className={`c-pictures${mine ? ' mine' : ''}`}>
+      {pictures.map((p, n) => (
+        <Thumb key={String(n)} picture={p} url={pictureURL({ tab: acts.tab, turn, item, which: { n } })} open={() => { acts.picture(turn, item, n, null); }} />
+      ))}
+    </div>
+  );
+}
+
+function Thumb({ picture, url, open }: { picture: Picture; url: string; open: () => void }): React.JSX.Element {
+  const [failed, setFailed] = useState(false);
+  const name = pictureName(picture);
+  const where = pictureWhere(picture);
+  if (failed || picture.kind === 'web' || (picture.kind === 'data' && picture.data === '')) {
+    return <span className="c-picture-name" title={failed ? `Couldn’t show ${where}` : where}>{picture.kind === 'web' ? `[image: ${name}]` : name}</span>;
+  }
+  return (
+    <button type="button" className="c-picture" title={where} aria-label={`Open ${name} in the viewer`} onClick={open}>
+      <img src={url} alt={name} loading="lazy" onError={() => { setFailed(true); }} />
+    </button>
   );
 }
 
@@ -849,14 +965,15 @@ const ItemView = memo(function ItemView({ item }: { item: Item }): React.JSX.Ele
 });
 
 /**
- * The agent's Markdown. Raw HTML in it is escaped, and images aren't loaded
- * (conversation-markdown.ts). While it is written, what has settled is drawn once and kept, so
- * it can be selected and isn't drawn again with every word; only the rest is (`AgentDrawing`).
+ * The agent's Markdown. Raw HTML in it is escaped, and an image is drawn only from the app's
+ * address for a file (conversation-markdown.ts). While it is written, what has settled is drawn
+ * once and kept, so it can be selected and isn't drawn again with every word; only the rest is
+ * (`AgentDrawing`). Without `draw`, as ItemView draws a message, its images are words.
  */
-function AgentText({ text, running }: { text: string; running: boolean }): React.JSX.Element {
+function AgentText({ text, running, draw = {} }: { text: string; running: boolean; draw?: DrawOptions }): React.JSX.Element {
   const [drawing] = useState(() => new AgentDrawing());
-  if (!running) return <div className="c-md" dangerouslySetInnerHTML={{ __html: agentHTML(text) }} />;
-  const { parts, rest } = drawing.draw(text);
+  if (!running) return <div className="c-md" dangerouslySetInnerHTML={{ __html: agentHTML(text, mathBudget(), { ...draw, previews: true }) }} />;
+  const { parts, rest } = drawing.draw(text, draw);
   return (
     <div className="c-md">
       {parts.map((html, n) => <SettledPart key={String(n)} html={html} />)}

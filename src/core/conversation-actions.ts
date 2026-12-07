@@ -9,8 +9,9 @@
 
 import { titleFrom } from './agent-tabs';
 import { agentTitles, applyEvent, emptyConversation, runningTurn, type AgentKind, type Conversation, type Turn } from './conversation';
-import { codeBlocks } from './conversation-markdown';
+import { codeBlocks, codeFences } from './conversation-markdown';
 import type { ComposerKey } from './conversation-page';
+import { previewKind, previewLimit, type BlockPlace, type PreviewKind } from './conversation-preview';
 
 /** What the page says where the person branches: only the conversation goes back. */
 export const branchNote = 'A new conversation with the turns up to here. Only the conversation goes back: files stay as they are now.';
@@ -29,6 +30,30 @@ export function copiedText(c: Conversation, turnId: string, itemId: string, bloc
   const item = c.turns.find((t) => t.id === turnId)?.items.find((i) => i.id === itemId);
   if (item?.kind !== 'agent') return null;
   return block === null ? item.text : codeBlocks(item.text)[block] ?? null;
+}
+
+/**
+ * A block of HTML or SVG in the agent's message, by its place as Copy names it: what its preview
+ * shows, from the conversation main has. Null for anything else (another kind of block, one
+ * too long to preview, a message that isn't the agent's).
+ */
+export function previewSource(c: Conversation, turnId: string, itemId: string, block: number): { kind: PreviewKind; text: string } | null {
+  const item = c.turns.find((t) => t.id === turnId)?.items.find((i) => i.id === itemId);
+  if (item?.kind !== 'agent') return null;
+  const f = codeFences(item.text)[block];
+  const kind = f === undefined || f.content.length > previewLimit ? null : previewKind(f.info);
+  return kind === null || f === undefined ? null : { kind, text: f.content };
+}
+
+/**
+ * What a preview's frame is served: a block of HTML of the tab shown (`shown`, its key), from
+ * the conversation main has; null for anything else. One page draws every host's agents in
+ * turn, so a frame left from another tab gets nothing.
+ */
+export function servedPreview(c: Conversation | null, p: BlockPlace | null, shown: string | null): string | null {
+  if (c === null || shown === null || p?.tab !== shown) return null;
+  const s = previewSource(c, p.turn, p.item, p.block);
+  return s?.kind === 'html' ? s.text : null;
 }
 
 /** Whether the agent can go back in its record of a conversation: Codex can; agy has no way yet. */

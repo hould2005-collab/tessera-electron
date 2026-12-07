@@ -2039,6 +2039,25 @@ the prompt then going), and in Vitest. Not tried:
 - **Over ssh,** where a branch's three requests are slow and a turn may start in between
   (the link then makes no branch, saying so).
 
+**Previews and pictures in a conversation** (`conversation-preview.ts`,
+`conversation-pictures.ts`): checked in Vitest, in the renderer's demo with stand-in schemes,
+and in the app's e2e with the fake Codex's pictures and preview on This Mac; their pictures,
+Day and Night, were looked at. Not tried:
+- Pictures from an ssh host: the e2e reads them through This Mac's host only. A slow host's
+  thumbnails as they come, and many large ones at once.
+- A real Codex's images: `localImage` and `image` in a prompt (the app's composer attaches
+  none), `imageView`, `imageGeneration` (saved or not) and an MCP tool's image are built from
+  the schema and the fake, never seen from a real Codex.
+- A preview's network: the e2e's server and UDP socket hear nothing from a page in its frame
+  that tries fetch, an image, a WebSocket, a beacon, preconnect, a STUN server and a TURN server
+  over TCP. Without `webRTCPolicy` and `pageProxy` they heard STUN over UDP and TURN's Allocate
+  over TCP (tried in a plain Electron page too: CSP's `webrtc 'block'` changes nothing in
+  Electron 45). Opened in the viewer, the same page gets only TURN's Allocate out (BACKLOG.md).
+  A DNS lookup (`dns-prefetch`) can't be heard there.
+- By hand: a real click on Preview, Code, Open in Viewer and a thumbnail; VoiceOver on the
+  switch; a preview's page with focus, keys and text selection inside the frame; ⌘F, which
+  doesn't search inside a preview.
+
 **macOS Dictation** (agreed 2026-12-07: the app has no speech recognition of its own; it
 relies on the system's). Not tried, as it needs a voice: Edit ▸ Start Dictation… shown (macOS
 adds it to a menu named Edit); the Dictation key in the conversation's composer, its edit

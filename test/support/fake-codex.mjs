@@ -19,6 +19,14 @@
 //   (turn/diff/updated, its path from the folder, as Codex's are from the repository); then
 //   "Edited it."
 // - "code": Markdown with a block of code in it.
+// - "pictures": writes shot.png and made.png in the thread's folder; the prompt has shot.png and
+//   an image as data attached, as Codex's own composer attaches them; the agent looks at
+//   shot.png (imageView), makes made.png (imageGeneration), takes a screenshot with an MCP tool
+//   (an image as data) and says Markdown with three images: shot.png, one on the web and
+//   gone.png, which isn't there.
+// - "preview": Markdown with a block of HTML, whose script counts clicks and tries the
+//   network (FAKE_CODEX_PROBE, an address), the page, storage and cookies, saying what it could
+//   do, and a block of SVG.
 // - "long": 80 short paragraphs, taller than the window.
 // - anything else: "Hello from the fake." in three deltas.
 //
@@ -42,6 +50,7 @@ import { appendFileSync, existsSync, readFileSync, writeFileSync } from 'node:fs
 import { join } from 'node:path';
 import { createInterface } from 'node:readline';
 import { setTimeout as sleep } from 'node:timers/promises';
+import { attachedPNG, madePNG, screenshotPNG, shotPNG } from './pictures.mjs';
 
 const version = process.env.FAKE_CODEX_VERSION ?? '0.136.0-alpha.2';
 const statePath = process.env.FAKE_CODEX_STATE;
@@ -86,7 +95,7 @@ function threadView(id, withTurns = true) {
       id: u.id, itemsView: 'full', status: u.status, error: u.error === null ? null : { message: u.error, codexErrorInfo: null, additionalDetails: null },
       startedAt: null, completedAt: null, durationMs: null,
       items: u.items.map((i, n) => (i.type === 'userMessage'
-        ? { type: 'userMessage', id: `item-${n + 1}`, clientId: null, content: [{ type: 'text', text: i.text, text_elements: [] }] }
+        ? { type: 'userMessage', id: `item-${n + 1}`, clientId: null, content: [{ type: 'text', text: i.text, text_elements: [] }, ...(i.attached ?? [])] }
         : { type: 'agentMessage', id: `item-${n + 1}`, text: i.text, phase: null, memoryCitation: null })),
     })),
   };
@@ -131,17 +140,99 @@ function finish(threadId, u, how, error = null) {
   notify('turn/completed', { threadId, turn: turnView(u) });
 }
 
-function userItem(threadId, u, text) {
-  const item = { type: 'userMessage', id: newId('user'), clientId: null, content: [{ type: 'text', text, text_elements: [] }] };
+/** `attached`: images with the prompt, as Codex's own composer sends them. */
+function userItem(threadId, u, text, attached = []) {
+  const item = { type: 'userMessage', id: newId('user'), clientId: null, content: [{ type: 'text', text, text_elements: [] }, ...attached] };
   notify('item/started', { item, threadId, turnId: u.id, startedAtMs: Date.now() });
   notify('item/completed', { item, threadId, turnId: u.id, completedAtMs: Date.now() });
-  u.items.push({ type: 'userMessage', text });
+  u.items.push({ type: 'userMessage', text, ...(attached.length > 0 ? { attached } : {}) });
   save();
+}
+
+const probe = process.env.FAKE_CODEX_PROBE ?? 'http://127.0.0.1:9';
+/** A page that runs: its count goes up on a click, and it says what it could reach (nothing, it should). */
+const previewHTML = () => `<!doctype html>
+<meta charset="utf-8">
+<title>Counter</title>
+<style>
+  body { font: 15px -apple-system, system-ui, sans-serif; margin: 16px; color: #222; }
+  button { font: inherit; padding: 4px 12px; }
+  #tries { color: #666; font-size: 13px; }
+</style>
+<h3>A counter</h3>
+<p id="out">Not run.</p>
+<button id="add" type="button">Add one</button>
+<p id="tries"></p>
+<script>
+  const out = document.getElementById('out');
+  let n = 0;
+  out.textContent = 'Count: 0';
+  document.getElementById('add').addEventListener('click', () => { n += 1; out.textContent = 'Count: ' + n; });
+  const reached = [];
+  const tryIt = (name, f) => { try { if (f() !== false) reached.push(name); } catch { /* refused */ } };
+  tryIt('storage', () => { localStorage.setItem('x', '1'); });
+  tryIt('session storage', () => { sessionStorage.setItem('x', '1'); });
+  tryIt('cookies', () => { document.cookie = 'x=1'; return document.cookie.includes('x=1'); });
+  tryIt('the page', () => parent !== self && parent.document.title.length >= 0);
+  tryIt('the app', () => typeof parent.conversation === 'object');
+  const probe = '${probe}';
+  // In a frame, taking the app's window elsewhere: the sandbox refuses it, whether or not it says so.
+  if (top !== self) try { top.location.href = probe + '/top'; } catch { /* refused */ }
+  fetch(probe + '/fetch').then(() => { reached.push('fetch'); said(); }, () => undefined);
+  new Image().src = probe + '/image';
+  try { new WebSocket(probe.replace(/^http/, 'ws') + '/socket'); } catch { /* refused */ }
+  try { navigator.sendBeacon(probe + '/beacon', 'x'); } catch { /* refused */ }
+  const link = document.createElement('link');
+  link.rel = 'preconnect';
+  link.href = probe;
+  document.head.append(link);
+  try {
+    const at = probe.replace(/^https?:[/][/]/, '');
+    const pc = new RTCPeerConnection({ iceServers: [{ urls: 'stun:' + at }, { urls: 'turn:' + at + '?transport=tcp', username: 'u', credential: 'p' }] });
+    pc.createDataChannel('x');
+    pc.createOffer().then((o) => pc.setLocalDescription(o)).catch(() => undefined);
+  } catch { /* none */ }
+  const said = () => { document.getElementById('tries').textContent = 'Origin: ' + self.origin + '. Reached: ' + (reached.join(', ') || 'nothing') + '.'; };
+  said();
+</script>
+`;
+const previewSVG = '<svg xmlns="http://www.w3.org/2000/svg" width="200" height="120" viewBox="0 0 200 120">\n'
+  + '  <rect width="200" height="120" rx="12" fill="#2b6cb0"/>\n'
+  + '  <circle cx="60" cy="60" r="34" fill="#f6ad55"/>\n'
+  + '  <text x="110" y="68" font-family="sans-serif" font-size="22" fill="#fff">SVG</text>\n'
+  + '  <script>document.querySelector("text").textContent = "ran"</script>\n'
+  + '</svg>';
+
+/** The "pictures" turn's items, after the prompt: what the agent looked at, made and got. */
+async function picturesTurn(threadId, u) {
+  const cwd = threads[threadId].cwd;
+  const done = (item) => {
+    notify('item/started', { item, threadId, turnId: u.id, startedAtMs: Date.now() });
+    notify('item/completed', { item, threadId, turnId: u.id, completedAtMs: Date.now() });
+  };
+  done({ type: 'imageView', id: newId('view'), path: join(cwd, 'shot.png') });
+  const made = madePNG().toString('base64');
+  done({ type: 'imageGeneration', id: newId('image'), status: 'completed', revisedPrompt: 'An orange sun on a dark sky', result: made, savedPath: join(cwd, 'made.png') });
+  done({
+    type: 'mcpToolCall', id: newId('mcp'), server: 'browser', tool: 'screenshot', status: 'completed', arguments: { url: 'http://localhost:3000' }, durationMs: 1, error: null,
+    result: { content: [{ type: 'text', text: 'The page at http://localhost:3000' }, { type: 'image', data: screenshotPNG().toString('base64'), mimeType: 'image/png' }] },
+  });
+  await agentSays(threadId, u, [
+    'I looked at your screenshot:\n\n![the screenshot](shot.png)\n\n',
+    'The logo is on the web, ![the logo](https://example.com/logo.png), and ![the old one](gone.png) is gone.',
+  ]);
 }
 
 async function runTurn(threadId, u, text) {
   notify('turn/started', { threadId, turn: turnView(u) });
-  userItem(threadId, u, text);
+  let attached = [];
+  if (text.trim() === 'pictures') {
+    const cwd = threads[threadId].cwd;
+    // The person's screenshot, and the picture the agent makes.
+    try { writeFileSync(join(cwd, 'shot.png'), shotPNG()); writeFileSync(join(cwd, 'made.png'), madePNG()); } catch { /* no folder: named only */ }
+    attached = [{ type: 'localImage', path: join(cwd, 'shot.png') }, { type: 'image', url: `data:image/png;base64,${attachedPNG().toString('base64')}` }];
+  }
+  userItem(threadId, u, text, attached);
   if (text.startsWith('run: ')) {
     const command = text.slice('run: '.length);
     const itemId = newId('call');
@@ -197,6 +288,10 @@ async function runTurn(threadId, u, text) {
     await agentSays(threadId, u, ['Edited it.']);
   } else if (text.trim() === 'code') {
     await agentSays(threadId, u, ['Here it is:\n\n```sh\n', 'echo hi\n', '```\n\nRun it in the folder.']);
+  } else if (text.trim() === 'pictures') {
+    await picturesTurn(threadId, u);
+  } else if (text.trim() === 'preview') {
+    await agentSays(threadId, u, ['A page:\n\n```html\n', previewHTML(), '```\n\nAnd a picture:\n\n```svg\n', `${previewSVG}\n`, '```\n\nBoth are small.']);
   } else if (text.trim() === 'long') {
     await agentSays(threadId, u, [Array.from({ length: 80 }, (_, n) => `Paragraph ${n + 1}.`).join('\n\n')]);
   } else if (text.trim() === 'fail') {

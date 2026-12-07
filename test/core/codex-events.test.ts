@@ -153,7 +153,8 @@ describe('codexRequest', () => {
 
 describe('codexItem and codexTurns', () => {
   test('each kind of item', () => {
-    expect(codexItem({ type: 'userMessage', id: 'u', content: [{ type: 'text', text: 'a' }, { type: 'localImage', path: '/x.png' }] })).toMatchObject({ kind: 'user', text: 'a\n[image]' });
+    expect(codexItem({ type: 'userMessage', id: 'u', content: [{ type: 'text', text: 'a' }, { type: 'localImage', path: '/x.png' }] }))
+      .toMatchObject({ kind: 'user', text: 'a', pictures: [{ kind: 'file', path: '/x.png' }] });
     expect(codexItem({ type: 'reasoning', id: 'r', summary: [], content: ['raw'] })).toMatchObject({ kind: 'reasoning', text: 'raw' });
     expect(codexItem({ type: 'mcpToolCall', id: 'm', server: 'gh', tool: 'search', status: 'failed', arguments: { q: 1 }, result: null, error: { message: 'no' } }))
       .toMatchObject({ kind: 'tool', name: 'gh: search', detail: '{"q":1}', output: 'no', status: 'failed' });

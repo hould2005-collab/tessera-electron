@@ -58,6 +58,33 @@ Known problems and work not started, most useful first. Take an item off when it
   has no verbs for them: an agent using Tessera can't branch a conversation or edit its last
   prompt.
 
+- **No preview for Mermaid or Vega blocks** (Code and Preview). A conversation previews HTML
+  and SVG only: drawing a diagram or a chart needs Mermaid's or Vega's library in the app, which
+  isn't approved. With one, a block of `mermaid` or `vega-lite` could be drawn in the same
+  sandboxed frame, the library served by main with the block.
+
+- **A preview opened in the viewer can still reach a TURN server over TCP** (Code and Preview).
+  In the conversation nothing of a preview's leaves: its policy refuses every load, and its
+  WebRTC has no UDP and a proxy that goes nowhere. In the viewer it has the same policy and no
+  UDP, but the viewer's partition keeps its network, since an HTML file there may load from the
+  web; so a page made to could tell a server it was opened there. The viewer could show the
+  app's own files in a partition of their own.
+
+- **An HTML page that sets no background is drawn on Night's in the viewer** (the viewer; Code
+  and Preview). The viewer's view is painted the app's background (`Window.paint`), and a page
+  draws on it, so one that sets no colours shows black text on dark grey: a preview opened
+  there reads poorly, where its frame in the conversation is white, as a browser's page would
+  be. The view could be painted white while it shows an HTML file, and `paint` leave it so.
+
+- **agy's images aren't shown** (pictures in a conversation). Codex's prompt images, the images
+  it looks at or makes and a tool's image content are thumbnails; agy's (ACP's `image` content
+  in a prompt, a message or a tool's result) are still `[image]` in the text (`blockText`).
+
+- **A picture that came as data is kept only up to 4 MB of base64 (about 3 MB of image)**
+  (pictures in a conversation), as an item's text is kept to 4 MB: past it the thumbnail is its
+  name and size. A larger one (a screenshot of a big display) could be written to the caches
+  when it comes and named by that file, so the 20 MB the files' pictures may have applies.
+
 - **Copying a formula copies its MathML's text, not its TeX** (formulas). `$x^2$` selected
   and copied gives "x2", and ⌘F finds it as "x2" too. (A message's Copy and a block's Copy in
   a conversation give its Markdown, the TeX as written.) Temml can put the TeX beside the

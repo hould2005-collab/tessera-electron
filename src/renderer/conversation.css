@@ -97,6 +97,48 @@
   background: var(--background); color: var(--dim); font-size: 11px; cursor: pointer; opacity: 0; user-select: none; -webkit-user-select: none;
 }
 .c-block:hover > .c-copy-block, .c-copy-block:focus-visible { opacity: 1; }
+/* A block of HTML or SVG: Code and Preview over it, with its Copy (and the preview's Open in
+   Viewer) in view. The preview is drawn on white, as a page or a picture expects. */
+.c-block-bar {
+  display: flex; gap: 6px; align-items: center; padding: 4px 6px; border-radius: 6px 6px 0 0;
+  background: color-mix(in srgb, var(--raised) 55%, var(--sidebar)); user-select: none; -webkit-user-select: none;
+}
+.c-md .c-previewable > pre { border-top-left-radius: 0; border-top-right-radius: 0; }
+.c-switch { display: flex; padding: 2px; border-radius: 6px; background: var(--sidebar); margin-right: auto; }
+.c-switch > button {
+  height: 20px; padding: 0 9px; border: 0; border-radius: 4px; background: transparent; color: var(--comment); font-size: 11.5px; cursor: pointer;
+}
+.c-switch > button[aria-pressed="true"] { background: var(--raised); color: var(--text); }
+.c-switch > button:hover { color: var(--text); }
+.c-block-bar > .c-copy-block, .c-open-preview {
+  position: static; opacity: 1; height: 20px; padding: 0 7px; border: 1px solid var(--raised); border-radius: 5px;
+  background: var(--background); color: var(--dim); font-size: 11px; cursor: pointer;
+}
+.c-open-preview:hover, .c-block-bar > .c-copy-block:hover { color: var(--text); }
+.c-previewable.previewing > pre { display: none; }
+.c-preview { border: 1px solid color-mix(in srgb, var(--raised) 55%, var(--sidebar)); border-top: 0; border-radius: 0 0 6px 6px; overflow: hidden; background: #fff; }
+.c-preview > iframe { display: block; width: 100%; height: 360px; border: 0; background: #fff; color-scheme: light; }
+.c-preview-svg { display: flex; align-items: center; justify-content: center; height: 360px; padding: 8px; box-sizing: border-box; }
+.c-preview-svg > img { max-width: 100%; max-height: 100%; }
+
+/* Pictures: a row where they were attached, looked at or made; in the agent's text, in place.
+   A fixed height, so one that loads doesn't move the turns. */
+.c-pictures { display: flex; flex-wrap: wrap; gap: 6px; }
+.c-pictures.mine { justify-content: flex-end; }
+.c-picture {
+  display: block; height: 120px; padding: 0; border: 1px solid var(--raised); border-radius: 8px; overflow: hidden;
+  background: var(--sidebar); cursor: zoom-in;
+}
+.c-picture > img { display: block; height: 100%; width: auto; min-width: 80px; max-width: 240px; object-fit: contain; }
+.c-picture:focus-visible { outline: 2px solid var(--purple); outline-offset: 1px; }
+.c-picture-name { font-size: 12px; color: var(--comment); font-style: italic; overflow-wrap: anywhere; }
+.c-md .c-md-picture {
+  display: block; height: 180px; width: auto; min-width: 80px; max-width: 100%; object-fit: contain; margin: 4px 0;
+  border: 1px solid var(--raised); border-radius: 6px; background: var(--sidebar); cursor: zoom-in;
+}
+.c-user-pictured { align-self: flex-end; max-width: 80%; display: flex; flex-direction: column; align-items: flex-end; gap: 6px; }
+.c-user-pictured > .c-user, .c-user-pictured > .c-user-row { max-width: 100%; }
+.c-pictured { display: flex; flex-direction: column; gap: 6px; }
 .c-md > :first-child, .c-md > .c-md-part:first-child > :first-child { margin-top: 0; }
 .c-md > :last-child, .c-md > .c-md-part:last-child > :last-child { margin-bottom: 0; }
 .c-md p, .c-md ul, .c-md ol, .c-md pre, .c-md blockquote, .c-md table { margin: 0 0 8px; }

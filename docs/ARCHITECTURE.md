@@ -1498,12 +1498,14 @@ or a notification. Nothing shows the counts yet, and they never leave this Mac.
   - The conversation page says whether Stop and Approve Once or Deny came from a key or a
     button. Start Again and a queued prompt's buttons are `mouse`. Copy (`conversation.copy`,
     `conversation.copyCode`), Branch and Edit and resend (`conversation.branch`,
-    `conversation.edit`) count once done, by the gesture main allowed them on: a click
+    `conversation.edit`), Open in Viewer on a preview (`conversation.openPreview`) and a
+    picture opened (`conversation.openPicture`) count once done, by the gesture main allowed them on: a click
     `mouse`, a Return or Space `key` (`conversationIds`). What the page does by itself reaches
     main only to be counted (`used`, `conversationUses`): ⌘F (`conversation.find`), a match
     gone to (`conversation.findMatch.next`, `.previous`: ⌘G, Return in the field, or its
-    arrows; only when there is a match), Jump to the End (`conversation.jumpToEnd`) and a turn
-    key that moved (`conversation.turn.previous`, `.next`). Its ⌥⌘→ ⌥⌘← (`fileStep`) are
+    arrows; only when there is a match), Jump to the End (`conversation.jumpToEnd`), a turn
+    key that moved (`conversation.turn.previous`, `.next`) and a block's Preview and Code
+    (`conversation.showPreview`, `.showCode`). Its ⌥⌘→ ⌥⌘← (`fileStep`) are
     `key`, held down once, as main's keys are: main knows a repeat from the key it saw.
   - Links and paths followed by a click in a terminal, the viewer and a conversation, and the
     menu bar's own actions (Paste, Close Window, About), are counted where main does them.
@@ -1623,6 +1625,8 @@ tests:
     Markdown's files and a picture are sent with the policy `sandbox`, so one that is a page
     (opened in a frame, or in place) can't run a script that reads the host through that tab.
     A PDF isn't: Chromium's PDF viewer won't draw in a sandbox, and it is sent as a PDF only.
+    A page the app wrote for a conversation's Open in Viewer is sent with the policy its
+    preview has (`ownPolicy` in `src/app/viewer.ts`, `snippetPolicy`): it runs, loading nothing.
   - `docPage()`: the app's page for a doc (Markdown, code, a picture, a folder's rows as links,
     a file that isn't shown, one that couldn't be read, with Try Again). `docURL()`: an HTML
     page or a PDF is loaded as the file itself (`?v=N`), anything else as the app's page for it
@@ -2045,6 +2049,13 @@ session's panes ([M5-PLAN.md](M5-PLAN.md)).
   - Limits, counted: 2,000 items and 16 MB of text in all (the oldest items go, a turn with its
     last one, never the newest item), and 4 MB an item (past it, the start goes down to 3 MB,
     so streaming onto a long item doesn't copy it each time).
+  - Pictures (`Picture`): a prompt's images, and a tool's (an image it looked at or made, a
+    tool's image content), as a file on the host, data, or a web address
+    (`conversation-pictures.ts`; Codex's `localImage` and `image` inputs, `imageView`,
+    `imageGeneration` by its saved file else its data, an MCP tool's `image` content, a dynamic
+    tool's `inputImage`). Data counts in the 16 MB as text; past 4 MB of base64 (about 3 MB of
+    image) only its size is kept, and 20 pictures an item. A prompt's images were `[image]` in
+    its text before. agy's are not read yet (BACKLOG.md).
   - The app's own notes (a connection lost, a request it couldn't answer) are marked as its, with
     ids from a count that never goes down; the agent's notes (Codex's "compacted") are its items.
 - **A resume** merges the agent's record with what the app saw by turn id, since Codex's item
@@ -2345,22 +2356,25 @@ session's panes ([M5-PLAN.md](M5-PLAN.md)).
   needs the host, not the session running). Unlike a terminal it has no smallest size.
   - The page is the app's own but has no privileges: a partition of its own with every
     permission refused, no navigating away, no new windows, and a preload that passes only the
-    conversation and its queue in and eleven asks out (send, interrupt, answer, a queued
+    conversation and its queue in and thirteen asks out (send, interrupt, answer, a queued
     prompt's Edit, Remove or Send Now, follow a link, Start Again, copy, branch, edit the last
-    prompt, ⌥⌘→ ⌥⌘← pressed out of the composer for the viewer's next or previous file, and
-    what it did by itself, only to be counted). Main checks
+    prompt, Open in Viewer on a preview, open a picture, ⌥⌘→ ⌥⌘← pressed out of the composer
+    for the viewer's next or previous file, and what it did by itself, only to be counted). Main checks
     each ask (`parseFromPage`) and acts only for the tab it shows (`askAllowed`): one page
     draws every host's agents in turn, so one agent's text can't prompt or approve on another
     host's tab. A prompt sent as the tab changed goes back to its composer. Its policy is
     `default-src 'none'` (and `base-uri`, `form-action` none), with only its own scripts and
-    styles; behind it the partition refuses every request but the page's own files, or its
-    dev server's (`pageRequestAllowed`). Under `npm run dev` only, Vite's server loosens the
+    styles, images from the app's own address for a picture (`zmimage:`) and data (an SVG's
+    preview), and frames from a preview's (`zmpreview:`); behind it the partition refuses every
+    request but the page's own files, or its dev server's, a preview's address only as a frame
+    and a picture's only as an image, and any other frame (`pageRequestAllowed`). Under `npm run dev` only, Vite's server loosens the
     policy for its inline styles and its reload socket (`devPolicy` in
     `electron.vite.config.ts`, which fails if that policy is reworded). A link is followed only
     within a second of a click (its press or release) or a key in
     the page, while the view isn't covered, and at most one each 500 ms (`linkAllowed`); a web
     address only up to 2,048 characters, with no name before its host and nothing in it that
-    reads one way and goes another. Copy, Branch and Edit only within a second of a gesture
+    reads one way and goes another. Copy, Branch, Edit, Open in Viewer and a picture's click
+    only within a second of a gesture
     while the view isn't covered, each gesture for one of them (`gestureStep`, which main only
     feeds): a click's release, Return pressed, or Space let go, as a button fires on them. A
     page acting for itself can't fill the clipboard or branch over and over. Main can't see
@@ -2375,8 +2389,9 @@ session's panes ([M5-PLAN.md](M5-PLAN.md)).
     doesn't take the keys while covered, and takes them back when the fill ends.
   - A prompt that didn't go (Codex gone, the tab closed) is put back in the composer, before
     what is there (`withUnsent`); the store says why.
-  - The agent's Markdown (`conversation-markdown.ts`): raw HTML is shown as text, an image as
-    its words and address (never loaded), and a link kept only to a web page, mail or a file
+  - The agent's Markdown (`conversation-markdown.ts`): raw HTML is shown as text, an image of
+    a file drawn as a picture (below), one of a web address or data as its words and address
+    (never loaded), and a link kept only to a web page, mail or a file
     (`x.ts:12` and `x.ts:12-20` are a file and its line; `http:80` is no file). A table's
     alignment is a class, since the policy refuses style attributes. A message being written is
     drawn as the blocks that have ended, each once (`settledParts`: where markdown-it starts a
@@ -2457,6 +2472,55 @@ session's panes ([M5-PLAN.md](M5-PLAN.md)).
     Esc or ⌘. stops the turn. Each tab keeps its draft while another is shown.
   - Copy (`conversation-actions.ts`): under each agent message, its Markdown; on each block of
     code, the code. Main copies (above); the button says Copied for 1.5 s.
+  - Code and Preview (`conversation-preview.ts`, `src/renderer/previews.ts`): a fence of `html`
+    (or `htm`) or `svg`, up to 1 MB, has a switch over it once it has ended (a settled part, or
+    the message over), Code first; while it is written it is code. Which blocks show their
+    preview is the message's state in the page, by the block's place, so the message drawn
+    again (ending) keeps it. Copy still copies the source.
+    - An SVG is drawn by the page as an `<img>` of a data address (`svgImage`): none of its
+      scripts runs and it loads nothing.
+    - HTML runs in a frame in the message, 360 px high, `sandbox="allow-scripts"` only, from
+      `zmpreview://preview/?tab&turn&item&block` (`previewURL`). Main serves it from its own
+      conversation, only for the tab it shows and only a block of HTML (`servedPreview`), with
+      `previewPolicy` as a header: the same sandbox (an origin of its own: no cookies,
+      storage, or reach into the page, the app or its preload), its own inline scripts and
+      styles, images, fonts and media only from data, no fetch, socket, frame, worker, form or
+      base. Not `srcdoc`, which would take the page's own policy, nor `allow-same-origin`. The
+      partition refuses its requests anyway, and the sandbox its navigating the app. WebRTC is
+      the one way out no policy covers (a STUN server over UDP, a TURN server over TCP, found
+      by the e2e): the view sends no UDP but through a proxy (`webRTCPolicy`), and the
+      partition's proxy goes nowhere, this Mac's own addresses included (`pageProxy`; in
+      `npm run dev`, not for the dev server). A preconnect from the frame makes no connection;
+      `dns-prefetch` is off in a page with no web origin.
+    - Open in Viewer (by the block's place, as Copy) writes the block to
+      `<caches>/previews/<uuid>/preview.html` (an SVG in a page that draws it as an image, since
+      the viewer shows an `.svg` as code; `snippetFile`) and opens it in the viewer on This Mac,
+      where Fill Window gives it the window. The viewer serves that file with `previewPolicy`
+      in place of its own rules (`ownPolicy`, `snippetPolicy`), so it runs there as in its
+      frame; its view sends no UDP of WebRTC's either, but its partition has no proxy, since
+      other HTML files there load from the web (BACKLOG.md). Each in a folder of its own, since a page in the viewer may load its folder's
+      files; the folder is emptied when the app first writes one. Without This Mac in the
+      sidebar it says so.
+  - Pictures (`conversation-pictures.ts`, `src/app/conversation-files.ts`): a row of
+    thumbnails in the turn, where an image was attached (above the prompt), looked at or made
+    (under its tool's row, which is never folded into a run of reads), 120 px high. An agent's
+    Markdown image of a file (relative to the tab's folder, `~` its host's home) is drawn in
+    place, 180 px high at most; one of a web address stays its words, as loading it would tell
+    that server the conversation is open. A web picture, or data too large to keep, is its name.
+    - The page loads each from `zmimage://picture/?tab&turn&item&n` (an item's own nth) or
+      `&src` (the Markdown image's address as drawn), with `loading="lazy"`, so only as it
+      comes into view. It names a place, never a path: main finds the picture in its own
+      conversation (`pictureSource`), an address only if it is one of that message's images,
+      and serves only the tab it shows. A file is read through the tab's host as the viewer
+      reads files (ssh too), only when named as an image and up to 20 MB, and drawn only if
+      its bytes are an image (`pictureType`: PNG, JPEG, GIF, WebP, AVIF, BMP, ICO, SVG); kept by
+      host, path, size and time up to 64 MB, two reads at once made once. Data is checked the
+      same way. Served with the policy `sandbox`, as the viewer serves an image. One that can't
+      be shown (gone, not an image) is its name, "Couldn't show" and its path on hover; a
+      Markdown image, `[image: its words]`.
+    - A click opens it in the viewer: a file on the tab's host, as a link to it would; data
+      written to `<caches>/previews` first (an SVG in a page, as above). `tessera read` gives a
+      line for each picture, a file by its path.
   - Branch and Edit (`conversation-actions.ts`, Codex only; agy shows neither): offered only
     while no turn runs and no prompt is on its way (`rewindOffers`). Branch on each turn of the
     agent's (not a turn the app made for its notes) asks first, saying only the conversation

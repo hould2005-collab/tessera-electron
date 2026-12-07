@@ -1,15 +1,19 @@
 // The conversation's page (M5): its own view, page and preload, with no privileges. What main
 // sends it (the tab shown, the conversation and then its changes, its queue) and what it may
 // ask (send, interrupt, answer, act on a queued prompt, start a stuck agent again, follow a
-// link, copy a message or its code, branch from a turn, edit the last prompt, step the viewer
-// with ⌥⌘→ ⌥⌘←; and, to be counted, what it did by itself): every message from it is checked here, since the page
-// draws an agent's text.
+// link, copy a message or its code, branch from a turn, edit the last prompt, open a preview
+// or a picture in the viewer, step the viewer with ⌥⌘→ ⌥⌘←; and, to be counted, what it did by
+// itself): every message from it is checked here, since the page draws an agent's text.
 
 import type { AgentKind, Ask, Conversation } from './conversation';
 import type { ConversationPatch } from './conversation-patch';
 import type { QueueView } from './prompt-queue';
 import { agentTitles, askLine } from './conversation';
+import { previewScheme } from './conversation-preview';
 import { expand, normalize } from './session-name';
+
+/** The scheme of the app's own addresses for a conversation's pictures (conversation-pictures.ts). */
+export const pictureScheme = 'zmimage';
 
 export const conversationChannels = { toPage: 'conversation:show', fromPage: 'conversation:ask' } as const;
 
@@ -65,6 +69,10 @@ export type FromPage =
   | { kind: 'branch'; tab: string; turn: string }
   /** The last turn's prompt, edited: sent in its place, the turn dropped. */
   | { kind: 'edit'; tab: string; turn: string; text: string }
+  /** Open in Viewer on a block's preview, by its place (as Copy names a block): main writes it to a file and opens it. */
+  | { kind: 'preview'; tab: string; turn: string; item: string; block: number }
+  /** A picture clicked, by its place: its own `n`th of the item, or the agent's image at `src` (conversation-pictures.ts). */
+  | { kind: 'picture'; tab: string; turn: string; item: string; n: number | null; src: string | null }
   /** Something the page did by itself (find, the jump, a turn key): only counted (`src/core/usage.ts`). */
   | { kind: 'used'; tab: string; id: ConversationUse; via: 'key' | 'mouse' }
   /**
@@ -76,11 +84,11 @@ export type FromPage =
 
 /**
  * What the page does by itself, which main hears of only to count it: ⌘F, a match gone to (⌘G,
- * ⇧⌘G, Return in the field, its arrows), Jump to the End, ⌥⌘↑ and ⌥⌘↓.
+ * ⇧⌘G, Return in the field, its arrows), Jump to the End, ⌥⌘↑ and ⌥⌘↓, a block's Preview and Code.
  */
 export const conversationUses = [
   'conversation.find', 'conversation.findMatch.next', 'conversation.findMatch.previous', 'conversation.jumpToEnd',
-  'conversation.turn.previous', 'conversation.turn.next',
+  'conversation.turn.previous', 'conversation.turn.next', 'conversation.showPreview', 'conversation.showCode',
 ] as const;
 export type ConversationUse = (typeof conversationUses)[number];
 const isConversationUse = (v: unknown): v is ConversationUse => conversationUses.some((u) => u === v);
@@ -100,6 +108,7 @@ export const maxPrompt = 1024 * 1024;
 const maxField = 64 * 1024;
 
 const str = (x: unknown, max = maxField): x is string => typeof x === 'string' && x.length <= max;
+const whole = (x: unknown): x is number => typeof x === 'number' && Number.isSafeInteger(x) && x >= 0;
 /** `{ via }` when the page said one it may. */
 const how = (v: unknown): { via?: 'key' | 'mouse' } => (v === 'key' || v === 'mouse' ? { via: v } : {});
 
@@ -124,6 +133,13 @@ export function parseFromPage(x: unknown): FromPage | null {
     }
     case 'branch': return str(m.tab) && str(m.turn) ? { kind: 'branch', tab: m.tab, turn: m.turn } : null;
     case 'edit': return str(m.tab) && str(m.turn) && str(m.text, maxPrompt) ? { kind: 'edit', tab: m.tab, turn: m.turn, text: m.text } : null;
+    case 'preview': return str(m.tab) && str(m.turn) && str(m.item) && whole(m.block) ? { kind: 'preview', tab: m.tab, turn: m.turn, item: m.item, block: m.block } : null;
+    case 'picture': {
+      const n = m.n === null ? null : whole(m.n) ? m.n : undefined;
+      const src = m.src === null ? null : str(m.src) ? m.src : undefined;
+      if (!str(m.tab) || !str(m.turn) || !str(m.item) || n === undefined || src === undefined || (n === null) === (src === null)) return null;
+      return { kind: 'picture', tab: m.tab, turn: m.turn, item: m.item, n, src };
+    }
     case 'used': return str(m.tab) && isConversationUse(m.id) && (m.via === 'key' || m.via === 'mouse') ? { kind: 'used', tab: m.tab, id: m.id, via: m.via } : null;
     case 'fileStep': return str(m.tab) && (m.delta === 1 || m.delta === -1) ? { kind: 'fileStep', tab: m.tab, delta: m.delta } : null;
     default: return null;
@@ -370,8 +386,16 @@ export function askView(a: Ask, host: string): AskView {
   return { title: visibleControls(askLine(a)), body: body === null ? null : visibleBlanks(visibleControls(body)), extent, rows };
 }
 
-/** A request the conversation's page may make: its own files (under `dir`), or, in `npm run dev`, its dev server's (`origin`). */
-export function pageRequestAllowed(url: string, page: { dir: string } | { origin: string }): boolean {
+/**
+ * A request the conversation's page may make, of Electron's resource type `type`: its own files
+ * (under `dir`), or, in `npm run dev`, its dev server's (`origin`); a preview's frame, its own
+ * block from main; a picture, from the app's own address for it. A frame never loads anything
+ * else, so a preview that navigates itself goes nowhere.
+ */
+export function pageRequestAllowed(url: string, page: { dir: string } | { origin: string }, type = 'mainFrame'): boolean {
+  if (url.startsWith(`${previewScheme}:`)) return type === 'subFrame';
+  if (url.startsWith(`${pictureScheme}:`)) return type === 'image';
+  if (type === 'subFrame') return false;
   if ('origin' in page) {
     const o = /^http(s?):\/\/(.+)$/.exec(page.origin);
     // Vite's reload channel is a web socket to the same server.
@@ -382,6 +406,21 @@ export function pageRequestAllowed(url: string, page: { dir: string } | { origin
   // Chromium resolves ".." before it asks; one still there is refused rather than worked out.
   if (m === null || path.split('/').includes('..')) return false;
   return normalize(path).startsWith(`${normalize(page.dir)}/`);
+}
+
+/**
+ * WebRTC is the one way out of a preview that no policy closes: a page may reach a STUN server
+ * over UDP or a TURN server over TCP, and say what it likes in doing so. So the page's view sends
+ * no UDP but through a proxy (`webRTCPolicy`), and its partition's proxy goes nowhere
+ * (`pageProxy`): a TURN server over TCP is then asked of a proxy that can't be found. `<-loopback>`
+ * takes this Mac's own addresses through it too, which Chromium would leave out; the page's own
+ * files, its schemes and, in `npm run dev`, its dev server don't go through it.
+ */
+export const webRTCPolicy = 'disable_non_proxied_udp';
+
+export function pageProxy(page: { dir: string } | { origin: string }): { mode: 'fixed_servers'; proxyRules: string; proxyBypassRules: string } {
+  const dev = 'origin' in page ? /^https?:\/\/([^/]+)/.exec(page.origin)?.[1] : undefined;
+  return { mode: 'fixed_servers', proxyRules: 'http://nowhere.invalid:1', proxyBypassRules: dev === undefined ? '<-loopback>' : `<-loopback>;${dev}` };
 }
 
 /** How long to wait before loading the page again after it crashed, given when it crashed in the last few minutes (this one too). */

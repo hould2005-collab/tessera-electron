@@ -9,8 +9,10 @@ import { agentTitle } from '../core/agents';
 import { linkNote, startAgainOffer } from '../core/agent-link';
 import * as AT from '../core/agent-tabs';
 import { agentTitles, type AgentKind, type Conversation } from '../core/conversation';
-import { copiedText } from '../core/conversation-actions';
+import { copiedText, previewSource } from '../core/conversation-actions';
 import { conversationLink, visibleControls, type ToPage } from '../core/conversation-page';
+import { pictureForViewer, pictureSource, pictureType, type PicturePlace } from '../core/conversation-pictures';
+import { snippetFile, snippetPolicy, viewerNeedsMac } from '../core/conversation-preview';
 import { noQueue, type QueueView } from '../core/prompt-queue';
 import { cannotType, editorFolder, editorSession, isAFolder, noSessionForEditor } from '../core/editor-tab';
 import type { PreviewCard } from '../core/hover-preview';
@@ -55,6 +57,7 @@ import { appLogs, type Logs } from '../host/logs';
 import { itemName, localSize, TransferJob, type PasteItem } from '../host/transfers';
 import { writeAttachFile } from '../host/attach-terminal';
 import { runCLI } from './cli-runner';
+import { ConversationFiles, type LoadedPicture } from './conversation-files';
 import { Conversations, type AgentLink } from './conversations';
 import { plainText } from './copy-text';
 import { hoverPreview } from './hover-preview';
@@ -151,6 +154,8 @@ export class Store {
   private readonly sockets = new Map<string, Promise<string | null>>();
   /** The agent tabs (M5). */
   readonly conversations: Conversations;
+  /** Conversations' pictures, and the files Open in Viewer writes. */
+  private readonly conversationFiles: ConversationFiles;
   /** How often each thing is done, and how (`src/core/usage.ts`). */
   readonly usage: Usage;
   /** The agent tab each session shows in place of its terminal, by session key. */
@@ -176,7 +181,12 @@ export class Store {
     this.favourites = S.parseRefLines(s.get('FavoriteSessions'));
     this.order = S.parseRefLines(s.get('SessionOrder'));
     this.logs = appLogs(o.profile.folders.logs, o.home);
-    this.viewer = new Viewer({ host: (id) => this.host(id), changed: () => { this.changed(); }, watchMs: o.timing?.viewerMs, now: () => this.p.now(), drawMarkdown: o.drawMarkdown });
+    this.conversationFiles = new ConversationFiles(`${o.profile.folders.caches}/previews`);
+    this.viewer = new Viewer({
+      host: (id) => this.host(id), changed: () => { this.changed(); }, watchMs: o.timing?.viewerMs, now: () => this.p.now(), drawMarkdown: o.drawMarkdown,
+      // A preview Open in Viewer wrote runs as it does in its frame: nothing from anywhere.
+      ownPolicy: (host, path) => snippetPolicy(this.host(host)?.isLocal === true, path, this.conversationFiles.folder),
+    });
     this.macFiles = new MacFiles({
       cacheRoot: `${o.profile.folders.caches}/files`, downloads: o.profile.downloads,
       openPath: (path) => this.p.openPath(path),
@@ -1401,6 +1411,54 @@ export class Store {
     if (text === null) return;
     this.p.writeClipboard(text);
     if (via !== undefined) this.used(block === null ? conversationIds.copy : conversationIds.copyCode, via);
+  }
+
+  /** A picture of the tab's conversation, by its place, for its page; null when there is none there to draw. */
+  async conversationPicture(tab: AT.TabRef, p: Omit<PicturePlace, 'tab'>): Promise<LoadedPicture | null> {
+    const t = this.conversations.find(tab);
+    const h = t === undefined ? undefined : this.host(t.host);
+    const c = this.conversationOf(tab);
+    const s = t === undefined || h === undefined || c === null ? null : pictureSource(c, p, t.folder, h.home);
+    return s === null || h === undefined ? null : this.conversationFiles.picture(h, s);
+  }
+
+  /** A file of the app's on This Mac, opened in the viewer; false (and said) when This Mac isn't one of the hosts. */
+  private async openWritten(name: string, body: string | Uint8Array): Promise<boolean> {
+    const mac = this.hostList.find((h) => h.isLocal);
+    if (mac === undefined) { this.say(viewerNeedsMac); return false; }
+    this.viewer.open(mac.id, await this.conversationFiles.write(name, body), null, null);
+    return true;
+  }
+
+  /** Open in Viewer on a block's preview, from the page: the block, from the conversation the app has, as a file in the profile's caches. */
+  async pagePreview(tab: AT.TabRef, turnId: string, itemId: string, block: number, via?: Via): Promise<void> {
+    const c = this.conversationOf(tab);
+    const s = c === null ? null : previewSource(c, turnId, itemId, block);
+    if (s === null) return;
+    const f = snippetFile(s.kind, s.text);
+    if (await this.openWritten(f.name, f.body) && via !== undefined) this.used(conversationIds.openPreview, via);
+  }
+
+  /**
+   * A picture clicked, from the page: a file opens in the viewer on the tab's host, as a link to
+   * it would; data is written to a file in the profile's caches first.
+   */
+  async pagePicture(tab: AT.TabRef, p: Omit<PicturePlace, 'tab'>, via?: Via): Promise<void> {
+    const t = this.conversations.find(tab);
+    const h = t === undefined ? undefined : this.host(t.host);
+    const c = this.conversationOf(tab);
+    const s = t === undefined || h === undefined || c === null ? null : pictureSource(c, p, t.folder, h.home);
+    if (s === null || t === undefined) return;
+    if (s.kind === 'file') {
+      this.viewer.open(t.host, s.path, null, t.session);
+      if (via !== undefined) this.used(conversationIds.openPicture, via);
+      return;
+    }
+    const bytes = Buffer.from(s.data, 'base64');
+    const type = pictureType(bytes);
+    if (type === null) return;
+    const f = pictureForViewer(type, bytes);
+    if (await this.openWritten(f.name, f.body) && via !== undefined) this.used(conversationIds.openPicture, via);
   }
 
   /**

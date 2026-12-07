@@ -484,6 +484,22 @@ describe('what a tab\'s page loads', () => {
     ]);
     expect(a.reads).toEqual([]);
   });
+  test("a page the app wrote (Open in Viewer) is served with the app's policy for it, and only itself", async () => {
+    const { a } = setup({ '/c/previews/1/preview.html': file('<p>x</p>'), '/c/previews/1/a.png': { data: Uint8Array.of(137, 80, 78, 71), stamp: '1' } });
+    const asked: string[] = [];
+    const v = new Viewer({
+      host: () => a.host, changed: () => undefined, watchMs: 0,
+      ownPolicy: (host, path) => { asked.push(`${host} ${path}`); return path.endsWith('.html') ? 'own' : null; },
+    });
+    v.open('A', '/c/previews/1/preview.html', null, 's1');
+    await settle();
+    const d = v.current();
+    if (d === null) throw new Error('nothing open');
+    expect(await v.serve(url(d, '/c/previews/1/preview.html', '?v=1'), 'n')).toMatchObject({ type: 'text/html', policy: 'own' });
+    expect(await v.serve(url(d, '/c/previews/1/a.png'), 'n')).toMatchObject({ policy: null });
+    expect(asked).toEqual(['A /c/previews/1/preview.html']);
+    v.stop();
+  });
   test('a tab in the background answers nothing, not even its own page', async () => {
     const { v, a, open } = setup();
     const md = await open('/home/me/a.md');

@@ -195,15 +195,18 @@ export const queueActId = (a: QueueAct): string => `agentQueue.${a}`;
 
 /**
  * What a conversation page asks main to do, counted once main has done it: a message copied
- * (its Markdown, or a block of code), a branch made, the last prompt edited and sent. How is
- * the gesture main checked: a click, or Return or Space. What the page does by itself (find,
- * the jump, the turn keys) it says itself (`conversationUses`).
+ * (its Markdown, or a block of code), a branch made, the last prompt edited and sent, a
+ * block's preview or a picture opened in the viewer. How is the gesture main checked: a click,
+ * or Return or Space. What the page does by itself (find, the jump, the turn keys, a block's
+ * Preview and Code) it says itself (`conversationUses`).
  */
 export const conversationIds = {
   copy: 'conversation.copy',
   copyCode: 'conversation.copyCode',
   branch: 'conversation.branch',
   edit: 'conversation.edit',
+  openPreview: 'conversation.openPreview',
+  openPicture: 'conversation.openPicture',
 } as const;
 
 // MARK: usage.json

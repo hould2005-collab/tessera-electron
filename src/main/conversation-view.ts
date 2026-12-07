@@ -14,10 +14,13 @@ import type { Snapshot } from '../core/api';
 import type { Conversation } from '../core/conversation';
 import type { QueueView } from '../core/prompt-queue';
 import { fileStepKey } from '../core/app-keys';
+import { servedPreview } from '../core/conversation-actions';
 import {
-  askAllowed, conversationChannels, fileStepTake, gestureStep, linkAllowed, pageRequestAllowed, parseFromPage, reloadDelay,
+  askAllowed, conversationChannels, fileStepTake, gestureStep, linkAllowed, pageProxy, pageRequestAllowed, parseFromPage, pictureScheme, reloadDelay, webRTCPolicy,
   type ConversationHead, type FileStepKey, type Gesture, type GestureEvent, type GestureVia, type ToPage,
 } from '../core/conversation-page';
+import { parsePictureURL, picturePolicy } from '../core/conversation-pictures';
+import { parsePreviewURL, previewPolicy, previewScheme } from '../core/conversation-preview';
 import { conversationPatch } from '../core/conversation-patch';
 import { detailState, viewerFills } from '../core/detail';
 import type { Layout } from '../core/layout';
@@ -87,19 +90,26 @@ export class ConversationView {
     const ses = session.fromPartition(conversationPartition);
     ses.setPermissionRequestHandler((_wc, _p, callback) => { callback(false); });
     ses.setPermissionCheckHandler(() => false);
-    // Behind the page's own policy, a second wall: nothing loads but the page's own files.
+    // Behind the page's own policy, a second wall: nothing loads but the page's own files, its
+    // previews' frames and its pictures; a preview's frame loads nothing.
     const source = pageSource();
     ses.webRequest.onBeforeRequest((details, callback) => {
-      const ok = pageRequestAllowed(details.url, source);
+      const ok = pageRequestAllowed(details.url, source, details.resourceType);
       if (!ok) d.log(`conversation page: refused a request (${details.resourceType})`);
       callback({ cancel: !ok });
     });
+    // A preview's WebRTC, which no policy covers, goes nowhere (`pageProxy`).
+    void ses.setProxy(pageProxy(source)).catch((e: unknown) => { d.log(`conversation page: no proxy set: ${String(e)}`); });
+    // A block of HTML, and a picture, of the tab shown: from main's own copy of the conversation.
+    ses.protocol.handle(previewScheme, (req) => this.preview(req.url));
+    ses.protocol.handle(pictureScheme, (req) => this.picture(req.url));
     this.view = new WebContentsView({
       webPreferences: { partition: conversationPartition, preload: conversationPreload(), sandbox: true, contextIsolation: true, spellcheck: false },
     });
     this.view.setBackgroundColor(background());
     this.view.setVisible(false);
     const wc = this.wc = this.view.webContents;
+    wc.setWebRTCIPHandlingPolicy(webRTCPolicy);
     const page = wc.getURL.bind(wc);
     // Only the page itself (Vite reloads it in `npm run dev`); its links come as asks.
     wc.on('will-navigate', (e) => { if (!samePage(e.url, page())) e.preventDefault(); });
@@ -229,6 +239,24 @@ export class ConversationView {
     this.sent = now;
   }
 
+  /** A preview's frame: the block's HTML, under its policy, or nothing. */
+  private preview(url: string): Response {
+    const shown = this.shown;
+    const html = shown === null ? null : servedPreview(this.d.store.conversationOf(shown.ref), parsePreviewURL(url), shown.key);
+    if (html === null) return new Response(null, { status: 404 });
+    return new Response(html, { headers: { 'Content-Type': 'text/html; charset=utf-8', 'Content-Security-Policy': previewPolicy, ...plainHeaders } });
+  }
+
+  /** A picture of the tab shown, read through its host: an image's bytes, or nothing. */
+  private async picture(url: string): Promise<Response> {
+    const p = parsePictureURL(url);
+    const shown = this.shown;
+    const got = shown === null || p?.tab !== shown.key ? null
+      : await this.d.store.conversationPicture(shown.ref, p).catch((e: unknown) => { this.d.log(`conversation picture: ${String(e)}`); return null; });
+    if (got === null) return new Response(null, { status: 404 });
+    return new Response(Buffer.from(got.bytes), { headers: { 'Content-Type': got.type, 'Content-Security-Policy': picturePolicy, ...plainHeaders } });
+  }
+
   private send(m: ToPage): void {
     if (this.ready && !this.wc.isDestroyed()) this.wc.send(conversationChannels.toPage, m);
   }
@@ -278,6 +306,18 @@ export class ConversationView {
         if (via !== null) this.d.store.pageCopy(tab, m.turn, m.item, m.block, via);
         break;
       }
+      // Open in Viewer, and a picture clicked: as Copy, only from the person.
+      case 'preview': {
+        const via = this.gestured(m.kind);
+        if (via !== null) this.d.store.pagePreview(tab, m.turn, m.item, m.block, via).catch(fail);
+        break;
+      }
+      case 'picture': {
+        const via = this.gestured(m.kind);
+        const which = m.n !== null ? { n: m.n } : { src: m.src ?? '' };
+        if (via !== null) this.d.store.pagePicture(tab, { turn: m.turn, item: m.item, which }, via).catch(fail);
+        break;
+      }
       // What the page did by itself: only counted.
       case 'used': this.d.store.used(m.id, m.via); break;
       case 'link': {
@@ -325,6 +365,9 @@ export class ConversationView {
     if (items.length > 0) Menu.buildFromTemplate(items).popup({ window: this.d.window.win });
   }
 }
+
+/** nosniff: a response is only ever what its type says. Never kept: main reads it again. */
+const plainHeaders = { 'X-Content-Type-Options': 'nosniff', 'Cache-Control': 'no-store' } as const;
 
 function samePage(a: string, b: string): boolean {
   try {

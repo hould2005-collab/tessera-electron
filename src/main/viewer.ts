@@ -9,6 +9,8 @@ import { protocol, session, WebContentsView, type WebContents } from 'electron';
 import type { Store } from '../app/store';
 import type { Snapshot } from '../core/api';
 import type { Layout } from '../core/layout';
+import { pictureScheme, webRTCPolicy } from '../core/conversation-page';
+import { previewScheme } from '../core/conversation-preview';
 import { linkIds } from '../core/usage';
 import { docURL, navigation, zmfileScheme, type Doc } from '../core/viewer-doc';
 import type { Menus } from './menu';
@@ -19,10 +21,16 @@ export const viewerPartition = 'zm-viewer';
 /** How long after a click or a key a navigation still counts as the person's. */
 const clickMs = 1000;
 
-/** Before the app is ready: `zmfile:` addresses have a host (the tab) and can be fetched and streamed. */
+/**
+ * Before the app is ready: `zmfile:` addresses have a host (the tab) and can be fetched and
+ * streamed. Electron takes the schemes once, so a conversation's are here too: a preview's
+ * frame and a picture, read as addresses (src/main/conversation-view.ts).
+ */
 export function registerViewerScheme(): void {
   protocol.registerSchemesAsPrivileged([
     { scheme: zmfileScheme, privileges: { standard: true, secure: true, supportFetchAPI: true, stream: true } },
+    { scheme: previewScheme, privileges: { standard: true } },
+    { scheme: pictureScheme, privileges: { standard: true } },
   ]);
 }
 
@@ -57,6 +65,8 @@ export class ViewerView {
     this.view.setBackgroundColor(background());
     this.view.setVisible(false);
     const wc = this.wc = this.view.webContents;
+    // A preview opened here sends no UDP of WebRTC's, as in its frame (`webRTCPolicy`).
+    wc.setWebRTCIPHandlingPolicy(webRTCPolicy);
     wc.on('input-event', (_e, input) => {
       if (input.type === 'mouseDown' || input.type === 'mouseUp' || input.type === 'rawKeyDown' || input.type === 'keyDown') this.lastInput = Date.now();
     });
