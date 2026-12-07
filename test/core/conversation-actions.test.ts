@@ -35,6 +35,16 @@ describe('Copy', () => {
     // Past the limit the text is shown as it is: no blocks to copy.
     expect(codeBlocks(`\`\`\`\nx\n\`\`\`\n${'y'.repeat(markdownLimit)}`)).toEqual([]);
   });
+  test("formulas: the message's Copy gives their TeX as written; a formula is no block of code, a fence of TeX is one", () => {
+    const tex = 'So $x^2$ and \\(y\\):\n\n$$\n\\sum_i a_i\n$$\n\n```math\n\\frac{a}{b}\n```\n\n```latex\n$x$\n```\n\n$$\n\\int';
+    const f = conv([turn('t1', 'done', [agent('a1', tex)])]);
+    const html = agentHTML(tex);
+    expect(html.match(/<math/g)).toHaveLength(3);
+    expect(copiedText(f, 't1', 'a1', null)).toBe(tex);
+    // The last, not closed, shows as code, with no Copy of its own.
+    expect([copiedText(f, 't1', 'a1', 0), copiedText(f, 't1', 'a1', 1), copiedText(f, 't1', 'a1', 2)]).toEqual(['\\frac{a}{b}', '$x$', null]);
+    expect(html.split('class="c-copy-block"').length - 1).toBe(2);
+  });
   test('a fence still open while the message is written is a block to its end', () => {
     expect(codeBlocks('```py\nprint(1)\nprint(2')).toEqual(['print(1)\nprint(2']);
     expect(codeBlocks('```\n\n```')).toEqual(['']);

@@ -29,12 +29,13 @@ Known problems and work not started, most useful first. Take an item off when it
   prompt.
 
 - **Copying a formula copies its MathML's text, not its TeX** (formulas). `$x^2$` selected
-  and copied gives "x2". Temml can put the TeX beside the MathML (`annotate`); a copy handler
-  on both pages could then use it. Also left to Temml's CSS, and not drawn: `\cancelto`'s arrow
-  (a `data:` mask, which the conversation's policy refuses), `align`'s equation numbers, and
-  `\rule` in a conversation (its colour is dropped with the rest). Dropped with the styles in a
-  conversation too: negative spaces (`a\!b`, `\kern-1em`) draw as none, and `\mathllap`,
-  `\mathrlap` and `\mathclap` take their width.
+  and copied gives "x2", and ⌘F finds it as "x2" too. (A message's Copy and a block's Copy in
+  a conversation give its Markdown, the TeX as written.) Temml can put the TeX beside the
+  MathML (`annotate`); a copy handler on both pages could then use it. Also left to Temml's
+  CSS, and not drawn: `\cancelto`'s arrow (a `data:` mask, which the conversation's policy
+  refuses), `align`'s equation numbers, and `\rule` in a conversation (its colour is dropped
+  with the rest). Dropped with the styles in a conversation too: negative spaces (`a\!b`,
+  `\kern-1em`) draw as none, and `\mathllap`, `\mathrlap` and `\mathclap` take their width.
 
 - **The viewer's Markdown is drawn in main** (formulas). markdown-it and Temml run in main's
   process (`viewer-doc.ts`), so a slow page holds the app: formulas have a budget, but an 8 MB

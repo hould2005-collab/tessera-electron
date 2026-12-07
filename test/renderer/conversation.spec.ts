@@ -61,6 +61,21 @@ test("formulas: MathML Chromium draws in STIX Two Math, with nothing the page's 
   expect((await display.boundingBox())?.height).toBeGreaterThan(30);
   // \boxed's frame: a class where Temml writes a style.
   await expect(md.locator('.tml-fbox')).toHaveCSS('border-top-style', 'solid');
+  // ⌘F reads a formula as it is drawn, in its place in the line, and marks it there.
+  await page.keyboard.press('Meta+f');
+  const field = page.getByRole('textbox', { name: 'Find in the conversation' });
+  await field.pressSequentially('with n line ends');
+  await expect(page.locator('.c-find-count')).toHaveText('1 of 1');
+  await field.fill('');
+  await field.pressSequentially('LF');
+  await expect(page.locator('.c-find-count')).toHaveText('1 of 1');
+  const inFormula = await page.evaluate(() => {
+    const r = [...(CSS.highlights.get('c-find-now') ?? [])][0];
+    return r instanceof Range ? [r.toString(), r.startContainer.parentElement?.closest('math')?.getAttribute('display')] : null;
+  });
+  expect(inFormula).toEqual(['LF', 'block']);
+  await display.screenshot({ path: join(repo, 'test-results/pictures/conversation-find-formula.png') });
+  await field.press('Escape');
   page.off('console', log);
   expect(refused).toEqual([]);
 });

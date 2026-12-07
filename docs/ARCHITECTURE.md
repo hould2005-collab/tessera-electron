@@ -2376,9 +2376,10 @@ session's panes ([M5-PLAN.md](M5-PLAN.md)).
     and marks the matches with the CSS Custom Highlight API, which changes no node and needs
     nothing the policy refuses. Case counts only with a capital in the query, as scroll
     mode's search; a match may run across a word in bold, not from one block into the next;
-    at most 1,000. A new search starts at the first match in view. Return and ⌘G go to the
-    next, ⇧Return and ⇧⌘G the previous, round from the last to the first; Esc closes it (not
-    Stop) and gives the composer the keys. Marked again 100 ms after the conversation changes.
+    at most 1,000. A formula is read as drawn (`$x^2$` as "x2"), not as its TeX. A new search
+    starts at the first match in view. Return and ⌘G go to the next, ⇧Return and ⇧⌘G the
+    previous, round from the last to the first; Esc closes it (not Stop) and gives the
+    composer the keys. Marked again 100 ms after the conversation changes.
   - Jump to the End, a button over the turns while they aren't at their end. ⌥⌘↑ and ⌥⌘↓ go
     to the turn above or below, and past the last to the end (`turnJump`). None of the page's
     keys is in a menu, main's keys or a terminal's (a test says so); the palette's "?" lists
