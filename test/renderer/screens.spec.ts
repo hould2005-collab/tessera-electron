@@ -7,6 +7,8 @@
 // What the page draws depends on the Mac: its macOS, its display's scale and its fonts (the
 // mono font is a Nerd Font when installed). `made-on.txt` says how the pictures' Mac draws, and
 // on any other Mac (CI's too) the tests are skipped, saying why, rather than failing on fonts.
+// Its scroll bars too, which change with a mouse connected: the pictures leave them out
+// (screens.css).
 
 import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { release } from 'node:os';
@@ -47,7 +49,7 @@ test.beforeAll(async () => {
 test.afterAll(async () => { await d.close(); });
 test.beforeEach(() => { test.skip(otherMac !== null, otherMac ?? ''); });
 
-const same = { maxDiffPixelRatio: 0.002 };
+const same = { maxDiffPixelRatio: 0.002, stylePath: join(import.meta.dirname, 'screens.css') };
 /** The demo's snapshot with this over it, on the overlay's page. */
 async function over(o: Partial<Snapshot>, on: DemoApp = d): Promise<void> {
   await on.open({ page: 'overlay', select: '~/code/api' });

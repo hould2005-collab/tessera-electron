@@ -444,7 +444,12 @@ the one check that needs macOS's tar (sending files into a folder) is skipped; a
   installed), so `made-on.txt` beside the pictures says how theirs draws, and on a Mac that
   draws otherwise, CI's included, the tests are skipped with the reason. They were made on
   macOS 26 at 2x with JetBrainsMono Nerd Font installed. The skip was tried with another
-  Mac's note in place.
+  Mac's note in place. The pictures leave scroll bars out (`screens.css`, through
+  `toHaveScreenshot`'s `stylePath`): with "Show scroll bars: automatically", macOS has overlay
+  bars until a mouse is connected and classic ones after (AppKit says so a moment after it
+  starts), and Chromium follows. The pictures were made with overlay bars; the palette's
+  list, which scrolls, then differed by 2,866 pixels in Night and 1,421 in Day with a mouse in,
+  and by none with the bars left out. Not run since with a trackpad alone.
   `overlays.spec.ts`, the overlay's and the corner's pages (`demo.html?page=overlay`, and the
   queries the fake backend answers): the palette goes to a session by Return or a click and to
   an agent; ↑↓, ⌃N ⌃P, ⇧⇥ and ⇥ move; a command's folders are asked for, completed with ⇥ or
