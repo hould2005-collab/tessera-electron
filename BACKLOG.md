@@ -481,12 +481,17 @@ app. Next:
 
 - A private GitHub repository: a backup, and issues instead of this file. Needs the owner's OK
   before anything is pushed.
-- **Keeping a turn running through a drop** (M5): the owner's decision. Now a turn running
-  when its connection goes (the ssh connection dropped, the Mac asleep) is lost, with any
-  approval it waited on: the tab shows it cut off, with Send Again, and the history comes back
-  when the agent starts again (`thread/resume`, or `session/load` for an agy that has it). One
-  running when the app quits is lost too, and after the restart shows as stopped (Codex) or
-  done (agy), as the agent's record has it. Two ways to keep it, each against rule 5 as it
-  stands: Codex's `codex app-server daemon`, which needs Codex's standalone install, updates
-  itself and stays running on the host; or `bin/tessera` holding the agent on the host between
-  the app's connections.
+- **Keeping a turn running through a drop** (M5). Decided by the owner on 2026-12-08: keep
+  them, through hold, built after ISOLATION.md's part B. Now a turn running when its
+  connection goes (the ssh connection dropped, the Mac asleep) is lost, with any approval it
+  waited on: the tab shows it cut off, with Send Again, and the history comes back when the
+  agent starts again (`thread/resume`, or `session/load` for an agy that has it). One running
+  when the app quits is lost too, and after the restart shows as stopped (Codex) or done
+  (agy), as the agent's record has it. The two ways weighed in M5 were each against rule 5:
+  Codex's `codex app-server daemon`, which needs Codex's standalone install, updates itself
+  and stays running on the host; or `bin/tessera` holding the agent between the app's
+  connections. hold is already allowed to outlive the app (rule 5, ISOLATION.md's runtime), so
+  it keeps the agent's program and what it says while the app is away, and gives it back when
+  the app links again, as it does for a terminal. The turn goes on unseen meanwhile: files
+  change, and a question waits for the person's return. A change to hold's protocol, so it
+  raises P (and dev's data version).
