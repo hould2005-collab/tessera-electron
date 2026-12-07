@@ -1,0 +1,30 @@
+{
+  "hosts": [
+    {
+      "id": "6F1C2D3E-0A1B-4C5D-8E9F-001122334455",
+      "name": "This Mac",
+      "kind": "local",
+      "tokenName": "token_3",
+      "fullAccess": false
+    },
+    {
+      "id": "A0B1C2D3-E4F5-4677-8899-AABBCCDDEEFF",
+      "name": "server",
+      "kind": "ssh",
+      "target": "me@server.example",
+      "fullAccess": true
+    }
+  ],
+  "folders": {
+    "6F1C2D3E-0A1B-4C5D-8E9F-001122334455": [
+      {
+        "path": "~/code/x",
+        "lastOpened": "2026-11-29T07:06:40Z"
+      },
+      {
+        "path": "~"
+      }
+    ],
+    "A0B1C2D3-E4F5-4677-8899-AABBCCDDEEFF": []
+  }
+}
