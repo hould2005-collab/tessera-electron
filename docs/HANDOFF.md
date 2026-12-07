@@ -72,6 +72,9 @@ when you add tests:
   agent and no model is ever called, and nothing writes `~/.codex` or `~/.gemini`. Only M5's
   step 0 ran the real `codex app-server`, in a `CODEX_HOME` of its own, against a stand-in
   model on 127.0.0.1 (TESTING.md, "Checks before M5").
+- `test:host` and `e2e` give the app and their commands a PATH with none of your agents on it
+  (`test/support/environment.ts`, TESTING.md, "The tests' PATH"): a test's shell never starts
+  your own Codex, Claude Code, agy or Gemini.
 
 ## How to work
 

@@ -9,7 +9,6 @@ import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { expect, test } from '@playwright/test';
 import type { Store } from '../../src/app/store';
-import { localEnvironment } from '../../src/core/environment';
 import { macSocket, testProfile } from '../../src/core/profile';
 import { launchApp, printLogsOnFailure, type TestApp } from './app';
 import { until } from './throwaway-zellij';
@@ -29,9 +28,8 @@ test('Quit revokes the login token the app made, removes its socket, and leaves 
   await until('its token saved', () => saved() !== null, 10_000);
   const name = saved() ?? '';
   const profile = testProfile(app.root, app.port);
-  const env = { ...localEnvironment(process.env, app.home, profile.zellijSocketDir ?? undefined), HOME: app.home };
   const tokens = () => {
-    const r = spawnSync('zellij', ['web', '--list-tokens'], { env, encoding: 'utf8', timeout: 20_000 });
+    const r = spawnSync('zellij', ['web', '--list-tokens'], { env: app.env, encoding: 'utf8', timeout: 20_000 });
     return { ok: r.status === 0, out: r.stdout };
   };
   const socket = macSocket(profile, app.home);

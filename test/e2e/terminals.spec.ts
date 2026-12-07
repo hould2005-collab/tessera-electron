@@ -10,8 +10,6 @@ import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { expect, test, type Page } from '@playwright/test';
 import type { Store } from '../../src/app/store';
-import { localEnvironment } from '../../src/core/environment';
-import { testProfile } from '../../src/core/profile';
 import type { TerminalPool } from '../../src/main/terminals';
 import type { ViewerView } from '../../src/main/viewer';
 import type { AppWindow } from '../../src/main/window';
@@ -175,8 +173,7 @@ test('keys main takes: ⌘= is a size step, ⌘ held alone shows the hints', asy
 
 /** zellij's own view of the session: its panes, and the tab (from 1) and pane its terminal is at. */
 const z = (args: string[]): string => {
-  const env = { ...localEnvironment(process.env, a().home, testProfile(a().root, a().port).zellijSocketDir ?? undefined), HOME: a().home };
-  return spawnSync('zellij', ['--session', name, 'action', ...args], { env, encoding: 'utf8', timeout: 20_000 }).stdout;
+  return spawnSync('zellij', ['--session', name, 'action', ...args], { env: a().env, encoding: 'utf8', timeout: 20_000 }).stdout;
 };
 const panes = () => (JSON.parse(z(['list-panes', '--json', '--all'])) as { id: number; tab_position: number; is_plugin: boolean }[]).filter((p) => !p.is_plugin);
 const where = () => {

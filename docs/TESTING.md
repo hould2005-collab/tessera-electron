@@ -302,6 +302,25 @@ ported, their checks move here.
 checks that the probe finds this Mac's zellij under that HOME, that none of the user's sessions
 are listed, and that a session started there is the test's alone. Afterwards the test's
 sessions and web server are stopped, its port and 8082 are checked, and its root is removed.
+
+**The tests' PATH** (`test/support/environment.ts`), which `test:host` and `e2e` give the app
+and their own commands: the app's environment (`localEnvironment`) with none of this Mac's
+agents on it (`claude`, `codex`, `agy`, `gemini`), so the tests run here as on CI, which has
+none. A real Codex typed into a test's shell started a daemon of its own in the test HOME,
+which outlived the test, and showed as an agent under the session.
+- A folder on the PATH that holds one is replaced by a copy under the test's root
+  (`path/0`, `path/1`…): links to everything else in it.
+- A folder the app looks in whatever the PATH says (those `localEnvironment` adds, such as
+  `/opt/homebrew/bin`, and the launch's `agentFolders`) is kept as it is. An agent in it gets a
+  stand-in first on the PATH (`path/stand-ins`), which says so and exits 127. That agent then
+  counts as installed, as it doesn't on CI; on the owner's Mac only `gemini` is in one.
+- The cases that need an agent put the repository's fakes (`test/support/fake-*.mjs`) first on
+  the PATH from the test HOME's rc file, as before.
+- `harness.test.ts` checks it on a made-up PATH, and that the test's sh, its panes' shell and
+  the app's launch of Codex and agy find none of this Mac's agents.
+- Not covered: what runs under the developer's own HOME (`throwaway-zellij.ts`'s sessions, for
+  `key-input` and `terminal-page`), whose shells read the developer's rc files. None of them
+  types an agent.
 - **This Mac as a host** (`connect.test.ts`, a `Host` with stand-ins for the store from
   `test/support/host-kit.ts`): the connect flow's steps, sign-in and the cookie, a session
   started elsewhere showing up in the poll, the web server stopping (noticed, started again,
@@ -517,7 +536,7 @@ the one check that needs macOS's tar (sending files into a folder) is skipped; a
   `__playwright_run()` once. Were the hook not yet defined then, the call would fail quietly
   and the launch would wait out its 30 s, not fail at once.
 - **The app itself** (`test/e2e/app.ts`): `out/main/index.js` in the test profile, under a
-  `/tmp/zmT.*` root with a temp HOME and a free port. The clipboard, notifications, the badge,
+  `/tmp/zmT.*` root with a temp HOME, a free port and the tests' PATH (above). The clipboard, notifications, the badge,
   beeps and opened files are recorded in main (`tesseraTest.recorded`), not real. Quitting goes
   the normal way; then nothing started under the root may still run, the test port must be
   free, and 8082's server must be the one there before.
@@ -576,8 +595,8 @@ the one check that needs macOS's tar (sending files into a folder) is skipped; a
     (Electron's own `MenuItem.click`, which ticks a checkbox before the app hears of it): Full
     Access asks first, Esc leaves it off and unticked, Give Full Access turns it on, ticked
     and saved in state.json, and a second click turns it off without asking; an agent's
-    install asks and Cancel runs nothing (skipped on a Mac where Claude Code, Codex and
-    Antigravity are all on PATH, as the app keeps the PATH it was started with; CI has none);
+    install asks and Cancel runs nothing (skipped only where Claude Code, Codex and
+    Antigravity all have stand-ins on the tests' PATH; CI has none);
     Edit Shell Setup Prompt opens the file it made, and Copy puts the edited prompt, filled in
     for This Mac, on the clipboard without the file's note; Reconnect connects again; Remove
     Host, from the host's ⋯ menu, asks (Cancel keeps it), then removes it and its remembered
