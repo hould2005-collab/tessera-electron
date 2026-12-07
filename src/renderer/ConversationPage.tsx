@@ -8,7 +8,7 @@ import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useStat
 import { agentTitles, emptyConversation, runningTurn, type AgentKind, type Conversation, type Item, type Turn, type Waiting } from '../core/conversation';
 import { branchNote, editHeld, editKey, editNote, rewindOffers } from '../core/conversation-actions';
 import { conversationKey, findFieldKey, findLabel, findMatches, firstInView, stepMatch, turnJump, type FindPiece } from '../core/conversation-find';
-import { agentHTML, settledParts } from '../core/conversation-markdown';
+import { AgentDrawing, agentHTML } from '../core/conversation-markdown';
 import { approvesOnce, askView, composerHint, fileHref, withUnsent, type ComposerKey, type ConversationBridge, type ConversationHead, type ConversationUse, type QueueAct } from '../core/conversation-page';
 import { fileStepKey } from '../core/app-keys';
 import { applyPatch } from '../core/conversation-patch';
@@ -851,22 +851,23 @@ const ItemView = memo(function ItemView({ item }: { item: Item }): React.JSX.Ele
 /**
  * The agent's Markdown. Raw HTML in it is escaped, and images aren't loaded
  * (conversation-markdown.ts). While it is written, what has settled is drawn once and kept, so
- * it can be selected and isn't drawn again with every word; only the rest is.
+ * it can be selected and isn't drawn again with every word; only the rest is (`AgentDrawing`).
  */
 function AgentText({ text, running }: { text: string; running: boolean }): React.JSX.Element {
+  const [drawing] = useState(() => new AgentDrawing());
   if (!running) return <div className="c-md" dangerouslySetInnerHTML={{ __html: agentHTML(text) }} />;
-  const { parts, rest } = settledParts(text);
+  const { parts, rest } = drawing.draw(text);
   return (
     <div className="c-md">
-      {parts.map((p, n) => <SettledPart key={String(n)} text={p} />)}
-      <div className="c-md-part" dangerouslySetInnerHTML={{ __html: agentHTML(rest) }} />
+      {parts.map((html, n) => <SettledPart key={String(n)} html={html} />)}
+      <div className="c-md-part" dangerouslySetInnerHTML={{ __html: rest }} />
     </div>
   );
 }
 
 /** A block that has ended: drawn once, its nodes kept as words come after it. */
-const SettledPart = memo(function SettledPart({ text }: { text: string }): React.JSX.Element {
-  return <div className="c-md-part" dangerouslySetInnerHTML={{ __html: agentHTML(text) }} />;
+const SettledPart = memo(function SettledPart({ html }: { html: string }): React.JSX.Element {
+  return <div className="c-md-part" dangerouslySetInnerHTML={{ __html: html }} />;
 });
 
 /** Folded until opened; what is in it is drawn only while open. */

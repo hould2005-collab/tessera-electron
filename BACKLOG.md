@@ -36,6 +36,11 @@ Known problems and work not started, most useful first. Take an item off when it
   conversation too: negative spaces (`a\!b`, `\kern-1em`) draw as none, and `\mathllap`,
   `\mathrlap` and `\mathclap` take their width.
 
+- **The viewer's Markdown is drawn in main** (formulas). markdown-it and Temml run in main's
+  process (`viewer-doc.ts`), so a slow page holds the app: formulas have a budget, but an 8 MB
+  Markdown file still takes markdown-it about a second and some hundreds of megabytes. A
+  utility process could draw it and send the HTML.
+
 - **A conversation's `$$` with no closer takes the rest of the message as code** (formulas).
   While a message arrives, a `$$` line must run to the end (`settledParts`), and nothing marks a
   message as finished, so `$$ is the pid` at a line's start shows the rest as code even once it

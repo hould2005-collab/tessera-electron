@@ -48,24 +48,44 @@ interface MathTree {
   toMarkup(): string;
 }
 
-// What one formula may cost. Temml's time and output grow with its TeX, so it has a length; a
+// What one formula may cost. Temml's time and output grow with its TeX, so it has a length. A
 // command that defines another could make a short one megabytes (\def\a{xx…}\a\a…), so none is
-// read; and Temml builds \llap's and \cancelto's insides more than once, so nesting them grows
-// as a power, which the parsed tree's weight bounds before any is built. Within these, the
-// largest takes some milliseconds and some hundreds of kilobytes.
+// read, and neither is \verb, in which Temml's lexer can hide one. mhchem's \ce and \pu take
+// time that grows faster than their text, so theirs has a length of its own. And Temml builds
+// \llap's and \cancelto's insides more than once, so nesting them grows as a power: the parsed
+// tree's weight bounds that before anything is built. Within these, one takes up to some tens
+// of milliseconds and 300 kB of MathML.
 const longest = 4000;
+const chemLongest = 500;
 const heaviest = 10_000;
-const largest = 1_000_000;
+const largest = 300_000;
 const defining = new Set(['\\def', '\\gdef', '\\edef', '\\xdef', '\\let', '\\futurelet', '\\global', '\\long',
   '\\newcommand', '\\renewcommand', '\\providecommand']);
+/** What a character of \ce's or \pu's weighs: mhchem takes about as long for one as Temml for this many nodes. */
+const chemWeight = 4;
+
+/**
+ * What one text's formulas may cost in all, as weight (`weight`), characters of MathML and
+ * milliseconds; past it the rest show as written. A page of formulas each within bounds is
+ * still bounded: the viewer draws in main. Weight and characters are spent the same way each
+ * time, so a text drawn in parts spends as it would drawn whole; time is the backstop, for
+ * what is slow for its weight.
+ */
+export interface MathBudget { weight: number; chars: number; ms: number }
+export const mathBudget = (): MathBudget => ({ weight: 60_000, chars: 2_000_000, ms: 300 });
+const over = { error: 'Not drawn: too many formulas here' } as const;
 
 // A message still arriving is drawn again with every word: each formula is drawn once. A big one
 // is drawn each time instead, and what is kept has a size.
-const drawn = new Map<string, Drawn>();
+interface Kept { drawn: Drawn; weight: number }
+const drawn = new Map<string, Kept>();
 const kept = 500;
 const keptChars = 2_000_000;
 const bigChars = 50_000;
 let keptNow = 0;
+const sizeOf = (key: string, d: Drawn): number => key.length + ('html' in d ? d.html.length : d.error.length);
+
+const clock = (globalThis as { performance?: { now(): number } }).performance ?? Date;
 
 const settings = (display: boolean) => ({
   displayMode: display, throwOnError: true, trust: false, strict: false,
@@ -75,44 +95,125 @@ const settings = (display: boolean) => ({
   wrap: display ? ('none' as const) : ('tex' as const),
 });
 
-/** `tex` as MathML, drawn by Temml: never a link, a picture or anything it must trust. */
-export function drawMath(tex: string, display: boolean, o: Pick<MathOptions, 'prefix' | 'inlineStyles'>): Drawn {
+/**
+ * `tex` as MathML, drawn by Temml: never a link, a picture or anything it must trust. With a
+ * budget, what it costs is spent from it, and once that is spent it isn't drawn.
+ */
+export function drawMath(tex: string, display: boolean, o: Pick<MathOptions, 'prefix' | 'inlineStyles'>, budget?: MathBudget): Drawn {
   const key = `${o.prefix}\0${o.inlineStyles ? 's' : 'c'}${display ? 'd' : 'i'}${tex}`;
   const had = drawn.get(key);
   if (had !== undefined) {
     drawn.delete(key);
     drawn.set(key, had);
-    return had;
+    return spend(budget, had.drawn, had.weight, 0) ? had.drawn : over;
   }
-  const out = draw(tex, display, o);
-  const size = key.length + ('html' in out ? out.html.length : out.error.length);
-  if (size > bigChars) return out;
-  drawn.set(key, out);
-  keptNow += size;
-  for (const [k, v] of drawn) {
-    if (drawn.size <= kept && keptNow <= keptChars) break;
-    drawn.delete(k);
-    keptNow -= k.length + ('html' in v ? v.html.length : v.error.length);
+  if (budget !== undefined && (budget.weight <= 0 || budget.chars <= 0 || budget.ms <= 0)) return over;
+  const t0 = clock.now();
+  const out = draw(tex, display, o, budget);
+  const ms = clock.now() - t0;
+  if (out === null) {
+    if (budget !== undefined) spent(budget);
+    return over;
   }
-  return out;
+  const size = sizeOf(key, out.drawn);
+  if (size <= bigChars) {
+    drawn.set(key, out);
+    keptNow += size;
+    for (const [k, v] of drawn) {
+      if (drawn.size <= kept && keptNow <= keptChars) break;
+      drawn.delete(k);
+      keptNow -= sizeOf(k, v.drawn);
+    }
+  }
+  return spend(budget, out.drawn, out.weight, ms) ? out.drawn : over;
 }
 
-function draw(tex: string, display: boolean, o: Pick<MathOptions, 'prefix' | 'inlineStyles'>): Drawn {
-  if (tex.length > longest) return { error: `Longer than ${longest.toLocaleString('en')} characters` };
-  for (const m of tex.matchAll(/\\(?:[A-Za-z@]+|[^])/g)) {
-    if (defining.has(m[0])) return { error: `${m[0]}: a formula can't define commands` };
-    // Temml's own (\df@tag is what \tag defines), which nothing should call.
-    if (m[0].includes('@')) return { error: `${m[0]} is Temml's own` };
+/** Whether there is enough left for a formula, and if so, what it cost spent. */
+function spend(budget: MathBudget | undefined, d: Drawn, weight: number, ms: number): boolean {
+  if (budget === undefined) return true;
+  const chars = 'html' in d ? d.html.length : 0;
+  budget.ms -= ms;
+  if (weight > budget.weight || chars > budget.chars || budget.ms <= 0) {
+    spent(budget);
+    return false;
   }
+  budget.weight -= weight;
+  budget.chars -= chars;
+  return true;
+}
+
+/** Past the budget, no formula after is drawn, a smaller one either: each would be read first. */
+function spent(budget: MathBudget): void {
+  budget.weight = 0;
+}
+
+/** The formula and what it weighs; null if there wasn't budget enough to finish it. */
+function draw(tex: string, display: boolean, o: Pick<MathOptions, 'prefix' | 'inlineStyles'>, budget?: MathBudget): Kept | null {
+  const read = lexed(tex);
+  if ('error' in read) return { drawn: read, weight: 0 };
+  const chem = read.chem * chemWeight;
+  if (budget !== undefined && chem > budget.weight) return null;
+  // A formula Temml can't read still costs reading: about a node for each two characters.
+  let weight = chem + Math.ceil(tex.length / 2);
   try {
-    if (weight(temml.__parse(tex, settings(display))) > heaviest) return { error: 'Too large to draw' };
+    weight = chem + weighed(temml.__parse(tex, settings(display)));
+    // Refused before it is built: reading it may have cost as much as one this heavy.
+    if (weight - chem > heaviest) return { drawn: { error: 'Too large to draw' }, weight: chem + heaviest };
+    if (budget !== undefined && weight > budget.weight) return null;
     const tree = temml.__renderToMathMLTree(tex, settings(display)) as MathTree;
     tidy(tree, true, o);
     const html = tree.toMarkup();
-    return html.length > largest ? { error: 'Too large to draw' } : { html };
+    return { drawn: html.length > largest ? { error: 'Too large to draw' } : { html }, weight };
   } catch (e) {
-    return { error: reason(e) };
+    return { drawn: { error: reason(e) }, weight };
   }
+}
+
+// Temml's lexer's tokens (its tokenRegexString, less \verb, which isn't read), so a command is
+// found here as Temml finds it. Comments aren't skipped: what one hides is read here too.
+const lexer = /[ \r\n\t]+|\\(?:\n|[ \r\t]+\n?)[ \r\t]*|(\\[a-zA-Z@]+)[ \r\n\t]*|\\[^\uD800-\uDFFF]|[\uD800-\uDBFF][\uDC00-\uDFFF][\u0300-\u036f]*|[^\\][\u0300-\u036f]*/gy;
+
+/** Why `tex` isn't read, or how long its \ce and \pu are in all. */
+function lexed(tex: string): { error: string } | { chem: number } {
+  if (tex.length > longest) return { error: `Longer than ${longest.toLocaleString('en')} characters` };
+  if (tex.includes('\\verb')) return { error: "\\verb isn't drawn" };
+  let chem = 0;
+  let depth = 0;
+  let wanted = false;
+  // The \ce and \pu arguments still open: where each starts, and at what depth it ends.
+  const open: { from: number; depth: number }[] = [];
+  lexer.lastIndex = 0;
+  for (let m = lexer.exec(tex); m !== null && m[0] !== ''; m = lexer.exec(tex)) {
+    const text = m[0];
+    if (/^[ \r\n\t]/.test(text)) continue;
+    const word = m[1];
+    if (wanted) {
+      wanted = false;
+      if (text === '{') open.push({ from: m.index, depth });
+      else chem += text.length;
+    }
+    if (text === '{') depth++;
+    else if (text === '}') {
+      depth--;
+      const top = open.at(-1);
+      if (top?.depth === depth) {
+        open.pop();
+        const length = lexer.lastIndex - top.from;
+        if (length > chemLongest + 2) return { error: `\\ce and \\pu take up to ${String(chemLongest)} characters` };
+        chem += length;
+      }
+    }
+    if (word === undefined) continue;
+    if (defining.has(word)) return { error: `${word}: a formula can't define commands` };
+    // Temml's own (\df@tag is what \tag defines), which nothing should call.
+    if (word.includes('@')) return { error: `${word} is Temml's own` };
+    if (word === '\\ce' || word === '\\pu') wanted = true;
+  }
+  for (const top of open) {
+    if (tex.length - top.from > chemLongest + 2) return { error: `\\ce and \\pu take up to ${String(chemLongest)} characters` };
+    chem += tex.length - top.from;
+  }
+  return { chem };
 }
 
 /**
@@ -120,18 +221,18 @@ function draw(tex: string, display: boolean, o: Pick<MathOptions, 'prefix' | 'in
  * \equilibriumLeft's arrows do) counts twice, \llap's inside twice and \cancelto's three times,
  * as Temml builds them. Each node is weighed once, however often it is held.
  */
-function weight(tree: unknown): number {
-  const weighed = new Map<object, number>();
+function weighed(tree: unknown): number {
+  const seen = new Map<object, number>();
   const of = (v: unknown): number => {
     if (typeof v !== 'object' || v === null) return 0;
-    const had = weighed.get(v);
+    const had = seen.get(v);
     if (had !== undefined) return had;
-    weighed.set(v, 0);
+    seen.set(v, 0);
     let w = Array.isArray(v) ? 0 : 1;
     const type = (v as { type?: unknown }).type;
     const times = type === 'lap' ? 2 : type === 'cancelto' ? 3 : 1;
     for (const [k, x] of Object.entries(v)) if (k !== 'loc') w += (k === 'body' ? times : 1) * of(x);
-    weighed.set(v, w);
+    seen.set(v, w);
     return w;
   };
   return of(tree);
@@ -157,14 +258,28 @@ function tidy(node: MathTree, root: boolean, o: Pick<MathOptions, 'prefix' | 'in
       node.classes?.push(...styleClasses(node.style, o.prefix));
       node.style = {};
     }
-    // Colours stay the theme's, and no id can clash with the page's.
     if (node.attributes !== undefined) {
+      // Some of Temml's styles are attributes: \pmb's bold, \sideset's alignment.
+      const style = node.attributes.style;
+      if (typeof style === 'string') (node.classes ??= []).push(...styleClasses(declarations(style), o.prefix));
+      delete node.attributes.style;
+      // Colours stay the theme's, and no id can clash with the page's.
       delete node.attributes.id;
       delete node.attributes.mathcolor;
       delete node.attributes.mathbackground;
     }
   }
   for (const c of node.children ?? []) tidy(c, false, o);
+}
+
+/** "font-weight:bold; text-align: left" as { fontWeight: 'bold', textAlign: 'left' }. */
+function declarations(style: string): Record<string, string> {
+  const out: Record<string, string> = {};
+  for (const d of style.split(';')) {
+    const at = d.indexOf(':');
+    if (at > 0) out[d.slice(0, at).trim().replace(/-([a-z])/g, (_, c: string) => c.toUpperCase())] = d.slice(at + 1).trim();
+  }
+  return out;
 }
 
 const zero = /^0(?:em|pt|px)?$/;
@@ -233,7 +348,7 @@ function nextAt(state: StateInline | StateBlock, key: string, from: number, find
   return at;
 }
 
-const space = (c: string | undefined): boolean => c === undefined || /\s/.test(c);
+const space = (c: string): boolean => c === '' || /\s/.test(c);
 /** A letter or digit of a script that spaces its words: "US$5" and "/^a$/" aren't formulas, "设$x$为" is. */
 const word = /^[\p{Script=Latin}\p{Script=Greek}\p{Script=Cyrillic}\p{Nd}]$/u;
 /** What ends a sentence: after a formula of its own, it goes with the formula, not on a line of its own. */
@@ -263,19 +378,30 @@ function inlineAt(state: StateInline, github: boolean): Found | null {
   if (pair === '$$') return between('$$', true);
   if (github && pair === '$`') return githubAt(state);
   // Pandoc's $…$: no space just inside either $, and no digit just after the closing one, so
-  // "$5 and $10" is text. More than Pandoc's: no letter, digit or backslash just before the
-  // opening $ ("US$5", "/^a$/"); no letter, _, {, (, / or | just after the closing one
-  // ("$HOME/$USER", "$(CC)$(LD)", "foo$|bar$"); no quote just inside ('the "$" sign'); no price
-  // ("$5.$") and no closing tag ("<kbd>$</kbd> and <kbd>$</kbd>"). The next $ decides.
+  // "$5 and $10" is text. And more, each for text that isn't a formula:
+  // - no letter, digit or backslash just before the opening $ ("US$5", "/^a$/", "foo$|bar$"),
+  //   unless the formula starts with _, ^ or \ ("H$_2$O", "km$^2$", "3$\sigma$");
+  // - no letter or digit just after the closing one ("$HOME/$USER", "echo $a,$b"), unless the
+  //   formula starts with _ or ^; no { ("${HOME}/${USER}"); no ( after one that starts with (
+  //   ("$(CC)$(LD)"), though "$f$($x$)" is two formulas;
+  // - no ', ), ] or } just inside the opening $ ("'$' and '$'"), and no quote just inside either
+  //   with a space on its other side ('the "$" sign', '"$5" "$10"'), though "$"a"$" is one;
+  // - no price ("$5.$") and no closing tag ("<kbd>$</kbd> and <kbd>$</kbd>").
+  // The next $ decides.
+  if (start + 1 >= max) return null;
   const before = src.charAt(start - 1);
-  const inside = (c: string | undefined): boolean => space(c) || c === '"';
-  if (start + 1 >= max || inside(src[start + 1]) || before === '$' || before === '\\' || word.test(before)) return null;
+  const first = src.charAt(start + 1);
+  const script = first === '_' || first === '^';
+  if (space(first) || "')]}".includes(first) || (first === '"' && space(src.charAt(start + 2)))) return null;
+  if (before === '$' || before === '\\' || (word.test(before) && !script && first !== '\\')) return null;
   for (let i = start + 1; i < max; i++) {
     const c = src[i];
     if (c === '`') return null;
     if (c !== '$' || escapedAt(src, i)) continue;
+    const last = src.charAt(i - 1);
     const next = src.charAt(i + 1);
-    if (inside(src[i - 1]) || word.test(next) || (next !== '' && '_{(/|'.includes(next))) return null;
+    if (space(last) || (last === '"' && (i - 2 <= start || space(src.charAt(i - 2))))) return null;
+    if ((word.test(next) && !script) || next === '{' || (next === '(' && first === '(')) return null;
     const tex = src.slice(start + 1, i);
     if (/^\d[\d.,]*[.,]$/.test(tex) || /<\/[A-Za-z]/.test(tex)) return null;
     return { tex, display: false, end: i + 1, after: '' };
@@ -283,24 +409,38 @@ function inlineAt(state: StateInline, github: boolean): Found | null {
   return null;
 }
 
-/** GitHub's $`…`$: a code span between dollars. */
+/** Where each run of backticks in a text starts, by its length: found once for each text. */
+const backticks = new WeakMap<StateInline, Map<number, number[]>>();
+
+/** GitHub's $`…`$: a code span between dollars, closed by the next run of as many backticks. */
 function githubAt(state: StateInline): Found | null {
   const { src, pos: start, posMax: max } = state;
+  let runs = backticks.get(state);
+  if (runs === undefined) {
+    runs = new Map();
+    for (let i = src.indexOf('`'); i >= 0;) {
+      let run = 0;
+      while (src[i + run] === '`') run++;
+      const at = runs.get(run);
+      if (at === undefined) runs.set(run, [i]);
+      else at.push(i);
+      i = src.indexOf('`', i + run);
+    }
+    backticks.set(state, runs);
+  }
   let n = 0;
   while (src[start + 1 + n] === '`') n++;
   const from = start + 1 + n;
-  // The next run of exactly n backticks closes it.
-  const at = nextAt(state, `\`${String(n)}`, from, (f) => {
-    for (let i = src.indexOf('`', f); i >= 0; i = src.indexOf('`', i)) {
-      let run = 0;
-      while (src[i + run] === '`') run++;
-      if (run === n) return i;
-      i += run;
-    }
-    return -1;
-  });
-  if (at < 0 || at + n >= max || src[at + n] !== '$') return null;
-  return { tex: src.slice(from, at), display: false, end: at + n + 1, after: '' };
+  const at = runs.get(n) ?? [];
+  let lo = 0;
+  for (let hi = at.length; lo < hi;) {
+    const mid = (lo + hi) >> 1;
+    if ((at[mid] ?? 0) < from) lo = mid + 1;
+    else hi = mid;
+  }
+  const close = at[lo] ?? -1;
+  if (close < 0 || close + n >= max || src[close + n] !== '$') return null;
+  return { tex: src.slice(from, close), display: false, end: close + n + 1, after: '' };
 }
 
 function mathInline(github: boolean) {
@@ -399,6 +539,18 @@ function mathBlock(o: Pick<MathOptions, 'github' | 'streaming'>) {
   };
 }
 
+/**
+ * A render's budget, kept in markdown-it's env as `math`: one for each text drawn, unless the
+ * caller gives one to carry over from text to text (`MathEnv`).
+ */
+export interface MathEnv { math?: MathBudget }
+function budgetOf(env: unknown): MathBudget {
+  if (typeof env !== 'object' || env === null) return mathBudget();
+  const e = env as MathEnv;
+  e.math ??= mathBudget();
+  return e.math;
+}
+
 export function markdownMath(md: MarkdownIt, o: MathOptions): void {
   const escape = md.utils.escapeHtml;
   const cls = (name: string): string => `${o.prefix}${name}`;
@@ -407,30 +559,30 @@ export function markdownMath(md: MarkdownIt, o: MathOptions): void {
   md.block.ruler.after('fence', 'math_block', mathBlock(o), { alt: ['paragraph', 'reference', 'blockquote', 'list'] });
 
   // One that can't be drawn shows as it was written, as code, saying why on hover.
-  const inline = (t: Token | undefined, display: boolean): string => {
-    const d = drawMath(t?.content ?? '', display, o);
+  const inline = (t: Token | undefined, display: boolean, budget: MathBudget): string => {
+    const d = drawMath(t?.content ?? '', display, o, budget);
     const after = escape((t?.meta as MathMeta | null | undefined)?.after ?? '');
     if ('error' in d) return `<code class="${cls('math-error')}" title="${escape(d.error)}">${escape(t?.info ?? '')}</code>${after}`;
     return display ? `<span class="${cls('math-display')}">${d.html}${after}</span>` : d.html;
   };
   // One never closed is the rest of a text: shown as code until it is, as a fence is, rather
   // than drawing words as one long formula.
-  const block = (tex: string, source: string, meta: MathMeta | null | undefined): string => {
-    const d: Drawn = meta?.unclosed === undefined ? drawMath(tex, true, o) : { error: `No closing ${meta.unclosed}` };
+  const block = (tex: string, source: string, meta: MathMeta | null | undefined, budget: MathBudget): string => {
+    const d: Drawn = meta?.unclosed === undefined ? drawMath(tex, true, o, budget) : { error: `No closing ${meta.unclosed}` };
     if ('error' in d) return `<pre class="${cls('math-error')}" title="${escape(d.error)}"><code>${escape(source)}</code></pre>\n`;
     return `<div class="${cls('math-display')}">${d.html}${escape(meta?.after ?? '')}</div>\n`;
   };
-  md.renderer.rules.math_inline = (tokens, i) => inline(tokens[i], false);
-  md.renderer.rules.math_display = (tokens, i) => inline(tokens[i], true);
-  md.renderer.rules.math_block = (tokens, i) => {
+  md.renderer.rules.math_inline = (tokens, i, _options, env) => inline(tokens[i], false, budgetOf(env));
+  md.renderer.rules.math_display = (tokens, i, _options, env) => inline(tokens[i], true, budgetOf(env));
+  md.renderer.rules.math_block = (tokens, i, _options, env) => {
     const t = tokens[i];
-    return block(t?.content ?? '', t?.info ?? '', t?.meta as MathMeta | null | undefined);
+    return block(t?.content ?? '', t?.info ?? '', t?.meta as MathMeta | null | undefined, budgetOf(env));
   };
   if (!o.github) return;
   const fence = md.renderer.rules.fence;
   md.renderer.rules.fence = (tokens, i, options, env, self) => {
     const t = tokens[i];
-    if (t !== undefined && /^math(?:\s|$)/i.test(t.info.trim())) return block(t.content, t.content, null);
+    if (t !== undefined && /^math(?:\s|$)/i.test(t.info.trim())) return block(t.content, t.content, null, budgetOf(env));
     return fence ? fence(tokens, i, options, env, self) : self.renderToken(tokens, i, options);
   };
 }

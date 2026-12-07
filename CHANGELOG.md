@@ -139,9 +139,9 @@ Versions before 1.0 were built in Swift. Their changes are in that repository's 
   `$$…$$` or `$…$` is drawn as math. Conversations also read `\(…\)` and `\[…\]`; the viewer
   reads GitHub's ```` ```math ```` blocks and `` $`…`$ `` instead, since in a file `\[1\]` and
   `\(` are Markdown's escapes. Prices, shell variables and patterns (`$5 and $10`,
-  `$HOME/$USER`, `/^a$/`) stay text, and in the viewer a `$$` never closed is text. A formula
-  that can't be drawn (too long, or one that defines a command) shows as written, with why on
-  hover.
+  `$HOME/$USER`, `/^a$/`) stay text, `H$_2$O` and `km$^2$` don't, and in the viewer a `$$`
+  never closed is text. A formula that can't be drawn (too long, or one that defines a
+  command), or one past what a page or message may draw, shows as written, with why on hover.
 
 ### Changed
 - Keys for going between sessions and agents, by how often they are used: ⌘↓ and ⌘↑ the next

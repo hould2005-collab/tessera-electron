@@ -7,7 +7,7 @@
 
 import MarkdownIt, { type Token } from 'markdown-it';
 import { linkScheme } from './conversation-page';
-import { markdownMath } from './markdown-math';
+import { type MathBudget, type MathEnv, markdownMath, mathBudget } from './markdown-math';
 
 /** Past this, a text is shown as it is, not as Markdown: drawing it again on every word would be slow. */
 export const markdownLimit = 200_000;
@@ -65,10 +65,36 @@ export function codeBlocks(text: string): string[] {
   return md.parse(text, {}).filter((t) => t.type === 'fence' || t.type === 'code_block').map((t) => t.content.replace(/\n$/, ''));
 }
 
-/** The HTML for an agent's text. */
-export function agentHTML(text: string): string {
+/**
+ * The HTML for an agent's text. Its formulas have one budget (`MathBudget`); a text drawn in
+ * parts passes the same one to each, in order, to spend it as the whole would.
+ */
+export function agentHTML(text: string, budget: MathBudget = mathBudget()): string {
   if (text.length > markdownLimit) return `<pre class="c-plain">${escape(text)}</pre>`;
-  return md.render(text);
+  return md.render(text, { math: budget } satisfies MathEnv);
+}
+
+/**
+ * A text still being written, as HTML: each settled part drawn once, when it settles, and the
+ * rest drawn again each time. The formulas' budget goes from part to part in order, and the
+ * rest has what the parts left, so the parts draw as the whole will when it is done.
+ */
+export class AgentDrawing {
+  private drawn: { text: string; html: string; left: MathBudget }[] = [];
+
+  draw(text: string): { parts: string[]; rest: string } {
+    const { parts, rest } = settledParts(text);
+    // A part that isn't the one drawn there (another text) is drawn again, with those after it.
+    let same = 0;
+    while (same < this.drawn.length && same < parts.length && this.drawn[same]?.text === parts[same]) same++;
+    this.drawn.length = same;
+    const left = (): MathBudget => ({ ...(this.drawn.at(-1)?.left ?? mathBudget()) });
+    for (const part of parts.slice(same)) {
+      const budget = left();
+      this.drawn.push({ text: part, html: agentHTML(part, budget), left: budget });
+    }
+    return { parts: this.drawn.slice(0, parts.length).map((d) => d.html), rest: agentHTML(rest, left()) };
+  }
 }
 
 /**

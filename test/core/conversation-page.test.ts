@@ -2,7 +2,8 @@
 // bar's text, and the agent's Markdown drawn inert.
 
 import { describe, expect, test } from 'vitest';
-import { agentHTML, codeBlocks, markdownLimit, settledParts } from '../../src/core/conversation-markdown';
+import { AgentDrawing, agentHTML, codeBlocks, markdownLimit, settledParts } from '../../src/core/conversation-markdown';
+import { mathBudget } from '../../src/core/markdown-math';
 import {
   afterInput, approvesOnce, askAllowed, askView, conversationLink, fileHref, linkAfterInput, linkAllowed, linkGap, linkScheme, maxExternal, maxPrompt, pageRequestAllowed, parseFromPage, reloadDelay,
   composerHint, fileStepTake, gestureStep, visibleBlanks, visibleControls, withUnsent,
@@ -263,6 +264,25 @@ describe("the agent's Markdown", () => {
     expect(html).toContain('<div class="c-math-display"><math display="block"');
     expect(html).not.toMatch(/\sstyle=/);
   });
+  test("a message's formulas have one budget: its parts spend it in order, each drawn once, as the whole would", () => {
+    // 178 kB of MathML each, all different: more than one message may draw.
+    const eq = (i: number): string => `a $${'\\equilibriumLeft{'.repeat(8)}x_{${String(i)}}${'}'.repeat(8)}$ b\n\n`;
+    const text = Array.from({ length: 30 }, (_, i) => eq(i)).join('');
+    const drawing = new AgentDrawing();
+    let had: string[] = [];
+    // As it comes, line by line.
+    for (const n of [0, ...[...text.matchAll(/\n/g)].map((m) => m.index + 1)]) {
+      const { parts, rest } = drawing.draw(text.slice(0, n));
+      expect(parts.slice(0, had.length)).toEqual(had);
+      had = parts;
+      if (n === text.length) expect(parts.join('') + rest).toBe(agentHTML(text));
+    }
+    const whole = agentHTML(text);
+    expect(whole).toContain('title="Not drawn: too many formulas here"');
+    expect(whole.match(/<math[ >]/g)?.length).toBeGreaterThan(5);
+    // Another text in the same place is drawn afresh.
+    expect(drawing.draw('One $x$.\n\nTwo.\n')).toEqual({ parts: [agentHTML('One $x$.\n\n')], rest: agentHTML('Two.\n') });
+  });
   test('a formula of its own is one part, open to the end until it closes, as a fence is', () => {
     expect(settledParts('A.\n\n$$\nx\n\ny\n\nz')).toEqual({ parts: ['A.\n\n'], rest: '$$\nx\n\ny\n\nz' });
     expect(settledParts('A.\n\n\\[\nx\n\n\\]\n\nB\n')).toEqual({ parts: ['A.\n\n', '\\[\nx\n\n\\]\n\n'], rest: 'B\n' });
@@ -334,7 +354,8 @@ describe("the agent's Markdown", () => {
         expect(parts.join('') + rest).toBe(text.slice(0, n));
         had = parts;
         if (text[n] === '\n' || n === text.length) {
-          expect(parts.map(agentHTML).join('') + agentHTML(rest), JSON.stringify(text.slice(0, n))).toBe(agentHTML(text.slice(0, n)));
+          const budget = mathBudget();
+          expect(parts.map((p) => agentHTML(p, budget)).join('') + agentHTML(rest, budget), JSON.stringify(text.slice(0, n))).toBe(agentHTML(text.slice(0, n)));
           // Each block's Copy, counted in the page as drawn, is the block main copies.
           expect(agentHTML(text.slice(0, n)).split('class="c-copy-block"').length - 1).toBe(codeBlocks(text.slice(0, n)).length);
         }

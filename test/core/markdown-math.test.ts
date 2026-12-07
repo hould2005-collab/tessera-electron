@@ -2,7 +2,7 @@ import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import MarkdownIt from 'markdown-it';
 import { describe, expect, test } from 'vitest';
-import { drawMath, markdownMath, styleClasses } from '../../src/core/markdown-math';
+import { drawMath, markdownMath, mathBudget, styleClasses } from '../../src/core/markdown-math';
 
 // As the conversations and the viewer set it up.
 const conversation = new MarkdownIt({ html: false, linkify: false });
@@ -34,9 +34,22 @@ describe('delimiters', () => {
       expect(c(text), text).toBe(`<p>${text}</p>\n`);
       expect(v(text), text).toBe(`<p>${text}</p>\n`);
     }
-    for (const text of ['the "$" sign and the "$" prefix', '"$1" "$2"']) expect(c(text), text).toBe(`<p>${text.replaceAll('"', '&quot;')}</p>\n`);
+    for (const text of ['the "$" sign and the "$" prefix', '"$1" "$2"', '"$" and "$"', 'echo "$a" "$b"']) expect(c(text), text).toBe(`<p>${text.replaceAll('"', '&quot;')}</p>\n`);
+    for (const text of ["'$' and '$'", "'$1' '$2'", '($) and ($)', '2$x$', '10$x$', '$x$s', 'echo $a,$b', 'path/$dir/$file', '$1k-$2k', 'tax ($5) total ($6)', 'jQuery $(...) and $.ajax',
+      '$_ and $_', 'x=$a:$b', 'USD$ and CAD$', '$a) and $b)', '$n${}']) {
+      expect(c(text), text).toBe(`<p>${text}</p>\n`);
+    }
     expect(c('cost $5.$ and $x$')).toBe('<p>cost $5.$ and <math><mi>x</mi></math></p>\n');
     expect(v('<kbd>$</kbd> and <kbd>$</kbd>')).toBe('<p><kbd>$</kbd> and <kbd>$</kbd></p>\n');
+  });
+  test("science's $ after a word, and what may come just after the closing $", () => {
+    // After a letter or digit, a formula that starts with _, ^ or \ is one: "2$x$" isn't.
+    for (const [text, n] of [['H$_2$O', 1], ['CO$_2$', 1], ['km$^2$', 1], ['10$^{-3}$', 1], ['3$\\sigma$', 1], ['$x$/$y$', 2], ['$a$|$b$', 2], ['$f$($x$)', 2],
+      ['_$x$_', 1], ['|$x$|', 1], ['$"a"$', 1], ['$x"$', 1], ["$f'$ and $x$'s", 2], ['[$x$]', 1]] as const) {
+      expect(formulas(c(text)), text).toBe(n);
+      expect(formulas(v(text)), text).toBe(n);
+    }
+    expect(c('H$_2$O')).toBe('<p>H<math><msub><mrow></mrow><mn>2</mn></msub></math>O</p>\n');
     // An escaped $ is a dollar, inside a formula too.
     expect(c('\\$x$')).toBe('<p>$x$</p>\n');
     expect(c('$\\$5$')).toContain('<mi>$</mi>');
@@ -116,10 +129,10 @@ describe("one that can't be drawn", () => {
 describe('what one may cost', () => {
   const o = { prefix: 'c-', inlineStyles: false };
   // Each case took seconds, or the heap, before these bounds.
-  const quick = <T>(f: () => T): T => {
+  const quick = <T>(f: () => T, ms = 500): T => {
     const t0 = performance.now();
     const out = f();
-    expect(performance.now() - t0).toBeLessThan(500);
+    expect(performance.now() - t0).toBeLessThan(ms);
     return out;
   };
   test("no command is defined, nor Temml's own called: \\def\\a{xx…}\\a\\a… would be megabytes", () => {
@@ -130,6 +143,25 @@ describe('what one may cost', () => {
     expect(drawMath(`\\tag{${'x'.repeat(100)}}${'\\df@tag'.repeat(100)}`, true, o)).toEqual({ error: "\\df@tag is Temml's own" });
     // \\ is a line break, and @ after it a character.
     expect(drawMath('\\begin{aligned}a\\\\@\\end{aligned}', true, o)).not.toHaveProperty('error');
+  });
+  test("commands are found as Temml's lexer finds them: \\verb, in which it hid a \\def, isn't read", () => {
+    // Temml takes \verb\a\ as one token: what follows was a \def, drawn as "xyzxyz".
+    expect(drawMath('\\verb\\a\\\\def\\a{xyz}\\a\\a', true, o)).toEqual({ error: "\\verb isn't drawn" });
+    expect(quick(() => drawMath(`\\verb\\a\\\\def\\a{${'x'.repeat(3600)}}\\verb\\a\\\\def\\b{${'\\a'.repeat(30)}}${'\\b'.repeat(32)}`, true, o)))
+      .toEqual({ error: "\\verb isn't drawn" });
+    expect(drawMath('\\verb\\a\\\\df@tag', true, o)).toEqual({ error: "\\verb isn't drawn" });
+    // What a comment holds is read too: in \url's argument, % isn't one.
+    expect(drawMath('\\url{%}\\def\\a{x}\\a', true, o)).toEqual({ error: "\\def: a formula can't define commands" });
+    expect(drawMath('x % \\def\n+ y', true, o)).toEqual({ error: "\\def: a formula can't define commands" });
+  });
+  test("mhchem's \\ce and \\pu have a length of their own: their time grows faster than their text", () => {
+    const err = { error: '\\ce and \\pu take up to 500 characters' };
+    expect(quick(() => drawMath(`\\pu{${'1.2e3 kJ//mol '.repeat(278)}}`, true, o))).toEqual(err);
+    expect(quick(() => drawMath(`\\ce{${'->['.repeat(1300)}}`, true, o))).toEqual(err);
+    expect(drawMath(`\\ce{${'H2O + '.repeat(79)}H2O}`, true, o)).not.toHaveProperty('error');
+    // One never closed runs to the end, as Temml reads it; one inside another counts in both.
+    expect(drawMath(`\\ce{${'H2O + '.repeat(100)}`, true, o)).toEqual(err);
+    expect(drawMath(`\\ce{A \\pu{${'1 '.repeat(240)}} ${'B '.repeat(20)}}`, true, o)).toEqual(err);
   });
   test('one has a length', () => {
     expect(quick(() => drawMath(`\\def\\a{${'x'.repeat(20000)}}${'\\a'.repeat(900)}`, true, o))).toEqual({ error: 'Longer than 4,000 characters' });
@@ -143,12 +175,44 @@ describe('what one may cost', () => {
       expect(drawMath(deep(3), true, o), open).not.toHaveProperty('error');
     }
   });
+  test("a text's formulas have a budget: past it, the rest show as written", () => {
+    const eq = (n: number, i = 0): string => `a $${'\\equilibriumLeft{'.repeat(n)}x_{${String(i)}}${'}'.repeat(n)}$ b\n\n`;
+    // 714 kB of MathML each: 50 were 0.5 s and 36 MB, 500 ran the heap out.
+    for (const n of [50, 200, 500]) {
+      const html = quick(() => v(eq(10).repeat(n)), 1000);
+      expect(html.length).toBeLessThan(300 * n);
+      expect(html).toContain('title="Too large to draw"');
+      expect(html).toContain('title="Not drawn: too many formulas here"');
+    }
+    // 178 kB each, all different: some are drawn, the rest written.
+    const html = quick(() => v(Array.from({ length: 200 }, (_, i) => eq(8, i)).join('')), 1000);
+    expect(formulas(html)).toBeGreaterThan(5);
+    expect(html.length).toBeLessThan(2_500_000);
+    expect(html).toContain('title="Not drawn: too many formulas here"');
+    // 48 \pu of 3.6 kB in a message were 7 s; 400 of 490 characters, the most there may be.
+    quick(() => c(Array.from({ length: 48 }, (_, i) => `$\\pu{${String(i)} ${'1.2e3 kJ//mol '.repeat(260)}}$\n`).join('')));
+    quick(() => c(Array.from({ length: 400 }, (_, i) => `$\\ce{${String(i)}${'->['.repeat(163)}}$\n`).join('')), 1000);
+    // Small ones, many: drawn to the budget.
+    const many = quick(() => v(Array.from({ length: 20000 }, (_, i) => `$a_{${String(i)}}$ `).join('')), 1000);
+    expect(formulas(many)).toBeGreaterThan(5000);
+  });
+  test('the budget goes from text to text when it is given', () => {
+    const budget = mathBudget();
+    drawMath('\\sum_{i=1}^n i', true, o, budget);
+    expect(budget.weight).toBeLessThan(mathBudget().weight);
+    expect(budget.chars).toBeLessThan(mathBudget().chars);
+    budget.weight = 0;
+    expect(drawMath('x', true, o, budget)).toEqual({ error: 'Not drawn: too many formulas here' });
+    expect(drawMath('x', true, o)).not.toHaveProperty('error');
+  });
   test("a text full of openers is read once, not once for each", () => {
     expect(quick(() => c('\\('.repeat(50000)))).toBe(`<p>${'('.repeat(50000)}</p>\n`);
     quick(() => c('a \\['.repeat(20000)));
     quick(() => c('a $$'.repeat(20000)));
     quick(() => v('$`'.repeat(50000)));
     quick(() => v('$`` ` '.repeat(20000)));
+    // A run of each length, each once: 725 kB was 1.45 s.
+    quick(() => v(Array.from({ length: 1200 }, (_, i) => `$${'`'.repeat(i + 1)} a `).join('')));
     expect(quick(() => v('$$ a\n'.repeat(10000)))).toMatch(/^<p>\$\$ a\n/);
     expect(quick(() => v(`- a\n${'  $$ a\n'.repeat(5000)}b\n$$\n`))).toMatch(/^<ul>/);
   });
@@ -157,7 +221,8 @@ describe('what one may cost', () => {
 describe('styles', () => {
   const heavy = ['\\boxed{x}', '\\color{red}{x}', '\\colorbox{yellow}{x}', '\\fcolorbox{red}{blue}{x}', '\\rule{1em}{1em}', '\\hat{x}', '\\boldsymbol{+}',
     '\\begin{pmatrix}1&2\\\\3&4\\end{pmatrix}', '\\begin{array}{c|c:c}\\hline\\hline 1&2&3\\\\ \\hline 4&5&6\\\\ \\hdashline 7&8&9\\end{array}',
-    '\\begin{cases}1&x>0\\\\0&\\text{else}\\end{cases}', '\\begin{aligned}a&=b\\\\c&=d\\end{aligned}', 'x\\tag{1}\\label{root}', '\\llap{x}\\raisebox{1em}{y}\\kern-1em z'];
+    '\\begin{cases}1&x>0\\\\0&\\text{else}\\end{cases}', '\\begin{aligned}a&=b\\\\c&=d\\end{aligned}', 'x\\tag{1}\\label{root}', '\\llap{x}\\raisebox{1em}{y}\\kern-1em z',
+    '\\pmb{x}', '\\sideset{_a^b}{_c^d}\\sum'];
   test("the conversation's carry none, nor colours or ids: what matters is a class", () => {
     const html = c(heavy.map((t) => `$$\n${t}\n$$`).join('\n\n'));
     expect(formulas(html)).toBe(heavy.length);
@@ -182,6 +247,32 @@ describe('styles', () => {
       if (!cls.startsWith('c-')) expect(viewerCSS, cls).toMatch(new RegExp(`\\.${cls}[ ,:>{]`));
     }
     expect(viewerCSS).toMatch(/\.math-display[ >{]/);
+  });
+  test("no command of Temml's leaves a style attribute in the conversation's: some set one as an attribute", () => {
+    expect(drawMath('\\pmb{x}', true, { prefix: 'c-', inlineStyles: false })).toEqual({ html: '<math display="block" class="tml-display"><mstyle class="c-math-bold"><mi>x</mi></mstyle></math>' });
+    const temml = readFileSync(join(import.meta.dirname, '../../node_modules/temml/dist/temml.mjs'), 'utf8');
+    const names = new Set<string>();
+    for (const m of temml.matchAll(/names: \[([^\]]*)\]|defineMacro\(("\\\\[A-Za-z]+")/g)) {
+      for (const n of (m[1] ?? m[2] ?? '').matchAll(/"\\\\([A-Za-z]+)"/g)) names.add(`\\${n[1] ?? ''}`);
+    }
+    const envs = new Set([...temml.matchAll(/defineEnvironment\(\{[\s\S]*?names: \[([^\]]*)\]/g)].flatMap((m) => [...(m[1] ?? '').matchAll(/"([A-Za-z*]+)"/g)].map((n) => n[1] ?? '')));
+    expect(names.size).toBeGreaterThan(500);
+    expect(envs.size).toBeGreaterThan(30);
+    let seen = 0;
+    const look = (tex: string, display: boolean): void => {
+      const d = drawMath(tex, display, { prefix: 'c-', inlineStyles: false });
+      if ('error' in d) return;
+      seen++;
+      expect(d.html, tex).not.toMatch(/\sstyle=/);
+    };
+    for (const n of names) {
+      for (const args of ['', '{x}', '{x}{x}', '{x}{x}{x}', '[x]{x}', '{1em}{x}', '{red}{x}', '{0}{x}', '{_a^b}{_c^d}\\sum']) {
+        look(`a ${n}${args} b`, true);
+        look(`a ${n}${args} b`, false);
+      }
+    }
+    for (const e of envs) look(`\\begin{${e}}${/array|alignat|alignedat/.test(e) ? '{cc}' : ''}a & b \\\\ c & d\\end{${e}}`, true);
+    expect(seen).toBeGreaterThan(5000);
   });
   test("the viewer's keep Temml's, but where a formula of its own sits is the page's", () => {
     expect(v('$\\color{red}{x}$')).toContain('<mi style="color:#ff0000;">x</mi>');
