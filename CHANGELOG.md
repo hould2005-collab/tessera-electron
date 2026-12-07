@@ -131,10 +131,10 @@ Versions before 1.0 were built in Swift. Their changes are in that repository's 
 - The viewer goes to the next or previous file in the shown file's folder, as Quick Look does:
   ⌥⌘→ and ⌥⌘←, Next and Previous File in Folder in the View menu, or `:next-file` and
   `:previous-file` in ⌘K. Folders are skipped, hidden files are not, in the order the viewer
-  lists the folder; it beeps at either end. The tab keeps being the preview tab or a kept one;
-  a file open in another tab is shown there instead. A click on the file's name in the
-  viewer's bar lists the folder's files to pick one. In a conversation's box the keys are
-  still the text's.
+  lists the folder; it beeps at either end, once for a key held down. It goes in the preview
+  tab and never changes a kept tab: from a kept tab the next file opens in the preview tab,
+  and a file a kept tab shows is shown there. A click on the file's name in the viewer's bar
+  lists the folder's files to pick one.
 
 ### Changed
 - Keys for going between sessions and agents, by how often they are used: ⌘↓ and ⌘↑ the next

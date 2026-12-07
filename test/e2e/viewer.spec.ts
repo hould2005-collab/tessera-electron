@@ -282,7 +282,7 @@ test('the viewer hides and comes back; closing the last tab takes it away', asyn
   await dispatch({ kind: 'quit', ref: { host: MAC, name: (await a().app.evaluate(() => (globalThis as unknown as { tesseraTest: TesseraTest }).tesseraTest.store.selected?.name)) ?? '' } });
 });
 
-test("⌥⌘→ ⌥⌘← step through the folder's files, folders skipped and hidden files kept, stopping at either end; the name's menu picks one", async () => {
+test("⌥⌘→ ⌥⌘← step through the folder's files, folders skipped and hidden files kept, stopping at either end; the name's menu picks one, never moving a kept tab", async () => {
   const walk = join(a().home, 'walk');
   mkdirSync(join(walk, 'sub'), { recursive: true });
   writeFileSync(join(walk, '.notes'), 'hidden\n');
@@ -327,7 +327,7 @@ test("⌥⌘→ ⌥⌘← step through the folder's files, folders skipped and h
   await until('a second beep', async () => (await beeps()) === before + 2);
   expect(await tabs()).toEqual(['.notes (preview)']);
 
-  // The name in the bar: the folder's files, the one shown checked; a pick shows it, in a kept tab kept.
+  // The name in the bar: the folder's files, the one shown checked; a pick from a kept tab shows it in the preview tab.
   const menu = () => a().app.evaluate(() => (globalThis as unknown as { tesseraTest: TesseraTest }).tesseraTest.menus.lastContext);
   await a().app.evaluate(() => { (globalThis as unknown as { tesseraTest: TesseraTest }).tesseraTest.menus.lastContext = null; });
   await a().page.getByRole('button', { name: '.notes', exact: true }).click();
@@ -336,11 +336,11 @@ test("⌥⌘→ ⌥⌘← step through the folder's files, folders skipped and h
   await dispatch({ kind: 'viewerTab', id: (await viewerRow()).current ?? '', action: 'keep' });
   expect(await a().app.evaluate(() => (globalThis as unknown as { tesseraTest: TesseraTest }).tesseraTest.menus.click('ctx.folder.file.c.md'))).toBe(true);
   await shows(/\/walk\/c\.md\?page=\d+$/);
-  expect(await tabs()).toEqual(['c.md']);
-  // The palette's, in the kept tab, which stays kept.
+  expect(await tabs()).toEqual(['.notes', 'c.md (preview)']);
+  // The palette's, in the preview tab.
   expect(await a().app.evaluate(() => (globalThis as unknown as { tesseraTest: TesseraTest }).tesseraTest.store.ask({ kind: 'run', command: 'previous-file', argument: '' }))).toBeNull();
   await shows(/\/walk\/b\.txt\?page=\d+$/);
-  expect(await tabs()).toEqual(['b.txt']);
+  expect(await tabs()).toEqual(['.notes', 'b.txt (preview)']);
 
   // Each counted once it moved, by how; the beeps not at all.
   const counts = await a().app.evaluate(() => {

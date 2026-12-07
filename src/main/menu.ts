@@ -6,7 +6,7 @@ import { app, Menu, type MenuItemConstructorOptions } from 'electron';
 import type { Store } from '../app/store';
 import type { FileRef, Snapshot } from '../core/api';
 import type { ContextMenu } from '../core/app-page';
-import { allItems, contextMenu, folderMenu, menuBar, pathMenu, type MainAction, type MenuEntry, type MenuItem, type TopMenu } from '../core/menus';
+import { allItems, contextMenu, folderMenu, folderMenuShows, menuBar, menuLabel, pathMenu, type MainAction, type MenuEntry, type MenuItem, type TopMenu } from '../core/menus';
 import type { PageHit } from '../core/terminal-page';
 import { mainActionId, menuVia, type Via } from '../core/usage';
 import type { TerminalPool } from './terminals';
@@ -38,7 +38,7 @@ export class Menus {
     if (key === this.shownBar) return;
     this.shownBar = key;
     this.bar = bar;
-    Menu.setApplicationMenu(Menu.buildFromTemplate(bar.map((m) => ({ id: m.id, label: m.title, submenu: this.template(m.items, 'bar') }))));
+    Menu.setApplicationMenu(Menu.buildFromTemplate(bar.map((m) => ({ id: m.id, label: menuLabel(m.title), submenu: this.template(m.items, 'bar') }))));
   }
 
   /** A menu a page asked for, at a point of the window's page or at the pointer. */
@@ -62,8 +62,8 @@ export class Menus {
   /** A click on the file's name in the viewer's bar: its folder's files, once its host has listed them. */
   async showFolder(tab: string, at: { x: number; y: number } | undefined): Promise<void> {
     const f = await this.d.store.viewerFolder(tab);
-    // Still the tab on screen: a slow host's list doesn't pop up over another file.
-    if (f !== null && this.d.store.viewer.tabs.current === tab) this.popup(folderMenu(tab, f.names, f.name), at);
+    // A slow host's list doesn't pop up over another file, a hidden viewer or the palette.
+    if (f !== null && folderMenuShows(this.d.store.snapshot(), tab)) this.popup(folderMenu(tab, f.names, f.name), at);
   }
 
   private popup(entries: MenuEntry[], at?: { x: number; y: number }): void {
@@ -93,7 +93,7 @@ export class Menus {
   private template(entries: readonly MenuEntry[], where: 'bar' | 'context'): MenuItemConstructorOptions[] {
     return entries.map((e): MenuItemConstructorOptions => {
       if (e === 'separator') return { type: 'separator' };
-      const o: MenuItemConstructorOptions = { id: e.id, label: e.title, enabled: e.enabled };
+      const o: MenuItemConstructorOptions = { id: e.id, label: menuLabel(e.title), enabled: e.enabled };
       if (e.accelerator !== undefined) {
         o.accelerator = e.accelerator;
         // ⌃⇥ is caught before the menu (keys.ts): shown, not registered.

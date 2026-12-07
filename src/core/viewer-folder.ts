@@ -2,7 +2,7 @@
 // ⌥⌘→ ⌥⌘←, View's Next and Previous File in Folder, and the menu on the file's name in the
 // viewer's bar. Only to look: the viewer is no file manager. The order is the one the viewer
 // lists that folder in (`sortedEntries`), files only, hidden ones too as its listing has them.
-// A step stops at either end.
+// A step stops at either end. It never changes a kept tab: it browses in the preview tab.
 
 import type { ViewerRow } from './api';
 import { deletingLastPathComponent } from './ns-path';
@@ -52,13 +52,26 @@ export function stepFrom(names: readonly string[], name: string, delta: 1 | -1):
   return n === undefined ? { kind: 'end' } : { kind: 'to', name: n };
 }
 
+/** A step that can't go: a press beeps, once; its key's repeats do nothing, not even beep. */
+export const cantGo = (repeat: boolean): 'beep' | 'skip' => (repeat ? 'skip' : 'beep');
+
 /**
- * What a step does now: with no file on screen (the viewer hidden, no tab, a folder) it beeps;
- * a held key's repeat waits until the last step's file has shown, so it goes as fast as files
- * show, and reads over ssh don't pile up behind it.
+ * Whether a tab shows a file, or null while that isn't known. A path is a file or a folder
+ * only once its host has said (its first read), whatever its name; one reached from its
+ * folder's listing (a step, the name's menu) is a file from the start.
  */
-export function stepNow(f: { shown: boolean; file: boolean; loading: boolean; repeat: boolean }): 'beep' | 'skip' | 'go' {
-  if (!f.shown || !f.file) return 'beep';
+export function tabFile(t: { directory: boolean; read: boolean; listed: boolean }): boolean | null {
+  if (t.directory) return false;
+  return t.read || t.listed ? true : null;
+}
+
+/**
+ * What a step does now: with no file on screen (the viewer hidden, no tab, a folder, a path
+ * not yet known to be a file) it can't go; a held key's repeat waits until the last step's
+ * file has shown, so it goes as fast as files show, and reads over ssh don't pile up behind it.
+ */
+export function stepNow(f: { shown: boolean; file: boolean | null; loading: boolean; repeat: boolean }): 'beep' | 'skip' | 'go' {
+  if (!f.shown || f.file !== true) return cantGo(f.repeat);
   return f.repeat && f.loading ? 'skip' : 'go';
 }
 

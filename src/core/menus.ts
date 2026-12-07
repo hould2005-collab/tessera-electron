@@ -13,11 +13,13 @@ import { isReady } from './connection';
 import { openInTitle } from './editor-tab';
 import { agents as installable, zellijVersion } from './host-setup';
 import { lastPathComponent, standardizingPath } from './ns-path';
+import { overlayShown } from './overlays';
 import { appearanceTitles, appearances } from './appearance';
 import { previewModeTitles, previewModes } from './path-preview';
 import { sessionAgents } from './sidebar';
 import { fontDeltas, menuHost, type SessionRef } from './store-rules';
 import type { PaneDirection, TerminalMove } from './terminal-moves';
+import { graphemes } from './text';
 import { fileShown, menuNames, texts as folderTexts } from './viewer-folder';
 
 /** What main does itself, not through the store. */
@@ -68,6 +70,33 @@ export function tidy(entries: readonly MenuEntry[]): MenuEntry[] {
   while (out[out.length - 1] === 'separator') out.pop();
   return out;
 }
+
+/** The longest name a menu shows whole: a longer one loses its middle. */
+export const menuNameMost = 60;
+
+// Controls, and the marks that turn text round or hide (a name can make "gpj.exe" read "exe.jpg").
+// eslint-disable-next-line no-control-regex -- finding these is the point.
+const unshown = /[\u0000-\u001f\u007f-\u009f\u061c\u200e\u200f\u2028-\u202e\u2066-\u2069]/gu;
+
+/**
+ * A file's or folder's name as a menu shows it: a control character (a line break, a tab, a
+ * mark that turns text round) as �, and a long name cut in its middle, so its start and its
+ * extension stay. What the item does keeps the real name.
+ */
+export function menuName(name: string, most = menuNameMost): string {
+  const shown = name.replace(unshown, '\ufffd');
+  const g = graphemes(shown);
+  if (g.length <= most) return shown;
+  const head = Math.ceil((most - 1) / 2);
+  return `${g.slice(0, head).join('')}…${g.slice(g.length - (most - 1 - head)).join('')}`;
+}
+
+/**
+ * A title as Electron's label (`src/main/menu.ts`, every item): Chromium reads "&" as Windows'
+ * mark for an item's key, on macOS too, and drops it, so "R&D.md" would show "RD.md". "&&" is
+ * one "&".
+ */
+export const menuLabel = (title: string): string => title.replaceAll('&', '&&');
 
 /** 0.2's MacFiles.displayName: the file's name, "Root" for "/". */
 export function displayName(path: string): string {
@@ -182,7 +211,8 @@ export function menuBar(s: Snapshot): TopMenu[] {
       item('view.viewer', v.shown ? 'Hide Viewer' : 'Show Viewer', { accelerator: 'Cmd+\\', enabled: v.tabs.length > 0, intent: { kind: 'viewer', action: 'toggle' } }),
       item('view.fill', v.filling ? 'Stop Filling the Window' : 'Viewer Fills the Window',
         { accelerator: 'Shift+Cmd+\\', enabled: v.tabs.length > 0, intent: { kind: 'viewer', action: 'fill' } }),
-      // Caught before the menu (`appKey`), and left to a conversation's box: shown here to be found.
+      // Caught before the menu (`appKey`), but not from a conversation or the overlay: there a key
+      // the page leaves may still reach the item on macOS, where `shownOnly` doesn't keep it.
       item('view.nextFile', 'Next File in Folder', { accelerator: 'Alt+Cmd+Right', shownOnly: true, enabled: file, intent: { kind: 'viewerStep', delta: 1 } }),
       item('view.previousFile', 'Previous File in Folder', { accelerator: 'Alt+Cmd+Left', shownOnly: true, enabled: file, intent: { kind: 'viewerStep', delta: -1 } }),
       'separator',
@@ -377,7 +407,7 @@ export function pathMenu(s: Snapshot, f: FileRef): MenuEntry[] {
     ]),
     ...(local ? [item(`${p}.reveal`, 'Show in Finder', { intent: file('reveal', f) })] : []),
     'separator',
-    item(`${p}.copyItem`, `Copy “${displayName(f.path)}”`, { intent: file('copyItem', f) }),
+    item(`${p}.copyItem`, `Copy “${menuName(displayName(f.path))}”`, { intent: file('copyItem', f) }),
     ...(f.isDirectory ? [] : [item(`${p}.copyText`, 'Copy as Plain Text', { intent: file('copyText', f) })]),
     ...(local ? [] : [item(`${p}.download`, 'Download', { intent: file('download', f) })]),
     item(`${p}.copyPath`, 'Copy Path', { intent: file('copyPath', f) }),
@@ -394,7 +424,7 @@ export function viewerMenu(s: Snapshot, tabID: string): MenuEntry[] {
   const local = h.kind === 'local';
   const f: FileRef = { host: t.host, path: t.path, line: t.line, isDirectory: dir, session: null };
   return tidy([
-    item(`${p}.copyItem`, `Copy “${displayName(t.path)}”`, { intent: file('copyItem', f) }),
+    item(`${p}.copyItem`, `Copy “${menuName(displayName(t.path))}”`, { intent: file('copyItem', f) }),
     ...(dir ? [] : [item(`${p}.copyText`, 'Copy as Plain Text', { intent: file('copyText', f) })]),
     ...(local ? [] : [item(`${p}.download`, 'Download', { intent: file('download', f) })]),
     item(`${p}.copyPath`, 'Copy Path', { intent: file('copyPath', f) }),
@@ -410,16 +440,24 @@ export function viewerMenu(s: Snapshot, tabID: string): MenuEntry[] {
 /**
  * The menu on the file's name in the viewer's bar: the files of its folder (`names`, in the
  * viewer's order), the shown one (`name`) checked. A long folder gives those around it.
+ * Checkboxes, not radio items: Electron ticks a group's first radio item when none is checked,
+ * as when the shown file is no longer listed.
  */
 export function folderMenu(tabID: string, names: readonly string[], name: string): MenuEntry[] {
   const p = 'ctx.folder';
   const m = menuNames(names, name);
   return tidy([
     ...(m.before > 0 ? [item(`${p}.before`, folderTexts.moreBefore(m.before), { enabled: false }), 'separator' as const] : []),
-    ...m.names.map((n) => item(`${p}.file.${n}`, n, { type: 'radio', checked: n === name, intent: { kind: 'viewerSibling', id: tabID, name: n } })),
+    ...m.names.map((n) => item(`${p}.file.${n}`, menuName(n), { type: 'checkbox', checked: n === name, intent: { kind: 'viewerSibling', id: tabID, name: n } })),
     ...(m.after > 0 ? ['separator' as const, item(`${p}.after`, folderTexts.moreAfter(m.after), { enabled: false })] : []),
   ]);
 }
+
+/**
+ * The name's menu comes up once its folder is listed, which can take a while over ssh: only if
+ * the viewer still shows that tab, with nothing over it.
+ */
+export const folderMenuShows = (s: Snapshot, tabID: string): boolean => s.viewer.shown && s.viewer.current === tabID && !overlayShown(s);
 
 /** A viewer tab's own menu (right-click on it). */
 export function viewerTabMenu(s: Snapshot, tabID: string): MenuEntry[] {

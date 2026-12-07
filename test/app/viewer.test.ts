@@ -176,21 +176,35 @@ describe("stepping through the folder's files", () => {
     expect(await v.step(-1, false)).toEqual({ kind: 'moved' });
     expect(name(v)).toBe('notes');
   });
-  test('a kept tab stays kept and drops its line; a file another tab shows is selected instead', async () => {
+  test('a step never changes a kept tab: from one, the file shows in the preview tab; a file a kept tab shows is selected', async () => {
     const { v, open } = setup();
     const a = await open('/home/me/a.md', 3);
     v.keep(a.id);
     await open('/home/me/c.py');
     v.select(a.id);
+    expect(await v.step(1, false)).toEqual({ kind: 'moved' });
+    expect(v.rows().tabs.map((t) => [t.name, t.preview, t.line])).toEqual([['a.md', false, 3], ['b.ts', true, null]]);
+    expect(name(v)).toBe('b.ts');
+    // Back: a.md has the kept tab, which is selected; from it, b.ts again in the preview tab.
+    await v.step(-1, false);
+    expect(v.tabs.current).toBe(a.id);
     await v.step(1, false);
-    expect(v.rows().tabs.map((t) => [t.name, t.preview, t.line])).toEqual([['b.ts', false, null], ['c.py', true, null]]);
+    await settle();
     await v.step(1, false);
-    await v.step(1, false);
-    // c.py has the preview tab: it is selected, and the kept tab stays on blob.bin.
-    expect(v.rows().tabs.map((t) => [t.name, t.preview])).toEqual([['blob.bin', false], ['c.py', true]]);
-    expect(name(v)).toBe('c.py');
+    expect(v.rows().tabs.map((t) => [t.name, t.preview])).toEqual([['a.md', false], ['blob.bin', true]]);
   });
-  test("a held key's repeat waits until the last step's file has shown", async () => {
+  test("kept b, preview a: → selects b, → again shows c in the preview tab and b stays", async () => {
+    const { v, open } = setup();
+    const b = await open('/home/me/b.ts');
+    v.keep(b.id);
+    await open('/home/me/a.md');
+    await v.step(1, false);
+    expect(v.tabs.current).toBe(b.id);
+    await v.step(1, false);
+    expect(v.rows().tabs.map((t) => [t.name, t.preview])).toEqual([['b.ts', false], ['blob.bin', true]]);
+    expect(name(v)).toBe('blob.bin');
+  });
+  test("a held key's repeat waits until the last step's file has shown; a press doesn't", async () => {
     const { v, open } = setup();
     await open('/home/me/a.md');
     await v.step(1, false);
@@ -199,6 +213,35 @@ describe("stepping through the folder's files", () => {
     await settle();
     expect(await v.step(1, true)).toEqual({ kind: 'moved' });
     expect(name(v)).toBe('blob.bin');
+    // Reached from the listing, it is a file while it loads.
+    expect(await v.step(1, false)).toEqual({ kind: 'moved' });
+    expect(name(v)).toBe('c.py');
+  });
+  test("a held key at either end, or with nothing to step, beeps once: its repeats do nothing", async () => {
+    const { v, open } = setup();
+    await open('/home/me/pic.png');
+    expect(await v.step(1, false)).toEqual({ kind: 'beep' });
+    expect(await v.step(1, true)).toEqual({ kind: 'skip' });
+    await open('/home/me/site');
+    expect(await v.step(1, true)).toEqual({ kind: 'skip' });
+    v.hide();
+    expect(await v.step(1, true)).toEqual({ kind: 'skip' });
+  });
+  test("a path not yet known to be a file isn't stepped from: an extensionless one may be a folder", async () => {
+    const { v } = setup();
+    v.open('A', '/home/me/site', null, null);
+    expect(v.rows().tabs[0]?.kind).not.toBe('directory');
+    expect(await v.step(1, false)).toEqual({ kind: 'beep' });
+    expect(await v.siblings(v.tabs.current ?? '')).toEqual({ kind: 'gone' });
+    expect(v.goTo(v.tabs.current ?? '', 'a.md')).toBe(false);
+    await settle();
+    expect(v.rows().tabs[0]?.kind).toBe('directory');
+    expect(await v.step(1, false)).toEqual({ kind: 'beep' });
+    v.open('A', '/home/me/notes', null, null);
+    expect(await v.step(1, false)).toEqual({ kind: 'beep' });
+    await settle();
+    expect(await v.step(1, false)).toEqual({ kind: 'moved' });
+    expect(name(v)).toBe('pic.png');
   });
   test('the folder is listed once for steps a few seconds apart; a listing that failed is tried again', async () => {
     const { v, a, open, tick } = setup();
@@ -218,6 +261,9 @@ describe("stepping through the folder's files", () => {
     tick(5000);
     expect(await v.step(1, false)).toEqual({ kind: 'failed', message: "Couldn't list ~ on server." });
     expect(name(v)).toBe('c.py');
+    // A held key's repeats don't list it again, nor say so again.
+    expect([await v.step(1, true), await v.step(1, true)]).toEqual([{ kind: 'skip' }, { kind: 'skip' }]);
+    expect(listed).toBe(3);
     a.host.listFolder = (path) => { listed += 1; return list(path); };
     expect(await v.step(1, false)).toEqual({ kind: 'moved' });
     expect(listed).toBe(4);
@@ -243,7 +289,16 @@ describe("stepping through the folder's files", () => {
     v.hide();
     expect(await v.step(1, false)).toEqual({ kind: 'beep' });
   });
-  test("the name's menu: the folder's files and the tab's own; a pick moves the tab, only to a plain name beside it", async () => {
+  test("repeats while a failing listing is under way say nothing", async () => {
+    const { v, a, open } = setup();
+    let fail: () => void = () => undefined;
+    a.host.listFolder = () => new Promise((r) => { fail = () => { r(null); }; });
+    await open('/home/me/a.md');
+    const press = v.step(1, false), held = v.step(1, true);
+    fail();
+    expect([await press, await held]).toEqual([{ kind: 'failed', message: "Couldn't list ~ on server." }, { kind: 'skip' }]);
+  });
+  test("the name's menu: the folder's files and the tab's own; a pick moves the preview tab, only to a plain name beside it", async () => {
     const { v, open } = setup();
     const d = await open('/home/me/b.ts');
     expect(await v.siblings(d.id)).toEqual({ kind: 'listed', names: ['a.md', 'b.ts', 'blob.bin', 'c.py', 'doc.pdf', 'notes', 'pic.png'], name: 'b.ts' });
@@ -255,6 +310,17 @@ describe("stepping through the folder's files", () => {
     expect(name(v)).toBe('pic.png');
     await settle();
     expect(v.current()?.content).toEqual({ kind: 'url' });
+    // From a kept tab, the pick shows in the preview tab.
+    const kept = v.tabs.current ?? '';
+    v.keep(kept);
+    expect(v.goTo(kept, 'a.md')).toBe(true);
+    expect(v.rows().tabs.map((t) => [t.name, t.preview])).toEqual([['pic.png', false], ['a.md', true]]);
+    // A folder's tab has no menu, and picks nothing.
+    v.open('A', '/home/me/site', null, null);
+    await settle();
+    const site = v.tabs.current ?? '';
+    expect(await v.siblings(site)).toEqual({ kind: 'gone' });
+    expect(v.goTo(site, 'a.md')).toBe(false);
   });
 });
 

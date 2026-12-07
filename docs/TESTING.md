@@ -1864,8 +1864,17 @@ input events to the window's page, the viewer and the conversation's page out of
 the name's menu clicked by id (the test profile keeps menus rather than showing them). The keys
 from a terminal, `:next-file` and the decisions are Vitest's. Not tried:
 - real keys from the keyboard (whether macOS, an input method or another app takes ⌥⌘← ⌥⌘→
-  first), and a key held down;
-- the menu on screen: its place under the name, a long one scrolling, the tick on the shown file;
+  first), and a key held down: one beep at either end, not one a repeat;
+- ⌥⌘→ in a conversation's composer and in the palette's field: main leaves it to the page,
+  but on macOS View's item may still take it (`registerAccelerator` is Linux's and Windows'
+  only), and step the viewer;
+- the menu on screen: its place under the name, a long one scrolling, the tick on the shown
+  file and none when it is no longer listed, and labels as names have them: "R&D.md" with its
+  "&", a name with a line break or a turning mark with �, a long one cut in its middle;
+- the menu not coming up when the viewer was hidden or the palette opened while a slow host
+  listed the folder;
+- a double-click on the name: its first click asks for the menu, so it doesn't select the
+  name (left as it is; a drag still selects it);
 - an ssh host: the folder listed through it, the listing kept 3 s, and the note when the host
   has dropped;
 - a folder of thousands of files: how long it takes to list, over ssh above all, and the menu

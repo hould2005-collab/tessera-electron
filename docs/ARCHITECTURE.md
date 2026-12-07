@@ -1311,14 +1311,20 @@ the same, so an agent is one row, with the same notices, in a session of either 
     the doc's host; a folder's rows browse (a folder in place, a file beside the folder, which
     is kept). A removed host's tabs go. The width isn't saved, as in 0.2.
     - ⌥⌘→ ⌥⌘← (`viewer.step`), View's Next and Previous File in Folder, `:next-file` and
-      `:previous-file` move the tab on screen to the next or previous file of its folder, as
-      Quick Look does; the name's menu in the bar picks one (`viewer.goTo`). The folder is
-      listed through the tab's host (`listFolder`), and the listing is kept 3 s, so a held key
-      over ssh lists it once; one that failed isn't kept, and says so (the alert: "Couldn't list
-      ~/x on server."), with nothing moved. With no file on screen (the viewer hidden, no tab, a
-      folder) a step beeps, as at either end; a held key's repeat waits until the last step's
-      file has loaded. Steps pressed while a slow host lists the folder each go one on from
-      where the last left the tab. The decisions are `viewer-folder.ts`' and `moveTo`'s.
+      `:previous-file` show the next or previous file of the shown file's folder, as Quick
+      Look does; the name's menu in the bar picks one (`viewer.goTo`). They browse in the
+      preview tab and never change a kept tab: from the preview tab the tab moves, from a kept
+      one the file opens in the preview tab (made if there is none), and a file a kept tab
+      shows is selected there. The folder is listed through the tab's host (`listFolder`), and
+      the listing is kept 3 s, so a held key over ssh lists it once; one that failed isn't
+      kept, and says so (the alert: "Couldn't list ~/x on server."), with nothing moved. With
+      no file on screen (the viewer hidden, no tab, a folder, or a path not yet read, which may
+      be a folder whatever its name) a step beeps, as at either end. A file reached from its
+      folder's listing is one from the start. A held key's repeat waits until the last step's
+      file has loaded, and one that would do nothing does nothing: no beep, no listing of a
+      folder that just failed, no note; a press beeps or says so once. Steps pressed while a
+      slow host lists the folder each go one on from where the last left the viewer. The
+      decisions are `viewer-folder.ts`' and `moveTo`'s.
   - **Favourites and the order you set** are settings, `FavoriteSessions` and `SessionOrder`,
     "host-uuid\tname" lines as `RecentSessions` is, not `state.json`. 0.2 keeps settings it
     doesn't know, so a rollback and a return (M4) lose neither. A deleted session, a forgotten
@@ -1442,7 +1448,13 @@ tests:
   tiny page as its size.
 - **`menus.ts`:** the menu bar and every context menu as data: id, title, Electron accelerator,
   enabled, checked, and what a click does (an intent, a main action such as Paste, or an
-  Electron role). ⌃⇥ is shown but caught before the menu, as in 0.2.
+  Electron role). ⌃⇥ is shown but caught before the menu, as in 0.2. A file's or folder's name
+  in a title goes through `menuName`: a control character or a mark that turns text round
+  shows as �, and a name past 60 characters loses its middle (the intent keeps the real
+  name). Every label goes to Electron through `menuLabel`, which doubles "&": Chromium reads
+  it as Windows' mark for an item's key, on macOS too. The name's menu (`folderMenu`) has
+  checkboxes, not radio items: Electron ticks a radio group's first item when none is
+  checked, as when the shown file is no longer listed.
 - **`palette.ts`:** 0.2's Palette.swift: the commands as data (the store runs them through the
   `run` query), the Go to, Command and Keys modes, the scoring, ⇥ completion and its ghost,
   folder completion after `:new`, what Return does, and the texts. New: `:edit` (`:e`, as in
@@ -1479,11 +1491,14 @@ tests:
   step stops at either end, never round; a file no longer listed steps from where it would
   be. A name picked from the menu must be a plain name in the tab's folder (`besidePath`). The
   menu holds 200 files at most: in a longer folder, those around the shown one, with how many
-  are left out before and after. `moveTo` (in `viewer-tabs.ts`): the tab steps in its place,
-  preview or kept as it was, without its line, under a new id, as `open` gives the preview tab
-  one: its page may have learned the old id, and runs until the next page loads. A tab that
-  shows the file already (kept first) is selected instead. It is only for looking: the viewer
-  doesn't rename, move or delete.
+  are left out before and after. A press that can't step beeps, and its key's repeats do
+  nothing (`cantGo`); a tab is a file once read, or when reached from its folder's listing
+  (`tabFile`). `moveTo` (in `viewer-tabs.ts`): a step never changes a kept tab, so from one
+  the file opens as `open` would (its kept tab, else the preview tab, made if there is none);
+  the preview tab steps in its place, without its line, under a new id, as `open` gives it
+  one: its page may have learned the old id, and runs until the next page loads. A kept tab
+  that shows the file already is selected instead. It is only for looking: the viewer doesn't
+  rename, move or delete.
 - **`viewer-doc.ts`:** what a viewer tab shows and what its page may load (0.2's
   `FileViewer.Doc` and `ZMFileScheme`, as decisions).
   - A tab's files have the address `zmfile://<tab id>/<absolute path>`. The id is random, so
@@ -1658,7 +1673,9 @@ tests:
   fields, over the viewer) or a conversation: main can't see whether the conversation's box has
   the keys, so it leaves them to the page, which asks for the step (`fileStep`) only when the
   box doesn't, and main takes that ask only for the key it saw go there (`fileStepTake`). View's
-  items for them are `shownOnly` too, so a registered menu key doesn't take them from the box. ⌘] ⌘[ are the Session menu's own: the next and previous line under the selected
+  items for them are `shownOnly` too, but Electron leaves accelerators unregistered only on
+  Linux and Windows: on macOS a key a page doesn't take may still reach the item, so ⌥⌘→ in
+  the composer or the palette's field may step the viewer (not checked by hand). ⌘] ⌘[ are the Session menu's own: the next and previous line under the selected
   session (`agentStep` in `src/core/sidebar.ts`), its agents' panes and its conversations in
   the sidebar's order, round from the end, from the line on screen (with agents split in one
   tab, the one last stepped to).
@@ -1719,7 +1736,8 @@ tests:
   it is the page's paste). The window's page asks for a context menu by name (`ContextMenu`
   in `app-page.ts`); a path's menu comes from the pool, with the terminal's own host and
   session. The viewer's name menu (`showFolder`) waits for the store to list the tab's folder,
-  and shows only if that tab is still the one on screen. In the test profile context menus are kept, not shown (`Menus.lastContext`), and a
+  and shows only if the viewer still shows that tab with nothing over it (`folderMenuShows`):
+  a slow host's list doesn't come up over another file, a hidden viewer or the palette. In the test profile context menus are kept, not shown (`Menus.lastContext`), and a
   test clicks an item by id (`Menus.click`).
 - The window's focus, hiding and minimizing reach the store (`focusChanged`), which counts
   again the clients of a refused session that is showing.

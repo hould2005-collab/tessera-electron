@@ -498,13 +498,19 @@ describe('the viewer', () => {
   test("⌥⌘→ with no file shown beeps; a folder that can't be listed says so, and nothing moves, nor is counted", async () => {
     const { s, p } = await store({ state: twoHosts });
     await s.dispatch({ kind: 'viewerStep', delta: 1 }, 'key');
+    // Held: one beep a press.
+    await s.dispatch({ kind: 'viewerStep', delta: 1, repeat: true });
     expect(p.rec.beeps).toBe(1);
     expect(await s.ask({ kind: 'run', command: 'next-file', argument: '' })).toBe('No file is shown in the viewer.');
     // gpu isn't connected: its folders can't be listed.
     await s.dispatch({ kind: 'file', action: 'view', file: f('/srv/a.md') });
+    // Read (it isn't there): only then known to be no folder, so a step lists its folder.
+    for (let i = 0; i < 100 && s.viewer.current()?.content.kind === 'loading'; i++) await new Promise((r) => setTimeout(r, 10));
     await s.dispatch({ kind: 'viewerStep', delta: 1 }, 'menu');
     expect(s.snapshot().alert).toBe("Couldn't list /srv on gpu.");
     await s.dispatch({ kind: 'dismissAlert' });
+    await s.dispatch({ kind: 'viewerStep', delta: 1, repeat: true });
+    expect(s.snapshot().alert).toBeNull();
     expect(await s.ask({ kind: 'run', command: 'previous-file', argument: '' })).toBeNull();
     await s.dispatch({ kind: 'viewerSibling', id: s.snapshot().viewer.current ?? '', name: 'a.md' }, 'context');
     expect(s.usage.counts).toEqual({});

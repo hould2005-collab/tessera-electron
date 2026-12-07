@@ -30,14 +30,29 @@ describe("the files beside the viewer's", () => {
     expect(F.stepFrom([], 'gone.md', 1)).toEqual({ kind: 'end' });
   });
 
-  test('with no file on screen a step beeps; a held key waits for the last step to show', () => {
+  test('with no file on screen a press beeps and its repeats do nothing; a held key waits for the last step to show', () => {
     const on = { shown: true, file: true, loading: false, repeat: false };
     expect(F.stepNow(on)).toBe('go');
     expect(F.stepNow({ ...on, shown: false })).toBe('beep');
     expect(F.stepNow({ ...on, file: false })).toBe('beep');
+    expect(F.stepNow({ ...on, shown: false, repeat: true })).toBe('skip');
+    expect(F.stepNow({ ...on, file: false, repeat: true })).toBe('skip');
     expect(F.stepNow({ ...on, loading: true })).toBe('go');
     expect(F.stepNow({ ...on, loading: true, repeat: true })).toBe('skip');
     expect(F.stepNow({ ...on, repeat: true })).toBe('go');
+    // Not yet known to be a file: refused until its host says.
+    expect(F.stepNow({ ...on, file: null, loading: true })).toBe('beep');
+    expect(F.stepNow({ ...on, file: null, loading: true, repeat: true })).toBe('skip');
+    expect([F.cantGo(false), F.cantGo(true)]).toEqual(['beep', 'skip']);
+  });
+
+  test("a tab is a file once read, or from the start when reached from its folder's listing; a folder never", () => {
+    expect(F.tabFile({ directory: false, read: true, listed: false })).toBe(true);
+    expect(F.tabFile({ directory: false, read: false, listed: true })).toBe(true);
+    // An extensionless path still loading may be a folder.
+    expect(F.tabFile({ directory: false, read: false, listed: false })).toBeNull();
+    expect(F.tabFile({ directory: true, read: true, listed: false })).toBe(false);
+    expect(F.tabFile({ directory: true, read: false, listed: true })).toBe(false);
   });
 
   test('a file is shown: the viewer is, and its tab on screen is no folder', () => {
