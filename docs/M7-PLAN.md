@@ -36,6 +36,9 @@ The terminal, split into three layers:
 
 - 1.0 still has to replace 0.2 (M4's switch): zellij sessions keep working throughout. The new
   kind of session lives beside zellij's, chosen per session, until nothing needs zellij.
+  *Changed on 2026-12-07 ([ISOLATION.md](ISOLATION.md)): the owner ends 0.2 and its sessions
+  by hand, so step 8 is dropped and step 9 comes before the release. This plan is rewritten
+  with that work.*
 - A holder of Tessera's own is a program installed on each host. AGENTS.md rule 5 allows only
   `config.kdl`, `bin/tessera` and a socket (and zellij through the app's install): the rule
   changes with the owner's OK when that step lands, not before.

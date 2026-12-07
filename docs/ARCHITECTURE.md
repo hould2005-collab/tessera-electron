@@ -67,6 +67,10 @@ standard profile, all of them come out byte for byte as 0.2's do, but for those 
 
 ## Profiles
 
+*How profiles, data and hold's sessions are to be versioned from the 1.0 release on was agreed
+on 2026-12-07 and isn't built yet: [ISOLATION.md](ISOLATION.md). This section says how they
+are today.*
+
 A profile fixes everything that touches the outside world: the bundle id, the folders (userData, Chromium's own data, Logs, Caches, the config folder on the Mac and on hosts), the zellij socket folder, the web port, the `tessera` socket and the single-instance lock.
 
 | Profile | Used by | Settings |
