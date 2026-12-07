@@ -22,7 +22,8 @@
     "e2e:packaged": "TESSERA_BUNDLE_ID=local.zellij-manager.test TESSERA_DIST=dist/test scripts/build.sh && playwright test --project=packaged",
     "test:renderer": "electron-vite build && playwright test --project=renderer",
     "test:host": "vitest run -c vitest.thismac.config.ts",
-    "check:hosts": "vitest run -c vitest.hosts.config.ts"
+    "check:hosts": "vitest run -c vitest.hosts.config.ts",
+    "check:agents": "node scripts/check-agents.mjs"
   },
   "dependencies": {
     "@xterm/addon-fit": "0.11.0",

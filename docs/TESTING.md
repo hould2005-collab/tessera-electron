@@ -703,6 +703,74 @@ Also checked once, by hand: node-pty spawns a pty of a given size under both the
 and Electron's (24). Its npm tarball drops `spawn-helper`'s exec bit, which
 `scripts/postinstall.mjs` puts back.
 
+`npm run check:agents` (`scripts/check-agents.mjs`, `test/agents`) runs the app against the agent
+CLIs installed on this Mac: Codex, agy and Claude Code. Every other check uses stand-ins
+(`fake-codex`, `fake-acp.mjs`, a script named `claude`), so this is where a real CLI that no
+longer does what its stand-in does shows up. It is never part of `npm run check` or CI, because
+what it runs is whatever this Mac has. Run it after a CLI updates and before a release. Last run
+on 2026-12-07: Codex 0.173.0, agy 1.5.25 and Claude Code 2.1.335 (the Claude app's own), all
+passing.
+- It builds the app and hold, then runs the Vitest cases (`vitest.agents.config.ts`) and
+  Playwright's `agents` project. It ends with a line per CLI: the version found and what passed.
+  A CLI that isn't installed is skipped, and the line says so. `TESSERA_CHECK_CODEX` (or `_AGY`,
+  `_CLAUDE`) set to a path checks that program instead; set to `none`, it leaves that CLI out.
+- Each CLI is found as a user would run it. The PATH comes first, leaving out any folder of the
+  repository or of a test. Then come the installers' folders, Codex.app, and the Claude app's
+  own Claude Code. The program is linked into `agents-bin` in the test's HOME, which goes first
+  on the PATH given to the app and first in that HOME's `.zshrc`. So it wins over any stand-in
+  the tests put on the PATH.
+- Each case runs in the test profile, with a HOME of its own under `/tmp/zmT.*`. The user's
+  `~/.codex`, `~/.claude` and `~/.gemini` are never used, and the user's own variables for the
+  agents are dropped. The models are stand-ins on 127.0.0.1, with a dummy key: no sign-in and
+  no paid call.
+  - `fake-responses.mjs` stands in for Codex's Responses API.
+  - `fake-messages.mjs` stands in for Anthropic's Messages API, which Claude Code reaches
+    through `ANTHROPIC_BASE_URL`.
+- **Codex** (`codex.test.ts` and `codex-restart.spec.ts`):
+  - `codex app-server`, started by the app's own launch script: `initialize`; a thread; a turn
+    streamed; a command approved and one denied; a turn interrupted; the thread resumed by
+    another process.
+  - Every message the app sends is checked against the installed Codex's own schema
+    (`generate-json-schema`). Every message Codex sends that the app reads is checked against
+    the schema the app was built for (`test/fixtures/codex/schema`).
+  - It prints the methods added and dropped since that schema, and the methods the real Codex
+    sent that the fake never sends.
+  - It prints what is left running: after the app closes its app-server (nothing should be),
+    and after the TUI runs in a zellij pane and in a hold pane (only Codex's own processes may
+    be).
+  - Codex 0.173's TUI leaves two processes running after its pane and session end: its
+    app-server daemon (`~/.codex/packages/app-server-daemon`, `--managed-daemon` and
+    `pid-update-loop`). Sometimes it also leaves a `git fetch` of its plugins from github.com.
+    The check prints these and ends them. Codex's `features.daemon_auto_start = false` turns
+    the daemon off.
+  - zellij and hold both know it as codex.
+  - In the app: `codex` typed into a hold session's shell answers, and is the session's agent.
+    After the app quits and starts again, the screen comes back, Codex answers again, and it is
+    still one agent.
+  - Codex 0.173 drops a prompt sent before its status line shows the model, though its
+    composer is already drawn and it has already reported to the app. The spec waits for that
+    line.
+- **agy** (`agy.test.ts`):
+  - `agy acp`, started by the launch script: `initialize`, with its answer set beside the
+    fake's (it prints the differences).
+  - Signed out: a new conversation and a resumed one are both refused with -32000, and the app
+    says how to sign in.
+  - Nothing is left running.
+  - In a hold pane it is known as agy.
+- **Claude Code** (`claude.test.ts`), in a pty, a zellij pane and a hold pane:
+  - its title;
+  - `OSC 7501 ; ?`, asked just before a DA1;
+  - with the question answered (with BEL, and again with ST), it reports as claude-code: working,
+    then blocked on the permission it asks for;
+  - with the question unanswered, it reports nothing;
+  - it sends OSC 9 only with `TERM_PROGRAM=iTerm.app`;
+  - zellij takes it for Claude Code by its command's name, both when it is the pane's command
+    and when it is typed into the shell, and shows it needing you;
+  - hold names it by the program in front, and shows it needing you;
+  - nothing is left running.
+- Anything that needs a sign-in or a real model is still checked by hand ("Not yet checked by
+  hand").
+
 ## Spikes (M0)
 
 Run on 2026-11-28 with zellij 0.46.1 and Electron 45. Each spike runs on its own and doesn't
@@ -1329,14 +1397,15 @@ store's sockets (`cli-runner.test.ts` covers the script for panes, and the words
 form fields), and with stand-in links: not against a real Codex on a host.
 
 From M5 step 8: a real agy. All of agy's part is built against the protocol's text and the
-fake, which follows that text and not an agent's habits. To check by hand with agy installed
-and signed in: that `agy acp` is how it is started and that it finds its sign-in from the
+fake, which follows that text and not an agent's habits. `npm run check:agents` starts the agy
+installed here as the app does, and it answers: `agy acp` is how it is started, its
+`initialize` says `loadSession`, and signed out it refuses a conversation as the fake signed
+out does (agy 1.5.25). To check by hand with agy signed in: that it finds its sign-in from the
 app's environment; a turn with a model; its tool calls as commands and file changes (whether
 `rawInput.command` is where its command is, and whether its diffs come whole); its permission
 options (that it offers `allow_once` and `reject_once`); Stop; a prompt while it works; quit
-and start again (whether it has `loadSession`, what it replays, and whether the user's
-messages come back so turns split right); agy on an ssh host; a session in a folder agy
-hasn't been trusted in. `npm run check:hosts` wasn't run for this step (no Docker here
+and start again (what it replays, and whether the user's messages come back so turns split
+right); agy on an ssh host; a session in a folder agy hasn't been trusted in. `npm run check:hosts` wasn't run for this step (no Docker here
 then; it passes on M6); `test/hosts/agents.test.ts` starts only codex's launch there, and
 `agentTools` runs on no Linux host or dash there yet (only its syntax, and shellcheck). `e2e:packaged`
 wasn't run either. New Antigravity Conversation is checked as data in the menus, not clicked.
@@ -1347,7 +1416,9 @@ and `tessera` over a stand-in link); the 30 s after Stop on a real clock (the te
 150 ms); `tessera wait` over the real script and socket.
 
 From M5, what needs a real model or an ssh host, none of it done here: no test calls a model,
-and no ssh host was connected (step 0 ran the real `codex app-server` with a stand-in model).
+and no ssh host was connected. Step 0 ran the real `codex app-server` with a stand-in model, and
+`npm run check:agents` does each time: a turn streamed, a command approved and one denied, an
+interrupt, and the thread resumed.
 - A real Codex turn with a model: streamed text and Markdown, a command approved and one
   denied, a file change, Stop, a prompt while it works (`turn/steer`), and the app quit and
   started again with the conversation back.
@@ -1572,11 +1643,13 @@ badged and waiting, ⌘J to it, the bell answered by being on screen; and in
 `hold-view.spec.ts`, the page's answer to a stand-in that asks). The rest against the
 stand-in hold (`test/host/hold-panes.test.ts`) and in Vitest (`test/core/hold-agents.test.ts`,
 `attention.test.ts`). Not tried:
-- **The real Codex and Claude Code in a hold pane,** on This Mac and over ssh: Codex's row
-  as it works, asks and ends; whether Claude Code reports once answered (its question's
-  timing against its DA1, and whether it reads an answer ended with ST when it asked with
-  BEL: the page and the headless terminal answer with ST, BACKLOG.md); Claude Code named by
-  the program in front (`front`) before it reports.
+- **The real Codex and Claude Code in a hold pane over ssh,** and Codex's row in the app as
+  it works, asks and ends. On This Mac, `npm run check:agents` runs both in a hold pane:
+  - Codex is known as codex and reports;
+  - typed into a session's shell, Codex is the session's one agent, before and after the app
+    starts again;
+  - Claude Code asks `OSC 7501 ; ?` just before its DA1, reports once the question is answered
+    with BEL or with ST, and is named by the program in front (`front`).
 - **Two Macs on one session:** a bell looked at on one taken off the other's sidebar (`m`
   sets hold's `seen` for both).
 - **A program that sets its title many times a second** (Claude Code's glyph): that `s` comes
@@ -1817,8 +1890,9 @@ From M7 step 5, hold: nothing here is by hand yet, since the app doesn't use hol
 commits 3 and 4. Not run: the Linux amd64 and macOS amd64 binaries (built only); hold over
 ssh, and a connection that hangs rather than closes (the keepalive is checked with a client
 that stops answering, not a network that drops); the keepalive over a slow link; a sockets
-folder on NFS, where the start runs unlocked; the real agents; a second Mac on one session
-(two clients in the tests). The step 4 spike's hold half, which compared a replay with a
+folder on NFS, where the start runs unlocked; the real agents over ssh (on This Mac,
+`npm run check:agents` runs Codex, agy and Claude Code in hold panes); a second Mac on one
+session (two clients in the tests). The step 4 spike's hold half, which compared a replay with a
 terminal attached all along in xterm.js, went with the prototype; the app's own e2e takes that
 over in commit 4.
 

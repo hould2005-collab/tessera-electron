@@ -11,5 +11,7 @@ export default defineConfig({
     { name: 'app', testDir: 'test/e2e' },
     // The packaged app, with a test bundle id: `npm run e2e:packaged` builds it first.
     { name: 'packaged', testDir: 'test/packaged' },
+    // The agent CLIs installed on this Mac in the real app: `npm run check:agents` only.
+    { name: 'agents', testDir: 'test/agents', testMatch: '*.spec.ts' },
   ],
 });

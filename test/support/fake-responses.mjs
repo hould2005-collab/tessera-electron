@@ -5,6 +5,9 @@
 // What it answers, from the last thing the user said:
 // - "run: COMMAND": a shell call for COMMAND, in whichever shell tool Codex offered; once the
 //   call's output comes back, "Ran it: " and the output.
+// - "ask: COMMAND": the same, asking to run it outside the sandbox (`exec_command`'s
+//   `require_escalated`), as a model does when a command needs it: Codex asks the user under
+//   its default policy, which no longer takes `untrusted` from config.toml (0.173).
 // - "slow": text in deltas a second apart, for interrupting and killing mid-turn.
 // - anything else: "Hello from the stand-in." in three deltas.
 //
@@ -34,13 +37,14 @@ function lastToolOutput(input) {
 }
 
 /** The call for COMMAND in the shell tool Codex offered, by its name and parameters. */
-function shellCall(tools, command, callId) {
+function shellCall(tools, command, callId, escalate = false) {
   const names = tools.map((t) => t.name ?? t.function?.name).filter(Boolean);
   if (names.includes('shell_command')) {
     return { type: 'function_call', name: 'shell_command', call_id: callId, arguments: JSON.stringify({ command }) };
   }
   if (names.includes('exec_command')) {
-    return { type: 'function_call', name: 'exec_command', call_id: callId, arguments: JSON.stringify({ cmd: command }) };
+    const asks = escalate ? { sandbox_permissions: 'require_escalated', justification: 'Run what was asked?' } : {};
+    return { type: 'function_call', name: 'exec_command', call_id: callId, arguments: JSON.stringify({ cmd: command, ...asks }) };
   }
   return { type: 'function_call', name: 'shell', call_id: callId, arguments: JSON.stringify({ command: ['/bin/sh', '-c', command] }) };
 }
@@ -67,8 +71,8 @@ async function reply(body, res) {
   };
   if (said === null) {
     await text([`Ran it: ${lastToolOutput(input).slice(0, 2000)}`], 0);
-  } else if (said.startsWith('run: ')) {
-    const item = shellCall(tools, said.slice('run: '.length), `call_${responses}`);
+  } else if (said.startsWith('run: ') || said.startsWith('ask: ')) {
+    const item = shellCall(tools, said.slice('run: '.length), `call_${responses}`, said.startsWith('ask: '));
     sse(res, { type: 'response.output_item.added', output_index: 0, item });
     sse(res, { type: 'response.output_item.done', output_index: 0, item });
   } else if (said.trim() === 'slow') {
