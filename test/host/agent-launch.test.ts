@@ -82,7 +82,9 @@ test("an rc file that doesn't finish is given up on, with what it runs, and the 
   const t = Date.now();
   const r = launch(h, ['"$HOME/.local/bin"'], 1);
   expect(r.stdout).toContain(`${agentReady} ${h}/.local/bin/codex\n`);
-  expect(Date.now() - t).toBeLessThan(5000);
+  // Given up at its 1 s, not the 10 s a launch has by default (a new program's first run may
+  // wait seconds for macOS to assess it: vitest.config.ts).
+  expect(Date.now() - t).toBeLessThan(9000);
   expect(pids(h).map(alive)).toEqual([false, false]);
 });
 

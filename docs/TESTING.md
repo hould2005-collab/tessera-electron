@@ -10,7 +10,10 @@ ported, their checks move here.
   `document` in `src/core` fails here.
 - **lint:** typescript-eslint, strict and type-aware, plus the import boundaries between
   folders.
-- **Vitest (`test/`):**
+- **Vitest (`test/`):** each case may take 20 s (`vitest.config.ts`): macOS assesses a program
+  the first time it runs, 0.5–1 s each on the owner's Mac, and many cases write one and run it.
+  With several worktrees' suites at once those queue, and cases that take a second alone took
+  more than Vitest's own 5 s.
   - **zm-check's cases.** Each ported ZMCore file has its own test file in `test/core`, holding
     the cases zm-check has for it. That includes the `tessera` script run end to end against a
     socket that answers like the app.
