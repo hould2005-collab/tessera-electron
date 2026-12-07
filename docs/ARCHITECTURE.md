@@ -875,8 +875,9 @@ addon too, and the others are kept hidden. The page's decisions are
   end. **From the page:** `PageSaid` (`panes:say`): `ready` and `resize` with the cells the
   area holds; by pane, `typed` (with `answer` for what the terminal says by itself), `drawn`,
   `modes` (bracketed paste, application cursor keys), `endShown` with the replay's number and
-  `close`; and `intent` (`PageIntent`, `pageIntent`). Main checks each (`pageSaid`), and takes
-  a sender only from its own view.
+  `close`; `intent` (`PageIntent`, `pageIntent`), with whether a key or the pointer did it;
+  and `used`, what the page did by itself, only to be counted (the usage counts, below). Main
+  checks each (`pageSaid`), and takes a sender only from its own view.
 - **The page is the pane's driver, in the order the output is parsed.** xterm.js parses a
   write later, so every event but output is applied from the callback of an empty write
   (`term.write('', …)`) and lands between the same bytes it came between (`PaneView.apply`):
@@ -1329,6 +1330,64 @@ the same, so an agent is one row, with the same notices, in a session of either 
   and says when it next changes (shown after 400 ms; gone 6 s after finishing, 15 s after
   failing; a quiet one nobody saw goes without a word). Also where a paste goes and what it,
   a copy or a download says, and sizes as `ByteCountFormatter` writes them.
+
+## What is done, and how, counted *(asked 2026-12-07)*
+
+The app counts how often each action is done, and how: by a key, a menu, the palette, a click
+or a notification. Nothing shows the counts yet, and they never leave this Mac.
+
+- **An action's id** (`src/core/usage.ts`) is made only from its intent's kind and its fixed
+  choices: a direction, a place from 1 to 9, an agent's command, a mode. So `usage.json` never
+  holds a host, a session, a folder, a path or anything typed: `terminalMove.split.right`,
+  `neighbour.next`, `fontStep.+1`, `newAgentTab.codex`, `file.copyPath`. A page's intent is
+  checked again as the id is made: a choice it doesn't know leaves the bare kind, and a kind it
+  doesn't know is nothing.
+  - One action has one id however it is done. The palette's command has its menu item's
+    (`runId`; `palette.test.ts` checks every pair). The hold page's own moves have the
+    Terminal menu's (`pageActionId`, checked against `moveIntent`). A sheet has what it is
+    for: New Session… is `newSession`, as `:new ~/x` is.
+  - Opening the palette (`palette.goTo`, `palette.commands`, `palette.newAgentTab`,
+    `palette.shortcuts`) and what is then chosen in it are two actions.
+- **How** (`Via`: `key`, `menu`, `context`, `mouse`, `palette`, `notification`) is said by
+  the caller. The store counts an intent only when it comes with one (`dispatch(intent, via)`),
+  so its own intents, the ones it runs for another, and `tessera`'s count nothing.
+  - main's keys (`appKey`): `key`. A key held down counts once.
+  - The menu bar: `menu`, or `key` when Electron says its key equivalent did it
+    (`triggeredByAccelerator`). A context menu's items: `context` (`menuVia`).
+  - The window's and the corner's pages: `mouse`. The overlay's, a session or agent chosen in
+    the palette: `palette` (`pageVia`). A palette command counts once as `palette`, in
+    `runCommand`, not again as the intent it runs. A refused one doesn't count.
+  - A notification clicked: `notification`.
+  - The hold page says how with each intent (`via` in `PageSaid`): its keys `key`; a click on a
+    pane or a tab, and a line dragged (once, when let go), `mouse`. What the page does by itself
+    reaches main only to be counted (`used`): scroll mode begun (`pane.scroll`) and a search
+    made (`pane.search`, `pageKeyUses`). Scroll mode's `e` and `c` count as
+    `pane.scrollback.edit` and `.copy`. Rename and resize count when written (`tab.rename`,
+    `pane.resize`): left with Esc they did nothing.
+  - The conversation page says whether Stop and Approve Once or Deny came from a key or a
+    button. Start Again and a queued prompt's buttons are `mouse`.
+  - Links and paths followed by a click in a terminal, the viewer and a conversation, and the
+    menu bar's own actions (Paste, Close Window, About), are counted where main does them.
+- **Not counted:**
+  - Electron's role items (Copy, Cut, Undo, Select All, Quit, Hide, Minimize, Full Screen):
+    Electron gives them no click to count in.
+  - Keys and clicks in zellij's own page: its prefix keys and its tab bar are zellij's.
+  - What is typed in a terminal or a conversation's composer, and the prompts sent.
+  - Answers to questions, an alert or overlay put away, a divider dragged, ⌘ held for the
+    hints, Return on a pane that has ended.
+  - The sheets' own buttons (Create, Add Host, Open): the sheet counted when it came up.
+- **`usage.json`** is in the profile's support folder: `{ "version": 1, "counts": { id: { via:
+  n } } }`, with the ids sorted.
+  - `Usage` (`src/app/usage.ts`) reads it at start. It writes it whole (`.part`, then renamed),
+    2 s after a change and at quit; quitting begins that first, before the hosts are waited
+    for.
+  - A file of another version or shape is kept aside ("usage <date> unreadable.json") and
+    counting starts again. One that can't be read at all is left alone, and not written that
+    run. A way of doing things this build doesn't know is kept as it is.
+  - It isn't in `state.json`, which 0.2 reads, nor in the settings.
+  - It is data a later run reads back. So it goes with the data version of
+    [ISOLATION.md](ISOLATION.md), part A, when that is built: into `data-v<D>/`, and into the
+    schema digest. A change to the ids or the form that an older build can't read raises D.
 
 ## The window *(M3: the decisions are in `src/core`; main and the renderer carry them out)*
 

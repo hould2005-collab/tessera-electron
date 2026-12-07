@@ -103,11 +103,11 @@ function Shown({ head, conv, queue, bridge, stick }: {
     return () => { clearTimeout(t); setArmedKey(null); };
   }, [firstKey, shown]);
   const armed = firstKey !== undefined && armedKey === firstKey;
-  const answer = useCallback((approve: boolean) => {
-    if (firstKey !== undefined && performance.now() >= calmUntil.current) bridge.ask({ kind: 'answer', tab, key: firstKey, approve });
+  const answer = useCallback((approve: boolean, via: 'key' | 'mouse') => {
+    if (firstKey !== undefined && performance.now() >= calmUntil.current) bridge.ask({ kind: 'answer', tab, key: firstKey, approve, via });
   }, [bridge, tab, firstKey]);
   const send = useCallback((text: string) => { bridge.ask({ kind: 'send', tab, text }); }, [bridge, tab]);
-  const interrupt = useCallback(() => { bridge.ask({ kind: 'interrupt', tab }); }, [bridge, tab]);
+  const interrupt = useCallback((via: 'key' | 'mouse') => { bridge.ask({ kind: 'interrupt', tab, via }); }, [bridge, tab]);
 
   // Esc or ⌘. stops the turn, wherever the keys are in the page; not while an input method composes.
   useEffect(() => {
@@ -117,7 +117,7 @@ function Shown({ head, conv, queue, bridge, stick }: {
       const dot = e.key === '.' && e.metaKey && !e.ctrlKey && !e.altKey;
       if (!esc && !dot) return;
       e.preventDefault();
-      if (working) interrupt();
+      if (working) interrupt('key');
     };
     window.addEventListener('keydown', keys);
     return () => { window.removeEventListener('keydown', keys); };
@@ -175,7 +175,7 @@ function Shown({ head, conv, queue, bridge, stick }: {
       )}
       {/* Between turns, with one of the queue on its way, a prompt is queued too. */}
       <Composer key={tab} tab={tab} kind={head.kind} working={working} queues={working || queue.sending} send={send} interrupt={interrupt}
-        approve={armed ? () => { answer(true); } : null} />
+        approve={armed ? () => { answer(true, 'key'); } : null} />
     </div>
   );
 }
@@ -265,7 +265,7 @@ function unsent(tab: string, text: string): void {
 }
 
 function Composer({ tab, kind, working, queues, send, interrupt, approve }: {
-  tab: string; kind: AgentKind; working: boolean; queues: boolean; send: (text: string) => void; interrupt: () => void;
+  tab: string; kind: AgentKind; working: boolean; queues: boolean; send: (text: string) => void; interrupt: (via: 'key' | 'mouse') => void;
   /** Approve Once for the question shown; null until its buttons are armed. */
   approve: (() => void) | null;
 }): React.JSX.Element {
@@ -307,7 +307,7 @@ function Composer({ tab, kind, working, queues, send, interrupt, approve }: {
           e.preventDefault();
           go();
         }} />
-      {working ? <button type="button" className="c-stop" title="Stop (Esc)" onClick={interrupt}>Stop</button> : null}
+      {working ? <button type="button" className="c-stop" title="Stop (Esc)" onClick={() => { interrupt('mouse'); }}>Stop</button> : null}
       <button type="button" className="c-send" title={queues ? 'Queue (Return)' : 'Send (Return)'} disabled={text.trim() === ''} onClick={go}>{queues ? 'Queue' : 'Send'}</button>
     </div>
   );
@@ -516,7 +516,7 @@ function diffClass(line: string): string | undefined {
 /** How long a new question's buttons wait: a second click meant for the last one doesn't answer it unread. */
 const armMs = 600;
 
-function AskBar({ waiting, host, armed, answer }: { waiting: Waiting; host: string; armed: boolean; answer: (approve: boolean) => void }): React.JSX.Element {
+function AskBar({ waiting, host, armed, answer }: { waiting: Waiting; host: string; armed: boolean; answer: (approve: boolean, via: 'key' | 'mouse') => void }): React.JSX.Element {
   // The agent's words, shown as text: never Markdown, controls and bidi marks made visible. The
   // body in full, before the buttons: what is approved is never out of sight below them.
   const v = askView(waiting.ask, host);
@@ -533,8 +533,8 @@ function AskBar({ waiting, host, armed, answer }: { waiting: Waiting; host: stri
         </dl>
       )}
       <div className="c-ask-buttons">
-        <button type="button" className="c-deny" disabled={!armed} onClick={() => { answer(false); }}>Deny</button>
-        <button type="button" className="primary c-approve" title="Approve Once (⌘Return, with nothing typed)" disabled={!armed} onClick={() => { answer(true); }}>Approve Once</button>
+        <button type="button" className="c-deny" disabled={!armed} onClick={() => { answer(false, 'mouse'); }}>Deny</button>
+        <button type="button" className="primary c-approve" title="Approve Once (⌘Return, with nothing typed)" disabled={!armed} onClick={() => { answer(true, 'mouse'); }}>Approve Once</button>
       </div>
     </div>
   );

@@ -9,6 +9,7 @@ import { protocol, session, WebContentsView, type WebContents } from 'electron';
 import type { Store } from '../app/store';
 import type { Snapshot } from '../core/api';
 import type { Layout } from '../core/layout';
+import { linkIds } from '../core/usage';
 import { docURL, navigation, zmfileScheme, type Doc } from '../core/viewer-doc';
 import type { Menus } from './menu';
 import type { AppWindow } from './window';
@@ -162,13 +163,19 @@ export class ViewerView {
     const n = navigation(url, { tab, current: this.wc.getURL(), clicked: this.clicked(), note });
     switch (n.kind) {
       case 'allow': return true;
-      case 'follow': this.d.store.viewer.follow(tab, n.path, n.line, n.isDirectory); return false;
+      case 'follow':
+        this.d.store.used(linkIds.viewerFollow, 'mouse');
+        this.d.store.viewer.follow(tab, n.path, n.line, n.isDirectory);
+        return false;
       case 'openOnMac': {
         const t = this.d.store.viewer.tabs.tabs.find((x) => x.id === tab);
-        if (t !== undefined) void this.d.store.dispatch({ kind: 'file', action: 'openOnMac', file: { host: t.host, path: n.path, line: null, isDirectory: false, session: t.session } });
+        if (t !== undefined) void this.d.store.dispatch({ kind: 'file', action: 'openOnMac', file: { host: t.host, path: n.path, line: null, isDirectory: false, session: t.session } }, 'mouse');
         return false;
       }
-      case 'external': this.d.openExternal(n.url); return false;
+      case 'external':
+        this.d.store.used(linkIds.viewerLink, 'mouse');
+        this.d.openExternal(n.url);
+        return false;
       case 'cancel': return false;
     }
   }

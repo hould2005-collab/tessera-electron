@@ -42,6 +42,7 @@ import { NavHistory } from '../core/navigation';
 import { abbreviate, displayPathForName, nameForDisplayPath } from '../core/session-name';
 import * as S from '../core/sidebar';
 import { tabShown } from '../core/tabs';
+import { actionId, runId, type Via } from '../core/usage';
 import { callerSocket } from '../core/socket-paths';
 import { HostAgentLink } from '../host/agent-link';
 import { CommandServer } from '../host/command-server';
@@ -58,6 +59,7 @@ import { plainText } from './copy-text';
 import { hoverPreview } from './hover-preview';
 import { MacFiles } from './mac-files';
 import type { Platform } from './platform';
+import { Usage } from './usage';
 import { Viewer } from './viewer';
 
 export interface StoreOptions {
@@ -144,6 +146,8 @@ export class Store {
   private readonly sockets = new Map<string, Promise<string | null>>();
   /** The agent tabs (M5). */
   readonly conversations: Conversations;
+  /** How often each thing is done, and how (`src/core/usage.ts`). */
+  readonly usage: Usage;
   /** The agent tab each session shows in place of its terminal, by session key. */
   private readonly shownTabs = new Map<string, number>();
   /** Each host's tabs as attention was last told of them, for the next update's `before`. */
@@ -191,6 +195,7 @@ export class Store {
       statesChanged: (host) => { this.tabsChanged(host); },
       now: () => this.p.now(),
     });
+    this.usage = new Usage({ file: `${o.profile.folders.support}/usage.json`, log: (l) => { this.note(l); }, now: () => this.p.now() });
   }
 
   private agentLink(h: Host, kind: AgentKind): AgentLink {
@@ -213,6 +218,7 @@ export class Store {
   static async start(o: StoreOptions): Promise<Store> {
     const store = new Store(o);
     store.saved = await store.load();
+    await store.usage.load();
     store.p.terminals.look({ fontDelta: store.fontDelta, previewMode: store.previewMode });
     store.p.appearance(store.appearance);
     // Listening before any host connects, so `tessera` works as soon as a host is ready.
@@ -364,7 +370,12 @@ export class Store {
 
   // MARK: Intents
 
-  async dispatch(i: Intent): Promise<void> {
+  /**
+   * Carries out an intent. `via`: the person did it, this way, and it is counted; the store's
+   * own intents, a palette command's (counted as the command) and `tessera`'s give none.
+   */
+  async dispatch(i: Intent, via?: Via): Promise<void> {
+    if (via !== undefined) this.used(actionId(i), via);
     switch (i.kind) {
       case 'select': this.select(i.ref); break;
       case 'open': this.showTerminal(i.ref); break;
@@ -471,6 +482,11 @@ export class Store {
         break;
       case 'viewerWidth': this.viewer.setWidth(i.width); break;
     }
+  }
+
+  /** The person did `id` (`src/core/usage.ts`); null is nothing to count. */
+  used(id: string | null, via: Via): void {
+    if (id !== null) this.usage.add(id, via);
   }
 
   private say(problem: string | null): void {
@@ -716,6 +732,7 @@ export class Store {
   private async runCommand(name: string, arg: string): Promise<string | null> {
     const before = this.overlay;
     const r = paletteRun(this.snapshot(), name, arg);
+    this.used(runId(r), 'palette');
     let problem: string | null = null;
     switch (r.kind) {
       case 'problem': return r.text;
@@ -1678,6 +1695,8 @@ export class Store {
   /** Quitting: every host revokes its token and closes its connection. */
   async shutdown(): Promise<void> {
     this.stopped = true;
+    // Begun first: main stops waiting for the hosts after a while (`quitWaitMs`).
+    const usage = this.usage.stop();
     this.viewer.stop();
     for (const t of this.timers) clearTimeout(t);
     this.timers.clear();
@@ -1687,6 +1706,7 @@ export class Store {
     this.sockets.clear();
     await this.conversations.stop();
     await Promise.all(this.hostList.map((h) => h.stop()));
+    await usage;
     await this.saving;
   }
 }

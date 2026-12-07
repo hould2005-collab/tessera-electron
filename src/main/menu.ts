@@ -8,6 +8,7 @@ import type { FileRef, Snapshot } from '../core/api';
 import type { ContextMenu } from '../core/app-page';
 import { allItems, contextMenu, menuBar, pathMenu, type MainAction, type MenuEntry, type MenuItem, type TopMenu } from '../core/menus';
 import type { PageHit } from '../core/terminal-page';
+import { mainActionId, menuVia, type Via } from '../core/usage';
 import type { TerminalPool } from './terminals';
 import type { AppWindow } from './window';
 
@@ -37,7 +38,7 @@ export class Menus {
     if (key === this.shownBar) return;
     this.shownBar = key;
     this.bar = bar;
-    Menu.setApplicationMenu(Menu.buildFromTemplate(bar.map((m) => ({ id: m.id, label: m.title, submenu: this.template(m.items) }))));
+    Menu.setApplicationMenu(Menu.buildFromTemplate(bar.map((m) => ({ id: m.id, label: m.title, submenu: this.template(m.items, 'bar') }))));
   }
 
   /** A menu a page asked for, at a point of the window's page or at the pointer. */
@@ -62,7 +63,7 @@ export class Menus {
     if (entries.length === 0) return;
     if (this.d.record) { this.lastContext = entries; return; }
     const win = this.d.window.win;
-    Menu.buildFromTemplate(this.template(entries)).popup({ window: win, ...(at === undefined ? {} : { x: Math.round(at.x), y: Math.round(at.y) }) });
+    Menu.buildFromTemplate(this.template(entries, 'context')).popup({ window: win, ...(at === undefined ? {} : { x: Math.round(at.x), y: Math.round(at.y) }) });
   }
 
   /** Clicks an item by id, as a person would: the last context menu's, else the menu bar's (tests). */
@@ -71,17 +72,18 @@ export class Menus {
     if (it !== undefined) {
       this.lastContext = null;
       if (!it.enabled) return false;
-      this.run(it);
+      this.run(it, 'context');
       return true;
     }
     const item = allItems(this.bar.flatMap((m) => m.items)).find((x) => x.id === id);
     // Electron's own items (roles) aren't the app's to click.
     if (item?.enabled !== true || item.role !== undefined) return false;
-    this.run(item);
+    this.run(item, 'menu');
     return true;
   }
 
-  private template(entries: readonly MenuEntry[]): MenuItemConstructorOptions[] {
+  /** `where`: the menu bar's items are counted as the menu's, or a key's when their key equivalent was pressed. */
+  private template(entries: readonly MenuEntry[], where: 'bar' | 'context'): MenuItemConstructorOptions[] {
     return entries.map((e): MenuItemConstructorOptions => {
       if (e === 'separator') return { type: 'separator' };
       const o: MenuItemConstructorOptions = { id: e.id, label: e.title, enabled: e.enabled };
@@ -95,21 +97,22 @@ export class Menus {
         o.role = e.role;
         return o;
       }
-      if (e.submenu !== undefined) { o.submenu = this.template(e.submenu); return o; }
-      o.click = (mi) => {
+      if (e.submenu !== undefined) { o.submenu = this.template(e.submenu, where); return o; }
+      o.click = (mi, _w, ev) => {
         // Electron ticks a checkbox as it is clicked. The menu is built again only when the app's
         // state changes, which an item that asks first (Full Access) doesn't do until answered.
         if (e.type === 'checkbox') mi.checked = e.checked ?? false;
-        this.run(e);
+        this.run(e, menuVia(where, ev.triggeredByAccelerator));
       };
       return o;
     });
   }
 
-  private run(it: MenuItem): void {
+  private run(it: MenuItem, via: Via): void {
     if (it.intent !== undefined) {
-      this.d.store.dispatch(it.intent).catch((err: unknown) => { this.d.log(`menu ${it.id}: ${String(err)}`); });
+      this.d.store.dispatch(it.intent, via).catch((err: unknown) => { this.d.log(`menu ${it.id}: ${String(err)}`); });
     } else if (it.main !== undefined) {
+      this.d.store.used(mainActionId(it.main), via);
       this.main(it.main);
     }
   }

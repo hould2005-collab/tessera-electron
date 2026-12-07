@@ -42,6 +42,15 @@ ported, their checks move here.
     "?" lists the shortcuts in their groups' order, each group named over its first row, and
     a group's name finds the group; the demo's palette shows the eight headings
     (`overlays.spec.ts`).
+  - **The usage counts** (`usage.test.ts`, `test/app/usage.test.ts`, the store's "counted" in
+    `store.test.ts`): every kind of intent, carrying hosts, sessions, paths and text, gives an
+    id with none of them in it, and what isn't an action none; a choice a page sends that isn't
+    known leaves the bare kind. Every menu item that does something has an id, and its palette
+    command the same one (`palette.test.ts`); each ⌘ move and the hold page's own for it have
+    one id. What the hold page and the conversation page say of how is checked; the page's keys
+    count scroll mode begun and a search made. usage.json added to, written in order, read
+    back, kept aside when of another version, and not written when it can't be read. In the
+    store, only an intent with how it was done counts, and a palette command once.
   - **Agent tabs' conversations (M5)** (`conversation`, `codex-events`, `conversation-text`):
     step 0's recordings of the real app-server replayed through the adapter (a turn streamed, a
     command approved and one declined, an interrupt, the process killed mid-turn and
@@ -652,6 +661,11 @@ the one check that needs macOS's tar (sending files into a folder) is skipped; a
     shows their cards. Copy “name” puts a picture and a folder on the test's pasteboard as
     Finder's Copy does; Open on This Mac and Show in Finder are recorded. Copy as Plain Text
     puts a text file's text on the recorded clipboard, and says a picture isn't text.
+  - `usage.spec.ts`, with no host: an item of the + menu (`context`), the sidebar's button
+    (`mouse`), View ▸ Show Sidebar (`menu`), ⌘= (`key`), `:sidebar` in the palette (`palette`)
+    and a notification clicked (`notification`) each count as themselves, and nothing else
+    does; `usage.json` in the support folder has them a little after, and the last one, made
+    just before quitting, at quit.
 - **The terminal page** (`terminal-page.spec.ts`). The built terminal preload in zellij's real
   page, against a throwaway zellij (`throwaway-zellij.ts`: its own socket folder, web server and
   free port). It checks:
@@ -1850,3 +1864,13 @@ From M7 step 4, the holder prototype (above). Not tried:
 - keys from the keyboard and a paste from the pasteboard (the spike typed one line with
   Playwright's keys, the rest through xterm.js's `input` and `paste`);
 - the unicode11 addon.
+
+From the usage counts (`usage.json`): the e2e counts a menu item clicked through
+`tesseraTest.menus.click`, a context menu's, ⌘= sent with `sendInputEvent`, a click on the
+sidebar's button, a palette command and a notification clicked as the test calls it, and checks
+the file a little after and at quit. Not tried: a real key equivalent of the menu bar, which
+should count as `key` by Electron's `triggeredByAccelerator` (`sendInputEvent` doesn't reach the
+menu), and whether a key equivalent held down counts each repeat; the hold page's counts (its
+intents' `key` and `mouse`, scroll mode and a search), checked as data in Vitest, not driven in
+the app; the conversation page's Stop and answers by key and by button; a notification clicked
+for real; links followed in a terminal, the viewer and a conversation.

@@ -2,6 +2,7 @@ import { describe, expect, test } from 'vitest';
 import type { Intent } from '../../src/core/api';
 import * as M from '../../src/core/menus';
 import * as P from '../../src/core/palette';
+import * as U from '../../src/core/usage';
 import { GPU, MAC, agent, host, ref, session, snapshot, some, world } from './snapshot-fixture';
 
 const state = (text: string, o: Partial<P.PaletteState> = {}): P.PaletteState => ({ text, highlighted: 0, moved: false, folders: null, ...o });
@@ -358,6 +359,8 @@ describe("the menus' actions in the palette", () => {
     }
     const line = typeof own[1] === 'string' ? own[1] : own[1](id);
     expect(asIntent(...p(line.slice(1)))).toEqual(it.intent);
+    // Counted as one action, from the menu or the palette (src/core/usage.ts).
+    expect(U.runId(P.paletteRun(s, ...p(line.slice(1))))).toBe(U.actionId(some(it.intent)));
   });
 });
 

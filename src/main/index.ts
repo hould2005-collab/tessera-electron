@@ -85,7 +85,7 @@ const platform: MainPlatform = electronPlatform({
   settings, terminals, record: profile.name === 'test', pasteboard: launch.pasteboard, temp: profile.folders.temp,
   window: () => window?.win ?? null,
   showWindow: () => { window?.show(); },
-  dispatch: (i) => { void store?.dispatch(i); },
+  dispatch: (i, via) => { void store?.dispatch(i, via); },
   log,
 });
 

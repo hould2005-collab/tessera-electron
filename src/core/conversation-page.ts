@@ -45,8 +45,9 @@ export type FromPage =
   /** Loaded, or lost track: the whole conversation again. */
   | { kind: 'ready' }
   | { kind: 'send'; tab: string; text: string }
-  | { kind: 'interrupt'; tab: string }
-  | { kind: 'answer'; tab: string; key: string; approve: boolean }
+  /** `via`, here and in `answer`: a key or a button, for the counts (`src/core/usage.ts`). */
+  | { kind: 'interrupt'; tab: string; via?: 'key' | 'mouse' }
+  | { kind: 'answer'; tab: string; key: string; approve: boolean; via?: 'key' | 'mouse' }
   /** Edit (back into the composer), Remove or Send Now on a queued prompt, by its id. */
   | { kind: 'queued'; tab: string; id: number; act: QueueAct }
   /** Start Again on a stuck tab (main does nothing for one that isn't). */
@@ -69,6 +70,8 @@ export const maxPrompt = 1024 * 1024;
 const maxField = 64 * 1024;
 
 const str = (x: unknown, max = maxField): x is string => typeof x === 'string' && x.length <= max;
+/** `{ via }` when the page said one it may. */
+const how = (v: unknown): { via?: 'key' | 'mouse' } => (v === 'key' || v === 'mouse' ? { via: v } : {});
 
 /** A message from the page, or null when it isn't one it may send. */
 export function parseFromPage(x: unknown): FromPage | null {
@@ -77,10 +80,10 @@ export function parseFromPage(x: unknown): FromPage | null {
   switch (m.kind) {
     case 'ready': return { kind: 'ready' };
     case 'send': return str(m.tab) && str(m.text, maxPrompt) ? { kind: 'send', tab: m.tab, text: m.text } : null;
-    case 'interrupt': return str(m.tab) ? { kind: 'interrupt', tab: m.tab } : null;
+    case 'interrupt': return str(m.tab) ? { kind: 'interrupt', tab: m.tab, ...how(m.via) } : null;
     case 'startAgain': return str(m.tab) ? { kind: 'startAgain', tab: m.tab } : null;
     case 'answer':
-      return str(m.tab) && str(m.key) && typeof m.approve === 'boolean' ? { kind: 'answer', tab: m.tab, key: m.key, approve: m.approve } : null;
+      return str(m.tab) && str(m.key) && typeof m.approve === 'boolean' ? { kind: 'answer', tab: m.tab, key: m.key, approve: m.approve, ...how(m.via) } : null;
     case 'queued':
       return str(m.tab) && typeof m.id === 'number' && Number.isSafeInteger(m.id) && m.id > 0 && queueActs.has(m.act)
         ? { kind: 'queued', tab: m.tab, id: m.id, act: m.act as QueueAct } : null;

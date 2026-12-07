@@ -25,6 +25,15 @@ export const paneChannels = {
   say: 'panes:say',
 } as const;
 
+/** How the person did what the page says they did, for the counts (`src/core/usage.ts`): the page has keys and the pointer. */
+export type PageVia = 'key' | 'mouse';
+export const isPageVia = (v: unknown): v is PageVia => v === 'key' || v === 'mouse';
+
+/** What the page does by itself, which main hears of only to count it. */
+export const pageUses = ['pane.scroll', 'pane.search'] as const;
+export type PageUse = (typeof pageUses)[number];
+export const isPageUse = (v: unknown): v is PageUse => pageUses.some((u) => u === v);
+
 /** What the page tells main about its session and its panes, as it sends it. */
 export type PageSaid =
   /** The page is there, with the cells its panes' area holds, under the tab bar. */
@@ -42,10 +51,12 @@ export type PageSaid =
   | { kind: 'endShown'; pane: number; gen: number }
   /** Return on a pane that has ended, or on a session that has gone. */
   | { kind: 'close'; pane: number }
-  /** Something asked of the session's tabs and panes: a click, a line dragged. */
-  | { kind: 'intent'; intent: PageIntent }
+  /** Something asked of the session's tabs and panes: a click, a line dragged. `via`: how, to count it. */
+  | { kind: 'intent'; intent: PageIntent; via?: PageVia }
   /** Scroll mode's `e` or `c` on a pane. */
-  | { kind: 'scrollback'; pane: number; ask: ScrollbackAsk };
+  | { kind: 'scrollback'; pane: number; ask: ScrollbackAsk }
+  /** Something the page did by itself (scroll mode, a search): only counted (`src/core/usage.ts`). */
+  | { kind: 'used'; id: PageUse; via: PageVia };
 
 /** `window.panes`, from the page's preload. */
 export interface PanesBridge {
@@ -89,9 +100,11 @@ export function pageSaid(body: unknown): PageSaid | null {
     case 'close': return paneId(b.pane) ? { kind: 'close', pane: b.pane } : null;
     case 'intent': {
       const i = pageIntent(b.intent);
-      return i === null ? null : { kind: 'intent', intent: i };
+      if (i === null) return null;
+      return isPageVia(b.via) ? { kind: 'intent', intent: i, via: b.via } : { kind: 'intent', intent: i };
     }
     case 'scrollback': return paneId(b.pane) && (b.ask === 'edit' || b.ask === 'copy') ? { kind: 'scrollback', pane: b.pane, ask: b.ask } : null;
+    case 'used': return isPageUse(b.id) && isPageVia(b.via) ? { kind: 'used', id: b.id, via: b.via } : null;
     default: return null;
   }
 }

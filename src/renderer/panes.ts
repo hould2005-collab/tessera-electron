@@ -21,7 +21,7 @@ import { refusedText, type PaneEvent } from '../core/pane-feed';
 import { statusQueryAnswer } from '../core/pane-mirror';
 import { drawnEvery, drawnEveryMs, KittyKeys, noteMs, pageLine, paneKeyBytes, paneScrollback, PaneView, usablePane, type PageDo, type PanesBridge } from '../core/pane-page';
 import { dragCells, lineDrag, lineRange, pageView, termSize, type PageLine, type PageView } from '../core/page-panes';
-import { findLimit, findOptions, modeLabel, PageKeys, previewResize, type Found, type PageInput, type PageKeyDo, type PageMode } from '../core/page-keys';
+import { findLimit, findOptions, modeLabel, pageKeyUses, PageKeys, previewResize, type Found, type PageInput, type PageKeyDo, type PageMode } from '../core/page-keys';
 import { allPanes, type Area, type Focus, type Layout } from '../core/pane-layout';
 import { fontSizes, terminalLook } from '../core/terminal-look';
 import { keyInputNames } from '../core/terminal-page';
@@ -225,7 +225,7 @@ function start(bridge: PanesBridge, { bar, area: areaEl, stage, lines: linesEl, 
     previews.attach(b, el);
     // A click on a pane shows it: the key input follows the focus.
     el.addEventListener('pointerdown', () => {
-      if (layout !== null && focus?.pane !== b.pane) bridge.say({ kind: 'intent', intent: { kind: 'focusPane', pane: b.pane } });
+      if (layout !== null && focus?.pane !== b.pane) bridge.say({ kind: 'intent', intent: { kind: 'focusPane', pane: b.pane }, via: 'mouse' });
       input()?.focus();
     }, true);
     paint();
@@ -329,7 +329,7 @@ function start(bridge: PanesBridge, { bar, area: areaEl, stage, lines: linesEl, 
         el.append(draft);
         el.classList.add('renaming');
       } else el.textContent = t.title;
-      el.addEventListener('click', () => { bridge.say({ kind: 'intent', intent: { kind: 'tab', place: t.place } }); });
+      el.addEventListener('click', () => { bridge.say({ kind: 'intent', intent: { kind: 'tab', place: t.place }, via: 'mouse' }); });
       return el;
     });
     const label = modeLabel(m, focused()?.found ?? null);
@@ -453,7 +453,7 @@ function start(bridge: PanesBridge, { bar, area: areaEl, stage, lines: linesEl, 
       dragging = null;
       const intent = e === null ? null : lineDrag(l, moved(e));
       if (cell !== null) drawLines(cell);
-      if (intent !== null) bridge.say({ kind: 'intent', intent });
+      if (intent !== null) bridge.say({ kind: 'intent', intent, via: 'mouse' });
     };
     const up = (e: PointerEvent) => { end(e); };
     const cancelled = () => { end(null); };
@@ -557,6 +557,7 @@ function start(bridge: PanesBridge, { bar, area: areaEl, stage, lines: linesEl, 
       resizes: (pane, steps) => (layout === null || area === null || focus?.pane !== pane ? [] : previewResize(layout, focus, steps, area).steps),
     });
     for (const d of dos) carry(d, i);
+    for (const id of pageKeyUses(was, keys.mode, dos)) bridge.say({ kind: 'used', id, via: 'key' });
     if (keys.mode !== was) modeChanged();
   };
   const carry = (d: PageKeyDo, i: PageInput) => {
@@ -567,7 +568,7 @@ function start(bridge: PanesBridge, { bar, area: areaEl, stage, lines: linesEl, 
       case 'intent':
         // Resize mode's steps stay on the page until the layout comes back with them.
         if (d.intent.kind === 'resizes' && layout !== null && area !== null && focus !== null) holdWritten(previewResize(layout, focus, d.intent.steps, area).layout);
-        bridge.say({ kind: 'intent', intent: d.intent });
+        bridge.say({ kind: 'intent', intent: d.intent, via: 'key' });
         break;
       case 'scrollback': if (b !== null) bridge.say({ kind: 'scrollback', pane: b.pane, ask: d.ask }); break;
       case 'find': if (b !== null) find(b, d.query, d.back, d.fresh); break;

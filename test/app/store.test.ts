@@ -281,6 +281,25 @@ describe("the overlay's questions (a host that isn't connected)", () => {
   });
 });
 
+describe('what the person does, counted (usage.json)', () => {
+  test('an intent with how it was done counts; the store\'s own and `tessera`\'s give none; a palette command counts once, as the palette\'s', async () => {
+    const { s, profile } = await store({ state: twoHosts });
+    await s.dispatch({ kind: 'sidebar', hidden: true }, 'menu');
+    await s.dispatch({ kind: 'sidebar', hidden: false });
+    await s.dispatch({ kind: 'palette', seed: ':' }, 'key');
+    // The intent it runs isn't counted again; a refused one not at all.
+    expect(await s.ask({ kind: 'run', command: 'sidebar', argument: '' })).toBeNull();
+    expect(await s.ask({ kind: 'run', command: 'quit', argument: '' })).toBe('No running session chosen.');
+    await s.dispatch({ kind: 'sidebar', width: 300 }, 'mouse');
+    s.used('pane.scroll', 'key');
+    s.used(null, 'key');
+    const counts = { 'palette.commands': { key: 1 }, 'pane.scroll': { key: 1 }, 'sidebar.hide': { menu: 1, palette: 1 } };
+    expect(s.usage.counts).toEqual(counts);
+    await s.shutdown();
+    expect(JSON.parse(readFileSync(join(profile.folders.support, 'usage.json'), 'utf8'))).toEqual({ version: 1, counts });
+  });
+});
+
 describe('settings', () => {
   test("0.2's keys, read and kept in range", async () => {
     const { s, p } = await store({ settings: { TerminalFontDelta: 99, HoverPreviewMode: 'sometimes', SidebarHidden: true, SidebarWidth: 300, LastAgent: 'codex' } });

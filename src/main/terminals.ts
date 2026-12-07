@@ -28,6 +28,7 @@ import {
   terminalChannels as channel, terminalGrid, terminalMessage, usableTerminal, type PageHit, type TerminalValues,
 } from '../core/terminal-page';
 import type { PasteMode } from '../core/transfer-list';
+import { linkIds, pageUse } from '../core/usage';
 import { utf8Encode } from '../core/utf8';
 import type { PasteItem } from '../host/transfers';
 import type { MainPlatform } from './platform';
@@ -332,8 +333,14 @@ export class TerminalPool implements Terminals {
     const p = this.d.platform();
     switch (m.kind) {
       case 'copy': if (m.text !== '') p.writeClipboard(m.text); break;
-      case 'open': this.openLink(v, m.link, 'link in the terminal'); break;
-      case 'openPath': this.store?.viewer.open(v.host, m.hit.path, m.hit.line, v.name); break;
+      case 'open':
+        this.store?.used(linkIds.terminalLink, 'mouse');
+        this.openLink(v, m.link, 'link in the terminal');
+        break;
+      case 'openPath':
+        this.store?.used(linkIds.terminalPath, 'mouse');
+        this.store?.viewer.open(v.host, m.hit.path, m.hit.line, v.name);
+        break;
       case 'pathMenu': this.pathMenu?.(v.host, v.name, m.hit, v.wc); break;
       case 'refused': this.store?.terminalRefused(v.host, v.name); break;
       case 'switched': this.switched(v, m.to); break;
@@ -354,6 +361,8 @@ export class TerminalPool implements Terminals {
     const m = pageSaid(body);
     const p = v?.panes ?? null;
     if (v === undefined || p === null || m === null) return;
+    const use = pageUse(m);
+    if (use !== null) this.store?.used(use.id, use.via);
     switch (m.kind) {
       case 'ready': this.feed(v, p, m.cols, m.rows); break;
       case 'resize': p.handle?.resize({ cols: m.cols, rows: m.rows }); break;
@@ -387,6 +396,8 @@ export class TerminalPool implements Terminals {
         else if (r.do === 'let pane go') p.handle?.seen(m.pane, r.gen);
         break;
       }
+      // Only counted, above.
+      case 'used': break;
     }
   }
 

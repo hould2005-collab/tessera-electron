@@ -18,6 +18,7 @@ import { conversationPatch } from '../core/conversation-patch';
 import { detailState, viewerFills } from '../core/detail';
 import type { Layout } from '../core/layout';
 import { displayPathForName } from '../core/session-name';
+import { linkIds, queueActId } from '../core/usage';
 import type { AppWindow } from './window';
 import { background } from './appearance';
 
@@ -241,15 +242,20 @@ export class ConversationView {
         // A prompt that didn't go goes back to the composer: the page cleared it on sending.
         this.d.store.pagePrompt(tab, m.tab, m.text).then((back) => { if (back !== null) this.send(back); }, fail);
         break;
-      case 'interrupt': this.d.store.dispatch({ kind: 'agentInterrupt', tab }).catch(fail); break;
-      case 'startAgain': this.d.store.dispatch({ kind: 'agentStartAgain', tab }).catch(fail); break;
-      case 'answer': this.d.store.dispatch({ kind: 'agentAnswer', tab, key: m.key, approve: m.approve }).catch(fail); break;
-      case 'queued': this.d.store.pageQueued(tab, m.tab, m.id, m.act).then((back) => { if (back !== null) this.send(back); }, fail); break;
+      case 'interrupt': this.d.store.dispatch({ kind: 'agentInterrupt', tab }, m.via).catch(fail); break;
+      // Its only way is a button.
+      case 'startAgain': this.d.store.dispatch({ kind: 'agentStartAgain', tab }, 'mouse').catch(fail); break;
+      case 'answer': this.d.store.dispatch({ kind: 'agentAnswer', tab, key: m.key, approve: m.approve }, m.via).catch(fail); break;
+      case 'queued':
+        this.d.store.used(queueActId(m.act), 'mouse');
+        this.d.store.pageQueued(tab, m.tab, m.id, m.act).then((back) => { if (back !== null) this.send(back); }, fail);
+        break;
       case 'link': {
         // Only as fast as a person clicks: a page clicking for itself doesn't get a browser full of tabs.
         const now = Date.now();
         if (this.covered || !linkAllowed(this.lastLink, this.lastInput, now)) { this.d.log('conversation page: a link not from a click'); break; }
         this.lastLink = now;
+        this.d.store.used(linkIds.conversationLink, 'mouse');
         const url = this.d.store.followAgentLink(tab, m.href);
         if (url !== null) this.d.openExternal(url);
         break;

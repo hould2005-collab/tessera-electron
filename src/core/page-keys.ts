@@ -9,6 +9,7 @@
 import type { KeyPress } from './keys';
 import { resize, type Area, type Direction, type Focus, type Layout } from './pane-layout';
 import type { ScrollbackAsk } from './scrollback';
+import type { PageUse } from './pane-page';
 import type { PageIntent } from './session-layout';
 import { graphemes } from './text';
 
@@ -123,6 +124,18 @@ export function previewResize(l: Layout, f: Focus | null, steps: readonly Resize
     kept.push(s);
   }
   return { layout: at, steps: kept };
+}
+
+/**
+ * What the keys did on the page by themselves, as the mode went from `was` to `now`, to be
+ * counted (`src/core/usage.ts`): scroll mode begun, a search made. Rename and resize count once
+ * they are written, as their intents: left with Esc, they did nothing.
+ */
+export function pageKeyUses(was: PageMode, now: PageMode, dos: readonly PageKeyDo[]): PageUse[] {
+  const out: PageUse[] = [];
+  if (now.kind === 'scroll' && was.kind !== 'scroll' && was.kind !== 'search') out.push('pane.scroll');
+  if (dos.some((d) => d.do === 'find' && d.fresh)) out.push('pane.search');
+  return out;
 }
 
 /** How many matches a search marks, and counts. */

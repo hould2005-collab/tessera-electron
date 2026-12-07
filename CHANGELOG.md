@@ -116,6 +116,9 @@ Versions before 1.0 were built in Swift. Their changes are in that repository's 
   before this version turns too, once the app has connected to its host again. On a host
   whose zellij is older than 0.46.1, zellij's own bars stay Night; Install zellij updates it,
   for sessions started after.
+- The app keeps a count of the actions you use, and how: by a key, a menu, the palette, a
+  click or a notification. It counts what was done, never names, folders or what you type, in
+  `usage.json` in its support folder. It stays on this Mac, and nothing shows it yet.
 
 ### Changed
 - Keys for going between sessions and agents, by how often they are used: ⌘↓ and ⌘↑ the next
