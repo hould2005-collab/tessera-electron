@@ -46,21 +46,61 @@ export function rewindRefused(kind: AgentKind, c: Conversation, busy: boolean): 
 /** A turn of the agent's, not one the app made for its own notes: Codex has it in its record. */
 const agents = (t: Turn): boolean => t.items.some((i) => !(i.kind === 'note' && i.app === true));
 
+/** The prompts a turn was sent: its first, and any added as it ran. */
+const promptsOf = (t: Turn): string[] => t.items.flatMap((i) => (i.kind === 'user' ? [i.text] : []));
+
+/**
+ * Whether Codex can be asked to drop these turns: each holds one prompt. Codex may count
+ * prompts, not turns, when it goes back: a prompt added to a running turn would be one more,
+ * and a turn with none one less, so its record and what it remembers would part. Until that
+ * is tried with a real Codex (docs/TESTING.md), such a cut isn't made.
+ */
+export const evenCut = (dropped: readonly Turn[]): boolean => dropped.every((t) => promptsOf(t).length === 1);
+
+/** Branch on a turn: null when it may, else why not. Edit on the last prompt: its text, or why not. */
+export interface RewindOffers {
+  branch: ReadonlyMap<string, string | null>;
+  edit: { turn: string; text: string; refused: string | null } | null;
+}
+
 /**
  * What the page offers: Branch on each turn of the agent's (a new conversation with it and the
  * turns before it), and Edit on the last turn's prompt, with the text to edit. Neither while a
- * turn runs or a prompt is on its way (`busy`), so the agent's record is the one counted in. Not
- * a prompt cut short to fit, which isn't what was sent; prompts added to the turn as it ran
- * come with it.
+ * turn runs or a prompt is on its way (`busy`), so the agent's record is the one counted in.
+ * Each shown but refused (`evenCut`) where a turn it would drop holds more than one prompt,
+ * or none. No Edit for a prompt cut short to fit, which isn't what was sent, nor where the
+ * turn's first items were left out for the limits: what is left may be a prompt added later.
  */
-export function rewindOffers(kind: AgentKind, c: Conversation, busy: boolean): { branch: ReadonlySet<string>; edit: { turn: string; text: string } | null } {
-  if (rewindRefused(kind, c, busy) !== null) return { branch: new Set(), edit: null };
-  const branch = new Set(c.turns.filter(agents).map((t) => t.id));
+export function rewindOffers(kind: AgentKind, c: Conversation, busy: boolean): RewindOffers {
+  const branch = new Map<string, string | null>();
+  if (rewindRefused(kind, c, busy) !== null) return { branch, edit: null };
+  // From the last turn back: a turn is after the cut of each turn before it.
+  let even = true;
+  for (const t of c.turns.toReversed()) {
+    if (!agents(t)) continue;
+    branch.set(t.id, even ? null : rewindProblems.uneven);
+    even &&= evenCut([t]);
+  }
   const last = c.turns.at(-1);
   const prompts = last?.items.flatMap((i) => (i.kind === 'user' ? [i] : [])) ?? [];
-  const text = prompts.map((p) => p.text).join('\n\n');
-  const edit = last === undefined || prompts.length === 0 || prompts.some((p) => p.cut > 0) || text.trim() === '' ? null : { turn: last.id, text };
-  return { branch, edit };
+  const first = prompts[0];
+  const trimmed = c.dropped > 0 && last === c.turns[0];
+  if (last === undefined || first === undefined || trimmed || first.cut > 0 || first.text.trim() === '') return { branch, edit: null };
+  return { branch, edit: { turn: last.id, text: first.text, refused: prompts.length === 1 ? null : rewindProblems.uneven } };
+}
+
+/**
+ * Whether Codex's copy of a thread has the turns of its record: as many, and the same ones.
+ * Where the copy keeps the record's turn ids (its first turn's), by id; otherwise by their
+ * prompts. A turn that came, or was edited, between the read and the copy fails it.
+ */
+export function sameTurns(record: readonly Turn[], copy: readonly Turn[]): boolean {
+  if (record.length !== copy.length) return false;
+  const keepsIds = copy[0]?.id === record[0]?.id;
+  return copy.every((t, i) => {
+    const r = record[i];
+    return r !== undefined && (keepsIds ? t.id === r.id : promptsOf(t).join('\n') === promptsOf(r).join('\n'));
+  });
 }
 
 /**
@@ -93,12 +133,18 @@ export function branchTitle(title: string): string {
   return titleFrom(`${branchMark}${title}`);
 }
 
+/** The title once the thread's only prompt is edited: named by the new one, a branch still marked as one. */
+export const editedTitle = (title: string, text: string): string =>
+  title.startsWith(branchMark) ? branchTitle(titleFrom(text)) : titleFrom(text);
+
 /** Why a branch or an edit didn't happen, in the tab's words. */
 export const rewindProblems = {
   cannot: (kind: AgentKind): string => `${agentTitles[kind]} can't branch a conversation or edit a prompt.`,
   busy: (kind: AgentKind): string => `Wait for ${agentTitles[kind]} to finish the turn first.`,
   noTurn: (kind: AgentKind): string => `${agentTitles[kind]} has no record of that turn.`,
   notLast: 'That prompt is no longer the last one.',
+  /** `evenCut`: a turn it would drop had a prompt added as it ran, or has none. */
+  uneven: 'Not yet past a turn with a prompt added as it ran: Codex may not go back as shown.',
   /** Codex's copy of the conversation didn't have the turns counted in it: no tab is made for it. */
   copyDiffers: (kind: AgentKind): string => `${agentTitles[kind]}’s copy of the conversation didn’t match it, so no branch was made. Try again.`,
 };

@@ -2001,9 +2001,11 @@ session's panes ([M5-PLAN.md](M5-PLAN.md)).
   request it can't answer gets an error answer at once and a note in the tab.
   - Its `history` (`ThreadHistory`) reads a thread's record (`thread/read` with its turns),
     copies a thread (`thread/fork`) and drops a thread's last turns (`thread/rollback`), each
-    giving the turns Codex then has. No schema of Codex's says what fork and rollback answer:
-    the client takes the answer's turns, else reads them. agy's client has none (`history`
-    null): ACP has no way to copy a session or drop its last turns.
+    giving the turns Codex then has. Codex's Thread schema says its turns are filled in on
+    fork and rollback (and on a read that asks for them); the client takes the answer's
+    turns, and reads them only when they aren't there. `thread/fork` sends no folder: the
+    copy's is the one Codex kept for the thread. agy's client has none (`history` null): ACP
+    has no way to copy a session or drop its last turns.
   - When the process goes, the connection ends once all of it has arrived (the child's
     `close`), so what waited fails, and the owner hears, with why: its exit, the last line of
     its stderr, or that there's no codex. Its output ends before the exit says why; something
@@ -2079,15 +2081,24 @@ session's panes ([M5-PLAN.md](M5-PLAN.md)).
     agent installed by hand without waiting for the host's next check.
   - A branch (`branchThread`, Codex only): Codex's record of the thread read, and the turns
     after the one chosen counted in it (`turnsAfter`), not in what the app keeps, which may
-    have left old turns out; the thread copied, and that many turns dropped from the copy. The
-    copy must have as many turns as the record read, and the same less those dropped after:
-    otherwise a turn came meanwhile and the wrong ones would go, so no branch is made (the
-    copy stays in Codex's list). Its conversation is the copy's record with what the app saw
-    of those turns, matched by turn id as a resume is (`branchConversation`). Not while a turn
-    runs. It counts as a start, so the program isn't ended under it.
+    have left old turns out; the thread copied, and that many turns dropped from the copy.
+    The copy must have the record's turns, and after the drop those up to the one chosen
+    (`sameTurns`: by id where the copy keeps the record's ids, else by their prompts):
+    otherwise a turn came, or was edited, meanwhile and the wrong ones would go, so no branch
+    is made (the copy stays in Codex, BACKLOG.md). Its conversation is the copy's record with
+    what the app saw of those turns, matched by turn id as a resume is
+    (`branchConversation`). Not while a turn runs. It counts as a start, so the program isn't
+    ended under it.
   - An edit's drop (`dropLastTurn`, Codex only): the turn must be the last both in Codex's
     record and in the tab, and none running; Codex drops it (`thread/rollback`, one turn),
-    then the tab. It says whether that was the thread's only turn.
+    then the tab. It says whether that was the thread's only turn. When the drop fails, the
+    record is read again and the tab follows it, as Codex may have dropped the turn and the
+    answer been lost; unread (the program gone), the tab drops it, since a resume brings back
+    a turn Codex still has, but keeps one the record lacks for good.
+  - Neither drops a turn holding more than one prompt (one added as it ran) or none
+    (`evenCut`): Codex's rollback may count prompts, not turns, and then its record and what
+    the model remembers would part. Until that is tried with a real Codex, such a cut is
+    refused (docs/TESTING.md).
   - What the program last wrote on stderr, if within 5 s of its end (`lastWords`: the last 8
     lines that say something, at most 2,000 characters), is in the link's down state and shown
     under the tab's note as host text, its hidden marks shown (`visibleControls`).
@@ -2115,10 +2126,14 @@ session's panes ([M5-PLAN.md](M5-PLAN.md)).
     are never given again there, even after the session is deleted.
   - Branch (`branch`): a new tab in the same session for the branch the link made, its title
     the conversation's marked once ("Branch · Fix it", `branchTitle`), shown unless the person
-    went to another session meanwhile. Edit (`editLast`): the queue holds as for a prompt on
-    its way while the last turn is dropped, then the new text goes; as the thread's only
-    prompt it names the tab again. Neither for agy, nor while a turn runs or a prompt is on
-    its way (`rewindRefused`).
+    went to another session meanwhile. Edit (`editLast`): the last turn dropped, then the new
+    text goes; as the thread's only prompt it names the tab again, a branch still marked as
+    one (`editedTitle`). Neither for agy, nor while a turn runs or a prompt is on its way
+    (`rewindRefused`).
+  - While a branch is made, or the last turn dropped for an edit, the tab's queue holds
+    (`rewinding`): prompts wait, and no other branch or edit starts, so the turns counted
+    don't change. The tab isn't working meanwhile, so its end is no news. Once it is over a
+    prompt sent meanwhile goes, as it would have; the edit's own prompt goes first.
   - Closing a tab lets its thread go (Codex keeps it). A session deleted, or forgotten while it
     isn't running, takes its tabs; so does one that has no row when its host lists (ended and
     deleted outside the app), since its tabs would have nowhere to show. A host removed takes
@@ -2160,10 +2175,13 @@ session's panes ([M5-PLAN.md](M5-PLAN.md)).
     within a second of a click (its press or release) or a key in
     the page, while the view isn't covered, and at most one each 500 ms (`linkAllowed`); a web
     address only up to 2,048 characters, with no name before its host and nothing in it that
-    reads one way and goes another. A copy, likewise, only within a second of a click or a key
-    while the view isn't covered (`afterInput`), so the page can't fill the clipboard by
-    itself; and the page names what to copy (the turn, the item, the block of code by its
-    place), not the text: main copies from its own conversation (`copiedText`). A page that
+    reads one way and goes another. Copy, Branch and Edit only within a second of a gesture
+    (a click, or Return or Space, which press a button or send the edit box: `clickGesture`,
+    `keyGesture`; not typing) while the view isn't covered, each gesture for one of them: a
+    page acting for itself can't fill the clipboard or branch over and over. An edit refused
+    so goes back to the composer. The page names what to copy (the turn, the item, the block
+    of code by its place), not the text: main copies from its own conversation
+    (`copiedText`). A page that
     crashes, or fails to load, is loaded again, after a wait that grows if it keeps happening.
   - Under the viewer filling the window it is hidden and keeps its tab (`viewerFills`); it
     doesn't take the keys while covered, and takes them back when the fill ends.
@@ -2245,9 +2263,13 @@ session's panes ([M5-PLAN.md](M5-PLAN.md)).
     while no turn runs and no prompt is on its way (`rewindOffers`). Branch on each turn of the
     agent's (not a turn the app made for its notes) asks first, saying only the conversation
     goes back and the files stay as they are (`branchNote`). Edit on the last turn's prompt
-    puts its prompts (with those added as it ran) in a box in its place, saying it replaces
+    puts it in a box in its place, saying it replaces
     the prompt, drops its answer, and leaves the files (`editNote`); Return sends, Esc leaves
-    it. Not for a prompt cut short to fit, which isn't what was sent.
+    it. Not for a prompt cut short to fit, which isn't what was sent, nor where the turn's
+    first items were left out for the limits (what is left may be a prompt added later).
+    Where `evenCut` refuses, the button is shown dimmed, its tooltip saying why. A box left
+    open as a turn starts (`tessera send`) keeps what is written, Send waiting with the
+    reason; once its turn isn't the last, the text goes to the composer.
   - Find (⌘F, `conversation-find.ts`): a field over the turns. The page reads its own text,
     what is drawn (a folded command's output isn't; buttons and the edit box aren't searched),
     and marks the matches with the CSS Custom Highlight API, which changes no node and needs

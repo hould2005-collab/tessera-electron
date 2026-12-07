@@ -30,8 +30,9 @@
 // process, as a real one does on disk. As the real one: a resumed thread is its messages only,
 // with item ids of its own, and a turn running when the process died is interrupted.
 // FAKE_CODEX_LOG, when set, gets every message in and out. FAKE_CODEX_SILENT names methods
-// (comma-separated) it never answers, FAKE_CODEX_REFUSE methods it answers with an error, and
-// FAKE_CODEX_EXIT_ON methods on which it exits, as a crash would.
+// (comma-separated) it never answers, FAKE_CODEX_REFUSE methods it answers with an error,
+// FAKE_CODEX_LOSE methods it carries out but answers with an error, as when the answer is lost
+// on the way, and FAKE_CODEX_EXIT_ON methods on which it exits, as a crash would.
 //
 // As the real one, a turn goes only to a thread started or resumed by this process.
 
@@ -218,8 +219,8 @@ function handle(m) {
   const named = (v) => (process.env[v] ?? '').split(',').includes(method);
   if (named('FAKE_CODEX_SILENT')) return;
   if (named('FAKE_CODEX_EXIT_ON')) { process.stderr.write(`fake codex: crashed on ${method}\n`); process.exit(3); }
-  const reply = (result) => send({ id, result });
   const fail = (message) => send({ id, error: { code: -32600, message } });
+  const reply = (result) => (named('FAKE_CODEX_LOSE') ? fail(`${method}: the answer was lost`) : send({ id, result }));
   if (named('FAKE_CODEX_REFUSE')) { fail(`${method} refused`); return; }
   switch (method) {
     case 'initialize':

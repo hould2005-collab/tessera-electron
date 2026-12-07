@@ -11,7 +11,7 @@ import * as A from '../core/agent-tabs';
 import type { Result } from '../core/cli';
 import type { AgentPane } from '../core/agents';
 import { agentTitles, emptyConversation, runningTurn, type AgentKind, type Conversation, type TabState } from '../core/conversation';
-import { branchTitle, rewindRefused } from '../core/conversation-actions';
+import { branchTitle, editedTitle, rewindRefused } from '../core/conversation-actions';
 import * as Q from '../core/prompt-queue';
 
 /** What the tabs need of an agent's link on a host: HostAgentLink, or a test's stand-in. */
@@ -73,11 +73,18 @@ interface TabQueue {
   problem: string | null;
   /** The agent may have taken the first (`unsure`): nothing goes on its own until the person says. */
   paused: boolean;
+  /**
+   * A branch being made, or the last turn being dropped for an edit: prompts wait, and no
+   * other branch or edit starts, so the turns counted don't change. Not working, as nothing runs.
+   */
+  rewinding: boolean;
   view: Q.QueueView;
   viewOf: readonly Q.Queued[] | null;
 }
 
 const fail = (message: string): { ok: false; message: string } => ({ ok: false, message });
+/** Prompts wait: one is on its way, or a branch or an edit is being made. */
+const waits = (q: TabQueue): boolean => q.going !== null || q.rewinding;
 const closedTab = 'That tab is closed.';
 const linkKey = (host: string, kind: AgentKind): string => `${host}\n${kind}`;
 
@@ -212,9 +219,18 @@ export class Conversations {
     const tab = this.find(ref);
     const link = tab === undefined ? null : this.linkFor(tab.host, tab.kind);
     if (tab === undefined || link === null) return fail(closedTab);
-    const why = rewindRefused(tab.kind, this.conversation(tab), this.going(tab));
-    if (why !== null) return fail(why);
+    const q = this.queueFor(tab);
+    const why = rewindRefused(tab.kind, this.conversation(tab), waits(q));
+    if (why !== null) { this.tabChanged(tab); return fail(why); }
+    const before = new Set(q.items.map((i) => i.id));
+    q.rewinding = true;
+    this.tabChanged(tab);
     const r = await link.branchThread(tab.threadId, turnId);
+    if (this.queues.get(A.tabKey(tab)) === q) {
+      q.rewinding = false;
+      this.release(tab, link, q, before);
+      this.tabChanged(tab);
+    }
     if (!r.ok) return r;
     if (this.links.get(linkKey(tab.host, tab.kind)) !== link) { link.closeThread(r.value); return fail('The host was removed.'); }
     const title = branchTitle(this.find(tab)?.title ?? tab.title);
@@ -241,22 +257,25 @@ export class Conversations {
     if (tab === undefined || link === null) return closedTab;
     if (text.trim() === '') return null;
     const q = this.queueFor(tab);
-    const why = rewindRefused(tab.kind, this.conversation(tab), q.going !== null);
-    if (why !== null) return why;
-    q.going = { turnId: null };
+    const why = rewindRefused(tab.kind, this.conversation(tab), waits(q));
+    if (why !== null) { this.tabChanged(tab); return why; }
+    const before = new Set(q.items.map((i) => i.id));
+    q.rewinding = true;
     q.problem = null;
     this.tabChanged(tab);
     const r = await link.dropLastTurn(tab.threadId, turnId);
     // The tab closed meanwhile.
     if (this.queues.get(A.tabKey(tab)) !== q) return r.ok ? closedTab : r.message;
+    q.rewinding = false;
     if (!r.ok) {
-      q.going = null;
+      this.release(tab, link, q, before);
       this.tabChanged(tab);
       return r.message;
     }
     const sending = this.go(tab, link, q, this.queued(text), 'prompt');
-    // The thread's only prompt names the tab, as its first did.
-    if (r.value.only) this.retitle(tab, A.titleFrom(text));
+    // The thread's only prompt names the tab, as its first did (a branch still marked as one).
+    const now = this.find(tab);
+    if (r.value.only && now !== undefined) this.retitle(now, editedTitle(now.title, text));
     return this.started(tab, sending);
   }
 
@@ -271,7 +290,7 @@ export class Conversations {
     if (tab === undefined || link === null) return closedTab;
     if (text.trim() === '') return null;
     const q = this.queueFor(tab);
-    if (Q.promptWaits(this.conversation(tab), q.going !== null)) return this.enqueue(tab, q, text, false);
+    if (Q.promptWaits(this.conversation(tab), waits(q))) return this.enqueue(tab, q, text, false);
     return this.started(tab, this.go(tab, link, q, this.queued(text), 'prompt'));
   }
 
@@ -287,7 +306,7 @@ export class Conversations {
     const q = this.queueFor(tab);
     const running = runningTurn(this.conversation(tab));
     // A prompt on its way has no turn to steer or stop yet: this one goes next.
-    if (q.going !== null && running === undefined) return this.enqueue(tab, q, text, true);
+    if (waits(q) && running === undefined) return this.enqueue(tab, q, text, true);
     if (tab.kind === 'codex' || running === undefined) return this.started(tab, this.go(tab, link, q, this.queued(text), 'prompt'));
     const full = this.enqueue(tab, q, text, true);
     // A stop already asked for sends the first, which this now is.
@@ -323,7 +342,7 @@ export class Conversations {
     const q = tab === undefined ? undefined : this.queues.get(A.tabKey(tab));
     const item = q?.items.find((i) => i.id === id);
     if (tab === undefined || link === null || q === undefined || item === undefined) return null;
-    if (q.going !== null || q.afterStop !== null) return null;
+    if (waits(q) || q.afterStop !== null) return null;
     q.paused = false;
     const running = runningTurn(this.conversation(tab));
     if (tab.kind !== 'codex' && running !== undefined) {
@@ -473,7 +492,7 @@ export class Conversations {
     const k = A.tabKey(tab);
     const had = this.queues.get(k);
     if (had !== undefined) return had;
-    const q: TabQueue = { items: [], watch: null, going: null, afterStop: null, problem: null, paused: false, view: Q.noQueue, viewOf: null };
+    const q: TabQueue = { items: [], watch: null, going: null, afterStop: null, problem: null, paused: false, rewinding: false, view: Q.noQueue, viewOf: null };
     this.queues.set(k, q);
     return q;
   }
@@ -521,6 +540,17 @@ export class Conversations {
     return r.ok || keep ? null : r.message;
   }
 
+  /**
+   * A branch or an edit's drop over: a prompt sent meanwhile waited only for it, and goes now,
+   * as it would have then; the queue goes on after its turn. One queued before stays as it was.
+   */
+  private release(tab: A.AgentTab, link: AgentLink, q: TabQueue, before: ReadonlySet<number>): void {
+    const first = q.items.find((i) => !before.has(i.id));
+    if (first === undefined || q.paused || runningTurn(this.conversation(tab)) !== undefined) return;
+    q.items = q.items.filter((i) => i !== first);
+    void this.go(tab, link, q, first, 'queue');
+  }
+
   /** Stops Antigravity's running turn, for the queue's first to go once it has (`afterStop`). */
   private async stopFor(tab: A.AgentTab, link: AgentLink, q: TabQueue, turnId: string): Promise<string | null> {
     q.afterStop = turnId;
@@ -539,7 +569,7 @@ export class Conversations {
   private queueOn(tab: A.AgentTab, q: TabQueue, c: Conversation): void {
     const seen = q.going?.turnId;
     if (seen !== undefined && seen !== null && c.turns.some((t) => t.id === seen)) q.going = null;
-    const step = Q.queueStep(c, q.watch, q.afterStop, q.going !== null);
+    const step = Q.queueStep(c, q.watch, q.afterStop, waits(q));
     if (q.afterStop !== null && step.watch !== q.afterStop) q.afterStop = null;
     // A turn waited on is over: what went wrong while it ran is no longer why the queue waits.
     if (q.watch !== null && step.watch !== q.watch && !q.paused) q.problem = null;
@@ -550,10 +580,10 @@ export class Conversations {
       q.items = q.items.slice(1);
       void this.go(tab, link, q, first, 'queue');
     }
-    if (q.items.length === 0 && q.going === null && q.afterStop === null) { this.queues.delete(A.tabKey(tab)); return; }
-    const held = q.items.length > 0 && (q.paused || (q.watch === null && q.going === null && q.afterStop === null));
+    if (q.items.length === 0 && !waits(q) && q.afterStop === null) { this.queues.delete(A.tabKey(tab)); return; }
+    const held = q.items.length > 0 && (q.paused || (q.watch === null && !waits(q) && q.afterStop === null));
     const note = Q.queueNote(c, tab.kind, { held, afterStop: q.afterStop !== null, problem: q.problem });
-    const sending = q.going !== null || q.afterStop !== null;
+    const sending = waits(q) || q.afterStop !== null;
     const rows = q.viewOf === q.items ? q.view.rows : q.items.map((i) => ({ id: i.id, text: Q.queuePreview(i.text) }));
     if (rows !== q.view.rows || note !== q.view.note || sending !== q.view.sending) q.view = { rows, note, sending };
     q.viewOf = q.items;

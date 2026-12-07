@@ -1,7 +1,8 @@
-// Copy, ⌘F, Jump to the End, Edit and Branch in a Codex tab of the real app, on This Mac in the
-// test profile, with the fake app-server as `codex` (test/support/fake-codex.mjs): never a real
-// Codex. What Copy copies is read from the recorded clipboard, never the Mac's; what Edit and
-// Branch did to Codex's record, from the fake's own file.
+// Copy, ⌘F, Jump to the End, Edit (and an edit left open as a turn starts) and Branch in a
+// Codex tab of the real app, on This Mac in the test profile, with the fake app-server as
+// `codex` (test/support/fake-codex.mjs): never a real Codex. What Copy copies is read from the
+// recorded clipboard, never the Mac's; what Edit and Branch did to Codex's record, from the
+// fake's own file. Each comes from a click or Return, as main asks.
 
 import { randomUUID } from 'node:crypto';
 import { chmodSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
@@ -95,6 +96,27 @@ test("Copy: an agent's message as its Markdown, and a block of code in it, onto 
   await expect(agent.locator('.c-copy')).toHaveText('Copied');
   await agent.locator('.c-copy-block').click();
   await expect.poll(clipboard).toEqual(['Here it is:\n\n```sh\necho hi\n```\n\nRun it in the folder.', 'echo hi']);
+  // The page asking for itself, each click taken already: neither a copy nor a branch.
+  const tab = { host: MAC, session: ref.name, number: 1 };
+  const [turn, item] = await a().app.evaluate((_e, t) => {
+    const c = (globalThis as unknown as { tesseraTest: TesseraTest }).tesseraTest.store.conversationOf(t);
+    const first = c?.turns[0];
+    return [first?.id ?? '', first?.items.find((i) => i.kind === 'agent')?.id ?? ''];
+  }, tab);
+  const askTwice = () => page.evaluate(([key, tu, it]) => {
+    const bridge = (window as unknown as { conversation: { ask(m: unknown): void } }).conversation;
+    bridge.ask({ kind: 'copy', tab: key, turn: tu, item: it, block: null });
+    bridge.ask({ kind: 'branch', tab: key, turn: tu });
+  }, [`${tab.host}\n${tab.session}\n1`, turn, item] as const);
+  await askTwice();
+  await new Promise((r) => setTimeout(r, 500));
+  expect([(await clipboard()).length, (await row()).tabs.length, asked('thread/fork')]).toEqual([2, 1, 0]);
+  // One click anywhere in the page is a gesture for one of them: the copy, not the branch too.
+  await page.locator('.c-title').click();
+  await askTwice();
+  await expect.poll(async () => (await clipboard()).length).toBe(3);
+  await new Promise((r) => setTimeout(r, 500));
+  expect([(await row()).tabs.length, asked('thread/fork')]).toEqual([1, 0]);
 });
 
 test('⌘F finds in the turns; Jump to the End, away from it', async () => {
@@ -140,6 +162,23 @@ test("Edit: the last prompt sent again in its place, its turn dropped from Codex
   expect((await row()).tabs[0]?.title).toBe('code');
 });
 
+test('an edit left open as `tessera send` starts a turn: what was written goes to the composer', async () => {
+  test.setTimeout(90_000);
+  const page = await conversationPage();
+  const last = page.locator('.c-turn').last();
+  await last.hover();
+  await last.locator('.c-edit-prompt').click();
+  await last.getByRole('textbox', { name: 'The prompt' }).fill('half an edit');
+  await dispatch({ kind: 'agentSend', tab: { host: MAC, session: ref.name, number: 1 }, text: 'hello' });
+  await expect(page.locator('.c-turn')).toHaveCount(4);
+  await expect(page.getByRole('group', { name: 'Edit the prompt' })).toHaveCount(0);
+  const composer = page.locator('.c-composer .c-input');
+  await expect(composer).toHaveValue('half an edit');
+  await composer.fill('');
+  await expect(page.locator('.c-working')).toHaveCount(0, { timeout: 15_000 });
+  expect(asked('thread/rollback')).toBe(1);
+});
+
 test('Branch: a new tab from the first turn, its conversation that turn, going on from there', async () => {
   test.setTimeout(90_000);
   const page = await conversationPage();
@@ -157,7 +196,7 @@ test('Branch: a new tab from the first turn, its conversation that turn, going o
   const threads = Object.entries(record());
   const from = threads.find(([, x]) => x.forkedFrom === null)?.[0];
   expect(threads.map(([, x]) => x)).toEqual([
-    { forkedFrom: null, prompts: ['code', 'long', 'hello again'] },
+    { forkedFrom: null, prompts: ['code', 'long', 'hello again', 'hello'] },
     { forkedFrom: from, prompts: ['code'] },
   ]);
   await prompt(page, 'hello', 2);
@@ -165,5 +204,5 @@ test('Branch: a new tab from the first turn, its conversation that turn, going o
   // The conversation it came from is as it was.
   await dispatch({ kind: 'showAgentTab', ref, number: 1 });
   await expect(page.locator('.c-title')).toHaveText('code');
-  await expect(page.locator('.c-turn')).toHaveCount(3);
+  await expect(page.locator('.c-turn')).toHaveCount(4);
 });

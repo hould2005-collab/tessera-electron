@@ -1,9 +1,10 @@
 // Copy, Branch and Edit on a conversation: what is copied, what is offered and when, what a
-// branch drops and what it keeps of what the app saw.
+// branch drops, how its copy is checked, and what it keeps of what the app saw.
 
 import { describe, expect, test } from 'vitest';
 import {
-  branchConversation, branchNote, branchTitle, copiedText, editKey, editNote, rewindOffers, rewindProblems, rewindRefused, rewinds, turnsAfter,
+  branchConversation, branchNote, branchTitle, copiedText, editedTitle, editKey, editNote, evenCut, rewindOffers, rewindProblems, rewindRefused, rewinds,
+  sameTurns, turnsAfter, type RewindOffers,
 } from '../../src/core/conversation-actions';
 import { emptyConversation, makeItem, type Conversation, type Item, type Turn } from '../../src/core/conversation';
 import { agentHTML, codeBlocks, markdownLimit } from '../../src/core/conversation-markdown';
@@ -43,33 +44,77 @@ describe('Copy', () => {
 describe('Branch and Edit: what is offered', () => {
   const done = conv([
     turn('t1', 'done', [user('u1', 'Fix it'), agent('a1', 'Fixed.')]),
-    turn('t2', 'failed', [user('u2', 'And test it'), command('c2'), user('u3', 'with coverage')]),
+    turn('t2', 'failed', [user('u2', 'And test it'), command('c2')]),
   ]);
+  const branches = (o: RewindOffers) => [...o.branch];
   test('Codex only: agy has no way to go back in its record', () => {
     expect([rewinds('codex'), rewinds('agy')]).toEqual([true, false]);
-    expect(rewindOffers('agy', done, false)).toEqual({ branch: new Set(), edit: null });
+    expect(rewindOffers('agy', done, false)).toEqual({ branch: new Map(), edit: null });
     expect(rewindRefused('agy', done, false)).toBe(rewindProblems.cannot('agy'));
   });
-  test("every turn of the agent's may branch; the last turn's prompts, with those added as it ran, may be edited", () => {
-    expect(rewindOffers('codex', done, false)).toEqual({ branch: new Set(['t1', 't2']), edit: { turn: 't2', text: 'And test it\n\nwith coverage' } });
+  test("every turn of the agent's may branch; the last turn's prompt may be edited", () => {
+    const o = rewindOffers('codex', done, false);
+    expect([branches(o), o.edit]).toEqual([[['t2', null], ['t1', null]], { turn: 't2', text: 'And test it', refused: null }]);
     expect(rewindRefused('codex', done, false)).toBeNull();
   });
   test('neither while a turn runs or a prompt is on its way', () => {
     const running = conv([...done.turns, turn('t3', 'running', [user('u4', 'more')])]);
-    expect(rewindOffers('codex', running, false)).toEqual({ branch: new Set(), edit: null });
-    expect(rewindOffers('codex', done, true)).toEqual({ branch: new Set(), edit: null });
+    expect(rewindOffers('codex', running, false)).toEqual({ branch: new Map(), edit: null });
+    expect(rewindOffers('codex', done, true)).toEqual({ branch: new Map(), edit: null });
     expect([rewindRefused('codex', running, false), rewindRefused('codex', done, true)]).toEqual([rewindProblems.busy('codex'), rewindProblems.busy('codex')]);
   });
-  test("not from a turn the app made for its notes; no Edit for a turn with no prompt, or one cut short to fit", () => {
+  test('refused, saying why, past a turn with a prompt added as it ran, or with none: Codex may count prompts, not turns', () => {
+    const steered = conv([
+      turn('t1', 'done', [user('u1', 'Fix it'), agent('a1', 'Fixed.')]),
+      turn('t2', 'done', [user('u2', 'Test it'), user('u3', 'with coverage'), agent('a2', 'Tested.')]),
+      turn('t3', 'done', [user('u4', 'Commit it'), agent('a3', 'Done.')]),
+    ]);
+    const o = rewindOffers('codex', steered, false);
+    // From t1 the cut would drop t2; from t2 on it drops only even turns.
+    expect(branches(o)).toEqual([['t3', null], ['t2', null], ['t1', rewindProblems.uneven]]);
+    expect(o.edit).toEqual({ turn: 't3', text: 'Commit it', refused: null });
+    // The steered turn last: its Edit is refused too.
+    const last = rewindOffers('codex', conv(steered.turns.slice(0, 2)), false);
+    expect(last.edit).toEqual({ turn: 't2', text: 'Test it', refused: rewindProblems.uneven });
+    // A turn of the agent's with no prompt (compacted) counts as uneven too; a turn of the app's notes isn't in Codex's record.
+    const compacted = conv([turn('t1', 'done', [user('u1', 'Fix it')]), turn('t2', 'done', [agent('a', 'compacted')]), turn('notes', 'done', [appNote('app-0')])]);
+    expect(branches(rewindOffers('codex', compacted, false))).toEqual([['t2', null], ['t1', rewindProblems.uneven]]);
+    expect([evenCut([steered.turns[0] ?? turn('x', 'done', [])]), evenCut(steered.turns), evenCut([])]).toEqual([true, false, true]);
+  });
+  test("not from a turn the app made for its notes; no Edit for a turn with no prompt, one cut short to fit, or one whose start was left out for the limits", () => {
     const notes = conv([turn('notes', 'done', [appNote('app-0')])]);
-    expect(rewindOffers('codex', notes, false)).toEqual({ branch: new Set(), edit: null });
+    expect(rewindOffers('codex', notes, false)).toEqual({ branch: new Map(), edit: null });
     const cut: Item = { ...user('u9', 'the end of a long prompt'), cut: 10 };
     expect(rewindOffers('codex', conv([turn('t1', 'done', [cut, agent('a', 'ok')])]), false).edit).toBeNull();
-    expect(rewindOffers('codex', conv([turn('t1', 'done', [agent('a', 'compacted')])]), false)).toEqual({ branch: new Set(['t1']), edit: null });
+    expect(rewindOffers('codex', conv([turn('t1', 'done', [agent('a', 'compacted')])]), false)).toEqual({ branch: new Map([['t1', null]]), edit: null });
     expect(rewindOffers('codex', conv([turn('t1', 'done', [user('u', '  '), agent('a', 'ok')])]), false).edit).toBeNull();
+    // A long turn's first items left out: what is left may be a prompt added as it ran.
+    const trimmed = conv([turn('t9', 'done', [user('u3', 'with coverage'), agent('a', 'ok')])], { dropped: 2000, droppedTurn: 't8' });
+    expect(rewindOffers('codex', trimmed, false).edit).toBeNull();
+    // An earlier turn left out whole: the last turn is whole.
+    const earlier = conv([turn('t8', 'done', [agent('a8', 'end')]), turn('t9', 'done', [user('u9', 'Go'), agent('a9', 'ok')])], { dropped: 5 });
+    expect(rewindOffers('codex', earlier, false).edit).toEqual({ turn: 't9', text: 'Go', refused: null });
   });
   test('what the page says where the person chooses: only the conversation goes back, not the files', () => {
     for (const note of [branchNote, editNote]) expect(note).toContain('Only the conversation goes back: files stay as they are now.');
+  });
+});
+
+describe("Codex's copy of a thread", () => {
+  const record = [turn('t1', 'done', [user('r1', 'Fix it')]), turn('t2', 'done', [user('r2', 'Test it')])];
+  test('kept as counted: the same turns by id where it keeps them', () => {
+    expect(sameTurns(record, record)).toBe(true);
+    expect(sameTurns(record, record.slice(0, 1))).toBe(false);
+    // The last turn edited between the read and the copy: another id, though as many turns.
+    expect(sameTurns(record, [record[0] ?? turn('x', 'done', []), turn('t3', 'done', [user('r3', 'Test it again')])])).toBe(false);
+    expect(sameTurns(record, [record[0] ?? turn('x', 'done', []), turn('t3', 'done', [user('r3', 'Test it')])])).toBe(false);
+  });
+  test('by their prompts where its turns have ids of their own', () => {
+    const copy = [turn('f1', 'done', [user('c1', 'Fix it')]), turn('f2', 'done', [user('c2', 'Test it')])];
+    expect(sameTurns(record, copy)).toBe(true);
+    expect(sameTurns(record, [copy[0] ?? turn('x', 'done', []), turn('f3', 'done', [user('c3', 'Test it again')])])).toBe(false);
+    // One turn, edited before the copy: its own id, and another prompt.
+    expect(sameTurns(record.slice(0, 1), [turn('t9', 'done', [user('c9', 'Fix it now')])])).toBe(false);
   });
 });
 
@@ -102,6 +147,10 @@ describe('what a branch counts and keeps', () => {
     expect([branchTitle('Fix it'), branchTitle('Branch · Fix it'), branchTitle('')]).toEqual(['Branch · Fix it', 'Branch · Fix it', '']);
     // Held to a title's length, as a first prompt is.
     expect(branchTitle('x'.repeat(200))).toBe(`Branch · ${'x'.repeat(50)}…`);
+  });
+  test('the only prompt edited names the tab again; a branch stays marked as one', () => {
+    expect([editedTitle('Fix it', 'Fix it now'), editedTitle('Branch · Fix it', '\n  Fix it now\nand test'), editedTitle('Branch · x', 'y'.repeat(200))])
+      .toEqual(['Fix it now', 'Branch · Fix it now', `Branch · ${'y'.repeat(50)}…`]);
   });
 });
 

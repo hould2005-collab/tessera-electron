@@ -7,7 +7,7 @@ import { afterAll, expect, test } from 'vitest';
 import { Conversations } from '../../src/app/conversations';
 import { agentTabsText, type AgentTab } from '../../src/core/agent-tabs';
 import type { SendOutcome } from '../../src/core/agent-link';
-import { makeItem, type AgentKind, type ConversationEvent } from '../../src/core/conversation';
+import { emptyConversation, makeItem, type AgentKind, type ConversationEvent } from '../../src/core/conversation';
 import { noQueue } from '../../src/core/prompt-queue';
 import { FakeLink } from './fakes';
 
@@ -483,7 +483,9 @@ test('Edit the last prompt: its turn dropped, then the text sent; meanwhile a pr
   await settle();
   // A prompt sent meanwhile waits: the turn it would join may be the one going.
   expect(await c.send(ref, 'then this')).toBeNull();
-  expect([sent(), rows(), c.pane(t).state]).toEqual([[], ['then this'], 'working']);
+  // Nothing runs yet: the tab isn't working, so its end isn't news; no branch meanwhile.
+  expect([sent(), rows(), c.pane(t).state, c.queueView(t).sending]).toEqual([[], ['then this'], 'failed', true]);
+  expect(await c.branch(ref, 'u1')).toEqual({ ok: false, message: 'Wait for Codex to finish the turn first.' });
   release();
   expect(await editing).toBeNull();
   expect([l.calls.filter((x) => x.startsWith('drop ') || x.startsWith('send ')), c.conversation(t).turns, c.find(ref)?.title])
@@ -492,6 +494,44 @@ test('Edit the last prompt: its turn dropped, then the text sent; meanwhile a pr
   l.apply('t1', started('u2'));
   l.apply('t1', ended('u2'));
   expect(sent()).toEqual(['send t1 Fix it, and test it', 'send t1 then this']);
+});
+
+test('a branch holds its tab: a prompt sent meanwhile waits, and goes once the branch is made; no edit meanwhile', async () => {
+  const { c, l, t, sent, rows, state, answers } = await queued();
+  l.apply('t1', started('u1'), ended('u1'));
+  answers.push({ ok: true, value: 'u2' });
+  let made: () => void = () => undefined;
+  l.branchThread = (threadId, turnId) => {
+    l.calls.push(`branch ${threadId} ${turnId}`);
+    return new Promise((resolve) => { made = () => { l.convs.set('branch-1', emptyConversation); resolve({ ok: true, value: 'branch-1' }); }; });
+  };
+  const branching = c.branch(ref, 'u1');
+  await settle();
+  // The turns counted can't change under it.
+  expect(await c.editLast(ref, 'u1', 'again')).toBe('Wait for Codex to finish the turn first.');
+  expect(await c.send(ref, 'then this')).toBeNull();
+  expect([sent(), rows(), state()]).toEqual([[], ['then this'], 'done']);
+  made();
+  expect((await branching).ok).toBe(true);
+  expect([sent(), rows()]).toEqual([['send t1 then this'], []]);
+  // One that failed lets go of the tab too.
+  await settle();
+  l.apply('t1', started('u2'));
+  l.apply('t1', ended('u2'));
+  l.branchThread = () => Promise.resolve({ ok: false, message: 'Codex’s copy of the conversation didn’t match it, so no branch was made. Try again.' });
+  expect((await c.branch(ref, 'u1')).ok).toBe(false);
+  expect([c.queueView(t), state()]).toEqual([noQueue, 'done']);
+});
+
+test('the only prompt of a branch edited: the tab named by it, still marked as a branch', async () => {
+  const { c, l } = await queued();
+  l.apply('t1', started('u1'), ended('u1'));
+  expect((await c.branch(ref, 'u1')).ok).toBe(true);
+  const b = { ...ref, number: 2 };
+  l.apply('branch-1', started('b1'), ended('b1'));
+  l.nextDrop = { ok: true, value: { only: true } };
+  expect(await c.editLast(b, 'b1', 'Fix it properly')).toBeNull();
+  expect(c.find(b)?.title).toBe('Branch · Fix it properly');
 });
 
 test("an edit that can't go: why, the tab as it was, nothing sent; not for agy", async () => {

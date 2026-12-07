@@ -7,11 +7,16 @@ Known problems and work not started, most useful first. Take an item off when it
 
 ## Found in 1.0
 
-- **A branch Codex copied but the app didn't keep stays in Codex's list of threads**. A
-  branch copies the thread, then drops the turns after the one chosen; when the copy's turns
-  don't match what was counted (a turn came meanwhile), or the drop fails, the app makes no
-  tab, but the copy is left in Codex (`codex resume` lists it). `thread/archive` could put it
+- **A branch Codex copied but the app didn't keep stays in Codex**. A branch copies the
+  thread, then drops the turns after the one chosen; when the copy's turns don't match what
+  was counted (a turn came meanwhile), or the drop fails, the app makes no tab, but the copy
+  is left on disk (`codex resume` lists it) and loaded on the app-server until it ends, its
+  events dropped as a thread no tab has. `thread/archive` (or unloading it) could put it
   away.
+
+- **Branch and Edit are refused past a turn with a prompt added as it ran** (`evenCut`), until
+  it is known whether Codex's rollback counts turns or prompts (docs/TESTING.md). Once tried,
+  the refusal can go, or the count be made in prompts.
 
 - **Branch and Edit are Codex's only, and only in the app** (copy, branch, edit). agy has no
   way in ACP to copy a session or drop its last turns, so its tabs offer neither. `tessera`

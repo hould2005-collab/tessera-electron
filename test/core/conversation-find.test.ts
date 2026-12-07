@@ -13,6 +13,26 @@ import { MAC, ref, world } from './snapshot-fixture';
 const k = (key: string, o: Partial<ComposerKey> = {}): ComposerKey =>
   ({ key, metaKey: false, ctrlKey: false, altKey: false, shiftKey: false, isComposing: false, repeat: false, ...o });
 
+/** An Electron accelerator as the key press it stands for on a Mac. */
+function asKey(accelerator: string): ComposerKey {
+  const parts = accelerator.split('+');
+  // "Cmd++" ends in the key "+": the last part is the key, whatever it is.
+  const key = accelerator.endsWith('++') ? '+' : parts.at(-1) ?? '';
+  const mods = new Set(parts.slice(0, accelerator.endsWith('++') ? -2 : -1).map((m) => m.toLowerCase()));
+  const has = (...names: string[]) => names.some((n) => mods.has(n));
+  const shift = has('shift');
+  const named: Record<string, string> = { up: 'ArrowUp', down: 'ArrowDown', left: 'ArrowLeft', right: 'ArrowRight', plus: '+', tab: 'Tab', space: ' ' };
+  const base = named[key.toLowerCase()] ?? key;
+  // A letter with ⇧ comes as a capital.
+  const letter = base.length === 1 ? (shift ? base.toUpperCase() : base.toLowerCase()) : base;
+  return k(letter, {
+    metaKey: has('cmd', 'command', 'cmdorctrl', 'commandorcontrol', 'meta', 'super'),
+    ctrlKey: has('ctrl', 'control'),
+    altKey: has('alt', 'option', 'altgr'),
+    shiftKey: shift,
+  });
+}
+
 describe('the keys', () => {
   test('⌘F finds; ⌘G and ⇧⌘G go through the matches; ⌥⌘↑ and ⌥⌘↓ go by turns', () => {
     expect([conversationKey(k('f', { metaKey: true })), conversationKey(k('g', { metaKey: true })), conversationKey(k('G', { metaKey: true, shiftKey: true }))])
@@ -36,8 +56,12 @@ describe('the keys', () => {
     ];
     // Any key with ⌘ ends ⌘ held alone; nothing more is taken.
     for (const p of presses) expect(appKey(p, { filling: false, from: 'conversation' }), p.key).toEqual({ kind: 'metaDone' });
+    // Each menu's accelerator read as the key it is, however it is spelt (CmdOrCtrl+F, Cmd+Alt+Up).
     const accelerators = allItems(menuBar(world({ selection: ref(MAC, '~/life-ops') })).flatMap((m) => m.items)).flatMap((i) => (i.accelerator === undefined ? [] : [i.accelerator]));
-    for (const a of ['Cmd+F', 'Cmd+G', 'Shift+Cmd+G', 'Alt+Cmd+Up', 'Alt+Cmd+Down']) expect(accelerators).not.toContain(a);
+    expect(accelerators.length).toBeGreaterThan(10);
+    for (const a of accelerators) expect(conversationKey(asKey(a)), a).toBeNull();
+    // The reading itself.
+    expect(['CmdOrCtrl+F', 'Command+Shift+G', 'Cmd+Alt+Up', 'Option+Cmd+Down'].map((a) => conversationKey(asKey(a)))).toEqual(['find', 'findPrevious', 'previousTurn', 'nextTurn']);
     // ⌘ keys are the app's, never a terminal's (but for the line edits).
     for (const p of presses) expect(keyBytes({ key: p.key, code: p.code, shift: p.shift, ctrl: false, alt: p.alt, meta: true })).toBeNull();
   });

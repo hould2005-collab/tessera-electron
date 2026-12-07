@@ -4,8 +4,8 @@
 import { describe, expect, test } from 'vitest';
 import { agentHTML, codeBlocks, markdownLimit, settledParts } from '../../src/core/conversation-markdown';
 import {
-  afterInput, approvesOnce, askAllowed, askView, conversationLink, fileHref, linkAfterInput, linkAllowed, linkGap, linkScheme, maxExternal, maxPrompt, pageRequestAllowed, parseFromPage, reloadDelay,
-  composerHint, visibleBlanks, visibleControls, withUnsent,
+  afterInput, approvesOnce, askAllowed, askView, clickGesture, conversationLink, fileHref, linkAfterInput, linkAllowed, linkGap, linkScheme, maxExternal, maxPrompt, pageRequestAllowed, parseFromPage, reloadDelay,
+  composerHint, keyGesture, visibleBlanks, visibleControls, withUnsent,
 } from '../../src/core/conversation-page';
 
 describe('what the page may ask', () => {
@@ -68,8 +68,13 @@ describe('a link in the agent’s text', () => {
     expect(at('a%00b')).toBeNull();
     expect(at('%0Aa')).toBeNull();
   });
-  test('a copy only just after a click or a key in the page: the page never fills the clipboard by itself', () => {
+  test('Copy, Branch and Edit only just after a gesture in the page: the page never fills the clipboard, or branches, by itself', () => {
     expect([afterInput(5, 5), afterInput(5, 5 + linkAfterInput), afterInput(5, 6 + linkAfterInput), afterInput(null, 5), afterInput(10, 5)]).toEqual([true, true, false, false, false]);
+    // A click, or Return or Space (a button pressed, the edit box sent); not typing, a key held, nor one with ⌘, ⌃ or ⌥.
+    expect(['mouseDown', 'mouseUp', 'mouseMove', 'mouseWheel', 'keyDown', 'contextMenu'].map(clickGesture)).toEqual([true, true, false, false, false, false]);
+    const key = (key: string, o: Partial<Parameters<typeof keyGesture>[0]> = {}) => keyGesture({ type: 'keyDown', key, meta: false, control: false, alt: false, isAutoRepeat: false, ...o });
+    expect([key('Enter'), key(' '), key('a'), key('Escape'), key('Enter', { isAutoRepeat: true }), key('Enter', { meta: true }), key(' ', { control: true }), key('Enter', { alt: true }), key('Enter', { type: 'keyUp' })])
+      .toEqual([true, true, false, false, false, false, false, false, false]);
   });
   test('a link only just after a click or a key in the page, and only as fast as a person clicks', () => {
     expect([linkAllowed(null, 5, 5), linkAllowed(1000, 1490, 1000 + linkGap - 1), linkAllowed(1000, 1490, 1000 + linkGap), linkAllowed(1000, 5, 10)]).toEqual([true, false, true, true]);

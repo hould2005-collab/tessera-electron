@@ -79,6 +79,9 @@
 .c-editing { display: flex; flex-direction: column; gap: 6px; }
 .c-editing > .c-input { flex: none; width: 100%; }
 .c-editing-note { font-size: 12px; color: var(--comment); }
+.c-editing-note.held { color: var(--orange); }
+.c-branch:disabled, .c-edit-prompt:disabled { cursor: default; }
+.c-branch:disabled:hover, .c-edit-prompt:disabled:hover { color: var(--comment); border-color: transparent; }
 .c-editing-buttons { display: flex; gap: 8px; justify-content: flex-end; }
 .c-text { white-space: pre-wrap; overflow-wrap: anywhere; color: var(--dim); }
 .c-cut { font-size: 11px; color: var(--comment); font-style: italic; }

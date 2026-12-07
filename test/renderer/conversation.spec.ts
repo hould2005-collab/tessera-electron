@@ -529,6 +529,46 @@ test("Edit: the last prompt in a box in its place, saying what goes; Return send
   ]);
 });
 
+test("an edit left open as a prompt goes: kept, Send waiting with why; once its turn isn't the last, the text in the composer", async () => {
+  await open();
+  await showWhole(demoEndedConversation());
+  const last = page.locator('.c-turn').last();
+  await last.hover();
+  await last.locator('.c-edit-prompt').click();
+  const box = last.getByRole('group', { name: 'Edit the prompt' });
+  await box.getByRole('textbox', { name: 'The prompt' }).fill('Run only the parser tests');
+  // A prompt on its way (`tessera send`): the box stays, its text kept, Send waiting.
+  const queue = (sending: boolean) => page.evaluate(([t, x]) => { window.__convDemo?.show({ kind: 'queue', tab: t, queue: { rows: [], note: null, sending: x } }); }, [tab, sending] as const);
+  await queue(true);
+  await expect(box.getByRole('button', { name: 'Send' })).toBeDisabled();
+  await expect(box).toContainText('Wait for Codex to finish the turn first.');
+  await expect(box.getByRole('textbox', { name: 'The prompt' })).toHaveValue('Run only the parser tests');
+  // Its turn starts: this prompt is no longer the last, and what was written goes to the composer.
+  const c = demoEndedConversation();
+  await showWhole({ ...c, turns: [...c.turns, { id: 't4', state: 'running', error: null, items: [{ id: 'u4', kind: 'user', text: 'From tessera send', status: 'done', cut: 0 }] }] });
+  await queue(false);
+  await expect(page.getByRole('group', { name: 'Edit the prompt' })).toHaveCount(0);
+  await expect(page.locator('.c-composer .c-input')).toHaveValue('Run only the parser tests');
+  expect((await asked()).filter((m) => m.kind === 'edit')).toEqual([]);
+});
+
+test('past a turn with a prompt added as it ran: Branch and Edit shown, refused, saying why', async () => {
+  await open();
+  const c = demoEndedConversation();
+  const steered = c.turns.map((t) => (t.id === 't3' ? { ...t, items: [...t.items, { id: 'u3b', kind: 'user' as const, text: 'and the slow ones', status: 'done' as const, cut: 0 }] } : t));
+  await showWhole({ ...c, turns: steered });
+  const why = 'Not yet past a turn with a prompt added as it ran: Codex may not go back as shown.';
+  // t1 and t2 would drop t3; from t3 nothing is dropped.
+  await expect(page.locator('.c-branch')).toHaveCount(3);
+  for (const i of [0, 1]) {
+    await expect(page.locator('.c-turn').nth(i).locator('.c-branch')).toBeDisabled();
+    await expect(page.locator('.c-turn').nth(i).locator('.c-branch')).toHaveAttribute('title', why);
+  }
+  await expect(page.locator('.c-turn').last().locator('.c-branch')).toBeEnabled();
+  await expect(page.locator('.c-edit-prompt')).toBeDisabled();
+  await expect(page.locator('.c-edit-prompt')).toHaveAttribute('title', why);
+});
+
 test('agy: Copy, but neither Branch nor Edit', async () => {
   await open();
   await showWhole(demoEndedConversation(), { ...demoHead, kind: 'agy' });

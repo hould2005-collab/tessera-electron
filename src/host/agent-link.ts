@@ -26,7 +26,7 @@
 // drops the last turn. What a turn counts is Codex's own record, never what the app kept.
 
 import { agentMissingMessage, agentPrograms } from '../core/agent-launch';
-import { branchConversation, rewindProblems, turnsAfter } from '../core/conversation-actions';
+import { branchConversation, evenCut, rewindProblems, sameTurns, turnsAfter } from '../core/conversation-actions';
 import { retryAfter, type LinkFailure, type LinkState, type SendOutcome, type Stuck } from '../core/agent-link';
 import type { Result } from '../core/cli';
 import { agentTitles, applyEvent, applyEvents, emptyConversation, runningTurn, type AgentKind, type Conversation, type ConversationEvent } from '../core/conversation';
@@ -144,7 +144,8 @@ export class HostAgentLink {
   /**
    * A new thread with this one's turns up to `turnId`, from Codex's copy of it (`thread/fork`),
    * the turns after dropped (`thread/rollback`): the files stay as they are. Only while no
-   * turn runs, so the copy has the turns that were counted. Returns its id.
+   * turn runs, and only when the copy, before and after the drop, has the turns counted
+   * (`sameTurns`). Returns its id.
    */
   async branchThread(threadId: string, turnId: string): Promise<Result<string>> {
     this.starts += 1;
@@ -160,19 +161,21 @@ export class HostAgentLink {
       if (!record.ok) return record;
       const after = turnsAfter(record.value, turnId);
       if (after === null) return fail(rewindProblems.noTurn(this.kind));
+      const kept = record.value.slice(0, record.value.length - after);
+      if (!evenCut(record.value.slice(kept.length))) return fail(rewindProblems.uneven);
       const copy = await client.history.fork(threadId);
       if (!copy.ok) return copy;
       const id = copy.value.threadId;
       // Taken as the branch's, two tabs would share one conversation.
       if (this.threads.has(id) || id === threadId) return fail(`${this.title} gave the branch the id of a conversation that is open.`);
-      // A turn started meanwhile would be counted in the copy, and the wrong ones dropped.
-      if (copy.value.turns.length !== record.value.length) return fail(rewindProblems.copyDiffers(this.kind));
+      // A turn started or edited meanwhile would be in the copy, and the wrong ones dropped.
+      if (!sameTurns(record.value, copy.value.turns)) return fail(rewindProblems.copyDiffers(this.kind));
       let turns = copy.value.turns;
       if (after > 0) {
         const r = await client.history.rollback(id, after);
         if (!r.ok) return r;
         turns = r.value;
-        if (turns.length !== record.value.length - after) return fail(rewindProblems.copyDiffers(this.kind));
+        if (!sameTurns(kept, turns)) return fail(rewindProblems.copyDiffers(this.kind));
       }
       if (this.ended) return fail(closedTab);
       this.threads.set(id, branchConversation(this.threads.get(threadId) ?? from, turns));
@@ -190,8 +193,8 @@ export class HostAgentLink {
 
   /**
    * Drops the thread's last turn, `turnId`, from Codex's record (`thread/rollback`) and from
-   * the tab: its prompt, edited, goes next. Only when it is the last in Codex's record too, and
-   * no turn runs. `only`: it was the thread's only turn.
+   * the tab: its prompt, edited, goes next. Only when it is the last in Codex's record too,
+   * holds one prompt (`evenCut`), and no turn runs. `only`: it was the thread's only turn.
    */
   async dropLastTurn(threadId: string, turnId: string): Promise<Result<{ only: boolean }>> {
     const ok = await this.ready(threadId);
@@ -199,15 +202,24 @@ export class HostAgentLink {
     const client = this.client;
     const c = this.threads.get(threadId);
     if (c === undefined) return fail(closedTab);
-    if (client?.history == null) return fail(client === null ? `${this.title} stopped. Try again.` : rewindProblems.cannot(this.kind));
+    const history = client?.history;
+    if (history == null) return fail(client === null ? `${this.title} stopped. Try again.` : rewindProblems.cannot(this.kind));
     if (runningTurn(c) !== undefined) return fail(rewindProblems.busy(this.kind));
-    const record = await client.history.read(threadId);
+    const record = await history.read(threadId);
     if (!record.ok) return record;
     const after = turnsAfter(record.value, turnId);
     if (after === null) return fail(rewindProblems.noTurn(this.kind));
     if (after > 0 || c.turns.at(-1)?.id !== turnId) return fail(rewindProblems.notLast);
-    const r = await client.history.rollback(threadId, 1);
-    if (!r.ok) return r;
+    if (!evenCut(record.value.slice(-1))) return fail(rewindProblems.uneven);
+    const r = await history.rollback(threadId, 1);
+    if (!r.ok) {
+      // Codex may have dropped it and its answer been lost: its record says. Unread (the
+      // program gone), the tab drops it too, as a resume brings back a turn Codex still has
+      // but never one it dropped.
+      const now = await history.read(threadId);
+      if (!now.ok || !now.value.some((t) => t.id === turnId)) this.apply(threadId, [{ kind: 'rolledBack', turnId }]);
+      return r;
+    }
     this.apply(threadId, [{ kind: 'rolledBack', turnId }]);
     return { ok: true, value: { only: record.value.length === 1 } };
   }

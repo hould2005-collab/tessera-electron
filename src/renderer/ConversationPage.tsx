@@ -6,7 +6,7 @@
 
 import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { agentTitles, emptyConversation, runningTurn, type AgentKind, type Conversation, type Item, type Turn, type Waiting } from '../core/conversation';
-import { branchNote, editKey, editNote, rewindOffers } from '../core/conversation-actions';
+import { branchNote, editKey, editNote, rewindOffers, rewindProblems } from '../core/conversation-actions';
 import { conversationKey, findFieldKey, findLabel, findMatches, firstInView, stepMatch, turnJump, type FindPiece } from '../core/conversation-find';
 import { agentHTML, settledParts } from '../core/conversation-markdown';
 import { approvesOnce, askView, composerHint, fileHref, withUnsent, type ComposerKey, type ConversationBridge, type ConversationHead, type QueueAct } from '../core/conversation-page';
@@ -40,6 +40,8 @@ interface TurnActs {
   copy: (turn: string, item: string, block: number | null) => void;
   branch: (turn: string) => void;
   edit: (turn: string, text: string) => void;
+  /** Text put in the composer, before what is there: an edit that can't go now isn't lost. */
+  keep: (text: string) => void;
 }
 
 export function ConversationPage({ bridge }: { bridge: ConversationBridge }): React.JSX.Element | null {
@@ -129,6 +131,7 @@ function Shown({ head, conv, queue, bridge, stick }: {
     copy: (turn, item, block) => { bridge.ask({ kind: 'copy', tab, turn, item, block }); },
     branch: (turn) => { bridge.ask({ kind: 'branch', tab, turn }); },
     edit: (turn, text) => { bridge.ask({ kind: 'edit', tab, turn, text }); },
+    keep: (text) => { unsent(tab, text); },
   }), [bridge, tab]);
 
   // Esc or ⌘. stops the turn, wherever the keys are in the page; not while an input method composes.
@@ -186,6 +189,8 @@ function Shown({ head, conv, queue, bridge, stick }: {
 
   // A prompt on its way counts as a turn running: what Branch and Edit count may still change.
   const offers = useMemo(() => rewindOffers(head.kind, conv, queue.sending), [head.kind, conv, queue.sending]);
+  /** Why an edit already open can't be sent for now. */
+  const held = rewindProblems.busy(head.kind);
   // The plan opening takes room from the turns: what was at their end stays in view.
   useLayoutEffect(() => {
     const el = scroller.current;
@@ -215,9 +220,14 @@ function Shown({ head, conv, queue, bridge, stick }: {
           <div className="c-turns">
             {conv.dropped > 0 ? <div className="c-dropped">{`${String(conv.dropped)} earlier ${conv.dropped === 1 ? 'item' : 'items'} left out`}</div> : null}
             {conv.turns.length === 0 ? <div className="c-empty">{`Ask ${agent} to do something in ${head.folder}.`}</div> : null}
-            {conv.turns.map((t) => (
-              <TurnView key={t.id} turn={t} send={send} acts={acts} branch={offers.branch.has(t.id)} edit={offers.edit?.turn === t.id ? offers.edit.text : null} />
-            ))}
+            {conv.turns.map((t, i) => {
+              const edit = offers.edit?.turn === t.id ? offers.edit : null;
+              return (
+                <TurnView key={t.id} turn={t} send={send} acts={acts} last={i === conv.turns.length - 1} held={held}
+                  branch={offers.branch.has(t.id)} branchRefused={offers.branch.get(t.id) ?? null}
+                  edit={edit?.text ?? null} editRefused={edit?.refused ?? null} />
+              );
+            })}
           </div>
         </div>
         {away ? <button type="button" className="c-jump" aria-label="Jump to the end" title="Jump to the end" onClick={toEnd}>↓</button> : null}
@@ -529,12 +539,16 @@ function Composer({ tab, kind, working, queues, send, interrupt, approve }: {
   );
 }
 
-const TurnView = memo(function TurnView({ turn, send, acts, branch, edit }: {
+const TurnView = memo(function TurnView({ turn, send, acts, last, held, branch, branchRefused, edit, editRefused }: {
   turn: Turn; send: (text: string) => void; acts: TurnActs;
-  /** Branch offered from this turn. */
-  branch: boolean;
-  /** The prompt to edit and send in its place, when that is offered (the last turn's). */
-  edit: string | null;
+  /** The conversation's last turn: an edit of its prompt may go. */
+  last: boolean;
+  /** Why an edit already open can't be sent for now (a turn running, a prompt on its way). */
+  held: string;
+  /** Branch shown on this turn, and why it is refused (null when it may). */
+  branch: boolean; branchRefused: string | null;
+  /** The prompt to edit and send in its place, when that is offered (the last turn's), and why it is refused. */
+  edit: string | null; editRefused: string | null;
 }): React.JSX.Element {
   const prompt = turn.items.find((i) => i.kind === 'user');
   const [editing, setEditing] = useState(false);
@@ -547,15 +561,20 @@ const TurnView = memo(function TurnView({ turn, send, acts, branch, edit }: {
         const i = p.item;
         if (i.kind === 'agent') return <AgentItem key={i.id} item={i} turnId={turn.id} copy={acts.copy} />;
         if (i.kind !== 'user') return <ItemView key={i.id} item={i} />;
-        // The turn's prompts, edited as one in place of the first.
-        if (editing && edit !== null) {
-          return i === prompt ? <EditPrompt key={i.id} text={edit} cancel={() => { setEditing(false); }} send={(text) => { setEditing(false); acts.edit(turn.id, text); }} /> : null;
+        // Open while it can't go for now, keeping what is written; once the turn isn't the last, that goes to the composer.
+        if (editing && i === prompt) {
+          return (
+            <EditPrompt key={i.id} text={edit ?? i.text} why={edit === null ? held : editRefused} gone={!last}
+              cancel={() => { setEditing(false); }} keep={acts.keep}
+              send={(text) => { setEditing(false); acts.edit(turn.id, text); }} />
+          );
         }
         const bubble = <div key={i.id} className="c-user"><Cut n={i.cut} />{i.text}</div>;
         if (i !== prompt || edit === null) return bubble;
         return (
           <div key={i.id} className="c-user-row">
-            <button type="button" className="c-edit-prompt" title="Edit this prompt and send it again" onClick={() => { setEditing(true); }}>Edit</button>
+            <button type="button" className="c-edit-prompt" disabled={editRefused !== null} title={editRefused ?? 'Edit this prompt and send it again'}
+              onClick={() => { setEditing(true); }}>Edit</button>
             {bubble}
           </div>
         );
@@ -571,18 +590,19 @@ const TurnView = memo(function TurnView({ turn, send, acts, branch, edit }: {
             ? <button type="button" className="c-again" onClick={() => { send(prompt.text); }}>Send Again</button> : null}
         </div>
       ) : null}
-      {branch ? <BranchRow branch={() => { acts.branch(turn.id); }} /> : null}
+      {branch ? <BranchRow refused={branchRefused} branch={() => { acts.branch(turn.id); }} /> : null}
     </section>
   );
 });
 
-/** Branch, which says first what it does: a new conversation, the files as they are. */
-function BranchRow({ branch }: { branch: () => void }): React.JSX.Element {
+/** Branch, which says first what it does: a new conversation, the files as they are. Refused, it says why. */
+function BranchRow({ refused, branch }: { refused: string | null; branch: () => void }): React.JSX.Element {
   const [asking, setAsking] = useState(false);
-  if (!asking) {
+  if (!asking || refused !== null) {
     return (
       <div className="c-turn-actions">
-        <button type="button" className="c-branch" title="A new conversation from this turn" onClick={() => { setAsking(true); }}>Branch</button>
+        <button type="button" className="c-branch" disabled={refused !== null} title={refused ?? 'A new conversation from this turn'}
+          onClick={() => { setAsking(true); }}>Branch</button>
       </div>
     );
   }
@@ -595,8 +615,14 @@ function BranchRow({ branch }: { branch: () => void }): React.JSX.Element {
   );
 }
 
-/** The last prompt, being edited: Return sends it in place of its turn, Esc leaves it as it was. */
-function EditPrompt({ text, cancel, send }: { text: string; cancel: () => void; send: (text: string) => void }): React.JSX.Element {
+/**
+ * The last prompt, being edited: Return sends it in place of its turn, Esc leaves it as it
+ * was. While it can't go (`why`), Send waits; once its turn is no longer the last (`gone`),
+ * what was written goes to the composer.
+ */
+function EditPrompt({ text, why, gone, cancel, send, keep }: {
+  text: string; why: string | null; gone: boolean; cancel: () => void; send: (text: string) => void; keep: (text: string) => void;
+}): React.JSX.Element {
   const [draft, setDraft] = useState(text);
   const box = useRef<HTMLTextAreaElement>(null);
   useEffect(() => {
@@ -604,6 +630,11 @@ function EditPrompt({ text, cancel, send }: { text: string; cancel: () => void; 
     el?.focus();
     el?.setSelectionRange(el.value.length, el.value.length);
   }, []);
+  useEffect(() => {
+    if (!gone) return;
+    if (draft.trim() !== '') keep(draft);
+    cancel();
+  }, [gone, draft, keep, cancel]);
   // As tall as its text, up to a third of the page.
   useLayoutEffect(() => {
     const el = box.current;
@@ -611,7 +642,7 @@ function EditPrompt({ text, cancel, send }: { text: string; cancel: () => void; 
     el.style.height = 'auto';
     el.style.height = `${String(Math.min(el.scrollHeight, Math.round(window.innerHeight / 3)))}px`;
   }, [draft]);
-  const go = (): void => { if (draft.trim() !== '') send(draft); };
+  const go = (): void => { if (why === null && draft.trim() !== '') send(draft); };
   return (
     <div className="c-editing" role="group" aria-label="Edit the prompt">
       <textarea ref={box} className="c-input" rows={1} value={draft} spellCheck={false} aria-label="The prompt"
@@ -623,10 +654,10 @@ function EditPrompt({ text, cancel, send }: { text: string; cancel: () => void; 
           e.preventDefault();
           if (k === 'send') go(); else cancel();
         }} />
-      <div className="c-editing-note">{editNote}</div>
+      <div className={`c-editing-note${why === null ? '' : ' held'}`}>{why ?? editNote}</div>
       <div className="c-editing-buttons">
         <button type="button" onClick={cancel}>Cancel</button>
-        <button type="button" className="primary" disabled={draft.trim() === ''} onClick={go}>Send</button>
+        <button type="button" className="primary" disabled={why !== null || draft.trim() === ''} onClick={go}>Send</button>
       </div>
     </div>
   );

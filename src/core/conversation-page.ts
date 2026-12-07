@@ -146,6 +146,16 @@ export const linkAfterInput = 1000;
  */
 export const afterInput = (input: number | null, now: number): boolean => input !== null && now >= input && now - input <= linkAfterInput;
 
+/** A press of the mouse (or its release, as a click held past a second still counts) in the page: a gesture for Copy, Branch or Edit. */
+export const clickGesture = (type: string): boolean => type === 'mouseDown' || type === 'mouseUp';
+
+/**
+ * A key that is a gesture for Copy, Branch or Edit: Return or Space, which press a button and
+ * send the edit box, held once. Not any other key: typing in the composer isn't one.
+ */
+export const keyGesture = (k: { type: string; key: string; meta: boolean; control: boolean; alt: boolean; isAutoRepeat: boolean }): boolean =>
+  k.type === 'keyDown' && !k.isAutoRepeat && !k.meta && !k.control && !k.alt && (k.key === 'Enter' || k.key === ' ');
+
 /**
  * A link may be followed `now`: the person clicked or typed in the page at `input`, and the
  * last link was followed at `last`.

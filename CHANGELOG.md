@@ -56,7 +56,8 @@ Versions before 1.0 were built in Swift. Their changes are in that repository's 
   copies the code. In a Codex conversation, Branch on a turn makes a new conversation of the
   turns up to it, in a new tab; Edit on the last prompt sends it again, changed, in place of
   its turn. Both go back only in the conversation: files stay as they are, as the app says
-  where you choose them. Antigravity offers neither.
+  where you choose them. Not yet past a turn that had a prompt added as it ran. Antigravity
+  offers neither.
 - ⌘F finds text in a conversation: ⌘G and ⇧⌘G (or Return and ⇧Return) go to the next and
   previous match, Esc closes it. Jump to the End shows while the conversation is scrolled
   up; ⌥⌘↑ and ⌥⌘↓ go to the turn above or below.
