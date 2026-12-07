@@ -1280,7 +1280,9 @@ compile it failed and left the last build in `out/hold`. shellcheck passes on it
   again and each passing `codesign --verify --strict`; this Mac's runs from there and says
   the manifest's build; `codesign --verify --deep --strict` passes on the app; and started
   with `TESSERA_HOLDER=hold`, the packaged app writes hold from its Resources into the test
-  HOME, where it says that build.
+  HOME, where it says that build. A session started there is drawn: `panes.html` was left out of
+  the package's files until part B, so the packaged app had no page for a hold pane; the
+  case types into it and sees the shell's answer.
 
 ## Not yet checked by hand
 

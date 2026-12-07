@@ -52,7 +52,13 @@ test.beforeAll(() => {
 });
 test.afterAll(async () => {
   try {
-    await t?.close();
+    // hold's servers outlive the app by design: whatever a failed case left is ended here.
+    await t?.close(() => {
+      const bin = join(a().home, '.config/zellij-manager-test/bin/hold'), dir = join(a().home, '.config/zellij-manager-test/hold');
+      if (!existsSync(bin)) return;
+      for (const l of execFileSync(bin, ['list', '-d', dir], { encoding: 'utf8' }).split('\n').filter((l) => l !== ''))
+        execFileSync(bin, ['kill', '-d', dir, '-n', (JSON.parse(l) as { name: string }).name]);
+    });
   } finally {
     deleteDomain();
     spawnSync(lsregister, ['-u', app], { stdio: 'ignore' });
@@ -202,4 +208,22 @@ test("switched on, the packaged app finds hold in its Resources and writes it on
   expect(await hold()).toEqual({ state: 'ready', version: { build: manifest.build, protocol: manifest.protocol }, problem: null, writes: 1 });
   const written = join(a().home, '.config/zellij-manager-test/bin/hold');
   expect(execFileSync(written, ['version'], { encoding: 'utf8' }).trim()).toBe(holdVersionLine(manifest));
+});
+
+test("a hold session's page loads from the asar, and its pane is drawn", async () => {
+  test.setTimeout(120_000);
+  await dispatch({ kind: 'newSession', host: MAC, folder: '~' });
+  await until('the panes page', () => a().app.windows().some((p) => p.url().endsWith('/panes.html')), 30_000);
+  const page = a().app.windows().find((p) => p.url().endsWith('/panes.html'));
+  if (page === undefined) throw new Error('no page');
+  const text = () => page.evaluate(() => (window as unknown as { __panes?: { text: (pane: number) => string | null } }).__panes?.text(1) ?? '');
+  // Typed as two numbers, said as their sum: on screen only if the shell ran it.
+  await until('a pane to type in', async () => (await text()).trim() !== '', 30_000);
+  await page.keyboard.type('echo packaged-$((40+2))');
+  await page.keyboard.press('Enter');
+  await until('the pane drawn', async () => (await text()).includes('packaged-42'), 30_000);
+  // hold's servers outlive the app by design: ended here.
+  const name = await a().app.evaluate(() => (globalThis as unknown as { tesseraTest: TesseraTest }).tesseraTest.store.selected?.name ?? '');
+  await dispatch({ kind: 'quit', ref: { host: MAC, name } });
+  await until('ended', () => a().app.evaluate((_e, name) => (globalThis as unknown as { tesseraTest: TesseraTest }).tesseraTest.store.hosts[0]?.status(name) === 'closed', name), 20_000);
 });

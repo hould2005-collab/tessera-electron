@@ -2,7 +2,7 @@
   "appId": "local.zellij-manager",
   "productName": "Tessera",
   "directories": { "output": "dist/electron-builder", "buildResources": "assets" },
-  "files": ["out/main/**", "out/preload/**", "out/renderer/index.html", "out/renderer/conversation.html", "out/renderer/assets/**", "package.json"],
+  "files": ["out/main/**", "out/preload/**", "out/renderer/index.html", "out/renderer/conversation.html", "out/renderer/panes.html", "out/renderer/assets/**", "package.json"],
   "extraResources": [{ "from": "out/build-info.json", "to": "build-info.json" }, { "from": "out/hold", "to": "hold" }],
   "asarUnpack": ["node_modules/node-pty/**"],
   "npmRebuild": false,
