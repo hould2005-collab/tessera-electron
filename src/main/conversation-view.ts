@@ -13,7 +13,7 @@ import { tabKey, type TabRef } from '../core/agent-tabs';
 import type { Snapshot } from '../core/api';
 import type { Conversation } from '../core/conversation';
 import type { QueueView } from '../core/prompt-queue';
-import { afterInput, askAllowed, clickGesture, conversationChannels, keyGesture, linkAllowed, pageRequestAllowed, parseFromPage, reloadDelay, type ConversationHead, type ToPage } from '../core/conversation-page';
+import { askAllowed, conversationChannels, gestureStep, linkAllowed, pageRequestAllowed, parseFromPage, reloadDelay, type ConversationHead, type Gesture, type GestureEvent, type GestureVia, type ToPage } from '../core/conversation-page';
 import { conversationPatch } from '../core/conversation-patch';
 import { detailState, viewerFills } from '../core/detail';
 import type { Layout } from '../core/layout';
@@ -73,8 +73,8 @@ export class ConversationView {
   private lastLink: number | null = null;
   /** When the person last clicked or typed in the page: a link follows only from that. */
   private lastInput: number | null = null;
-  /** When and how the person last clicked, or pressed Return or Space, in the page, until a Copy, Branch or Edit takes it. */
-  private gesture: { at: number; via: 'key' | 'mouse' } | null = null;
+  /** The person's last click, Return or Space in the page, until a Copy, Branch or Edit takes it (`gestureStep`). */
+  private gesture: Gesture | null = null;
   private crashes: number[] = [];
 
   constructor(private readonly d: ConversationViewDeps) {
@@ -116,9 +116,11 @@ export class ConversationView {
     // A release counts as well as a press: a click held past a second still follows its link.
     wc.on('input-event', (_e, i) => {
       if (i.type === 'mouseDown' || i.type === 'mouseUp' || i.type === 'keyDown' || i.type === 'rawKeyDown') this.lastInput = Date.now();
-      if (clickGesture(i.type)) this.gesture = { at: Date.now(), via: 'mouse' };
+      this.step({ kind: 'mouse', type: i.type });
     });
-    wc.on('before-input-event', (_e, i) => { if (keyGesture(i)) this.gesture = { at: Date.now(), via: 'key' }; });
+    wc.on('before-input-event', (_e, i) => {
+      this.step({ kind: 'key', type: i.type, key: i.key, meta: i.meta, control: i.control, alt: i.alt, isAutoRepeat: i.isAutoRepeat });
+    });
     wc.on('context-menu', (_e, p) => { this.contextMenu(p.isEditable, p.selectionText !== ''); });
     ipcMain.on(conversationChannels.fromPage, (e, raw: unknown) => {
       if (e.sender !== wc) return;
@@ -282,17 +284,21 @@ export class ConversationView {
     }
   }
 
+  private step(e: GestureEvent): GestureVia | null {
+    const r = gestureStep(this.gesture, e, Date.now());
+    this.gesture = r.gesture;
+    return r.allowed;
+  }
+
   /**
-   * Copy, Branch and Edit only from the person: a click, or Return or Space, just before, while
-   * the view isn't covered; each such press for one of them. A page acting for itself (its
+   * Copy, Branch and Edit only from the person (`gestureStep`): a page acting for itself (its
    * agent's text gone wrong) can't fill the clipboard, or branch over and over. How it was
    * done, to count it, or null when it wasn't.
    */
-  private gestured(kind: string): 'key' | 'mouse' | null {
-    const g = this.gesture;
-    if (g === null || this.covered || !afterInput(g.at, Date.now())) { this.d.log(`conversation page: a ${kind} not from a click`); return null; }
-    this.gesture = null;
-    return g.via;
+  private gestured(kind: string): GestureVia | null {
+    const via = this.step({ kind: 'ask', covered: this.covered });
+    if (via === null) this.d.log(`conversation page: a ${kind} not from a click`);
+    return via;
   }
 
   /** The text's menu: copy what is selected; in the composer, cut and paste too. */

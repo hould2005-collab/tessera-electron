@@ -32,7 +32,9 @@
 // FAKE_CODEX_LOG, when set, gets every message in and out. FAKE_CODEX_SILENT names methods
 // (comma-separated) it never answers, FAKE_CODEX_REFUSE methods it answers with an error,
 // FAKE_CODEX_LOSE methods it carries out but answers with an error, as when the answer is lost
-// on the way, and FAKE_CODEX_EXIT_ON methods on which it exits, as a crash would.
+// on the way, FAKE_CODEX_LATE methods it answers with an error at once and carries out a moment
+// later, as one that timed out but went through, FAKE_CODEX_EXIT_ON methods on which it exits,
+// as a crash would, and FAKE_CODEX_EXIT_AFTER methods it carries out, then exits unanswered.
 //
 // As the real one, a turn goes only to a thread started or resumed by this process.
 
@@ -209,7 +211,8 @@ async function runTurn(threadId, u, text) {
 /** Threads started or resumed by this process: only these take turns. */
 const loaded = new Set();
 
-function handle(m) {
+/** `quiet`: carried out with no answer (FAKE_CODEX_LATE, FAKE_CODEX_EXIT_AFTER). */
+function handle(m, quiet = false) {
   const { id, method, params } = m;
   if (method === undefined) {
     const resolve = waitingAnswers.get(id);
@@ -219,8 +222,14 @@ function handle(m) {
   const named = (v) => (process.env[v] ?? '').split(',').includes(method);
   if (named('FAKE_CODEX_SILENT')) return;
   if (named('FAKE_CODEX_EXIT_ON')) { process.stderr.write(`fake codex: crashed on ${method}\n`); process.exit(3); }
-  const fail = (message) => send({ id, error: { code: -32600, message } });
-  const reply = (result) => (named('FAKE_CODEX_LOSE') ? fail(`${method}: the answer was lost`) : send({ id, result }));
+  if (!quiet && named('FAKE_CODEX_EXIT_AFTER')) { handle(m, true); process.stderr.write(`fake codex: crashed after ${method}\n`); process.exit(3); }
+  if (!quiet && named('FAKE_CODEX_LATE')) {
+    send({ id, error: { code: -32600, message: `${method} had no answer in time` } });
+    void sleep(300).then(() => { handle(m, true); });
+    return;
+  }
+  const fail = (message) => { if (!quiet) send({ id, error: { code: -32600, message } }); };
+  const reply = (result) => (quiet ? undefined : named('FAKE_CODEX_LOSE') ? fail(`${method}: the answer was lost`) : send({ id, result }));
   if (named('FAKE_CODEX_REFUSE')) { fail(`${method} refused`); return; }
   switch (method) {
     case 'initialize':

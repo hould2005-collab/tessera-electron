@@ -225,11 +225,16 @@ export class Conversations {
     const before = new Set(q.items.map((i) => i.id));
     q.rewinding = true;
     this.tabChanged(tab);
-    const r = await link.branchThread(tab.threadId, turnId);
-    if (this.queues.get(A.tabKey(tab)) === q) {
-      q.rewinding = false;
-      this.release(tab, link, q, before);
-      this.tabChanged(tab);
+    let r: Result<string>;
+    try {
+      r = await link.branchThread(tab.threadId, turnId);
+    } finally {
+      // Made, failed or thrown: the queue goes on.
+      if (this.queues.get(A.tabKey(tab)) === q) {
+        q.rewinding = false;
+        this.release(tab, link, q, before);
+        this.tabChanged(tab);
+      }
     }
     if (!r.ok) return r;
     if (this.links.get(linkKey(tab.host, tab.kind)) !== link) { link.closeThread(r.value); return fail('The host was removed.'); }
@@ -263,7 +268,17 @@ export class Conversations {
     q.rewinding = true;
     q.problem = null;
     this.tabChanged(tab);
-    const r = await link.dropLastTurn(tab.threadId, turnId);
+    let r: Result<{ only: boolean }> | undefined;
+    try {
+      r = await link.dropLastTurn(tab.threadId, turnId);
+    } finally {
+      // Thrown: the queue goes on, as after a drop that failed.
+      if (r === undefined && this.queues.get(A.tabKey(tab)) === q) {
+        q.rewinding = false;
+        this.release(tab, link, q, before);
+        this.tabChanged(tab);
+      }
+    }
     // The tab closed meanwhile.
     if (this.queues.get(A.tabKey(tab)) !== q) return r.ok ? closedTab : r.message;
     q.rewinding = false;

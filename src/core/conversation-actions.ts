@@ -81,12 +81,44 @@ export function rewindOffers(kind: AgentKind, c: Conversation, busy: boolean): R
     branch.set(t.id, even ? null : rewindProblems.uneven);
     even &&= evenCut([t]);
   }
+  const edit = lastEdit(c);
+  return { branch, edit: typeof edit === 'string' ? null : edit };
+}
+
+/** The last turn's prompt to edit, or why there is none (`rewindOffers`). */
+function lastEdit(c: Conversation): NonNullable<RewindOffers['edit']> | string {
   const last = c.turns.at(-1);
-  const prompts = last?.items.flatMap((i) => (i.kind === 'user' ? [i] : [])) ?? [];
+  if (last === undefined) return rewindProblems.notLast;
+  const prompts = last.items.flatMap((i) => (i.kind === 'user' ? [i] : []));
   const first = prompts[0];
-  const trimmed = c.dropped > 0 && last === c.turns[0];
-  if (last === undefined || first === undefined || trimmed || first.cut > 0 || first.text.trim() === '') return { branch, edit: null };
-  return { branch, edit: { turn: last.id, text: first.text, refused: prompts.length === 1 ? null : rewindProblems.uneven } };
+  if (first === undefined || first.text.trim() === '') return rewindProblems.noPrompt;
+  if (c.dropped > 0 && last === c.turns[0]) return rewindProblems.leftOut;
+  if (first.cut > 0) return rewindProblems.cutShort;
+  return { turn: last.id, text: first.text, refused: prompts.length === 1 ? null : rewindProblems.uneven };
+}
+
+/**
+ * Why the last prompt, its edit open already, can't be sent now, or null when it can: the
+ * reason Edit is refused, or isn't offered (a turn running, a prompt on its way, a prompt
+ * added as the turn ran, the turn's start left out).
+ */
+export function editHeld(kind: AgentKind, c: Conversation, busy: boolean): string | null {
+  const edit = lastEdit(c);
+  return rewindRefused(kind, c, busy) ?? (typeof edit === 'string' ? edit : edit.refused);
+}
+
+/**
+ * The first of the turns at the tab's end that the agent's record lacks, or null: a rollback
+ * that went through though its answer was lost or late. Only where what is left ends as the
+ * record does (or the record is empty): a record that went another way changes nothing. A
+ * turn the app made for its notes, never in the record, isn't dropped for that.
+ */
+export function lateDropped(tab: readonly Turn[], record: readonly Turn[]): string | null {
+  const ids = new Set(record.map((t) => t.id));
+  let from = tab.length;
+  while (from > 0 && !ids.has(tab[from - 1]?.id ?? '')) from -= 1;
+  if ((from === 0 ? undefined : tab[from - 1]?.id) !== record.at(-1)?.id) return null;
+  return tab.slice(from).find(agents)?.id ?? null;
 }
 
 /**
@@ -143,6 +175,11 @@ export const rewindProblems = {
   busy: (kind: AgentKind): string => `Wait for ${agentTitles[kind]} to finish the turn first.`,
   noTurn: (kind: AgentKind): string => `${agentTitles[kind]} has no record of that turn.`,
   notLast: 'That prompt is no longer the last one.',
+  noPrompt: 'This turn has no prompt to edit.',
+  leftOut: 'The start of this turn was left out, so its prompt can’t be edited.',
+  cutShort: 'This prompt was cut short to fit, so it can’t be edited.',
+  /** The drop failed and Codex's record couldn't be read: the turn stays until it is (`lateDropped`). */
+  unsure: 'Couldn’t tell whether the turn was dropped.',
   /** `evenCut`: a turn it would drop had a prompt added as it ran, or has none. */
   uneven: 'Not yet past a turn with a prompt added as it ran: Codex may not go back as shown.',
   /** Codex's copy of the conversation didn't have the turns counted in it: no tab is made for it. */

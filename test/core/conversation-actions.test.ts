@@ -3,7 +3,7 @@
 
 import { describe, expect, test } from 'vitest';
 import {
-  branchConversation, branchNote, branchTitle, copiedText, editedTitle, editKey, editNote, evenCut, rewindOffers, rewindProblems, rewindRefused, rewinds,
+  branchConversation, branchNote, branchTitle, copiedText, editedTitle, editHeld, editKey, editNote, evenCut, lateDropped, rewindOffers, rewindProblems, rewindRefused, rewinds,
   sameTurns, turnsAfter, type RewindOffers,
 } from '../../src/core/conversation-actions';
 import { emptyConversation, makeItem, type Conversation, type Item, type Turn } from '../../src/core/conversation';
@@ -95,8 +95,46 @@ describe('Branch and Edit: what is offered', () => {
     const earlier = conv([turn('t8', 'done', [agent('a8', 'end')]), turn('t9', 'done', [user('u9', 'Go'), agent('a9', 'ok')])], { dropped: 5 });
     expect(rewindOffers('codex', earlier, false).edit).toEqual({ turn: 't9', text: 'Go', refused: null });
   });
+  test('an edit open already says why it can\'t be sent now, whatever the reason', () => {
+    expect(editHeld('codex', done, false)).toBeNull();
+    expect([editHeld('codex', done, true), editHeld('codex', conv([...done.turns, turn('t3', 'running', [user('u4', 'more')])]), false)])
+      .toEqual([rewindProblems.busy('codex'), rewindProblems.busy('codex')]);
+    const cut: Item = { ...user('u9', 'the end of a long prompt'), cut: 10 };
+    expect([
+      editHeld('codex', conv([turn('t1', 'done', [user('u1', 'Test it'), user('u2', 'with coverage')])]), false),
+      editHeld('codex', conv([turn('t1', 'done', [cut, agent('a', 'ok')])]), false),
+      editHeld('codex', conv([turn('t9', 'done', [user('u3', 'with coverage'), agent('a', 'ok')])], { dropped: 2000, droppedTurn: 't8' }), false),
+      editHeld('codex', conv([turn('t1', 'done', [agent('a', 'compacted')])]), false),
+      editHeld('codex', emptyConversation, false),
+    ]).toEqual([rewindProblems.uneven, rewindProblems.cutShort, rewindProblems.leftOut, rewindProblems.noPrompt, rewindProblems.notLast]);
+  });
   test('what the page says where the person chooses: only the conversation goes back, not the files', () => {
     for (const note of [branchNote, editNote]) expect(note).toContain('Only the conversation goes back: files stay as they are now.');
+  });
+});
+
+describe("a drop that went through late: the tab follows Codex's record", () => {
+  const t = (id: string) => turn(id, 'done', [user(`p-${id}`, id), agent(`a-${id}`, 'ok')]);
+  const ids = (...xs: string[]) => xs.map(t);
+  test("the turns at the tab's end that the record lacks go, from the first", () => {
+    expect(lateDropped(ids('t1', 't2', 't3'), ids('t1', 't2'))).toBe('t3');
+    expect(lateDropped(ids('t1', 't2', 't3'), ids('t1'))).toBe('t2');
+    // Its only turn dropped: the record is empty.
+    expect(lateDropped(ids('t1'), [])).toBe('t1');
+    // The app's turns left out for its limits: what it has ends as the record does.
+    expect(lateDropped(ids('t8', 't9'), ids('t1', 't2', 't8'))).toBe('t9');
+  });
+  test('nothing when the tab is as the record, behind it, or the record went another way', () => {
+    expect(lateDropped(ids('t1', 't2'), ids('t1', 't2'))).toBeNull();
+    expect(lateDropped(ids('t1'), ids('t1', 't2'))).toBeNull();
+    expect(lateDropped(ids('t1', 't3'), ids('t1', 't2'))).toBeNull();
+    expect(lateDropped(ids('t5'), ids('t1'))).toBeNull();
+    expect(lateDropped([], [])).toBeNull();
+  });
+  test("a turn the app made for its notes isn't Codex's, so isn't dropped for its absence", () => {
+    const notes = turn('notes', 'done', [appNote('app-0')]);
+    expect(lateDropped([...ids('t1'), notes], ids('t1'))).toBeNull();
+    expect(lateDropped([notes, ...ids('t1')], [])).toBe('t1');
   });
 });
 

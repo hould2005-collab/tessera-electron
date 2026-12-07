@@ -552,6 +552,25 @@ test("an edit left open as a prompt goes: kept, Send waiting with why; once its 
   expect((await asked()).filter((m) => m.kind === 'edit')).toEqual([]);
 });
 
+test("an edit left open untouched: why it can't go, whatever that is; it just closes once its turn isn't the last", async () => {
+  await open();
+  const c = demoEndedConversation();
+  await showWhole(c);
+  const last = page.locator('.c-turn').last();
+  await last.hover();
+  await last.locator('.c-edit-prompt').click();
+  const box = last.getByRole('group', { name: 'Edit the prompt' });
+  await expect(box.getByRole('textbox', { name: 'The prompt' })).toHaveValue('Now run them again');
+  // Its turn's first items left out for the limits: not "wait for Codex".
+  await showWhole({ ...c, turns: c.turns.slice(-1), dropped: 40, droppedTurn: 't2' });
+  await expect(box).toContainText('The start of this turn was left out, so its prompt can’t be edited.');
+  await expect(box.getByRole('button', { name: 'Send' })).toBeDisabled();
+  // A turn from `tessera send`: the box goes, and the prompt already sent isn't put in the composer.
+  await showWhole({ ...c, turns: [...c.turns, { id: 't4', state: 'running', error: null, items: [{ id: 'u4', kind: 'user', text: 'From tessera send', status: 'done', cut: 0 }] }] });
+  await expect(page.getByRole('group', { name: 'Edit the prompt' })).toHaveCount(0);
+  await expect(page.locator('.c-composer .c-input')).toHaveValue('');
+});
+
 test('past a turn with a prompt added as it ran: Branch and Edit shown, refused, saying why', async () => {
   await open();
   const c = demoEndedConversation();

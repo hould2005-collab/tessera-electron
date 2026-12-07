@@ -57,7 +57,9 @@ ported, their checks move here.
     says it did is taken only with one of them and a key or a click. The conversation e2e
     (`conversation-actions.spec.ts`) counts Copy, a block's Copy, Edit and Branch once each as
     done, nothing for those refused without a gesture, and ⌘F, Return in the find field, Jump
-    to the End and ⌥⌘↑ by how they were done.
+    to the End and ⌥⌘↑ by how they were done. Edit's Return is sent as the keyboard sends it
+    (`sendInputEvent`): main's `before-input-event` sees no key down from Playwright's, which
+    is a key event, not a raw one, so the click on Edit would be the gesture.
   - **Agent tabs' conversations (M5)** (`conversation`, `codex-events`, `conversation-text`):
     step 0's recordings of the real app-server replayed through the adapter (a turn streamed, a
     command approved and one declined, an interrupt, the process killed mid-turn and
@@ -171,7 +173,12 @@ ported, their checks move here.
     runs of blank lines and spaces said; the approval bar's text and its length; a prompt that
     didn't go put back; the page's requests (its own files, no `..`, or its dev server's); the
     wait before loading a crashed page again; the Markdown's raw HTML, images, links and table
-    alignment, and where a text being written has settled. The detail's `agentTab` state and
+    alignment, and where a text being written has settled. The gesture rule for Copy, Branch
+    and Edit (`gestureStep`): a click's press and an ask, then its release and an ask, allow
+    one; two asks after one gesture, one; a key repeated or with ⌘, ⌃ or ⌥, none; Space held
+    on a button, one, on its release; past a second, or covered, none. A Return or a Space,
+    typed ones included (a Space between words, the Return that sends a prompt), allows one
+    action: main can't see where the focus is. The detail's `agentTab` state and
     `viewerFills` in `detail.test.ts`.
   - **Agents on the Docker hosts (M5)** (`test/hosts/agents.test.ts`): `startAgent` through the
     master with a stand-in codex in sh (no codex; one in `~/.local/bin`; two at most, and one
@@ -1887,12 +1894,16 @@ Copy, Branch, Edit, ⌘F and Jump to the End in a conversation: checked in the a
 with the fake Codex (`test/e2e/conversation-actions.spec.ts`: a message and a block of code
 copied into the recorded clipboard; ⌘F; Jump to the End; the last prompt edited and sent
 again, the fake's record having the new prompt in the old one's place; an edit box kept as a
-`tessera send` starts a turn, its text then in the composer; a branch from the first turn in
+`tessera send` starts a turn, its changed text then in the composer; a branch from the first turn in
 a new tab, the fake's copy having that turn only, and a prompt there), in the
 demo page (`test/renderer/conversation.spec.ts`: what each asks of main, the notes where
 Branch and Edit are chosen, agy with neither, ⌘G, Return and ⇧Return through the matches,
-⌥⌘↑ and ⌥⌘↓), against the fake through the link (`test/host/codex-link.test.ts`), and in
-Vitest. Not tried:
+⌥⌘↑ and ⌥⌘↓, an untouched edit box closing with nothing put in the composer, and the real
+reason it is held), against the fake through the link (`test/host/codex-link.test.ts`: a
+drop refused, its answer lost, the program gone before or after it, and one carried out late,
+the tab following Codex's record at the next prompt, edit or branch), in the store
+(`test/app/conversations.test.ts`: a drop failing, or the link throwing, while a prompt waits,
+the prompt then going), and in Vitest. Not tried:
 - **A real Codex:** that `thread/fork` keeps the turn ids, as the fake does (if it doesn't,
   a branch is Codex's record alone, its commands and the app's notes left out, and its copy
   is checked by the turns' prompts); that fork and rollback answer with the turns, as the
@@ -1907,15 +1918,16 @@ Vitest. Not tried:
 - **The branch's folder:** `thread/fork` sends no folder, so the branch works where Codex
   kept the thread's (its rollout's), which the app takes to be the tab's. Not checked with a
   real Codex, nor for a thread whose folder has moved.
-- **A drop whose answer is lost** over a real ssh link: the fake carries out the rollback and
-  answers with an error (`FAKE_CODEX_LOSE`); the read after it isn't tried with the program
-  gone.
+- **A drop whose answer is lost or late** over a real ssh link: the fake carries out the
+  rollback and answers with an error (`FAKE_CODEX_LOSE`), answers with an error and carries
+  it out 300 ms later (`FAKE_CODEX_LATE`), exits before it (`FAKE_CODEX_EXIT_ON`) or after it
+  unanswered (`FAKE_CODEX_EXIT_AFTER`); a real Codex timing out (60 s) isn't tried.
 - **By hand:** how Copy, Branch, Edit, the find field, its marks and the Jump button look in
   Day and Night; a refused Branch or Edit's tooltip; a real click's Copy reaching the Mac's
   clipboard (the test profile records it); a real ⌘F, ⌘G and ⌥⌘↑ from the keyboard, the
-  e2e's being Playwright's; Space on a focused Copy, and VoiceOver pressing one, which may
-  raise no input event and so be refused; an input method in the find field and the edit
-  box.
+  e2e's being Playwright's; Space on a focused Copy (held, then let go), and VoiceOver
+  pressing one, which may raise no input event and so be refused; an input method in the
+  find field and the edit box.
 - **Find while the agent writes:** the marks are made again 100 ms after a change, keeping
   the one shown; not tried, nor more than 1,000 matches ("1000+"), nor a match in a command
   opened after the search.

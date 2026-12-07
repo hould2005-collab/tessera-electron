@@ -14,6 +14,11 @@ Known problems and work not started, most useful first. Take an item off when it
   events dropped as a thread no tab has. `thread/archive` (or unloading it) could put it
   away.
 
+- **What is written in a conversation's edit box is lost when another tab is shown.** The
+  composer keeps each tab's draft, but the box editing the last prompt closes as the page
+  draws the other tab's turns, and its text goes. It could be kept by tab, as the composer's
+  is.
+
 - **Branch and Edit are refused past a turn with a prompt added as it ran** (`evenCut`), until
   it is known whether Codex's rollback counts turns or prompts (docs/TESTING.md). Once tried,
   the refusal can go, or the count be made in prompts.

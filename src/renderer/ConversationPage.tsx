@@ -6,7 +6,7 @@
 
 import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { agentTitles, emptyConversation, runningTurn, type AgentKind, type Conversation, type Item, type Turn, type Waiting } from '../core/conversation';
-import { branchNote, editKey, editNote, rewindOffers, rewindProblems } from '../core/conversation-actions';
+import { branchNote, editHeld, editKey, editNote, rewindOffers } from '../core/conversation-actions';
 import { conversationKey, findFieldKey, findLabel, findMatches, firstInView, stepMatch, turnJump, type FindPiece } from '../core/conversation-find';
 import { agentHTML, settledParts } from '../core/conversation-markdown';
 import { approvesOnce, askView, composerHint, fileHref, withUnsent, type ComposerKey, type ConversationBridge, type ConversationHead, type ConversationUse, type QueueAct } from '../core/conversation-page';
@@ -195,8 +195,8 @@ function Shown({ head, conv, queue, bridge, stick }: {
 
   // A prompt on its way counts as a turn running: what Branch and Edit count may still change.
   const offers = useMemo(() => rewindOffers(head.kind, conv, queue.sending), [head.kind, conv, queue.sending]);
-  /** Why an edit already open can't be sent for now. */
-  const held = rewindProblems.busy(head.kind);
+  /** Why an edit already open can't be sent for now, or null when it can. */
+  const held = useMemo(() => editHeld(head.kind, conv, queue.sending), [head.kind, conv, queue.sending]);
   // The plan opening takes room from the turns: what was at their end stays in view.
   useLayoutEffect(() => {
     const el = scroller.current;
@@ -229,7 +229,7 @@ function Shown({ head, conv, queue, bridge, stick }: {
             {conv.turns.map((t, i) => {
               const edit = offers.edit?.turn === t.id ? offers.edit : null;
               return (
-                <TurnView key={t.id} turn={t} send={send} acts={acts} last={i === conv.turns.length - 1} held={held}
+                <TurnView key={t.id} turn={t} send={send} acts={acts} last={i === conv.turns.length - 1} held={i === conv.turns.length - 1 ? held : null}
                   branch={offers.branch.has(t.id)} branchRefused={offers.branch.get(t.id) ?? null}
                   edit={edit?.text ?? null} editRefused={edit?.refused ?? null} />
               );
@@ -552,8 +552,8 @@ const TurnView = memo(function TurnView({ turn, send, acts, last, held, branch, 
   turn: Turn; send: (text: string) => void; acts: TurnActs;
   /** The conversation's last turn: an edit of its prompt may go. */
   last: boolean;
-  /** Why an edit already open can't be sent for now (a turn running, a prompt on its way). */
-  held: string;
+  /** Why an edit already open can't be sent for now (a turn running, a prompt on its way), or null when it can: the last turn's only. */
+  held: string | null;
   /** Branch shown on this turn, and why it is refused (null when it may). */
   branch: boolean; branchRefused: string | null;
   /** The prompt to edit and send in its place, when that is offered (the last turn's), and why it is refused. */
@@ -573,7 +573,7 @@ const TurnView = memo(function TurnView({ turn, send, acts, last, held, branch, 
         // Open while it can't go for now, keeping what is written; once the turn isn't the last, that goes to the composer.
         if (editing && i === prompt) {
           return (
-            <EditPrompt key={i.id} text={edit ?? i.text} why={edit === null ? held : editRefused} gone={!last}
+            <EditPrompt key={i.id} text={edit ?? i.text} why={held} gone={!last}
               cancel={() => { setEditing(false); }} keep={acts.keep}
               send={(text) => { setEditing(false); acts.edit(turn.id, text); }} />
           );
@@ -627,12 +627,13 @@ function BranchRow({ refused, branch }: { refused: string | null; branch: () => 
 /**
  * The last prompt, being edited: Return sends it in place of its turn, Esc leaves it as it
  * was. While it can't go (`why`), Send waits; once its turn is no longer the last (`gone`),
- * what was written goes to the composer.
+ * it closes, and what was written, if changed, goes to the composer.
  */
 function EditPrompt({ text, why, gone, cancel, send, keep }: {
   text: string; why: string | null; gone: boolean; cancel: () => void; send: (text: string) => void; keep: (text: string) => void;
 }): React.JSX.Element {
   const [draft, setDraft] = useState(text);
+  const [first] = useState(text);
   const box = useRef<HTMLTextAreaElement>(null);
   useEffect(() => {
     const el = box.current;
@@ -641,9 +642,10 @@ function EditPrompt({ text, why, gone, cancel, send, keep }: {
   }, []);
   useEffect(() => {
     if (!gone) return;
-    if (draft.trim() !== '') keep(draft);
+    // Untouched, it is the prompt already sent: nothing to keep.
+    if (draft !== first && draft.trim() !== '') keep(draft);
     cancel();
-  }, [gone, draft, keep, cancel]);
+  }, [gone, draft, first, keep, cancel]);
   // As tall as its text, up to a third of the page.
   useLayoutEffect(() => {
     const el = box.current;

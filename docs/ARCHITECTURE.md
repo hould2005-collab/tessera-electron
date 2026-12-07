@@ -2099,10 +2099,17 @@ session's panes ([M5-PLAN.md](M5-PLAN.md)).
     ended under it.
   - An edit's drop (`dropLastTurn`, Codex only): the turn must be the last both in Codex's
     record and in the tab, and none running; Codex drops it (`thread/rollback`, one turn),
-    then the tab. It says whether that was the thread's only turn. When the drop fails, the
-    record is read again and the tab follows it, as Codex may have dropped the turn and the
-    answer been lost; unread (the program gone), the tab drops it, since a resume brings back
-    a turn Codex still has, but keeps one the record lacks for good.
+    then the tab. It says whether that was the thread's only turn. The tab changes only on
+    what Codex says. When the drop fails, the record is read again and the tab follows it, as
+    Codex may have dropped the turn and the answer been lost. Unread (the program gone), the
+    tab keeps the turn and says "Couldn’t tell whether the turn was dropped" (`unsure`): the
+    rollback may never have reached Codex. Either way the thread is marked, and read against
+    the record at the next contact: its resume on the next program, or the next prompt.
+  - Whenever Codex's record is read (a branch, an edit, a marked thread's check) and the tab
+    ends with turns it lacks, the tab follows it (`lateDropped`): a rollback answered late, or
+    not at all, can't leave a turn shown that Codex dropped, nor "no record of that turn" for
+    good. Only where what is left ends as the record does, and not while a turn runs; a turn
+    the app made for its notes stays.
   - Neither drops a turn holding more than one prompt (one added as it ran) or none
     (`evenCut`): Codex's rollback may count prompts, not turns, and then its record and what
     the model remembers would part. Until that is tried with a real Codex, such a cut is
@@ -2184,9 +2191,10 @@ session's panes ([M5-PLAN.md](M5-PLAN.md)).
     the page, while the view isn't covered, and at most one each 500 ms (`linkAllowed`); a web
     address only up to 2,048 characters, with no name before its host and nothing in it that
     reads one way and goes another. Copy, Branch and Edit only within a second of a gesture
-    (a click, or Return or Space, which press a button or send the edit box: `clickGesture`,
-    `keyGesture`; not typing) while the view isn't covered, each gesture for one of them: a
-    page acting for itself can't fill the clipboard or branch over and over. An edit refused
+    while the view isn't covered, each gesture for one of them (`gestureStep`, which main only
+    feeds): a click's release, Return pressed, or Space let go, as a button fires on them. A
+    page acting for itself can't fill the clipboard or branch over and over. Main can't see
+    where the focus is: a Return or a Space, typed ones included, allows one action. An edit refused
     so goes back to the composer. The page names what to copy (the turn, the item, the block
     of code by its place), not the text: main copies from its own conversation
     (`copiedText`). A page that
@@ -2276,8 +2284,11 @@ session's panes ([M5-PLAN.md](M5-PLAN.md)).
     it. Not for a prompt cut short to fit, which isn't what was sent, nor where the turn's
     first items were left out for the limits (what is left may be a prompt added later).
     Where `evenCut` refuses, the button is shown dimmed, its tooltip saying why. A box left
-    open as a turn starts (`tessera send`) keeps what is written, Send waiting with the
-    reason; once its turn isn't the last, the text goes to the composer.
+    open while the edit can't go keeps what is written, Send waiting with the reason
+    (`editHeld`: a turn running, a prompt on its way, or why Edit isn't offered). Once its
+    turn isn't the last (`tessera send` started one) it closes, and what was written, if
+    changed, goes to the composer. A Branch or an edit holds the tab's queue until it is made,
+    has failed or has thrown.
   - Find (⌘F, `conversation-find.ts`): a field over the turns. The page reads its own text,
     what is drawn (a folded command's output isn't; buttons and the edit box aren't searched),
     and marks the matches with the CSS Custom Highlight API, which changes no node and needs

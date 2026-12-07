@@ -160,7 +160,13 @@ test("Edit: the last prompt sent again in its place, its turn dropped from Codex
   const text = last.getByRole('textbox', { name: 'The prompt' });
   await expect(text).toHaveValue('hello');
   await text.fill('hello again');
-  await text.press('Enter');
+  // Return as the keyboard sends it: main sees no key down from Playwright's (a key event, not
+  // a raw one), so the click on Edit would be the gesture.
+  await a().app.evaluate(({ webContents }) => {
+    const w = webContents.getAllWebContents().find((x) => x.getURL().endsWith('/conversation.html'));
+    w?.sendInputEvent({ type: 'keyDown', keyCode: 'Return' });
+    w?.sendInputEvent({ type: 'keyUp', keyCode: 'Return' });
+  });
   await expect(page.locator('.c-turn').last().locator('.c-user')).toHaveText('hello again');
   await expect(page.locator('.c-working')).toHaveCount(0, { timeout: 15_000 });
   await expect(page.locator('.c-turn')).toHaveCount(3);

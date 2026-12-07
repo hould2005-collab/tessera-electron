@@ -161,15 +161,38 @@ export const linkAfterInput = 1000;
  */
 export const afterInput = (input: number | null, now: number): boolean => input !== null && now >= input && now - input <= linkAfterInput;
 
-/** A press of the mouse (or its release, as a click held past a second still counts) in the page: a gesture for Copy, Branch or Edit. */
-export const clickGesture = (type: string): boolean => type === 'mouseDown' || type === 'mouseUp';
+/** How the person allowed one Copy, Branch or Edit: a click, or Return or Space. */
+export type GestureVia = 'key' | 'mouse';
+/** A gesture seen in the page, not yet taken by a Copy, Branch or Edit. */
+export interface Gesture { at: number; via: GestureVia }
+/**
+ * What main feeds the gesture rule: the page's mouse input (`input-event`), its keys
+ * (`before-input-event`), and an ask that needs a gesture, at `now`.
+ */
+export type GestureEvent =
+  | { kind: 'mouse'; type: string }
+  | { kind: 'key'; type: string; key: string; meta: boolean; control: boolean; alt: boolean; isAutoRepeat: boolean }
+  | { kind: 'ask'; covered: boolean };
 
 /**
- * A key that is a gesture for Copy, Branch or Edit: Return or Space, which press a button and
- * send the edit box, held once. Not any other key: typing in the composer isn't one.
+ * Copy, Branch and Edit only from the person, one for each gesture: a click's release (a
+ * click fires after it), Return pressed or Space let go (as a button fires on them, so a
+ * Space held on one counts once), each within `linkAfterInput` before the ask, while the view
+ * isn't covered. Main can't see where the focus is, so a Return or a Space typed in the
+ * composer allows one too. An ask takes the gesture, allowed or not. Returns the gesture now
+ * waiting, and how the ask was allowed (null: it wasn't, or this was no ask).
  */
-export const keyGesture = (k: { type: string; key: string; meta: boolean; control: boolean; alt: boolean; isAutoRepeat: boolean }): boolean =>
-  k.type === 'keyDown' && !k.isAutoRepeat && !k.meta && !k.control && !k.alt && (k.key === 'Enter' || k.key === ' ');
+export function gestureStep(g: Gesture | null, e: GestureEvent, now: number): { gesture: Gesture | null; allowed: GestureVia | null } {
+  switch (e.kind) {
+    case 'mouse': return { gesture: e.type === 'mouseUp' ? { at: now, via: 'mouse' } : g, allowed: null };
+    case 'key': {
+      const plain = !e.meta && !e.control && !e.alt;
+      const fires = (e.type === 'keyDown' && e.key === 'Enter' && !e.isAutoRepeat) || (e.type === 'keyUp' && e.key === ' ');
+      return { gesture: plain && fires ? { at: now, via: 'key' } : g, allowed: null };
+    }
+    case 'ask': return { gesture: null, allowed: g !== null && !e.covered && afterInput(g.at, now) ? g.via : null };
+  }
+}
 
 /**
  * A link may be followed `now`: the person clicked or typed in the page at `input`, and the

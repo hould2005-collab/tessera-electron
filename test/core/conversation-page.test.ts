@@ -4,8 +4,8 @@
 import { describe, expect, test } from 'vitest';
 import { agentHTML, codeBlocks, markdownLimit, settledParts } from '../../src/core/conversation-markdown';
 import {
-  afterInput, approvesOnce, askAllowed, askView, clickGesture, conversationLink, fileHref, linkAfterInput, linkAllowed, linkGap, linkScheme, maxExternal, maxPrompt, pageRequestAllowed, parseFromPage, reloadDelay,
-  composerHint, keyGesture, visibleBlanks, visibleControls, withUnsent,
+  afterInput, approvesOnce, askAllowed, askView, conversationLink, fileHref, linkAfterInput, linkAllowed, linkGap, linkScheme, maxExternal, maxPrompt, pageRequestAllowed, parseFromPage, reloadDelay,
+  composerHint, gestureStep, visibleBlanks, visibleControls, withUnsent,
 } from '../../src/core/conversation-page';
 
 describe('what the page may ask', () => {
@@ -70,11 +70,53 @@ describe('a link in the agent’s text', () => {
   });
   test('Copy, Branch and Edit only just after a gesture in the page: the page never fills the clipboard, or branches, by itself', () => {
     expect([afterInput(5, 5), afterInput(5, 5 + linkAfterInput), afterInput(5, 6 + linkAfterInput), afterInput(null, 5), afterInput(10, 5)]).toEqual([true, true, false, false, false]);
-    // A click, or Return or Space (a button pressed, the edit box sent); not typing, a key held, nor one with ⌘, ⌃ or ⌥.
-    expect(['mouseDown', 'mouseUp', 'mouseMove', 'mouseWheel', 'keyDown', 'contextMenu'].map(clickGesture)).toEqual([true, true, false, false, false, false]);
-    const key = (key: string, o: Partial<Parameters<typeof keyGesture>[0]> = {}) => keyGesture({ type: 'keyDown', key, meta: false, control: false, alt: false, isAutoRepeat: false, ...o });
-    expect([key('Enter'), key(' '), key('a'), key('Escape'), key('Enter', { isAutoRepeat: true }), key('Enter', { meta: true }), key(' ', { control: true }), key('Enter', { alt: true }), key('Enter', { type: 'keyUp' })])
-      .toEqual([true, true, false, false, false, false, false, false, false]);
+  });
+  describe('the gesture rule: what main sees in the page, in order, and which asks it allows', () => {
+    type E = Parameters<typeof gestureStep>[1];
+    const mouse = (type: string): E => ({ kind: 'mouse', type });
+    const key = (key: string, type = 'keyDown', o: Partial<Extract<E, { kind: 'key' }>> = {}): E =>
+      ({ kind: 'key', type, key, meta: false, control: false, alt: false, isAutoRepeat: false, ...o });
+    const ask: E = { kind: 'ask', covered: false };
+    /** Each ask's answer, the events fed at the times given (ms). */
+    const run = (...steps: [number, E][]): (string | null)[] => {
+      let g: Parameters<typeof gestureStep>[0] = null;
+      const out: (string | null)[] = [];
+      for (const [at, e] of steps) {
+        const r = gestureStep(g, e, at);
+        g = r.gesture;
+        if (e.kind === 'ask') out.push(r.allowed);
+      }
+      return out;
+    };
+    test("a click: its release arms one, as a click fires after it; an ask on the press finds none", () => {
+      expect(run([0, mouse('mouseDown')], [1, ask], [2, mouse('mouseUp')], [3, ask])).toEqual([null, 'mouse']);
+      expect(run([0, mouse('mouseMove')], [1, mouse('mouseWheel')], [2, mouse('contextMenu')], [3, ask])).toEqual([null]);
+    });
+    test('one gesture, two asks: one allowed', () => {
+      expect(run([0, mouse('mouseUp')], [1, ask], [2, ask])).toEqual(['mouse', null]);
+      expect(run([0, key('Enter')], [1, ask], [2, ask])).toEqual(['key', null]);
+    });
+    test('Return as it is pressed, Space as it is let go (when a button fires); a Space held counts once', () => {
+      expect(run([0, key('Enter')], [1, ask])).toEqual(['key']);
+      expect(run([0, key('Enter', 'keyUp')], [1, ask])).toEqual([null]);
+      expect(run([0, key(' ')], [1, ask], [2, key(' ', 'keyDown', { isAutoRepeat: true })], [3, ask], [4, key(' ', 'keyUp')], [5, ask], [6, ask])).toEqual([null, null, 'key', null]);
+    });
+    test('a key repeated, another key, or one with ⌘, ⌃ or ⌥: none', () => {
+      expect(run([0, key('Enter', 'keyDown', { isAutoRepeat: true })], [1, ask])).toEqual([null]);
+      for (const k of [key('a'), key('a', 'keyUp'), key('Escape'), key('Enter', 'keyDown', { meta: true }), key(' ', 'keyUp', { control: true }), key('Enter', 'keyDown', { alt: true })]) {
+        expect(run([0, k], [1, ask])).toEqual([null]);
+      }
+    });
+    test("typed in the composer: a Return that sends a prompt, or a Space between words, allows one too, as main can't see the focus", () => {
+      const typed: [number, E][] = ['g', 'o', ' ', 'o', 'n'].flatMap((c, i): [number, E][] => [[i * 2, key(c)], [i * 2 + 1, key(c, 'keyUp')]]);
+      expect(run(...typed, [20, ask], [21, ask])).toEqual(['key', null]);
+      expect(run([0, key('Enter')], [1, ask])).toEqual(['key']);
+    });
+    test('only within a second of the gesture, and not while the view is covered', () => {
+      expect(run([0, mouse('mouseUp')], [linkAfterInput, ask])).toEqual(['mouse']);
+      expect(run([0, mouse('mouseUp')], [linkAfterInput + 1, ask])).toEqual([null]);
+      expect(run([0, mouse('mouseUp')], [1, { kind: 'ask', covered: true }], [2, ask])).toEqual([null, null]);
+    });
   });
   test('a link only just after a click or a key in the page, and only as fast as a person clicks', () => {
     expect([linkAllowed(null, 5, 5), linkAllowed(1000, 1490, 1000 + linkGap - 1), linkAllowed(1000, 1490, 1000 + linkGap), linkAllowed(1000, 5, 10)]).toEqual([true, false, true, true]);

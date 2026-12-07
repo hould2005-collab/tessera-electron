@@ -7,7 +7,7 @@
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { afterEach, expect, test } from 'vitest';
+import { afterEach, describe, expect, test } from 'vitest';
 import { agentLaunch, agentMissingMessage } from '../../src/core/agent-launch';
 import type { LinkState } from '../../src/core/agent-link';
 import type { Conversation } from '../../src/core/conversation';
@@ -421,7 +421,7 @@ test('a turn with a prompt added as it ran: not dropped for an edit nor branched
   expect([asked(e, 'thread/fork'), asked(e, 'thread/rollback')]).toEqual([1, 0]);
 });
 
-test("an edit's drop that failed: Codex's record read again, and the tab as it says", async () => {
+describe("an edit's drop that failed: the tab changes only as Codex's record says", () => {
   const twoTurns = async (e: Record<string, string>) => {
     const { l, until } = link(e);
     const id = await thread(l);
@@ -429,14 +429,59 @@ test("an edit's drop that failed: Codex's record read again, and the tab as it s
       expect((await l.send(id, p)).ok).toBe(true);
       await until(() => conv(l, id).turns.length === i + 1 && idle(conv(l, id)));
     }
-    return { l, id, ids: conv(l, id).turns.map((t) => t.id) };
+    return { l, id, until, ids: conv(l, id).turns.map((t) => t.id) };
   };
-  // Done, its answer lost on the way: the turn goes from the tab too, not kept there for good.
-  const lost = await twoTurns({ ...env(), FAKE_CODEX_LOSE: 'thread/rollback' });
-  expect((await lost.l.dropLastTurn(lost.id, lost.ids[1] ?? '')).ok).toBe(false);
-  expect(conv(lost.l, lost.id).turns.map((t) => t.id)).toEqual(lost.ids.slice(0, 1));
-  // Refused, not done: the turn stays.
-  const refused = await twoTurns({ ...env(), FAKE_CODEX_REFUSE: 'thread/rollback' });
-  expect(await refused.l.dropLastTurn(refused.id, refused.ids[1] ?? '')).toEqual({ ok: false, message: "Codex couldn't go back in the conversation: thread/rollback refused" });
-  expect(conv(refused.l, refused.id).turns.map((t) => t.id)).toEqual(refused.ids);
+  const turnIds = (x: { l: HostAgentLink; id: string }) => conv(x.l, x.id).turns.map((t) => t.id);
+  /** A prompt, its turn over: the turns the tab then has. */
+  const prompted = async (x: Awaited<ReturnType<typeof twoTurns>>, turns: number) => {
+    expect((await x.l.send(x.id, 'hello')).ok).toBe(true);
+    await x.until(() => conv(x.l, x.id).turns.length === turns && idle(conv(x.l, x.id)));
+    return turnIds(x);
+  };
+
+  test('done, its answer lost: read again at once, the turn goes from the tab too', async () => {
+    const lost = await twoTurns({ ...env(), FAKE_CODEX_LOSE: 'thread/rollback' });
+    expect((await lost.l.dropLastTurn(lost.id, lost.ids[1] ?? '')).ok).toBe(false);
+    expect(turnIds(lost)).toEqual(lost.ids.slice(0, 1));
+  });
+  test('refused, not done: the turn stays', async () => {
+    const refused = await twoTurns({ ...env(), FAKE_CODEX_REFUSE: 'thread/rollback' });
+    expect(await refused.l.dropLastTurn(refused.id, refused.ids[1] ?? '')).toEqual({ ok: false, message: "Codex couldn't go back in the conversation: thread/rollback refused" });
+    expect(turnIds(refused)).toEqual(refused.ids);
+  });
+  test("never done, Codex gone before it could be read: the turn stays, and still does once its record says so", async () => {
+    const gone = await twoTurns({ ...env(), FAKE_CODEX_EXIT_ON: 'thread/rollback' });
+    expect(await gone.l.dropLastTurn(gone.id, gone.ids[1] ?? '')).toEqual({ ok: false, message: rewindProblems.unsure });
+    expect(turnIds(gone)).toEqual(gone.ids);
+    // The next contact resumes the thread on a new program: the turn is in Codex's record.
+    expect((await prompted(gone, 3)).slice(0, 2)).toEqual(gone.ids);
+  });
+  test("done, Codex gone before it answered: the turn stays until Codex's record is read, then goes", async () => {
+    const done = await twoTurns({ ...env(), FAKE_CODEX_EXIT_AFTER: 'thread/rollback' });
+    expect(await done.l.dropLastTurn(done.id, done.ids[1] ?? '')).toEqual({ ok: false, message: rewindProblems.unsure });
+    expect(turnIds(done)).toEqual(done.ids);
+    const now = await prompted(done, 2);
+    expect([now[0], now.includes(done.ids[1] ?? '')]).toEqual([done.ids[0], false]);
+  });
+  test('done late, after the record was read again: the next prompt, edit or branch reads it, and the tab follows', async () => {
+    const env2 = { ...env(), FAKE_CODEX_LATE: 'thread/rollback' };
+    const late = await twoTurns(env2);
+    expect(await late.l.dropLastTurn(late.id, late.ids[1] ?? '')).toEqual({ ok: false, message: "Codex couldn't go back in the conversation: thread/rollback had no answer in time" });
+    expect(turnIds(late)).toEqual(late.ids);
+    await new Promise((r) => setTimeout(r, 500));
+    const now = await prompted(late, 2);
+    expect([now[0], now.includes(late.ids[1] ?? '')]).toEqual([late.ids[0], false]);
+    // An edit tried again reads the record first: the turn goes, not "no record" for good.
+    const edit = await twoTurns(env2);
+    await edit.l.dropLastTurn(edit.id, edit.ids[1] ?? '');
+    await new Promise((r) => setTimeout(r, 500));
+    expect(await edit.l.dropLastTurn(edit.id, edit.ids[1] ?? '')).toEqual({ ok: false, message: rewindProblems.noTurn('codex') });
+    expect(turnIds(edit)).toEqual(edit.ids.slice(0, 1));
+    // As does a branch, which then goes on from what is left.
+    const branch = await twoTurns(env2);
+    await branch.l.dropLastTurn(branch.id, branch.ids[1] ?? '');
+    await new Promise((r) => setTimeout(r, 500));
+    const made = await branch.l.branchThread(branch.id, branch.ids[0] ?? '');
+    expect([made.ok, turnIds(branch)]).toEqual([true, branch.ids.slice(0, 1)]);
+  });
 });

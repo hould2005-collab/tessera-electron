@@ -24,12 +24,14 @@
 // Codex can go back in a thread's record (`AgentClient.history`): a branch is a copy of the
 // thread with the turns after one dropped, a new thread for a new tab; editing the last prompt
 // drops the last turn. What a turn counts is Codex's own record, never what the app kept.
+// Where a drop failed and Codex's record couldn't be read, the tab keeps the turn until the
+// record is read (`checked`): the thread's next resume, prompt, branch or edit.
 
 import { agentMissingMessage, agentPrograms } from '../core/agent-launch';
-import { branchConversation, evenCut, rewindProblems, sameTurns, turnsAfter } from '../core/conversation-actions';
+import { branchConversation, evenCut, lateDropped, rewindProblems, sameTurns, turnsAfter } from '../core/conversation-actions';
 import { retryAfter, type LinkFailure, type LinkState, type SendOutcome, type Stuck } from '../core/agent-link';
 import type { Result } from '../core/cli';
-import { agentTitles, applyEvent, applyEvents, emptyConversation, runningTurn, type AgentKind, type Conversation, type ConversationEvent } from '../core/conversation';
+import { agentTitles, applyEvent, applyEvents, emptyConversation, runningTurn, type AgentKind, type Conversation, type ConversationEvent, type Turn } from '../core/conversation';
 import { connectAgent, type AgentClient } from './agent-client';
 import { stopGroup, type PipedChild } from './process';
 
@@ -83,6 +85,8 @@ export class HostAgentLink {
   private readonly cwds = new Map<string, string>();
   /** Threads the program can't open again, with what the tab says of it. */
   private readonly over = new Map<string, string>();
+  /** Threads whose last drop failed: Codex may have made it all the same. Checked at the next contact (`checked`). */
+  private readonly unsure = new Set<string>();
   private current: LinkState = { kind: 'off' };
   /** Failures in a row (not counting a host that is down). */
   private failures = 0;
@@ -159,6 +163,7 @@ export class HostAgentLink {
       if (runningTurn(from) !== undefined) return fail(rewindProblems.busy(this.kind));
       const record = await client.history.read(threadId);
       if (!record.ok) return record;
+      this.checked(threadId, record.value);
       const after = turnsAfter(record.value, turnId);
       if (after === null) return fail(rewindProblems.noTurn(this.kind));
       const kept = record.value.slice(0, record.value.length - after);
@@ -207,21 +212,46 @@ export class HostAgentLink {
     if (runningTurn(c) !== undefined) return fail(rewindProblems.busy(this.kind));
     const record = await history.read(threadId);
     if (!record.ok) return record;
+    this.checked(threadId, record.value);
     const after = turnsAfter(record.value, turnId);
     if (after === null) return fail(rewindProblems.noTurn(this.kind));
-    if (after > 0 || c.turns.at(-1)?.id !== turnId) return fail(rewindProblems.notLast);
+    if (after > 0 || this.threads.get(threadId)?.turns.at(-1)?.id !== turnId) return fail(rewindProblems.notLast);
     if (!evenCut(record.value.slice(-1))) return fail(rewindProblems.uneven);
     const r = await history.rollback(threadId, 1);
-    if (!r.ok) {
-      // Codex may have dropped it and its answer been lost: its record says. Unread (the
-      // program gone), the tab drops it too, as a resume brings back a turn Codex still has
-      // but never one it dropped.
-      const now = await history.read(threadId);
-      if (!now.ok || !now.value.some((t) => t.id === turnId)) this.apply(threadId, [{ kind: 'rolledBack', turnId }]);
-      return r;
+    if (r.ok) {
+      this.apply(threadId, [{ kind: 'rolledBack', turnId }]);
+      return { ok: true, value: { only: record.value.length === 1 } };
     }
-    this.apply(threadId, [{ kind: 'rolledBack', turnId }]);
-    return { ok: true, value: { only: record.value.length === 1 } };
+    // Codex may have dropped it all the same, its answer lost or yet to come: its record says.
+    // The tab changes only on that: unread (the program gone), it keeps the turn. Either way
+    // it is read again at the next contact, for a drop that comes late.
+    this.unsure.add(threadId);
+    const now = await history.read(threadId);
+    if (!now.ok) return fail(rewindProblems.unsure);
+    if (!now.value.some((t) => t.id === turnId)) this.checked(threadId, now.value);
+    return r;
+  }
+
+  /**
+   * Codex's record of the thread, read: a tab that ends with turns it lacks follows it
+   * (`lateDropped`), so a drop whose answer was lost or late isn't shown, or refused as
+   * unknown, for good. Not while a turn runs: one begun since the read isn't in it.
+   */
+  private checked(threadId: string, record: readonly Turn[]): void {
+    const c = this.threads.get(threadId);
+    if (c === undefined || runningTurn(c) !== undefined) return;
+    this.unsure.delete(threadId);
+    const from = lateDropped(c.turns, record);
+    if (from !== null) this.apply(threadId, [{ kind: 'rolledBack', turnId: from }]);
+  }
+
+  /** A thread whose drop failed (`unsure`), checked against Codex's record now; as it was when that can't be read. */
+  private async check(threadId: string): Promise<void> {
+    const history = this.client?.history;
+    const c = this.threads.get(threadId);
+    if (!this.unsure.has(threadId) || history == null || c === undefined || runningTurn(c) !== undefined) return;
+    const record = await history.read(threadId);
+    if (record.ok) this.checked(threadId, record.value);
   }
 
   /** A thread the app had (a tab from before), in its folder: resumed now, or when the program is back. */
@@ -244,6 +274,7 @@ export class HostAgentLink {
     this.had.delete(threadId);
     this.cwds.delete(threadId);
     this.over.delete(threadId);
+    this.unsure.delete(threadId);
     // Left running, its turn would go on unseen, and stop at the first question nobody is shown.
     // The program stays for another tab, or for one starting.
     const turn = runningTurn(c);
@@ -259,6 +290,8 @@ export class HostAgentLink {
   async send(threadId: string, text: string): Promise<SendOutcome> {
     const ok = await this.ready(threadId);
     if (!ok.ok) return ok;
+    // Before a turn follows it: whether a drop that failed went through.
+    await this.check(threadId);
     const client = this.client;
     const c = this.threads.get(threadId);
     if (c === undefined) return fail(closedTab);
@@ -402,6 +435,8 @@ export class HostAgentLink {
     // Before it is told: what the record brings isn't news.
     this.had.add(threadId);
     this.apply(threadId, [{ kind: client.replays ? 'reloaded' : 'resumed', turns: r.value }]);
+    // A merge keeps the app's turns Codex hasn't: one a failed drop left is checked here.
+    if (this.unsure.has(threadId)) this.checked(threadId, r.value);
     return { ok: true, value: null };
   }
 

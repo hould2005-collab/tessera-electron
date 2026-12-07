@@ -8,6 +8,7 @@ import { Conversations } from '../../src/app/conversations';
 import { agentTabsText, type AgentTab } from '../../src/core/agent-tabs';
 import type { SendOutcome } from '../../src/core/agent-link';
 import { emptyConversation, makeItem, type AgentKind, type ConversationEvent } from '../../src/core/conversation';
+import { rewindProblems } from '../../src/core/conversation-actions';
 import { noQueue } from '../../src/core/prompt-queue';
 import { FakeLink } from './fakes';
 
@@ -545,4 +546,39 @@ test("an edit that can't go: why, the tab as it was, nothing sent; not for agy",
   const agy = await queued('agy');
   expect(await agy.c.editLast(ref, 'u1', 'again')).toBe("Antigravity can't branch a conversation or edit a prompt.");
   expect(await c.editLast({ ...ref, number: 9 }, 'u1', 'x')).toBe('That tab is closed.');
+});
+
+test("an edit's drop that failed while a prompt waited: why said, the turn kept, and the prompt goes", async () => {
+  const { c, l, t, sent, rows, state } = await queued();
+  l.apply('t1', started('u1'), ended('u1'));
+  let fail: () => void = () => undefined;
+  l.dropLastTurn = (threadId, turnId) => {
+    l.calls.push(`drop ${threadId} ${turnId}`);
+    return new Promise((resolve) => { fail = () => { resolve({ ok: false, message: rewindProblems.unsure }); }; });
+  };
+  const editing = c.editLast(ref, 'u1', 'again');
+  await settle();
+  expect(await c.send(ref, 'then this')).toBeNull();
+  expect([sent(), rows()]).toEqual([[], ['then this']]);
+  fail();
+  expect(await editing).toBe(rewindProblems.unsure);
+  expect([sent(), rows(), c.conversation(t).turns.map((x) => x.id), state()]).toEqual([['send t1 then this'], [], ['u1'], 'working']);
+});
+
+test('a link that throws in a branch or an edit lets go of the tab: what waited goes', async () => {
+  for (const act of ['branch', 'edit'] as const) {
+    const { c, l, sent, rows } = await queued();
+    l.apply('t1', started('u1'), ended('u1'));
+    let thrown: () => void = () => undefined;
+    const broken = () => new Promise<never>((_resolve, reject) => { thrown = () => { reject(new Error('broken')); }; });
+    l.branchThread = broken;
+    l.dropLastTurn = broken;
+    const going = act === 'branch' ? c.branch(ref, 'u1') : c.editLast(ref, 'u1', 'again');
+    await settle();
+    expect(await c.send(ref, 'then this')).toBeNull();
+    expect([act, sent(), rows()]).toEqual([act, [], ['then this']]);
+    thrown();
+    await expect(going).rejects.toThrow('broken');
+    expect([act, sent(), rows()]).toEqual([act, ['send t1 then this'], []]);
+  }
 });
