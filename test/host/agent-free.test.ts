@@ -29,8 +29,15 @@ test("a folder holding an agent is replaced by links to the rest of it; others s
   expect(readdirSync(dirs[2] ?? '').sort()).toEqual(['claude-helper', 'zellij']);
   expect(readlinkSync(join(dirs[2] ?? '', 'zellij'))).toBe(join(local, 'zellij'));
   expect(readdirSync(dirs[3] ?? '')).toEqual(['git']);
-  // Made again on the same root, as an app started again is: the same folders.
+  // Made again on the same root, as an app started again is: the same folders, nothing half-made.
   expect(agentFreePath(['', plain, local, brew].join(':'), copies)).toBe(path);
+  expect(readdirSync(copies).sort()).toEqual(['path-2', 'path-3']);
+});
+
+test('an agent named in any case is left out, as the Mac finds it by any', () => {
+  root = mkdtempSync(join(tmpdir(), 'zm-agent-free.'));
+  const dir = folder('bin', ['Claude', 'codex', 'git']);
+  expect(readdirSync(agentFreePath(dir, join(root, 'copies')))).toEqual(['git']);
 });
 
 test('a folder named like an agent is no agent', () => {

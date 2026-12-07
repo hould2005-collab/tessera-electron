@@ -57,7 +57,8 @@ Known problems and work not started, most useful first. Take an item off when it
   daemon that outlived the test. The app's lookups (`-ic`) and the panes' shells aren't login
   shells; a login zsh runs `path_helper`, which puts `/etc/paths` and `/etc/paths.d` back
   first (`/usr/local/bin`, Homebrew's `/opt/homebrew/bin`), so an agent installed there would
-  be found by one (only `editorCommand` starts one, for `$EDITOR`).
+  be found by one (only `editorCommand` starts one, for `$EDITOR`). The app's own lookups
+  after the shell keep to the test's HOME (`HostSide.homeAgentsOnly`).
 
 - **A path or an address that wraps onto the next row is cut at the row's end** (M7 step 6,
   commit 6a). The rules read one row at a time, as the shim's do on zellij's page: a long

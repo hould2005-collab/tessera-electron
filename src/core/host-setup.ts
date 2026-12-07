@@ -352,10 +352,10 @@ ${a.runner} "$tmp/install.sh" </dev/null 2>&1`;
  */
 export function tools(h: HostSide): string {
   const names = agents.map((a) => a.command).join(' ');
+  const system = h.homeAgentsOnly === true ? '' : ' \\\n           /opt/homebrew/bin /usr/local/bin /usr/bin';
   return `${terminalEnvironment(h)}${preferredShell}for t in ${names}; do
   f=""
-  for d in "$HOME/.local/bin" "$HOME/.claude/local" "$HOME/.npm-global/bin" "$HOME/.bun/bin" \\
-           /opt/homebrew/bin /usr/local/bin /usr/bin; do
+  for d in "$HOME/.local/bin" "$HOME/.claude/local" "$HOME/.npm-global/bin" "$HOME/.bun/bin"${system}; do
     if [ -x "$d/$t" ]; then f="$d/$t"; break; fi
   done
   printf 'file_%s=%s\\n' "$t" "$f"

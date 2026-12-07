@@ -131,7 +131,8 @@ describe('what one may cost', () => {
   const o = { prefix: 'c-', inlineStyles: false };
   // Each case took seconds, or the heap, before these bounds.
   // The fastest of up to three runs, each with nothing drawn before: a Mac busy with other
-  // suites can slow one by a second.
+  // suites can slow one by a second. `forgetDrawn` empties the only memo of what was drawn, so
+  // what a later run is spared is the engine's warming up, which no formula causes.
   const quick = <T>(f: () => T, ms = 500): T => {
     let out: T | undefined;
     let best = Infinity;

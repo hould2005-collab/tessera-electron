@@ -132,12 +132,17 @@ export interface HostSide {
   writtenBy: string;
   /** The host's zellij can't switch between Day and Night: config.kdl keeps to Night (`configText`). */
   nightOnly?: boolean;
+  /**
+   * Agents are looked for only under HOME, never in the Mac's own folders (test): a test's
+   * HOME is its own, and an agent installed on the Mac (Codex.app's `codex`) must not run in it.
+   */
+  homeAgentsOnly?: boolean;
 }
 
 export function hostSide(p: Profile, writtenBy: string): HostSide {
   // The scripts put the folder inside double quotes.
   if (!/^[A-Za-z0-9._/-]+$/.test(p.hostFolder)) throw new Error(`host folder ${p.hostFolder} needs quoting`);
-  return { folder: p.hostFolder, webPort: p.webPort, zellijHome: p.zellijHome, writtenBy };
+  return { folder: p.hostFolder, webPort: p.webPort, zellijHome: p.zellijHome, writtenBy, ...(p.name === 'test' ? { homeAgentsOnly: true } : {}) };
 }
 
 /** The `tessera` socket on this Mac. */

@@ -6,7 +6,8 @@ import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, wr
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterAll, expect, test } from 'vitest';
-import { agentFolders, agentLaunch, agentMissing, agentMissingStatus, agentReady, agentTools, conversationOffered, parseAgentTools } from '../../src/core/agent-launch';
+import { agentFolders, agentLaunch, agentMissing, agentMissingStatus, agentPlaces, agentReady, agentTools, conversationOffered, parseAgentTools } from '../../src/core/agent-launch';
+import { devProfile, hostSide, standardProfile, testProfile } from '../../src/core/profile';
 import { shSyntaxError } from '../core/sh-syntax';
 import { start, stopGroup } from '../../src/host/process';
 
@@ -135,6 +136,25 @@ test('what the check printed: nothing says nothing; an agent with no line of its
   // 0.2's lines only (cut short before the launch's): nothing reported for the launch.
   expect(parseAgentTools('file_agy=\nagy=\n').launches).toEqual({});
   expect([conversationOffered('agy', {}), conversationOffered('agy', undefined), conversationOffered('agy', { agy: false }), conversationOffered('agy', { agy: true })]).toEqual([true, true, false, true]);
+});
+
+test("the test profile looks for agents only under its HOME, so none installed on the Mac runs in a test", () => {
+  const t = hostSide(testProfile(tmpdir(), 1), 'Tessera test');
+  // This Mac may have Codex.app, whose codex dev's and the standard profile's lookups find.
+  expect(agentPlaces(t)).toEqual(['"$HOME/.local/bin"', '"$HOME/.npm-global/bin"', '"$HOME/.bun/bin"', '"$HOME/.volta/bin"']);
+  for (const p of [devProfile('/Users/me', '/tmp'), standardProfile('/Users/me', '/tmp')]) expect(agentPlaces(hostSide(p, 'x'))).toEqual(agentFolders);
+  for (const s of [agentTools(t), agentLaunch(t, 'codex'), agentLaunch(t, 'agy')]) {
+    // The folders' loops (the shell's own lookup still tries the Mac's zsh).
+    const loops = (s.match(/for d in [^;]*;/g) ?? []).join('\n');
+    expect(loops).toContain('"$HOME/.local/bin"');
+    for (const d of ['/opt/homebrew/bin', '/usr/local/bin', '/usr/bin', '/Applications']) expect(loops).not.toContain(d);
+    expect(shSyntaxError(s)).toBeNull();
+  }
+  const run = (h: string) => parseAgentTools(spawnSync('/bin/sh', ['-c', agentTools(t)], { env: { HOME: h, PATH: '/usr/bin:/bin', LANG: 'en_US.UTF-8' }, encoding: 'utf8', input: '', timeout: 20_000 }).stdout);
+  expect(run(home(null))).toMatchObject({ tools: { codex: { kind: 'missing' }, agy: { kind: 'missing' } }, launches: { codex: false, agy: false } });
+  // Its own HOME's still count.
+  expect(run(home('.volta/bin')).launches).toEqual({ codex: true, agy: false });
+  expect(run(home('.local/bin')).tools.codex).toEqual({ kind: 'offPath', path: expect.stringMatching(/\/\.local\/bin\/codex$/) as string });
 });
 
 test('sh and dash take the scripts', () => {
