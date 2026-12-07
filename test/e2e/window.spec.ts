@@ -28,6 +28,8 @@ test('the sidebar hides and comes back; the setting is kept', async () => {
   await t.page.getByTitle('Show the sidebar (⌃⌘S)').click();
   await expect(t.page.getByRole('complementary', { name: 'Sidebar' })).toBeVisible();
   await until('the setting', () => settings().SidebarHidden === false);
+  // The data folder's stamp: this run saved in it, counted once however many saves (data-folders.ts).
+  expect(JSON.parse(readFileSync(join(t.root, 'support/data-v1/stamp.json'), 'utf8'))).toEqual({ count: 1 });
 });
 
 test('dragging the divider sets the width', async () => {

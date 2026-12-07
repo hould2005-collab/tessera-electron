@@ -32,10 +32,12 @@ export interface SessionItem {
   displayPath: string | null;
   status: SessionStatus;
   lastOpened: number | null;
+  /** Kept by a server of a protocol the app doesn't speak (`ListedSession.startedBy`): it can be ended, not opened. */
+  startedBy?: 'older' | 'newer';
 }
 
 /** The sidebar rows of a host: its remembered folders merged with its live sessions. */
-export function sessionItems(folders: readonly RememberedFolder[], live: readonly { name: string; exited: boolean }[]): SessionItem[] {
+export function sessionItems(folders: readonly RememberedFolder[], live: readonly { name: string; exited: boolean; startedBy?: 'older' | 'newer' }[]): SessionItem[] {
   const byName = new Map<string, SessionItem>();
   for (const f of folders) {
     const name = nameForDisplayPath(f.path);
@@ -43,7 +45,7 @@ export function sessionItems(folders: readonly RememberedFolder[], live: readonl
   }
   for (const s of live) {
     const item = byName.get(s.name) ?? { name: s.name, displayPath: displayPathForName(s.name), status: 'closed', lastOpened: null };
-    byName.set(s.name, { ...item, status: s.exited ? 'exited' : 'running' });
+    byName.set(s.name, { ...item, status: s.exited ? 'exited' : 'running', ...(s.startedBy === undefined ? {} : { startedBy: s.startedBy }) });
   }
   return [...byName.values()].sort((a, b) => {
     if (a.displayPath !== null && b.displayPath !== null) return pathOrder(a.displayPath, b.displayPath);

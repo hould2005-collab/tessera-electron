@@ -35,8 +35,9 @@ function world(o: { jobMs?: number; mirrorAll?: boolean } = {}) {
   const log: string[] = [];
   const state: { now: HolderHost['state'] } = { now: { kind: 'ready' } };
   let listed = 0;
-  /** Sessions whose server an older hold started, speaking another protocol. */
+  /** Sessions whose server an older hold started, speaking a protocol below the app's window; and a newer one, above it. */
   const older = new Set<string>();
+  const newer = new Set<string>();
   /** Every wait asked of the host, in ms: they are cut to 20 ms here. */
   const sleeps: number[] = [];
   /** What proj's first pane had been written as each wait began. */
@@ -51,7 +52,7 @@ function world(o: { jobMs?: number; mirrorAll?: boolean } = {}) {
     run: (script) => {
       if (!script.includes('" list ')) return Promise.resolve(commandResult({ status: 0, overSSH: true, stdout: `${holdVersionLine(carried)}\n` }));
       listed += 1;
-      const lines = [...sim.sessions].map(([name, panes]) => JSON.stringify({ name, socket: name, folder: '/p', created: 1, build: 'b2', protocol: older.has(name) ? 1 : holdProtocol, clients: 0, panes: panes.map((p) => ({ id: p.id, ended: p.ended })) }));
+      const lines = [...sim.sessions].map(([name, panes]) => JSON.stringify({ name, socket: name, folder: '/p', created: 1, build: 'b2', protocol: older.has(name) ? 1 : newer.has(name) ? holdProtocol + 1 : holdProtocol, clients: 0, panes: panes.map((p) => ({ id: p.id, ended: p.ended })) }));
       return Promise.resolve(commandResult({ status: 0, overSSH: true, stdout: lines.join('\n') }));
     },
     runDirect: () => Promise.resolve(commandResult({ status: 0, overSSH: true })),
@@ -85,7 +86,7 @@ function world(o: { jobMs?: number; mirrorAll?: boolean } = {}) {
     const draws = { on: true };
     return { events, handle, draws, take: () => events.splice(0), seen: () => { handle.seen(gen); } };
   };
-  return { sim, holder, log, state, terminal, sleeps, written, older, clock, agentsTold, listed: () => listed };
+  return { sim, holder, log, state, terminal, sleeps, written, older, newer, clock, agentsTold, listed: () => listed };
 }
 
 /** hold ready and its link up, with a session `proj` of one pane. */
@@ -559,17 +560,29 @@ describe("the app's headless terminal for each pane", () => {
     if (again.ok) again.value.stop();
   });
 
-  test('a session an older hold started: no headless terminal, and reading or writing says so', async () => {
+  test("a session started by an older or a newer Tessera: listed, with no headless terminal and no channel; reading, writing or showing it says why", async () => {
     const w = world();
     w.sim.add('proj');
+    w.sim.add('next');
     w.older.add('proj');
+    w.newer.add('next');
     w.holder.ready(() => true);
     await until(() => w.holder.linkUp && w.listed() >= 2);
-    expect([w.sim.pane('proj', 1).standby, w.sim.channels()]).toEqual([[], []]);
-    const said = 'proj was started by another version of hold on box: end it and start it again to use it here.';
+    expect(w.holder.live.map((s) => [s.name, s.startedBy]).sort()).toEqual([['next', 'newer'], ['proj', 'older']]);
+    expect([w.sim.pane('proj', 1).standby, w.sim.pane('next', 1).standby, w.sim.channels()]).toEqual([[], [], []]);
+    const said = 'proj on box was started by an older Tessera, which this one can no longer open. Its programs keep running: end the session when they are done, and start it again to use it here.';
     expect(await w.holder.screen('proj', 1, { full: false, ansi: false })).toEqual({ ok: false, message: said });
     expect(w.holder.watch('proj', 1, false, () => undefined)).toEqual({ ok: false, message: said });
     expect(await w.holder.writeBytes('proj', 1, utf8Encode('x'))).toBe(said);
+    const newer = "next on box was started by a newer Tessera, which this one can't open. Use the newer Tessera for it, or end it and start it again here.";
+    expect(await w.holder.writeBytes('next', 1, utf8Encode('x'))).toBe(newer);
+    // Its page is told the same, and attaches nothing however long it is shown.
+    const t = w.terminal('next');
+    t.handle.ready(80, 24);
+    await until(() => t.events.length > 0);
+    const lists = w.listed();
+    await until(() => w.listed() >= lists + 2);
+    expect([[...new Set(t.take())], w.sim.channels()]).toEqual([[`waiting: ${newer}`], []]);
   });
 
   test("one whose channel keeps being let go gives up: its watch ends lost, and the list doesn't make it again until the next connect", async () => {

@@ -450,7 +450,7 @@ export class HoldHolder implements SessionHolder {
       page: new PageSession({
         channel: () => this.sessionChannel(session),
         noChannel: () => this.noSessionChannel(session),
-        waiting: () => this.waiting(),
+        waiting: () => this.notSpoken(session) ?? this.waiting(),
         feed: (pane, ev, standby) => {
           const feed = this.channelFeed(session, { ...(pane === null ? {} : { pane }), standby }, ev);
           const fed = { session, feed };
@@ -504,7 +504,7 @@ export class HoldHolder implements SessionHolder {
   private sessionChannel(session: string): SessionChannel | null {
     const had = this.sessions.get(session);
     if (had !== undefined) return had;
-    if (!this.connected() || this.state !== 'ready' || this.noSessionChannel(session)) return null;
+    if (!this.connected() || this.state !== 'ready' || this.noSessionChannel(session) || this.notSpoken(session) !== null) return null;
     const ch: SessionChannel = new SessionChannel(session, {
       attach: (name, ends) => this.link.attach(name, ends),
       send: (channel, frames) => { this.link.send(channel, frames); },
@@ -550,6 +550,12 @@ export class HoldHolder implements SessionHolder {
 
   /** The session's channel was tried as often as it may be, until the next connect. */
   private noSessionChannel(session: string): boolean { return (this.sessionTries.get(session) ?? 0) >= sessionChannelTries; }
+
+  /** Why the session isn't opened, when its server speaks a protocol outside the app's window; null otherwise. */
+  private notSpoken(session: string): string | null {
+    const s = this.live.find((x) => x.name === session);
+    return s === undefined || holdSpeaks(s) ? null : holdOtherProtocol(s, this.host.name);
+  }
 
   /** Opens whose pane never came (its 'N' lost with the link, or heard by no session's channel). */
   private forgetOpens(): void {
@@ -755,7 +761,7 @@ export class HoldHolder implements SessionHolder {
     // Whole or not at all: hold takes 1 MB waiting and drops what comes past it.
     if (bytes.length > maxWrite) return holdRefused('input', 'too long', session, pane);
     const listed = this.live.find((x) => x.name === session);
-    if (listed !== undefined && !holdSpeaks(listed)) return holdOtherProtocol(session, this.host.name);
+    if (listed !== undefined && !holdSpeaks(listed)) return holdOtherProtocol(listed, this.host.name);
     const through = this.through(session, pane, bytes);
     if (through !== null) {
       // A job on a channel of its own would take the pane from the terminal, for good.
@@ -1092,7 +1098,7 @@ export class HoldHolder implements SessionHolder {
     if (this.state !== 'ready' || !this.connected()) return this.waiting();
     const s = this.live.find((x) => x.name === session);
     if (s === undefined || this.status(session) === 'closed') return holdChannelClosed('no session', session, this.host.name);
-    return holdSpeaks(s) ? null : holdOtherProtocol(session, this.host.name);
+    return holdSpeaks(s) ? null : holdOtherProtocol(s, this.host.name);
   }
 
   /**

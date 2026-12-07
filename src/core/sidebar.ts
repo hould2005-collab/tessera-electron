@@ -2,6 +2,7 @@
 // favourites first, then each host's sessions in the order the person dragged them, then the
 // ones never placed, in 0.2's order. ⌘1–9, ⌘↑↓, the palette and `tessera` follow this order.
 
+import { startedByOther } from './hold-window';
 import { isTabPane } from './agent-tabs';
 import { agentTitle, type AgentState } from './agents';
 import type { AgentRow, Intent, SessionRow, Snapshot } from './api';
@@ -67,6 +68,10 @@ export const stateLabel: Readonly<Record<AgentState, string>> = {
 export const statusLabel: Readonly<Record<SessionStatus, string>> = {
   running: 'Running', exited: 'Ended; resume to bring it back', closed: 'Not running',
 };
+
+/** A session kept by a server the app doesn't speak to: its tag in the row, and the row's help. */
+export const startedByTag = (s: 'older' | 'newer'): string => `${s} Tessera`;
+export const startedByHelp = (s: 'older' | 'newer'): string => `${startedByOther(s)}: it can be ended, not opened here`;
 
 /** The leaves two rows of a host share, which then show their parent folder too. */
 export function sharedLeaves(items: readonly Pick<SessionItem, 'name' | 'displayPath'>[]): Set<string> {

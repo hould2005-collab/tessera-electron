@@ -13,7 +13,7 @@ import { stateRank, type AgentState } from '../core/agents';
 import type { AgentRow, HostRow, SessionRow, Snapshot } from '../core/api';
 import type { ContextMenu } from '../core/app-page';
 import { isTabPane } from '../core/agent-tabs';
-import { dropIntents, elapsed, inboxHeadline, inboxPlace, insertionIndex, leaf, lineHelp, lineLabel, lineName, parent, sessionAgents, sessionClick, sharedLeaves, snapshotOrder, stateLabel, statusLabel, title, type DropPlace, type Dragged } from '../core/sidebar';
+import { dropIntents, elapsed, inboxHeadline, inboxPlace, insertionIndex, leaf, lineHelp, lineLabel, lineName, parent, sessionAgents, sessionClick, sharedLeaves, snapshotOrder, startedByHelp, startedByTag, stateLabel, statusLabel, title, type DropPlace, type Dragged } from '../core/sidebar';
 import { refKey, sameRef } from '../core/store-rules';
 import type { Page } from './bridge';
 import { Chat, Close, Ellipsis, Lock, Plus, Server, Warning } from './icons';
@@ -337,7 +337,7 @@ function SessionBlock({ s, page, host, row, now, hint, showParent, hostName, dra
   const agents = sessionAgents(row);
   const top = topAgent(agents);
   const t = title(item);
-  const help = [`${t} — ${host.name}`, statusLabel[item.status],
+  const help = [`${t} — ${host.name}`, statusLabel[item.status], ...(item.startedBy === undefined ? [] : [startedByHelp(item.startedBy)]),
     ...agents.map((a) => `${a.title}${a.label === '' ? '' : ` · ${a.label}`}: ${stateLabel[a.state]}`)].join('\n');
   return (
     <div className={`session${selected ? ' selected' : ''}${line}`} role="button" tabIndex={-1} aria-label={leaf(t)} aria-current={selected}
@@ -356,6 +356,7 @@ function SessionBlock({ s, page, host, row, now, hint, showParent, hostName, dra
         {hint !== null && <span className="number-hint">{`⌘${String(hint)}`}</span>}
         {row.refused && <span className="lock" title="Web sharing is off for this session, so it can't be shown here"><Lock /></span>}
         {item.status === 'exited' && <span className="ended">ended</span>}
+        {item.startedBy !== undefined && <span className="ended">{startedByTag(item.startedBy)}</span>}
         {item.status === 'running' && (
           <button type="button" className="icon-button row-plus" title="New agent tab or conversation in this folder" aria-label="New agent tab or conversation"
             onClick={(e) => { e.stopPropagation(); menuAt(page, { kind: 'agentTab', ref: row.ref }, e.currentTarget); }}><Plus size={11} /></button>

@@ -7,6 +7,8 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, 
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterAll, describe, expect, test } from 'vitest';
+import { holdProtocol } from '../../src/core/hold-frames';
+import { holdWindow } from '../../src/core/hold-window';
 import { commandResult, type CommandResult } from '../../src/core/command-result';
 import * as holdCore from '../../src/core/hold';
 import type { HoldVersion } from '../../src/core/hold';
@@ -108,7 +110,7 @@ describe('the manifest and what a hold says of itself', () => {
 describe('hold list', () => {
   const now = 1_800_000_000;
   const line = (o: Record<string, unknown>) => JSON.stringify({
-    name: '~∕proj', folder: '/home/zm/proj', created: now - 9913, protocol: 1, build: 'b1', pid: 7, socket: '0123456789abcdef', layoutRev: 0, clients: 0,
+    name: '~∕proj', folder: '/home/zm/proj', created: now - 9913, protocol: holdProtocol, build: 'b1', pid: 7, socket: '0123456789abcdef', layoutRev: 0, clients: 0,
     panes: [{ id: 1, command: ['/bin/zsh'], folder: '/home/zm/proj', pid: 8, cols: 80, rows: 24, ended: false, status: null }], ...o,
   });
   const silent = (socket: string) => JSON.stringify({ answering: false, socket });
@@ -116,8 +118,8 @@ describe('hold list', () => {
   test("a session per line, as the app's, with how long ago it started as zellij says it", () => {
     expect(hold.parseHoldList(`${line({})}\n${line({ name: 'b', socket: 'bb', created: now - 3, clients: 2 })}\n`, now)).toEqual({
       sessions: [
-        { name: '~∕proj', holder: 'hold', exited: false, created: '2h 45m 13s ago', folder: '/home/zm/proj', socket: '0123456789abcdef', clients: 0, build: 'b1', protocol: 1, panes: [1] },
-        { name: 'b', holder: 'hold', exited: false, created: '3s ago', folder: '/home/zm/proj', socket: 'bb', clients: 2, build: 'b1', protocol: 1, panes: [1] },
+        { name: '~∕proj', holder: 'hold', exited: false, created: '2h 45m 13s ago', folder: '/home/zm/proj', socket: '0123456789abcdef', clients: 0, build: 'b1', protocol: holdProtocol, panes: [1] },
+        { name: 'b', holder: 'hold', exited: false, created: '3s ago', folder: '/home/zm/proj', socket: 'bb', clients: 2, build: 'b1', protocol: holdProtocol, panes: [1] },
       ],
       silent: [],
     });
@@ -129,9 +131,18 @@ describe('hold list', () => {
     const exited = (panes: unknown[]) => sessions(line({ panes }))[0]?.exited;
     expect([exited([pane(true)]), exited([pane(true), pane(false)]), exited([pane(false)]), exited([pane(true), pane(true)])]).toEqual([true, false, false, true]);
   });
-  test("the protocol its server speaks: the app keeps terminals only for its own", () => {
-    const [s] = sessions(line({ protocol: 3 }));
-    expect([s?.protocol, s !== undefined && hold.holdSpeaks(s), hold.holdSpeaks({ protocol: 2 }), sessions(line({ protocol: undefined }))[0]?.protocol]).toEqual([3, true, false, 0]);
+  test("the protocol its server speaks: the app keeps terminals only for those in its window, and says who started the rest", () => {
+    const [s] = sessions(line({ protocol: holdProtocol }));
+    expect([s?.protocol, s?.startedBy, s !== undefined && hold.holdSpeaks(s)]).toEqual([holdProtocol, undefined, true]);
+    const of = (protocol: number | undefined) => { const [x] = sessions(line({ protocol })); return [x?.protocol, x?.startedBy, x !== undefined && hold.holdSpeaks(x)]; };
+    expect(of(holdWindow.from - 1)).toEqual([holdWindow.from - 1, 'older', false]);
+    expect(of(holdProtocol + 1)).toEqual([holdProtocol + 1, 'newer', false]);
+    // A server that says none is one from before it said.
+    expect(of(undefined)).toEqual([0, 'older', false]);
+    expect(hold.holdOtherProtocol({ name: '~∕proj', protocol: holdWindow.from - 1 }, 'server'))
+      .toBe('~∕proj on server was started by an older Tessera, which this one can no longer open. Its programs keep running: end the session when they are done, and start it again to use it here.');
+    expect(hold.holdOtherProtocol({ name: '~∕proj', protocol: holdProtocol + 1 }, 'server'))
+      .toBe("~∕proj on server was started by a newer Tessera, which this one can't open. Use the newer Tessera for it, or end it and start it again here.");
   });
   test("its panes' ids, for the app's terminal kept for each; one with no id is passed over", () => {
     expect(sessions(line({ panes: [{ id: 1 }, { id: 4, ended: true }, { command: [] }, { id: 0 }] }))[0]?.panes).toEqual([1, 4]);
