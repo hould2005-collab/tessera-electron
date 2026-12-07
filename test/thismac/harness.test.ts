@@ -27,11 +27,9 @@ test("a session started here is the test's alone", () => {
   expect(mac.zellij('list-sessions', '--short', '--no-formatting').out.trim()).toBe('zmt-harness');
 });
 
-test("an agent's name finds the test's stand-in, never one installed on this Mac", async () => {
+test("no agent CLI installed on this Mac is found by the test's shells", async () => {
   for (const name of ['codex', 'claude', 'agy']) {
     const r = await run('/bin/sh', ['-c', `command -v ${name}`], { env: mac.env, timeoutMs: 10_000 });
-    expect(r.stdout.trim()).toBe(`${mac.root}/no-agents/${name}`);
+    expect(r.stdout.trim(), name).toBe('');
   }
-  const r = await run('/bin/sh', ['-c', 'codex --version'], { env: mac.env, timeoutMs: 10_000 });
-  expect(r.stderr).toContain("a test's stand-in");
 });

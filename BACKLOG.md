@@ -51,12 +51,13 @@ Known problems and work not started, most useful first. Take an item off when it
   the item ends at `x`, and lines after it can't change it. The viewer reads both as text and
   as a formula.
 
-- **An agent installed in `/usr/local/bin` can still run in a test.** The tests put stand-ins
-  for `codex`, `claude` and `agy` first on their PATH (`test/support/agent-free.ts`), so one
-  installed in `~/.local/bin` or Homebrew's folder is never found: Codex 0.173 started an
-  app-server daemon that outlived the test. A login zsh runs `path_helper`, which puts
-  `/etc/paths` (`/usr/local/bin` first) before the rest, so an agent there would still come
-  first in a session's login shell.
+- **An agent CLI on this Mac can still be found by a test's login shell.** The tests' PATH has
+  no `codex`, `claude` or `agy` (`test/support/agent-free.ts`): a folder holding one is
+  replaced by links to the rest of it, as on CI, since Codex 0.173 started an app-server
+  daemon that outlived the test. The app's lookups (`-ic`) and the panes' shells aren't login
+  shells; a login zsh runs `path_helper`, which puts `/etc/paths` and `/etc/paths.d` back
+  first (`/usr/local/bin`, Homebrew's `/opt/homebrew/bin`), so an agent installed there would
+  be found by one (only `editorCommand` starts one, for `$EDITOR`).
 
 - **A path or an address that wraps onto the next row is cut at the row's end** (M7 step 6,
   commit 6a). The rules read one row at a time, as the shim's do on zellij's page: a long

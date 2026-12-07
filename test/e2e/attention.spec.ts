@@ -10,6 +10,7 @@ import { join } from 'node:path';
 import { expect, test } from '@playwright/test';
 import type { Store } from '../../src/app/store';
 import { localEnvironment } from '../../src/core/environment';
+import { agentFree } from '../support/agent-free';
 import { testProfile } from '../../src/core/profile';
 import type { Menus } from '../../src/main/menu';
 import type { MainPlatform, Recorded } from '../../src/main/platform';
@@ -65,7 +66,7 @@ const click = (id: string) => a().app.evaluate((_e, id) => (globalThis as unknow
 
 /** sh in the test's HOME, with zellij in the test profile's socket folder. */
 const sh = (script: string) => {
-  const env = { ...localEnvironment(process.env, a().home, testProfile(a().root, a().port).zellijSocketDir ?? undefined), HOME: a().home, TERM: 'xterm-256color' };
+  const env = agentFree({ ...localEnvironment(process.env, a().home, testProfile(a().root, a().port).zellijSocketDir ?? undefined), HOME: a().home, TERM: 'xterm-256color' }, a().root);
   const r = spawnSync('sh', ['-c', script], { env, encoding: 'utf8', timeout: 20_000, stdio: ['ignore', 'pipe', 'pipe'] });
   if (r.status !== 0) throw new Error(`sh failed: ${script}\n${r.stderr}`);
   return `${r.stdout}${r.stderr}`;

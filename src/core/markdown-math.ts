@@ -101,6 +101,12 @@ const keptChars = mathBudget().chars * 1.25;
 let keptNow = 0;
 const sizeOf = (key: string, d: Drawn): number => key.length + ('html' in d ? d.html.length : d.error.length);
 
+/** Forgets every formula drawn, for a test that times drawing them. */
+export function forgetDrawn(): void {
+  drawn.clear();
+  keptNow = 0;
+}
+
 /** Temml's settings for a formula, with fresh macros: a \gdef writes to them. */
 export function mathSettings(display: boolean) {
   return {
