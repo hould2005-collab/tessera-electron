@@ -1922,6 +1922,10 @@ the prompt then going), and in Vitest. Not tried:
   rollback and answers with an error (`FAKE_CODEX_LOSE`), answers with an error and carries
   it out 300 ms later (`FAKE_CODEX_LATE`), exits before it (`FAKE_CODEX_EXIT_ON`) or after it
   unanswered (`FAKE_CODEX_EXIT_AFTER`); a real Codex timing out (60 s) isn't tried.
+- **A record read just after a turn ends:** every Branch or Edit read of the record drops
+  from the tab the end turns it lacks (`lateDropped`). If a real Codex's `thread/read` can lag
+  a turn that has just ended, that turn would leave the tab until the next resume. The fake's
+  record never lags.
 - **By hand:** how Copy, Branch, Edit, the find field, its marks and the Jump button look in
   Day and Night; a refused Branch or Edit's tooltip; a real click's Copy reaching the Mac's
   clipboard (the test profile records it); a real ⌘F, ⌘G and ⌥⌘↑ from the keyboard, the
