@@ -158,6 +158,42 @@ model, a real Codex and a real agy on a host, an ssh connection dropped mid-turn
 conversation's page in the dev app (its pictures, with the fake and the demo, were looked at).
 Keeping a turn running through a drop is the owner's decision (BACKLOG.md).
 
+## Where the isolation work stands
+
+Agreed with the owner on 2026-12-07, nothing built: [ISOLATION.md](ISOLATION.md). The owner
+ends 0.2 and its sessions by hand, and 1.0 starts clean under its own identity, with the rules
+there for every version after it. Three parts, in this order:
+
+| Part | What | State | Rough size, at M7's pace |
+|---|---|---|---|
+| A | The rules: the identity, settings in a file for every profile, `data-v<D>` and its import, hold's window [P − 1, P], the guard and its samples, the docs (AGENTS.md rules 5, 7 and 11) | not started; needs neither B nor C | 2–4 days |
+| B | hold covers what the owner uses: `tessera` on hold sessions (the rest of M7 step 7); Claude Code says nothing in a hold pane, since nothing answers its `OSC 7501 ; ?`; hold in the e2e and the Docker host checks; then what the owner finds using it | not started | 3–5 days, and what use turns up |
+| C | zellij goes (M7 step 9, before the release; step 8 is dropped): 92 of the 201 files in `src` name zellij, and most e2e specs run on zellij sessions and move to hold | needs B | 3–5 days |
+
+Then the owner's clean-up of 0.2 (ISOLATION.md) and the first release.
+
+What ISOLATION.md doesn't say, for part A:
+- The new names move the dev profile's folders, so `devDataVersion` goes up (rule 11). The new
+  dev version still has to find the older ones under their old names
+  (`ZellijManager-dev-<n>`, `~/.config/zellij-manager-dev-<n>`, `zm-dev<n>`), to take its
+  hosts from the newest and end and remove the rest (`dev-spaces.ts`, `dev-data.ts`).
+- Until C, the standard profile still runs zellij in zellij's own socket folder on port 8082,
+  as 0.2 does. Keep the guard that stops 1.0 while 0.2 runs (`standard-conflict.ts`,
+  `standard-check.ts`), reworded, until then.
+- The standard profile starts at D = 1, and imports nothing of 0.2.
+- No support for P − 1 is written until P is raised after the first release. Part A builds
+  its place, and the samples' folders and rule.
+- The guard goes in with a sample of `data-v1`.
+
+Not merged yet, from the same days:
+- `fix/tests-agent-free-path` keeps the Mac's installed agent CLIs off the tests' PATH. Until
+  it is merged, on a Mac with Codex 0.173 in `~/.local/bin`, run `test:host` and `e2e` with
+  that folder off PATH (BACKLOG.md).
+- `fix/palette-picture-scrollbar`: the demo's pictures without scroll bars, for a Mac with a
+  mouse.
+- [#6](https://github.com/hould2005-collab/tessera-electron/pull/6): `check:agents`, the opt-in
+  check against the installed Codex, agy and Claude Code.
+
 ## Where to look
 
 - [ARCHITECTURE.md](ARCHITECTURE.md): how 1.0 is built, part by part.
