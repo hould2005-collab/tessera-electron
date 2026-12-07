@@ -46,7 +46,7 @@ test.afterAll(async () => {
   try {
     // hold's servers outlive the app by design: whatever a failed case left is ended here.
     await t?.close(() => {
-      const bin = join(a().home, '.config/zellij-manager-test/bin/hold'), dir = join(a().home, '.config/zellij-manager-test/hold');
+      const bin = join(a().home, '.config/tessera-test/bin/hold'), dir = join(a().home, '.config/tessera-test/hold');
       if (!existsSync(bin)) return;
       for (const l of execFileSync(bin, ['list', '-d', dir], { encoding: 'utf8' }).split('\n').filter((l) => l !== ''))
         execFileSync(bin, ['kill', '-d', dir, '-n', (JSON.parse(l) as { name: string }).name]);

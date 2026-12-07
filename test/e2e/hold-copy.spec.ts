@@ -19,8 +19,8 @@ printLogsOnFailure(() => t);
 let page: Page;
 
 const a = (): TestApp => { if (t === undefined) throw new Error('not launched'); return t; };
-const holdBin = () => join(a().home, '.config/zellij-manager-test/bin/hold');
-const holdDir = () => join(a().home, '.config/zellij-manager-test/hold');
+const holdBin = () => join(a().home, '.config/tessera-test/bin/hold');
+const holdDir = () => join(a().home, '.config/tessera-test/hold');
 const listed = (): { name: string }[] => (existsSync(holdBin()) ? execFileSync(holdBin(), ['list', '-d', holdDir()], { encoding: 'utf8' }) : '')
   .split('\n').filter((l) => l !== '').map((l) => JSON.parse(l) as { name: string });
 const links = () => spawnSync('ps', ['-axww', '-o', 'pid=,command='], { encoding: 'utf8' }).stdout.split('\n')
