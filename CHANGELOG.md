@@ -138,6 +138,8 @@ Versions before 1.0 were built in Swift. Their changes are in that repository's 
   command claimed to come from somewhere else.
 
 ### Fixed
+- Closing the last zellij tab clears the old terminal. Resume Session can then reopen the
+  saved session even if its old page never reloaded.
 - Downloading a folder from a host no longer sometimes says “Couldn't write the data”
   when it worked: the rest of the archive after its end is read too.
 - A host with a lower ssh session limit is no longer sometimes taken to allow fewer still: a
