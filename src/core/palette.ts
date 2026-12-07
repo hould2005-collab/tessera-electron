@@ -145,6 +145,8 @@ export const shortcuts: readonly Shortcut[] = ([
     ['⏎  ⇧⏎', 'Send, or queue while it works / a new line'],
     ['esc  ⌘.', 'Stop the turn'],
     ['⌘⏎', 'With nothing typed in the box: Approve Once'],
+    ['⌘F  ⌘G  ⇧⌘G', 'Find in the conversation / next / previous match'],
+    ['⌥⌘↑  ⌥⌘↓', 'The turn above / below; past the last, the end'],
   ]],
   ['Terminal tabs and panes', [
     ['⇧⌘]  ⇧⌘[', "Next / previous tab in the session's terminal"],

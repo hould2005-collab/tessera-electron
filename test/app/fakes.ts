@@ -122,6 +122,20 @@ export class FakeLink implements AgentLink {
     if (this.next.ok) { this.convs.set(this.next.value, emptyConversation); this.had.add(this.next.value); }
     return Promise.resolve(this.next);
   }
+  /** What the next branchThread gives. */
+  nextBranch: Result<string> = { ok: true, value: 'branch-1' };
+  branchThread(threadId: string, turnId: string): Promise<Result<string>> {
+    this.calls.push(`branch ${threadId} ${turnId}`);
+    if (this.nextBranch.ok) { this.convs.set(this.nextBranch.value, emptyConversation); this.had.add(this.nextBranch.value); }
+    return Promise.resolve(this.nextBranch);
+  }
+  /** What the next dropLastTurn gives; the turn goes from the conversation when it is ok. */
+  nextDrop: Result<{ only: boolean }> = { ok: true, value: { only: false } };
+  dropLastTurn(threadId: string, turnId: string): Promise<Result<{ only: boolean }>> {
+    this.calls.push(`drop ${threadId} ${turnId}`);
+    if (this.nextDrop.ok) this.apply(threadId, { kind: 'rolledBack', turnId });
+    return Promise.resolve(this.nextDrop);
+  }
   openThread(threadId: string, cwd: string): Promise<Result<null>> { this.calls.push(`open ${threadId} ${cwd}`); return Promise.resolve({ ok: true, value: null }); }
   closeThread(threadId: string): void { this.calls.push(`close ${threadId}`); }
   send(threadId: string, text: string): Promise<Result<string>> { this.calls.push(`send ${threadId} ${text}`); return Promise.resolve({ ok: true, value: 'turn' }); }

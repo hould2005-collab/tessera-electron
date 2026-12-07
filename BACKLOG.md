@@ -7,6 +7,17 @@ Known problems and work not started, most useful first. Take an item off when it
 
 ## Found in 1.0
 
+- **A branch Codex copied but the app didn't keep stays in Codex's list of threads**. A
+  branch copies the thread, then drops the turns after the one chosen; when the copy's turns
+  don't match what was counted (a turn came meanwhile), or the drop fails, the app makes no
+  tab, but the copy is left in Codex (`codex resume` lists it). `thread/archive` could put it
+  away.
+
+- **Branch and Edit are Codex's only, and only in the app** (copy, branch, edit). agy has no
+  way in ACP to copy a session or drop its last turns, so its tabs offer neither. `tessera`
+  has no verbs for them: an agent using Tessera can't branch a conversation or edit its last
+  prompt.
+
 - **`npm run test:host` and `npm run e2e` fail on a Mac with Codex 0.173** (`sessions.test.ts`;
   `hold-view.spec.ts`, where the app quits and starts again). Its agent tab types `codex` into a
   shell in the test's HOME, and that Codex starts an app-server daemon of its own

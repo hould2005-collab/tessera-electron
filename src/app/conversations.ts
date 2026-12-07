@@ -11,6 +11,7 @@ import * as A from '../core/agent-tabs';
 import type { Result } from '../core/cli';
 import type { AgentPane } from '../core/agents';
 import { agentTitles, emptyConversation, runningTurn, type AgentKind, type Conversation, type TabState } from '../core/conversation';
+import { branchTitle, rewindRefused } from '../core/conversation-actions';
 import * as Q from '../core/prompt-queue';
 
 /** What the tabs need of an agent's link on a host: HostAgentLink, or a test's stand-in. */
@@ -24,6 +25,10 @@ export interface AgentLink {
   /** Why the thread is over (its agent can't open it again), or null. */
   overWhy(threadId: string): string | null;
   startThread(cwd: string): Promise<Result<string>>;
+  /** A new thread with this one's turns up to `turnId` (Codex); its id. */
+  branchThread(threadId: string, turnId: string): Promise<Result<string>>;
+  /** The thread's last turn, `turnId`, dropped from the agent's record and the tab (Codex). `only`: it was the only one. */
+  dropLastTurn(threadId: string, turnId: string): Promise<Result<{ only: boolean }>>;
   /** `cwd`: the tab's folder, which agy loads a session with. */
   openThread(threadId: string, cwd: string): Promise<Result<null>>;
   closeThread(threadId: string): void;
@@ -196,11 +201,63 @@ export class Conversations {
     if (!started.ok) return started;
     // The host may have gone while it started.
     if (this.links.get(linkKey(host, kind)) !== link) { link.closeThread(started.value); return fail('The host was removed.'); }
-    const tab: A.AgentTab = { host, session, kind, number: A.nextNumber(this.all, host, session), threadId: started.value, title: '', folder };
+    return { ok: true, value: this.added({ host, session, kind, threadId: started.value, title: '', folder }) };
+  }
+
+  /**
+   * Branch (Codex): a new tab in the tab's session with its conversation up to the turn, its
+   * agent working in the same folder. Returns it, or why not.
+   */
+  async branch(ref: A.TabRef, turnId: string): Promise<Result<A.AgentTab>> {
+    const tab = this.find(ref);
+    const link = tab === undefined ? null : this.linkFor(tab.host, tab.kind);
+    if (tab === undefined || link === null) return fail(closedTab);
+    const why = rewindRefused(tab.kind, this.conversation(tab), this.going(tab));
+    if (why !== null) return fail(why);
+    const r = await link.branchThread(tab.threadId, turnId);
+    if (!r.ok) return r;
+    if (this.links.get(linkKey(tab.host, tab.kind)) !== link) { link.closeThread(r.value); return fail('The host was removed.'); }
+    const title = branchTitle(this.find(tab)?.title ?? tab.title);
+    return { ok: true, value: this.added({ host: tab.host, session: tab.session, kind: tab.kind, threadId: r.value, title, folder: tab.folder }) };
+  }
+
+  /** A tab for a thread started or branched: the session's next number, kept, and told. */
+  private added(t: Omit<A.AgentTab, 'number'>): A.AgentTab {
+    const tab: A.AgentTab = { ...t, number: A.nextNumber(this.all, t.host, t.session) };
     this.all = A.withTab(this.all, tab);
     this.save();
     this.tabChanged(tab);
-    return { ok: true, value: tab };
+    return tab;
+  }
+
+  /**
+   * The last turn's prompt, edited, in its place (Codex): the turn dropped from the agent's
+   * record and the tab, then the text sent. Meanwhile another prompt waits in the queue, as one
+   * sent while a prompt is on its way does. Returns why it didn't go, or null.
+   */
+  async editLast(ref: A.TabRef, turnId: string, text: string): Promise<string | null> {
+    const tab = this.find(ref);
+    const link = tab === undefined ? null : this.linkFor(tab.host, tab.kind);
+    if (tab === undefined || link === null) return closedTab;
+    if (text.trim() === '') return null;
+    const q = this.queueFor(tab);
+    const why = rewindRefused(tab.kind, this.conversation(tab), q.going !== null);
+    if (why !== null) return why;
+    q.going = { turnId: null };
+    q.problem = null;
+    this.tabChanged(tab);
+    const r = await link.dropLastTurn(tab.threadId, turnId);
+    // The tab closed meanwhile.
+    if (this.queues.get(A.tabKey(tab)) !== q) return r.ok ? closedTab : r.message;
+    if (!r.ok) {
+      q.going = null;
+      this.tabChanged(tab);
+      return r.message;
+    }
+    const sending = this.go(tab, link, q, this.queued(text), 'prompt');
+    // The thread's only prompt names the tab, as its first did.
+    if (r.value.only) this.retitle(tab, A.titleFrom(text));
+    return this.started(tab, sending);
   }
 
   /**

@@ -7,7 +7,7 @@ import { afterAll, expect, test } from 'vitest';
 import { Conversations } from '../../src/app/conversations';
 import { agentTabsText, type AgentTab } from '../../src/core/agent-tabs';
 import type { SendOutcome } from '../../src/core/agent-link';
-import type { AgentKind, ConversationEvent } from '../../src/core/conversation';
+import { makeItem, type AgentKind, type ConversationEvent } from '../../src/core/conversation';
 import { noQueue } from '../../src/core/prompt-queue';
 import { FakeLink } from './fakes';
 
@@ -446,4 +446,63 @@ test("a program that goes: a turn it never told of isn't waited for", async () =
   l.state = { kind: 'down', message: 'Codex stopped.', retrying: true, words: null };
   l.onState();
   expect([state(), c.queueView(t)]).toEqual(['idle', noQueue]);
+});
+
+// MARK: Branch and Edit
+
+test('Branch: a new tab in the session, its thread the branch the link made, titled as a branch and kept; not for agy, nor while a turn runs', async () => {
+  const { c, l, told, saved } = await queued();
+  l.apply('t1', started('u1'), ended('u1'));
+  const r = await c.branch(ref, 'u1');
+  expect(r.ok && r.value).toEqual({ host: 'h1', session: '~∕a', kind: 'codex', number: 2, threadId: 'branch-1', title: 'Branch · Fix it', folder: '/home/a' });
+  expect(l.calls.filter((x) => x.startsWith('branch '))).toEqual(['branch t1 u1']);
+  expect(told.conversations.at(-1)).toBe('~∕a@2');
+  expect(JSON.parse(await saved())).toMatchObject({ tabs: [{ threadId: 't1' }, { threadId: 'branch-1', number: 2, title: 'Branch · Fix it' }] });
+  // A turn running, or a prompt on its way: what the branch counts may still change.
+  l.apply('t1', started('u2'));
+  expect(await c.branch(ref, 'u1')).toEqual({ ok: false, message: 'Wait for Codex to finish the turn first.' });
+  l.nextBranch = { ok: false, message: 'Codex has no record of that turn.' };
+  l.apply('t1', ended('u2'));
+  expect(await c.branch(ref, 'u9')).toEqual({ ok: false, message: 'Codex has no record of that turn.' });
+  expect(c.tabs).toHaveLength(2);
+  const agy = await queued('agy');
+  expect(await agy.c.branch(ref, 'u1')).toEqual({ ok: false, message: "Antigravity can't branch a conversation or edit a prompt." });
+  expect(agy.l.calls.some((x) => x.startsWith('branch '))).toBe(false);
+});
+
+test('Edit the last prompt: its turn dropped, then the text sent; meanwhile a prompt waits; the only prompt names the tab again', async () => {
+  const { c, l, t, sent, rows, answers } = await queued();
+  answers.push({ ok: true, value: 'u2' });
+  l.apply('t1', started('u1'), { kind: 'item', turnId: 'u1', item: makeItem('p1', { kind: 'user', text: 'Fix it' }, 'done') }, ended('u1', 'failed'));
+  let release: () => void = () => undefined;
+  l.dropLastTurn = (threadId, turnId) => {
+    l.calls.push(`drop ${threadId} ${turnId}`);
+    return new Promise((resolve) => { release = () => { l.apply(threadId, { kind: 'rolledBack', turnId }); resolve({ ok: true, value: { only: true } }); }; });
+  };
+  const editing = c.editLast(ref, 'u1', 'Fix it, and test it');
+  await settle();
+  // A prompt sent meanwhile waits: the turn it would join may be the one going.
+  expect(await c.send(ref, 'then this')).toBeNull();
+  expect([sent(), rows(), c.pane(t).state]).toEqual([[], ['then this'], 'working']);
+  release();
+  expect(await editing).toBeNull();
+  expect([l.calls.filter((x) => x.startsWith('drop ') || x.startsWith('send ')), c.conversation(t).turns, c.find(ref)?.title])
+    .toEqual([['drop t1 u1', 'send t1 Fix it, and test it'], [], 'Fix it, and test it']);
+  // The queue goes on after the new turn, as after any prompt sent while it held.
+  l.apply('t1', started('u2'));
+  l.apply('t1', ended('u2'));
+  expect(sent()).toEqual(['send t1 Fix it, and test it', 'send t1 then this']);
+});
+
+test("an edit that can't go: why, the tab as it was, nothing sent; not for agy", async () => {
+  const { c, l, t, sent } = await queued();
+  l.apply('t1', started('u1'), ended('u1'));
+  l.nextDrop = { ok: false, message: 'That prompt is no longer the last one.' };
+  expect(await c.editLast(ref, 'u1', 'again')).toBe('That prompt is no longer the last one.');
+  expect([sent(), c.conversation(t).turns.map((x) => x.id), c.queueView(t), c.pane(t).state]).toEqual([[], ['u1'], noQueue, 'done']);
+  l.apply('t1', started('u2'));
+  expect(await c.editLast(ref, 'u1', 'again')).toBe('Wait for Codex to finish the turn first.');
+  const agy = await queued('agy');
+  expect(await agy.c.editLast(ref, 'u1', 'again')).toBe("Antigravity can't branch a conversation or edit a prompt.");
+  expect(await c.editLast({ ...ref, number: 9 }, 'u1', 'x')).toBe('That tab is closed.');
 });

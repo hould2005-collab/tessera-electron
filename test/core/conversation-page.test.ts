@@ -2,9 +2,9 @@
 // bar's text, and the agent's Markdown drawn inert.
 
 import { describe, expect, test } from 'vitest';
-import { agentHTML, markdownLimit, settledParts } from '../../src/core/conversation-markdown';
+import { agentHTML, codeBlocks, markdownLimit, settledParts } from '../../src/core/conversation-markdown';
 import {
-  approvesOnce, askAllowed, askView, conversationLink, fileHref, linkAfterInput, linkAllowed, linkGap, linkScheme, maxExternal, maxPrompt, pageRequestAllowed, parseFromPage, reloadDelay,
+  afterInput, approvesOnce, askAllowed, askView, conversationLink, fileHref, linkAfterInput, linkAllowed, linkGap, linkScheme, maxExternal, maxPrompt, pageRequestAllowed, parseFromPage, reloadDelay,
   composerHint, visibleBlanks, visibleControls, withUnsent,
 } from '../../src/core/conversation-page';
 
@@ -17,12 +17,20 @@ describe('what the page may ask', () => {
     expect(parseFromPage({ kind: 'interrupt', tab: 't' })).toEqual({ kind: 'interrupt', tab: 't' });
     for (const act of ['edit', 'remove', 'now']) expect(parseFromPage({ kind: 'queued', tab: 't', id: 3, act })).toEqual({ kind: 'queued', tab: 't', id: 3, act });
     expect(parseFromPage({ kind: 'startAgain', tab: 't', host: 'h' })).toEqual({ kind: 'startAgain', tab: 't' });
+    expect(parseFromPage({ kind: 'copy', tab: 't', turn: 'u', item: 'i', block: null, text: 'x' })).toEqual({ kind: 'copy', tab: 't', turn: 'u', item: 'i', block: null });
+    expect(parseFromPage({ kind: 'copy', tab: 't', turn: 'u', item: 'i', block: 0 })).toEqual({ kind: 'copy', tab: 't', turn: 'u', item: 'i', block: 0 });
+    expect(parseFromPage({ kind: 'branch', tab: 't', turn: 'u' })).toEqual({ kind: 'branch', tab: 't', turn: 'u' });
+    expect(parseFromPage({ kind: 'edit', tab: 't', turn: 'u', text: 'again' })).toEqual({ kind: 'edit', tab: 't', turn: 'u', text: 'again' });
   });
   test('anything else is turned away', () => {
     for (const x of [null, 'ready', {}, { kind: 'send', tab: 't' }, { kind: 'answer', tab: 't', key: 'k', approve: 'yes' },
       { kind: 'send', tab: 't', text: 'x'.repeat(maxPrompt + 1) }, { kind: 'agentAnswer', tab: 't' }, { kind: 'link', tab: 1, href: 'x' },
       { kind: 'queued', tab: 't', id: 1, act: 'send' }, { kind: 'queued', tab: 't', id: '1', act: 'edit' }, { kind: 'queued', tab: 't', id: 1.5, act: 'now' },
-      { kind: 'queued', tab: 't', id: 0, act: 'now' }, { kind: 'queued', tab: 't', id: 2 ** 60, act: 'remove' }, { kind: 'startAgain' }, { kind: 'startAgain', tab: 2 }]) {
+      { kind: 'queued', tab: 't', id: 0, act: 'now' }, { kind: 'queued', tab: 't', id: 2 ** 60, act: 'remove' }, { kind: 'startAgain' }, { kind: 'startAgain', tab: 2 },
+      // A copy names what to copy, never the text: main copies from the conversation it has.
+      { kind: 'copy', tab: 't', turn: 'u', item: 'i' }, { kind: 'copy', tab: 't', turn: 'u', item: 'i', block: -1 }, { kind: 'copy', tab: 't', turn: 'u', item: 'i', block: 1.5 },
+      { kind: 'copy', tab: 't', turn: 'u', item: 7, block: null }, { kind: 'branch', tab: 't' }, { kind: 'branch', tab: 't', turn: 1 },
+      { kind: 'edit', tab: 't', turn: 'u' }, { kind: 'edit', tab: 't', turn: 'u', text: 'x'.repeat(maxPrompt + 1) }]) {
       expect(parseFromPage(x)).toBeNull();
     }
   });
@@ -59,6 +67,9 @@ describe('a link in the agent’s text', () => {
   test('a path with a control character in it names no file', () => {
     expect(at('a%00b')).toBeNull();
     expect(at('%0Aa')).toBeNull();
+  });
+  test('a copy only just after a click or a key in the page: the page never fills the clipboard by itself', () => {
+    expect([afterInput(5, 5), afterInput(5, 5 + linkAfterInput), afterInput(5, 6 + linkAfterInput), afterInput(null, 5), afterInput(10, 5)]).toEqual([true, true, false, false, false]);
   });
   test('a link only just after a click or a key in the page, and only as fast as a person clicks', () => {
     expect([linkAllowed(null, 5, 5), linkAllowed(1000, 1490, 1000 + linkGap - 1), linkAllowed(1000, 1490, 1000 + linkGap), linkAllowed(1000, 5, 10)]).toEqual([true, false, true, true]);
@@ -254,6 +265,8 @@ describe("the agent's Markdown", () => {
         had = parts;
         if (text[n] === '\n' || n === text.length) {
           expect(parts.map(agentHTML).join('') + agentHTML(rest), JSON.stringify(text.slice(0, n))).toBe(agentHTML(text.slice(0, n)));
+          // Each block's Copy, counted in the page as drawn, is the block main copies.
+          expect(agentHTML(text.slice(0, n)).split('class="c-copy-block"').length - 1).toBe(codeBlocks(text.slice(0, n)).length);
         }
       }
     }

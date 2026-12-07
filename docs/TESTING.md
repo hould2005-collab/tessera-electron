@@ -1878,3 +1878,27 @@ menu), nor one held down, which by Electron's API counts each repeat; the hold p
 intents' `key` and `mouse`, scroll mode and a search), checked as data in Vitest, not driven in
 the app; the conversation page's Stop and answers by key and by button; a notification clicked
 for real; links followed in a terminal, the viewer and a conversation.
+
+Copy, Branch, Edit, ⌘F and Jump to the End in a conversation: checked in the app on This Mac
+with the fake Codex (`test/e2e/conversation-actions.spec.ts`: a message and a block of code
+copied into the recorded clipboard; ⌘F; Jump to the End; the last prompt edited and sent
+again, the fake's record having the new prompt in the old one's place; a branch from the
+first turn in a new tab, the fake's copy having that turn only, and a prompt there), in the
+demo page (`test/renderer/conversation.spec.ts`: what each asks of main, the notes where
+Branch and Edit are chosen, agy with neither, ⌘G, Return and ⇧Return through the matches,
+⌥⌘↑ and ⌥⌘↓), against the fake through the link (`test/host/codex-link.test.ts`), and in
+Vitest. Not tried:
+- **A real Codex:** that `thread/fork` keeps the turn ids, as the fake does (if it doesn't,
+  a branch is Codex's record alone, its commands and the app's notes left out); what fork and
+  rollback answer (no schema of Codex's says; the client reads the thread when the answer
+  has no turns); a rollback on a thread whose turns changed files, the files staying; a fork
+  of a thread whose record is long, or was compacted.
+- **By hand:** how Copy, Branch, Edit, the find field, its marks and the Jump button look in
+  Day and Night; a real click's Copy reaching the Mac's clipboard (the test profile records
+  it); a real ⌘F, ⌘G and ⌥⌘↑ from the keyboard, the e2e's being Playwright's; an input
+  method in the find field and the edit box.
+- **Find while the agent writes:** the marks are made again 100 ms after a change, keeping
+  the one shown; not tried, nor more than 1,000 matches ("1000+"), nor a match in a command
+  opened after the search.
+- **Over ssh,** where a branch's three requests are slow and a turn may start in between
+  (the link then makes no branch, saying so).

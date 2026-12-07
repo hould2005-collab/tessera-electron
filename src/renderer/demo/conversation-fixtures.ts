@@ -1,6 +1,7 @@
 // A conversation for the page's demo and its tests: every kind of item, Markdown with raw HTML
 // and an image (both to be shown inert) and an aligned table, a cut-off turn, a running one,
-// and a question whose command hides a bidi override.
+// and a question whose command hides a bidi override; the same with its last turn over; and
+// one of many turns.
 
 import { makeItem, type Conversation } from '../../core/conversation';
 import type { ConversationHead, FromPage, ToPage } from '../../core/conversation-page';
@@ -83,5 +84,35 @@ export function demoConversation(): Conversation {
       ask: { kind: 'command', command: 'rm -rf build ‮txt.exe', cwd: '/Users/me/code/api', reason: 'Clean the old build first', network: null },
     }],
     dropped: 0, droppedTurn: null, made: 1,
+  };
+}
+
+/** The demo's conversation with its last turn over and nothing asked: Branch and Edit are offered. */
+export function demoEndedConversation(): Conversation {
+  const c = demoConversation();
+  return {
+    ...c,
+    turns: c.turns.map((t) => (t.state === 'running' ? { ...t, state: 'done', items: t.items.map((i) => ({ ...i, status: 'done' })) } : t)),
+    waiting: [],
+  };
+}
+
+/**
+ * Turns enough to be taller than the page, each a prompt and an answer with "parser" in both,
+ * once in bold, and a block of code: for Jump to the End, moving by turns, and ⌘F.
+ */
+export function demoLongConversation(n = 12): Conversation {
+  return {
+    turns: Array.from({ length: n }, (_, i) => {
+      const k = String(i + 1);
+      return {
+        id: `l${k}`, state: 'done' as const, error: null,
+        items: [
+          makeItem(`lu${k}`, { kind: 'user', text: `Step ${k}: check the parser` }, 'done'),
+          makeItem(`la${k}`, { kind: 'agent', text: `Checked step ${k}.\n\nThe **parser** keeps the last line.\n\n\`\`\`sh\nnpm test -- parse\n\`\`\`` }, 'done'),
+        ],
+      };
+    }),
+    waiting: [], dropped: 0, droppedTurn: null, made: 0,
   };
 }

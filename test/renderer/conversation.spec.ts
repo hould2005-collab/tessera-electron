@@ -1,14 +1,15 @@
 // The conversation's page on its own (conversation-demo.html), in Electron's Chromium with the
 // page's own policy and no main: the agent's Markdown drawn inert, links asked of main, the
-// composer's keys, the approval bar, the queue, and patches.
+// composer's keys, the approval bar, the queue, and patches; Copy, Branch and Edit asked of
+// main; ⌘F; Jump to the End and moving by turns.
 
 import { join } from 'node:path';
 import { _electron as electron, expect, test, type ElectronApplication, type Page } from '@playwright/test';
 import type { Conversation } from '../../src/core/conversation';
-import type { FromPage } from '../../src/core/conversation-page';
+import type { ConversationHead, FromPage } from '../../src/core/conversation-page';
 import type { ConversationPatch } from '../../src/core/conversation-patch';
 // Brings in `window.__convDemo`'s type.
-import { demoHead } from '../../src/renderer/demo/conversation-fixtures';
+import { demoEndedConversation, demoHead, demoLongConversation } from '../../src/renderer/demo/conversation-fixtures';
 
 const repo = join(import.meta.dirname, '../..');
 const demoPage = join(repo, 'out/renderer/conversation-demo.html');
@@ -110,13 +111,13 @@ test("the approval bar: outside the Markdown, the command in full with its hidde
   ]);
 });
 
-/** A conversation of one running turn, sent whole after what the page has. */
-async function showWhole(conversation: Conversation): Promise<void> {
+/** A conversation, sent whole after what the page has. */
+async function showWhole(conversation: Conversation, head: ConversationHead = demoHead): Promise<void> {
   const seq = await page.evaluate(() => window.__convDemo?.seq ?? 0);
   await page.evaluate(([s, h, c]) => {
     if (window.__convDemo !== undefined) window.__convDemo.seq = s;
     window.__convDemo?.show({ kind: 'show', seq: s, head: h, conversation: c });
-  }, [seq + 1, demoHead, conversation] as const);
+  }, [seq + 1, head, conversation] as const);
 }
 const running = (items: Conversation['turns'][number]['items'], waiting: Conversation['waiting'] = []): Conversation =>
   ({ turns: [{ id: 'r1', state: 'running', error: null, items }], waiting, dropped: 0, droppedTurn: null, made: 1 });
@@ -461,4 +462,180 @@ test('a picture of the demo conversation, for a person to look at (test-results/
   // Its approval's buttons armed, as a person would see them after a moment.
   await expect(page.locator('.c-ask').getByRole('button', { name: 'Approve Once' })).toBeEnabled();
   await page.screenshot({ path: join(repo, 'test-results/pictures/conversation-demo.png') });
+});
+
+// MARK: Copy, Branch, Edit
+
+test("Copy: an agent's message, or a block of code in it, asked of main by its place; Copied for a moment", async () => {
+  await open();
+  const a2 = page.locator('.c-agent').filter({ hasText: 'drops the last line' });
+  await a2.hover();
+  await a2.locator('.c-copy').click();
+  await expect(a2.locator('.c-copy')).toHaveText('Copied');
+  await a2.locator('.c-copy-block').click();
+  await expect(a2.locator('.c-copy-block')).toHaveText('Copied');
+  expect((await asked()).filter((m) => m.kind === 'copy')).toEqual([
+    { kind: 'copy', tab, turn: 't2', item: 'a2', block: null },
+    { kind: 'copy', tab, turn: 't2', item: 'a2', block: 0 },
+  ]);
+  await expect(a2.locator('.c-copy')).toHaveText('Copy', { timeout: 3000 });
+  await expect(a2.locator('.c-copy-block')).toHaveText('Copy');
+});
+
+test('Branch: on each turn once none runs, saying first that only the conversation goes back; then asked of main', async () => {
+  await open();
+  // A turn running: neither Branch nor Edit.
+  await expect(page.locator('.c-branch, .c-edit-prompt')).toHaveCount(0);
+  await showWhole(demoEndedConversation());
+  await expect(page.locator('.c-branch')).toHaveCount(3);
+  const second = page.locator('.c-turn').nth(1);
+  await second.hover();
+  await second.locator('.c-branch').click();
+  const ask = second.getByRole('group', { name: 'Branch' });
+  await expect(ask).toContainText('A new conversation with the turns up to here. Only the conversation goes back: files stay as they are now.');
+  await page.screenshot({ path: join(repo, 'test-results/pictures/conversation-branch.png') });
+  await ask.getByRole('button', { name: 'Cancel' }).click();
+  await expect(ask).toHaveCount(0);
+  expect((await asked()).filter((m) => m.kind === 'branch')).toEqual([]);
+  await second.locator('.c-branch').click();
+  await ask.getByRole('button', { name: 'Branch' }).click();
+  expect((await asked()).filter((m) => m.kind === 'branch')).toEqual([{ kind: 'branch', tab, turn: 't2' }]);
+});
+
+test("Edit: the last prompt in a box in its place, saying what goes; Return sends it, Esc leaves it as it was", async () => {
+  await open();
+  await showWhole(demoEndedConversation());
+  const last = page.locator('.c-turn').last();
+  await expect(page.locator('.c-edit-prompt')).toHaveCount(1);
+  await last.hover();
+  await last.locator('.c-edit-prompt').click();
+  const box = last.getByRole('group', { name: 'Edit the prompt' });
+  const text = box.getByRole('textbox', { name: 'The prompt' });
+  await expect(text).toBeFocused();
+  await expect(text).toHaveValue('Now run them again');
+  await expect(box).toContainText('Replaces this prompt and drops its answer. Only the conversation goes back: files stay as they are now.');
+  await text.press('Escape');
+  await expect(box).toHaveCount(0);
+  await expect(last.locator('.c-user')).toHaveText('Now run them again');
+  await last.locator('.c-edit-prompt').click();
+  await text.fill('Run only the parser tests');
+  await text.press('Shift+Enter');
+  await text.pressSequentially('then the rest');
+  await page.screenshot({ path: join(repo, 'test-results/pictures/conversation-edit.png') });
+  await text.press('Enter');
+  await expect(box).toHaveCount(0);
+  expect((await asked()).filter((m) => m.kind === 'edit' || m.kind === 'send' || m.kind === 'interrupt')).toEqual([
+    { kind: 'edit', tab, turn: 't3', text: 'Run only the parser tests\nthen the rest' },
+  ]);
+});
+
+test('agy: Copy, but neither Branch nor Edit', async () => {
+  await open();
+  await showWhole(demoEndedConversation(), { ...demoHead, kind: 'agy' });
+  await expect(page.locator('.c-copy')).toHaveCount(2);
+  await expect(page.locator('.c-branch, .c-edit-prompt')).toHaveCount(0);
+});
+
+// MARK: Find, Jump to the End, by turns
+
+const scrolled = () => page.evaluate(() => {
+  const el = document.querySelector('.c-scroll');
+  if (el === null) return { top: -1, end: -1, turnAt: -1 };
+  const view = el.getBoundingClientRect().top;
+  // The turn whose top is at the top of the view.
+  const turnAt = [...el.querySelectorAll('.c-turn')].findIndex((t) => Math.abs(t.getBoundingClientRect().top - view) < 2);
+  return { top: el.scrollTop, end: el.scrollHeight - el.clientHeight, turnAt };
+});
+const marked = () => page.evaluate(() => [CSS.highlights.get('c-find')?.size ?? 0, CSS.highlights.get('c-find-now')?.size ?? 0]);
+
+test("⌘F: the matches in the turns marked and counted, ⌘G and Return go through them; Esc closes the field and doesn't stop the turn", async () => {
+  await open();
+  await showWhole(demoLongConversation());
+  await page.locator('.c-input').focus();
+  await page.keyboard.press('Meta+f');
+  const field = page.getByRole('textbox', { name: 'Find in the conversation' });
+  await expect(field).toBeFocused();
+  await field.pressSequentially('parser');
+  // In each prompt and each answer, not in the field or the buttons.
+  await expect(page.locator('.c-find-count')).toHaveText(/^\d+ of 24$/);
+  expect(await marked()).toEqual([24, 1]);
+  const at = async () => Number((await page.locator('.c-find-count').textContent())?.split(' ')[0]);
+  const first = await at();
+  await field.press('Enter');
+  expect(await at()).toBe(first % 24 + 1);
+  await field.press('Shift+Enter');
+  await page.keyboard.press('Meta+g');
+  await page.keyboard.press('Meta+Shift+g');
+  expect(await at()).toBe(first);
+  // The one shown is in view.
+  const inView = await page.evaluate(() => {
+    const r = [...(CSS.highlights.get('c-find-now') ?? [])][0];
+    const v = document.querySelector('.c-scroll')?.getBoundingClientRect();
+    if (!(r instanceof Range) || v === undefined) return false;
+    const b = r.getBoundingClientRect();
+    return b.top >= v.top && b.bottom <= v.bottom;
+  });
+  expect(inView).toBe(true);
+  await page.screenshot({ path: join(repo, 'test-results/pictures/conversation-find.png') });
+  // Across a word in bold, as it reads; its case counts only with a capital in it.
+  await field.fill('');
+  await field.pressSequentially('the parser keeps');
+  await expect(page.locator('.c-find-count')).toHaveText(/ of 12$/);
+  await field.fill('');
+  await field.pressSequentially('Parser');
+  await expect(page.locator('.c-find-count')).toHaveText('No match');
+  expect(await marked()).toEqual([0, 0]);
+  await field.fill('');
+  await field.pressSequentially('npm test');
+  await expect(page.locator('.c-find-count')).toHaveText(/ of 12$/);
+  await field.press('Escape');
+  await expect(field).toHaveCount(0);
+  expect(await marked()).toEqual([0, 0]);
+  await expect(page.locator('.c-input')).toBeFocused();
+  // ⌘F again: the last search, chosen to type over.
+  await page.keyboard.press('Meta+f');
+  await expect(field).toHaveValue('npm test');
+  await expect(page.locator('.c-find-count')).toHaveText(/ of 12$/);
+  await page.getByRole('button', { name: 'Done' }).click();
+  // Esc in the field with a turn running doesn't stop it.
+  await open();
+  await page.keyboard.press('Meta+f');
+  await field.pressSequentially('parse');
+  await field.press('Escape');
+  await expect(field).toHaveCount(0);
+  expect((await asked()).filter((m) => m.kind === 'interrupt')).toEqual([]);
+});
+
+test('Jump to the End when away from it; ⌥⌘↓ and ⌥⌘↑ go by turns, and past the last to the end', async () => {
+  await open();
+  await showWhole(demoLongConversation());
+  const jump = page.getByRole('button', { name: 'Jump to the end' });
+  const atEnd = (s: { top: number; end: number }) => Math.abs(s.end - s.top) < 2;
+  await expect.poll(async () => { const s = await scrolled(); return s.end > 0 && atEnd(s); }).toBe(true);
+  await expect(jump).toHaveCount(0);
+  await page.evaluate(() => { document.querySelector('.c-scroll')?.scrollTo({ top: 0 }); });
+  await expect(jump).toBeVisible();
+  await page.screenshot({ path: join(repo, 'test-results/pictures/conversation-jump.png') });
+  await jump.click();
+  await expect.poll(async () => atEnd(await scrolled())).toBe(true);
+  await expect(jump).toHaveCount(0);
+
+  // The fourth turn at the top: down to the fifth, up to the fourth and the third.
+  await page.evaluate(() => {
+    const el = document.querySelector('.c-scroll');
+    const t = el?.querySelectorAll('.c-turn')[3];
+    if (el != null && t !== undefined) el.scrollTop += t.getBoundingClientRect().top - el.getBoundingClientRect().top;
+  });
+  expect((await scrolled()).turnAt).toBe(3);
+  await page.locator('.c-input').focus();
+  await page.keyboard.press('Alt+Meta+ArrowDown');
+  expect((await scrolled()).turnAt).toBe(4);
+  await page.keyboard.press('Alt+Meta+ArrowUp');
+  await page.keyboard.press('Alt+Meta+ArrowUp');
+  expect((await scrolled()).turnAt).toBe(2);
+  for (let i = 0; i < 12; i++) await page.keyboard.press('Alt+Meta+ArrowDown');
+  expect(atEnd(await scrolled())).toBe(true);
+  await expect(jump).toHaveCount(0);
+  // Nothing typed into the composer by them.
+  await expect(page.locator('.c-input')).toHaveValue('');
 });

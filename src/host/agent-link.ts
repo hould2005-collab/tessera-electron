@@ -20,8 +20,13 @@
 // Where it isn't started again on its own and another program would help (`Stuck`: no program
 // before, an agy still at a stopped prompt, a load that timed out), a tab offers Start Again
 // (`restart`).
+//
+// Codex can go back in a thread's record (`AgentClient.history`): a branch is a copy of the
+// thread with the turns after one dropped, a new thread for a new tab; editing the last prompt
+// drops the last turn. What a turn counts is Codex's own record, never what the app kept.
 
 import { agentMissingMessage, agentPrograms } from '../core/agent-launch';
+import { branchConversation, rewindProblems, turnsAfter } from '../core/conversation-actions';
 import { retryAfter, type LinkFailure, type LinkState, type SendOutcome, type Stuck } from '../core/agent-link';
 import type { Result } from '../core/cli';
 import { agentTitles, applyEvent, applyEvents, emptyConversation, runningTurn, type AgentKind, type Conversation, type ConversationEvent } from '../core/conversation';
@@ -134,6 +139,77 @@ export class HostAgentLink {
       // A thread that didn't start leaves a program with nothing to carry.
       this.stopIfUnused();
     }
+  }
+
+  /**
+   * A new thread with this one's turns up to `turnId`, from Codex's copy of it (`thread/fork`),
+   * the turns after dropped (`thread/rollback`): the files stay as they are. Only while no
+   * turn runs, so the copy has the turns that were counted. Returns its id.
+   */
+  async branchThread(threadId: string, turnId: string): Promise<Result<string>> {
+    this.starts += 1;
+    try {
+      const ok = await this.ready(threadId);
+      if (!ok.ok) return ok;
+      const client = this.client;
+      const from = this.threads.get(threadId);
+      if (from === undefined) return fail(closedTab);
+      if (client?.history == null) return fail(client === null ? `${this.title} stopped. Try again.` : rewindProblems.cannot(this.kind));
+      if (runningTurn(from) !== undefined) return fail(rewindProblems.busy(this.kind));
+      const record = await client.history.read(threadId);
+      if (!record.ok) return record;
+      const after = turnsAfter(record.value, turnId);
+      if (after === null) return fail(rewindProblems.noTurn(this.kind));
+      const copy = await client.history.fork(threadId);
+      if (!copy.ok) return copy;
+      const id = copy.value.threadId;
+      // Taken as the branch's, two tabs would share one conversation.
+      if (this.threads.has(id) || id === threadId) return fail(`${this.title} gave the branch the id of a conversation that is open.`);
+      // A turn started meanwhile would be counted in the copy, and the wrong ones dropped.
+      if (copy.value.turns.length !== record.value.length) return fail(rewindProblems.copyDiffers(this.kind));
+      let turns = copy.value.turns;
+      if (after > 0) {
+        const r = await client.history.rollback(id, after);
+        if (!r.ok) return r;
+        turns = r.value;
+        if (turns.length !== record.value.length - after) return fail(rewindProblems.copyDiffers(this.kind));
+      }
+      if (this.ended) return fail(closedTab);
+      this.threads.set(id, branchConversation(this.threads.get(threadId) ?? from, turns));
+      this.had.add(id);
+      this.cwds.set(id, this.cwds.get(threadId) ?? '');
+      // Gone meanwhile: resumed on the next program, which a retry starts (`failed`).
+      if (client === this.client) this.on.set(id, client);
+      this.changed(id);
+      return { ok: true, value: id };
+    } finally {
+      this.starts -= 1;
+      this.stopIfUnused();
+    }
+  }
+
+  /**
+   * Drops the thread's last turn, `turnId`, from Codex's record (`thread/rollback`) and from
+   * the tab: its prompt, edited, goes next. Only when it is the last in Codex's record too, and
+   * no turn runs. `only`: it was the thread's only turn.
+   */
+  async dropLastTurn(threadId: string, turnId: string): Promise<Result<{ only: boolean }>> {
+    const ok = await this.ready(threadId);
+    if (!ok.ok) return ok;
+    const client = this.client;
+    const c = this.threads.get(threadId);
+    if (c === undefined) return fail(closedTab);
+    if (client?.history == null) return fail(client === null ? `${this.title} stopped. Try again.` : rewindProblems.cannot(this.kind));
+    if (runningTurn(c) !== undefined) return fail(rewindProblems.busy(this.kind));
+    const record = await client.history.read(threadId);
+    if (!record.ok) return record;
+    const after = turnsAfter(record.value, turnId);
+    if (after === null) return fail(rewindProblems.noTurn(this.kind));
+    if (after > 0 || c.turns.at(-1)?.id !== turnId) return fail(rewindProblems.notLast);
+    const r = await client.history.rollback(threadId, 1);
+    if (!r.ok) return r;
+    this.apply(threadId, [{ kind: 'rolledBack', turnId }]);
+    return { ok: true, value: { only: record.value.length === 1 } };
   }
 
   /** A thread the app had (a tab from before), in its folder: resumed now, or when the program is back. */

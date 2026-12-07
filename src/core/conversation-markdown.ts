@@ -1,6 +1,8 @@
 // An agent's Markdown as HTML for the conversation's page. Its raw HTML is shown as text, an
 // image as its words and address (never loaded), and a link is kept only to a web page, mail
-// or a file; where a link goes is decided in main (`conversationLink`) when it is clicked.
+// or a file; where a link goes is decided in main (`conversationLink`) when it is clicked. A
+// block of code has a Copy button, which the agent's own text can't make: main copies the
+// block by its place (`codeBlocks`).
 
 import MarkdownIt, { type Token } from 'markdown-it';
 import { linkScheme } from './conversation-page';
@@ -41,6 +43,23 @@ md.renderer.rules.link_open = (tokens, i, options, env, self) => {
   if (href != null) tokens[i]?.attrSet('title', href);
   return linkOpen ? linkOpen(tokens, i, options, env, self) : self.renderToken(tokens, i, options);
 };
+
+// Copy over each block of code. It is the app's, not the agent's: raw HTML is never drawn.
+for (const rule of ['fence', 'code_block'] as const) {
+  const draw = md.renderer.rules[rule];
+  md.renderer.rules[rule] = (tokens, i, options, env, self) =>
+    `<div class="c-block"><button type="button" class="c-copy-block" title="Copy the code">Copy</button>${draw?.(tokens, i, options, env, self) ?? ''}</div>`;
+}
+
+/**
+ * The text of each block of code in an agent's text, in the order they are drawn, without the
+ * line break that ends each: what its Copy button copies. None past the limit, where the text
+ * is shown as it is.
+ */
+export function codeBlocks(text: string): string[] {
+  if (text.length > markdownLimit) return [];
+  return md.parse(text, {}).filter((t) => t.type === 'fence' || t.type === 'code_block').map((t) => t.content.replace(/\n$/, ''));
+}
 
 /** The HTML for an agent's text. */
 export function agentHTML(text: string): string {

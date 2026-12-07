@@ -1,7 +1,8 @@
 // The conversation's page (M5): its own view, page and preload, with no privileges. What main
 // sends it (the tab shown, the conversation and then its changes, its queue) and what it may
 // ask (send, interrupt, answer, act on a queued prompt, start a stuck agent again, follow a
-// link): every message from it is checked here, since the page draws an agent's text.
+// link, copy a message or its code, branch from a turn, edit the last prompt): every message
+// from it is checked here, since the page draws an agent's text.
 
 import type { AgentKind, Ask, Conversation } from './conversation';
 import type { ConversationPatch } from './conversation-patch';
@@ -53,7 +54,16 @@ export type FromPage =
   /** Start Again on a stuck tab (main does nothing for one that isn't). */
   | { kind: 'startAgain'; tab: string }
   /** A link in the agent's text was clicked. */
-  | { kind: 'link'; tab: string; href: string };
+  | { kind: 'link'; tab: string; href: string }
+  /**
+   * Copy an agent's message (`block` null), or a block of code in it by its place from 0: main
+   * copies it from the conversation it has, so the page can only copy what the agent said.
+   */
+  | { kind: 'copy'; tab: string; turn: string; item: string; block: number | null }
+  /** A new conversation from this turn and those before it (conversation-actions.ts). */
+  | { kind: 'branch'; tab: string; turn: string }
+  /** The last turn's prompt, edited: sent in its place, the turn dropped. */
+  | { kind: 'edit'; tab: string; turn: string; text: string };
 
 export type QueueAct = 'edit' | 'remove' | 'now';
 const queueActs: ReadonlySet<unknown> = new Set<QueueAct>(['edit', 'remove', 'now']);
@@ -88,6 +98,12 @@ export function parseFromPage(x: unknown): FromPage | null {
       return str(m.tab) && typeof m.id === 'number' && Number.isSafeInteger(m.id) && m.id > 0 && queueActs.has(m.act)
         ? { kind: 'queued', tab: m.tab, id: m.id, act: m.act as QueueAct } : null;
     case 'link': return str(m.tab) && str(m.href) ? { kind: 'link', tab: m.tab, href: m.href } : null;
+    case 'copy': {
+      const block = m.block === null ? null : typeof m.block === 'number' && Number.isSafeInteger(m.block) && m.block >= 0 ? m.block : undefined;
+      return str(m.tab) && str(m.turn) && str(m.item) && block !== undefined ? { kind: 'copy', tab: m.tab, turn: m.turn, item: m.item, block } : null;
+    }
+    case 'branch': return str(m.tab) && str(m.turn) ? { kind: 'branch', tab: m.tab, turn: m.turn } : null;
+    case 'edit': return str(m.tab) && str(m.turn) && str(m.text, maxPrompt) ? { kind: 'edit', tab: m.tab, turn: m.turn, text: m.text } : null;
     default: return null;
   }
 }
@@ -125,11 +141,17 @@ export const linkGap = 500;
 export const linkAfterInput = 1000;
 
 /**
+ * `now` is just after the person clicked or typed in the page, at `input`: a link followed or
+ * a copy asked then is theirs, not the page's own (a page doesn't fill the clipboard by itself).
+ */
+export const afterInput = (input: number | null, now: number): boolean => input !== null && now >= input && now - input <= linkAfterInput;
+
+/**
  * A link may be followed `now`: the person clicked or typed in the page at `input`, and the
  * last link was followed at `last`.
  */
 export const linkAllowed = (last: number | null, input: number | null, now: number): boolean =>
-  input !== null && now >= input && now - input <= linkAfterInput && (last === null || now - last >= linkGap || now < last);
+  afterInput(input, now) && (last === null || now - last >= linkGap || now < last);
 
 /**
  * Whether main acts on a message from the page: only for the tab it shows. One page draws

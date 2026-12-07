@@ -94,6 +94,8 @@ export type ConversationEvent =
   | { kind: 'resumed'; turns: Turn[] }
   /** The agent's record as it replayed it (ACP), in place of what the app had (see `reloadTurns`). */
   | { kind: 'reloaded'; turns: Turn[] }
+  /** The agent dropped this turn and those after it from its record (Codex's `thread/rollback`). */
+  | { kind: 'rolledBack'; turnId: string }
   /** The connection to the agent went: what was running is cut off, and what waited is lost. */
   | { kind: 'dropped' };
 
@@ -330,6 +332,12 @@ export function applyEvent(c: Conversation, e: ConversationEvent): Conversation 
     }
     case 'resumed':
       return trim({ ...c, turns: mergeTurns(c.turns, e.turns, c.droppedTurn) });
+    case 'rolledBack': {
+      const at = c.turns.findIndex((t) => t.id === e.turnId);
+      if (at === -1) return c;
+      const gone = new Set(c.turns.slice(at).map((t) => t.id));
+      return { ...c, turns: c.turns.slice(0, at), waiting: c.waiting.filter((w) => !gone.has(w.turnId)) };
+    }
     case 'reloaded':
       // With nothing replayed the app's own turns stay, and so does the count of what they left out.
       if (e.turns.length === 0) return { ...c, turns: reloadTurns(c.turns, e.turns) };

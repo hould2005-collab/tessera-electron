@@ -52,6 +52,14 @@ Versions before 1.0 were built in Swift. Their changes are in that repository's 
   them, show as one row, "Read parse.ts, 2 searches", which opens to each; a single one reads
   "Read parse.ts". For Codex, commands that only look (as Codex says of them); for
   Antigravity, its read, search and fetch tools, a fetch named by its address.
+- Copy under each of an agent's messages copies it as Markdown, and Copy on a block of code
+  copies the code. In a Codex conversation, Branch on a turn makes a new conversation of the
+  turns up to it, in a new tab; Edit on the last prompt sends it again, changed, in place of
+  its turn. Both go back only in the conversation: files stay as they are, as the app says
+  where you choose them. Antigravity offers neither.
+- ⌘F finds text in a conversation: ⌘G and ⇧⌘G (or Return and ⇧Return) go to the next and
+  previous match, Esc closes it. Jump to the End shows while the conversation is scrolled
+  up; ⌥⌘↑ and ⌥⌘↓ go to the turn above or below.
 - ⌘Return approves a conversation's question once, from the box with nothing typed in it,
   once its buttons are ready. Deny is still a click. The conversation's keys are in the
   shortcuts list (⌘/).

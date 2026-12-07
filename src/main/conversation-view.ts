@@ -13,7 +13,7 @@ import { tabKey, type TabRef } from '../core/agent-tabs';
 import type { Snapshot } from '../core/api';
 import type { Conversation } from '../core/conversation';
 import type { QueueView } from '../core/prompt-queue';
-import { askAllowed, conversationChannels, linkAllowed, pageRequestAllowed, parseFromPage, reloadDelay, type ConversationHead, type ToPage } from '../core/conversation-page';
+import { afterInput, askAllowed, conversationChannels, linkAllowed, pageRequestAllowed, parseFromPage, reloadDelay, type ConversationHead, type ToPage } from '../core/conversation-page';
 import { conversationPatch } from '../core/conversation-patch';
 import { detailState, viewerFills } from '../core/detail';
 import type { Layout } from '../core/layout';
@@ -247,6 +247,16 @@ export class ConversationView {
       case 'answer': this.d.store.dispatch({ kind: 'agentAnswer', tab, key: m.key, approve: m.approve }, m.via).catch(fail); break;
       // Its buttons are the only way.
       case 'queued': this.d.store.pageQueued(tab, m.tab, m.id, m.act, 'mouse').then((back) => { if (back !== null) this.send(back); }, fail); break;
+      case 'edit':
+        // Not sent goes back to the composer, as a prompt does.
+        this.d.store.pageEdit(tab, m.tab, m.turn, m.text).then((back) => { if (back !== null) this.send(back); }, fail);
+        break;
+      case 'branch': this.d.store.pageBranch(tab, m.turn).catch(fail); break;
+      case 'copy':
+        // Only from a click or a key: the page doesn't fill the clipboard by itself.
+        if (this.covered || !afterInput(this.lastInput, Date.now())) { this.d.log('conversation page: a copy not from a click'); break; }
+        this.d.store.pageCopy(tab, m.turn, m.item, m.block);
+        break;
       case 'link': {
         // Only as fast as a person clicks: a page clicking for itself doesn't get a browser full of tabs.
         const now = Date.now();

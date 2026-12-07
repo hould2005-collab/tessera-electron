@@ -18,7 +18,13 @@
 //   without asking; says the change (a fileChange item, its path whole) and the turn's diff
 //   (turn/diff/updated, its path from the folder, as Codex's are from the repository); then
 //   "Edited it."
+// - "code": Markdown with a block of code in it.
+// - "long": 80 short paragraphs, taller than the window.
 // - anything else: "Hello from the fake." in three deltas.
+//
+// `thread/read` gives a thread's turns, `thread/fork` copies a thread whole (its turns keep
+// their ids, as Codex's record keeps them), and `thread/rollback` drops a thread's last turns,
+// refused while a turn runs.
 //
 // Threads are kept in FAKE_CODEX_STATE (a JSON file) when it is set, so a thread outlives the
 // process, as a real one does on disk. As the real one: a resumed thread is its messages only,
@@ -46,7 +52,7 @@ function save() {
   const out = {};
   for (const [id, t] of Object.entries(threads)) {
     // As if read back after a crash: what ran is interrupted.
-    out[id] = { cwd: t.cwd, turns: t.turns.map((u) => ({ ...u, status: u.status === 'inProgress' ? 'interrupted' : u.status })) };
+    out[id] = { cwd: t.cwd, forkedFrom: t.forkedFrom, turns: t.turns.map((u) => ({ ...u, status: u.status === 'inProgress' ? 'interrupted' : u.status })) };
   }
   writeFileSync(statePath, JSON.stringify(out));
 }
@@ -67,13 +73,13 @@ function ask(method, params) {
   return new Promise((resolve) => { waitingAnswers.set(id, resolve); send({ id, method, params }); });
 }
 
-function threadView(id) {
+function threadView(id, withTurns = true) {
   const t = threads[id];
   return {
-    id, sessionId: id, forkedFromId: null, preview: t.turns[0]?.items[0]?.text ?? '', ephemeral: false, modelProvider: 'fake',
+    id, sessionId: id, forkedFromId: t.forkedFrom ?? null, preview: t.turns[0]?.items[0]?.text ?? '', ephemeral: false, modelProvider: 'fake',
     createdAt: t.createdAt ?? now(), updatedAt: now(), status: { type: t.running === undefined ? 'idle' : 'active', ...(t.running === undefined ? {} : { activeFlags: [] }) },
     path: null, cwd: t.cwd, cliVersion: version, source: 'vscode', threadSource: null, agentNickname: null, agentRole: null, gitInfo: null, name: null,
-    turns: t.turns.map((u) => ({
+    turns: !withTurns ? [] : t.turns.map((u) => ({
       id: u.id, itemsView: 'full', status: u.status, error: u.error === null ? null : { message: u.error, codexErrorInfo: null, additionalDetails: null },
       startedAt: null, completedAt: null, durationMs: null,
       items: u.items.map((i, n) => (i.type === 'userMessage'
@@ -186,6 +192,10 @@ async function runTurn(threadId, u, text) {
     notify('item/completed', { item: item('completed'), threadId, turnId: u.id, completedAtMs: Date.now() });
     notify('turn/diff/updated', { threadId, turnId: u.id, diff: [`diff --git a/${file} b/${file}`, `--- a/${file}`, `+++ b/${file}`, hunk, ''].join('\n') });
     await agentSays(threadId, u, ['Edited it.']);
+  } else if (text.trim() === 'code') {
+    await agentSays(threadId, u, ['Here it is:\n\n```sh\n', 'echo hi\n', '```\n\nRun it in the folder.']);
+  } else if (text.trim() === 'long') {
+    await agentSays(threadId, u, [Array.from({ length: 80 }, (_, n) => `Paragraph ${n + 1}.`).join('\n\n')]);
   } else if (text.trim() === 'fail') {
     finish(threadId, u, 'failed', 'Out of credits');
     return;
@@ -232,6 +242,35 @@ function handle(m) {
       loaded.add(params.threadId);
       status(params.threadId, 'idle');
       reply(threadAnswer(params.threadId));
+      return;
+    }
+    case 'thread/read': {
+      if (threads[params?.threadId] === undefined) { fail(`no rollout found for thread id ${String(params?.threadId)}`); return; }
+      reply({ thread: threadView(params.threadId, params.includeTurns === true) });
+      return;
+    }
+    case 'thread/fork': {
+      const from = threads[params?.threadId];
+      if (from === undefined) { fail(`no rollout found for thread id ${String(params?.threadId)}`); return; }
+      const threadId = newId('thread');
+      // From its record: what runs there is interrupted in the copy.
+      const turns = from.turns.map((u) => ({ ...u, status: u.status === 'inProgress' ? 'interrupted' : u.status, items: u.items.map((i) => ({ ...i })) }));
+      threads[threadId] = { cwd: from.cwd, turns, createdAt: now(), forkedFrom: params.threadId };
+      loaded.add(threadId);
+      save();
+      reply(threadAnswer(threadId));
+      notify('thread/started', { thread: threadView(threadId, false) });
+      return;
+    }
+    case 'thread/rollback': {
+      const t = loaded.has(params?.threadId) ? threads[params.threadId] : undefined;
+      if (t === undefined) { fail('thread not found'); return; }
+      const n = params.numTurns;
+      if (t.running !== undefined) { fail('cannot roll back while a turn is in progress'); return; }
+      if (!Number.isInteger(n) || n < 1 || n > t.turns.length) { fail(`numTurns must be between 1 and ${t.turns.length}`); return; }
+      t.turns.splice(t.turns.length - n, n);
+      save();
+      reply({ thread: threadView(params.threadId) });
       return;
     }
     case 'turn/start': {

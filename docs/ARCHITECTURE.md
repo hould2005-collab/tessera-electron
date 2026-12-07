@@ -1855,8 +1855,10 @@ session's panes ([M5-PLAN.md](M5-PLAN.md)).
   tool call, the plan, a note), each turn's state (running, done, interrupted, failed, cut off),
   and the questions waiting on the user, each with the answers to send for Approve (once) and
   Deny. Events change it: a turn started or ended, an item started or completed, text streamed
-  onto an item, a question asked or resolved, the agent's record after a resume, and the
-  connection dropped (the running turn cut off, what waited lost, with a note saying so).
+  onto an item, a question asked or resolved, the agent's record after a resume, a turn
+  dropped from the record (`rolledBack`: it and the turns after it, with what waited on them),
+  and the connection dropped (the running turn cut off, what waited lost, with a note saying
+  so).
   - Only a turn's start (or a note) makes a turn; anything else for a turn the app doesn't have
     is dropped, so a late event can't bring back a turn left out for the limits. A turn that
     ends done settles what never said it finished; one that ends otherwise fails it.
@@ -1997,6 +1999,11 @@ session's panes ([M5-PLAN.md](M5-PLAN.md)).
   agent), threads started and resumed, a prompt as `turn/start` or, during a turn,
   `turn/steer`, `turn/interrupt`, and answers to the questions by their keys, each once. A
   request it can't answer gets an error answer at once and a note in the tab.
+  - Its `history` (`ThreadHistory`) reads a thread's record (`thread/read` with its turns),
+    copies a thread (`thread/fork`) and drops a thread's last turns (`thread/rollback`), each
+    giving the turns Codex then has. No schema of Codex's says what fork and rollback answer:
+    the client takes the answer's turns, else reads them. agy's client has none (`history`
+    null): ACP has no way to copy a session or drop its last turns.
   - When the process goes, the connection ends once all of it has arrived (the child's
     `close`), so what waited fails, and the owner hears, with why: its exit, the last line of
     its stderr, or that there's no codex. Its output ends before the exit says why; something
@@ -2070,6 +2077,17 @@ session's panes ([M5-PLAN.md](M5-PLAN.md)).
     is there already, so a second load that times out shows Start Again again.
   - A start tells the host whether it found the program (`agentFound`), so its menus offer an
     agent installed by hand without waiting for the host's next check.
+  - A branch (`branchThread`, Codex only): Codex's record of the thread read, and the turns
+    after the one chosen counted in it (`turnsAfter`), not in what the app keeps, which may
+    have left old turns out; the thread copied, and that many turns dropped from the copy. The
+    copy must have as many turns as the record read, and the same less those dropped after:
+    otherwise a turn came meanwhile and the wrong ones would go, so no branch is made (the
+    copy stays in Codex's list). Its conversation is the copy's record with what the app saw
+    of those turns, matched by turn id as a resume is (`branchConversation`). Not while a turn
+    runs. It counts as a start, so the program isn't ended under it.
+  - An edit's drop (`dropLastTurn`, Codex only): the turn must be the last both in Codex's
+    record and in the tab, and none running; Codex drops it (`thread/rollback`, one turn),
+    then the tab. It says whether that was the thread's only turn.
   - What the program last wrote on stderr, if within 5 s of its end (`lastWords`: the last 8
     lines that say something, at most 2,000 characters), is in the link's down state and shown
     under the tab's note as host text, its hidden marks shown (`visibleControls`).
@@ -2095,6 +2113,12 @@ session's panes ([M5-PLAN.md](M5-PLAN.md)).
     after one); its first prompt that goes is its title. It is shown when it has started,
     unless the person went to another session meanwhile. Numbers count up in each session and
     are never given again there, even after the session is deleted.
+  - Branch (`branch`): a new tab in the same session for the branch the link made, its title
+    the conversation's marked once ("Branch · Fix it", `branchTitle`), shown unless the person
+    went to another session meanwhile. Edit (`editLast`): the queue holds as for a prompt on
+    its way while the last turn is dropped, then the new text goes; as the thread's only
+    prompt it names the tab again. Neither for agy, nor while a turn runs or a prompt is on
+    its way (`rewindRefused`).
   - Closing a tab lets its thread go (Codex keeps it). A session deleted, or forgotten while it
     isn't running, takes its tabs; so does one that has no row when its host lists (ended and
     deleted outside the app), since its tabs would have nowhere to show. A host removed takes
@@ -2122,8 +2146,9 @@ session's panes ([M5-PLAN.md](M5-PLAN.md)).
   needs the host, not the session running). Unlike a terminal it has no smallest size.
   - The page is the app's own but has no privileges: a partition of its own with every
     permission refused, no navigating away, no new windows, and a preload that passes only the
-    conversation and its queue in and six asks out (send, interrupt, answer, a queued
-    prompt's Edit, Remove or Send Now, follow a link, Start Again). Main checks
+    conversation and its queue in and nine asks out (send, interrupt, answer, a queued
+    prompt's Edit, Remove or Send Now, follow a link, Start Again, copy, branch, edit the last
+    prompt). Main checks
     each ask (`parseFromPage`) and acts only for the tab it shows (`askAllowed`): one page
     draws every host's agents in turn, so one agent's text can't prompt or approve on another
     host's tab. A prompt sent as the tab changed goes back to its composer. Its policy is
@@ -2135,8 +2160,11 @@ session's panes ([M5-PLAN.md](M5-PLAN.md)).
     within a second of a click (its press or release) or a key in
     the page, while the view isn't covered, and at most one each 500 ms (`linkAllowed`); a web
     address only up to 2,048 characters, with no name before its host and nothing in it that
-    reads one way and goes another. A page that crashes, or fails to load, is loaded again,
-    after a wait that grows if it keeps happening.
+    reads one way and goes another. A copy, likewise, only within a second of a click or a key
+    while the view isn't covered (`afterInput`), so the page can't fill the clipboard by
+    itself; and the page names what to copy (the turn, the item, the block of code by its
+    place), not the text: main copies from its own conversation (`copiedText`). A page that
+    crashes, or fails to load, is loaded again, after a wait that grows if it keeps happening.
   - Under the viewer filling the window it is hidden and keeps its tab (`viewerFills`); it
     doesn't take the keys while covered, and takes them back when the fill ends.
   - A prompt that didn't go (Codex gone, the tab closed) is put back in the composer, before
@@ -2150,7 +2178,9 @@ session's panes ([M5-PLAN.md](M5-PLAN.md)).
     a list), so they stay selectable, and only the rest again with each word. Until the message
     ends, a reference link whose definition is in another part shows as text, or goes where a
     second definition of its name says. (A definition is a block of its own only from
-    markdown-it 15, which the parts rely on: a test says so.)
+    markdown-it 15, which the parts rely on: a test says so.) Each block of code is drawn with
+    a Copy button of the app's (the agent's own HTML is text, so it can't make one), numbered
+    in the order drawn, which is the order `codeBlocks` finds them in.
     A click asks main, which sends a web page or mail to the browser and opens a file in the
     viewer on the tab's host (a relative path in the tab's folder, `path:line` and `#L12`
     kept). Past 200,000 characters a text is shown as it is.
@@ -2209,6 +2239,27 @@ session's panes ([M5-PLAN.md](M5-PLAN.md)).
     typed, ⌘Return does nothing.
   - The composer: Return sends, ⇧Return is a new line, an input method's Return stays its own;
     Esc or ⌘. stops the turn. Each tab keeps its draft while another is shown.
+  - Copy (`conversation-actions.ts`): under each agent message, its Markdown; on each block of
+    code, the code. Main copies (above); the button says Copied for 1.5 s.
+  - Branch and Edit (`conversation-actions.ts`, Codex only; agy shows neither): offered only
+    while no turn runs and no prompt is on its way (`rewindOffers`). Branch on each turn of the
+    agent's (not a turn the app made for its notes) asks first, saying only the conversation
+    goes back and the files stay as they are (`branchNote`). Edit on the last turn's prompt
+    puts its prompts (with those added as it ran) in a box in its place, saying it replaces
+    the prompt, drops its answer, and leaves the files (`editNote`); Return sends, Esc leaves
+    it. Not for a prompt cut short to fit, which isn't what was sent.
+  - Find (⌘F, `conversation-find.ts`): a field over the turns. The page reads its own text,
+    what is drawn (a folded command's output isn't; buttons and the edit box aren't searched),
+    and marks the matches with the CSS Custom Highlight API, which changes no node and needs
+    nothing the policy refuses. Case counts only with a capital in the query, as scroll
+    mode's search; a match may run across a word in bold, not from one block into the next;
+    at most 1,000. A new search starts at the first match in view. Return and ⌘G go to the
+    next, ⇧Return and ⇧⌘G the previous, round from the last to the first; Esc closes it (not
+    Stop) and gives the composer the keys. Marked again 100 ms after the conversation changes.
+  - Jump to the End, a button over the turns while they aren't at their end. ⌥⌘↑ and ⌥⌘↓ go
+    to the turn above or below, and past the last to the end (`turnJump`). None of the page's
+    keys is in a menu, main's keys or a terminal's (a test says so); the palette's "?" lists
+    them.
   - The plan in view (M6, `plan-line.ts`): the last turn's plan is a line over the questions,
     queue and composer. It is the newest plan with steps, else the newest with words: each
     agent updates its plan in place (`plan-<turn>`), so where a plan sits says nothing of

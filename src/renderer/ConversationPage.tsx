@@ -1,11 +1,15 @@
 // The conversation's page (M5): an agent tab's turns, the approval bar, the queue and the composer. It
 // runs in a view of its own with no privileges (src/main/conversation-view.ts): what it shows
-// comes from main, and all it can do is ask (src/core/conversation-page.ts).
+// comes from main, and all it can do is ask (src/core/conversation-page.ts). Copy, Branch and
+// Edit are asks too (src/core/conversation-actions.ts); finding text (⌘F) and moving by turns
+// are the page's own (src/core/conversation-find.ts).
 
 import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { agentTitles, emptyConversation, runningTurn, type AgentKind, type Conversation, type Item, type Turn, type Waiting } from '../core/conversation';
+import { branchNote, editKey, editNote, rewindOffers } from '../core/conversation-actions';
+import { conversationKey, findFieldKey, findLabel, findMatches, firstInView, stepMatch, turnJump, type FindPiece } from '../core/conversation-find';
 import { agentHTML, settledParts } from '../core/conversation-markdown';
-import { approvesOnce, askView, composerHint, fileHref, withUnsent, type ConversationBridge, type ConversationHead, type QueueAct } from '../core/conversation-page';
+import { approvesOnce, askView, composerHint, fileHref, withUnsent, type ComposerKey, type ConversationBridge, type ConversationHead, type QueueAct } from '../core/conversation-page';
 import { applyPatch } from '../core/conversation-patch';
 import { planLine, type PlanLine } from '../core/plan-line';
 import { turnChanges, type ChangedFile, type TurnChanges } from '../core/turn-changes';
@@ -23,6 +27,19 @@ const stickPx = 40;
 function atEnd(): boolean {
   const el = document.querySelector('.c-scroll');
   return el === null || el.scrollHeight - el.scrollTop - el.clientHeight < stickPx;
+}
+
+/** A key as the page's decisions read it. */
+const keyOf = (e: KeyboardEvent | React.KeyboardEvent): ComposerKey => {
+  const n = 'nativeEvent' in e ? e.nativeEvent : e;
+  return { key: n.key, metaKey: n.metaKey, ctrlKey: n.ctrlKey, altKey: n.altKey, shiftKey: n.shiftKey, isComposing: n.isComposing, repeat: n.repeat };
+};
+
+/** What a turn's rows may ask of main. The same object while the tab is shown, so turns aren't drawn again for it. */
+interface TurnActs {
+  copy: (turn: string, item: string, block: number | null) => void;
+  branch: (turn: string) => void;
+  edit: (turn: string, text: string) => void;
 }
 
 export function ConversationPage({ bridge }: { bridge: ConversationBridge }): React.JSX.Element | null {
@@ -108,6 +125,11 @@ function Shown({ head, conv, queue, bridge, stick }: {
   }, [bridge, tab, firstKey]);
   const send = useCallback((text: string) => { bridge.ask({ kind: 'send', tab, text }); }, [bridge, tab]);
   const interrupt = useCallback((via: 'key' | 'mouse') => { bridge.ask({ kind: 'interrupt', tab, via }); }, [bridge, tab]);
+  const acts = useMemo<TurnActs>(() => ({
+    copy: (turn, item, block) => { bridge.ask({ kind: 'copy', tab, turn, item, block }); },
+    branch: (turn) => { bridge.ask({ kind: 'branch', tab, turn }); },
+    edit: (turn, text) => { bridge.ask({ kind: 'edit', tab, turn, text }); },
+  }), [bridge, tab]);
 
   // Esc or ⌘. stops the turn, wherever the keys are in the page; not while an input method composes.
   useEffect(() => {
@@ -128,6 +150,42 @@ function Shown({ head, conv, queue, bridge, stick }: {
     const el = scroller.current;
     if (el !== null && stick.current) el.scrollTop = el.scrollHeight;
   }, [conv, stick]);
+  const find = useFind(scroller, conv);
+  /** Away from the end: Jump to the End is offered. (What comes next stays at the end or not as `atEnd` finds it then.) */
+  const [away, setAway] = useState(false);
+  const toEnd = (): void => {
+    const el = scroller.current;
+    if (el !== null) el.scrollTop = el.scrollHeight;
+  };
+
+  // ⌘F, ⌘G and ⇧⌘G, ⌥⌘↑ and ⌥⌘↓, wherever the keys are in the page.
+  const { open: openFind, step: findStep } = find;
+  useEffect(() => {
+    const keys = (e: KeyboardEvent): void => {
+      if (e.defaultPrevented) return;
+      const what = conversationKey(keyOf(e));
+      if (what === null) return;
+      e.preventDefault();
+      switch (what) {
+        case 'find': openFind(); break;
+        case 'findNext': case 'findPrevious': findStep(what === 'findPrevious'); break;
+        case 'previousTurn': case 'nextTurn': {
+          const el = scroller.current;
+          if (el === null) break;
+          const top = el.getBoundingClientRect().top;
+          const tops = [...el.querySelectorAll('.c-turn')].map((t) => t.getBoundingClientRect().top - top + el.scrollTop);
+          const to = turnJump(tops, el.scrollTop, el.scrollHeight - el.clientHeight, what === 'nextTurn');
+          if (to !== null) el.scrollTop = to;
+          break;
+        }
+      }
+    };
+    window.addEventListener('keydown', keys);
+    return () => { window.removeEventListener('keydown', keys); };
+  }, [openFind, findStep]);
+
+  // A prompt on its way counts as a turn running: what Branch and Edit count may still change.
+  const offers = useMemo(() => rewindOffers(head.kind, conv, queue.sending), [head.kind, conv, queue.sending]);
   // The plan opening takes room from the turns: what was at their end stays in view.
   useLayoutEffect(() => {
     const el = scroller.current;
@@ -151,12 +209,18 @@ function Shown({ head, conv, queue, bridge, stick }: {
       </header>
       {/* A new offer, or none, starts unasked. */}
       <LinkNote key={JSON.stringify(head.startAgain)} head={head} startAgain={() => { bridge.ask({ kind: 'startAgain', tab }); }} />
-      <div className="c-scroll" ref={scroller} onClick={clicked} onAuxClick={clicked}>
-        <div className="c-turns">
-          {conv.dropped > 0 ? <div className="c-dropped">{`${String(conv.dropped)} earlier ${conv.dropped === 1 ? 'item' : 'items'} left out`}</div> : null}
-          {conv.turns.length === 0 ? <div className="c-empty">{`Ask ${agent} to do something in ${head.folder}.`}</div> : null}
-          {conv.turns.map((t) => <TurnView key={t.id} turn={t} send={send} />)}
+      {find.shown ? <FindBar find={find} /> : null}
+      <div className="c-scroll-place">
+        <div className="c-scroll" ref={scroller} onClick={clicked} onAuxClick={clicked} onScroll={() => { setAway(!atEnd()); }}>
+          <div className="c-turns">
+            {conv.dropped > 0 ? <div className="c-dropped">{`${String(conv.dropped)} earlier ${conv.dropped === 1 ? 'item' : 'items'} left out`}</div> : null}
+            {conv.turns.length === 0 ? <div className="c-empty">{`Ask ${agent} to do something in ${head.folder}.`}</div> : null}
+            {conv.turns.map((t) => (
+              <TurnView key={t.id} turn={t} send={send} acts={acts} branch={offers.branch.has(t.id)} edit={offers.edit?.turn === t.id ? offers.edit.text : null} />
+            ))}
+          </div>
         </div>
+        {away ? <button type="button" className="c-jump" aria-label="Jump to the end" title="Jump to the end" onClick={toEnd}>↓</button> : null}
       </div>
       {plan === null ? null : (
         <PlanBar plan={plan} open={planOpen} toggle={(open) => { setPlanOpen(open); }} willToggle={() => { planFollow.current = atEnd(); }} />
@@ -176,6 +240,158 @@ function Shown({ head, conv, queue, bridge, stick }: {
       {/* Between turns, with one of the queue on its way, a prompt is queued too. */}
       <Composer key={tab} tab={tab} kind={head.kind} working={working} queues={working || queue.sending} send={send} interrupt={interrupt}
         approve={armed ? () => { answer(true, 'key'); } : null} />
+    </div>
+  );
+}
+
+/** What the find field shows and does (`useFind`). */
+interface Find {
+  shown: boolean;
+  query: string;
+  label: string;
+  /** How many times the field was asked for: each time it takes the keys. */
+  opened: number;
+  /** ⌘F: the field shown, its text chosen. */
+  open: () => void;
+  close: () => void;
+  search: (query: string) => void;
+  /** ⌘G, ⇧⌘G: the next or previous match. */
+  step: (back: boolean) => void;
+}
+
+/** Elements whose text is a block of its own: a match doesn't run from one into the next. */
+const blocks = 'p, li, pre, td, th, h1, h2, h3, h4, h5, h6, summary, blockquote, dt, dd, div, section';
+
+/** The places `query` is in what the turns draw: the text, not the buttons or a box being typed in. */
+function findRanges(root: Element, query: string): Range[] {
+  const nodes: Text[] = [];
+  const pieces: FindPiece[] = [];
+  const walk = document.createTreeWalker(root, NodeFilter.SHOW_TEXT, {
+    acceptNode: (n) => (n.parentElement?.closest('button, textarea') == null ? NodeFilter.FILTER_ACCEPT : NodeFilter.FILTER_REJECT),
+  });
+  let last: Element | null = null;
+  for (let n = walk.nextNode(); n !== null; n = walk.nextNode()) {
+    if (!(n instanceof Text)) continue;
+    const block = n.parentElement?.closest(blocks) ?? null;
+    pieces.push({ text: n.data, apart: block !== last });
+    nodes.push(n);
+    last = block;
+  }
+  return findMatches(pieces, query).flatMap((m) => {
+    const from = nodes[m.from.piece], to = nodes[m.to.piece];
+    if (from === undefined || to === undefined) return [];
+    const r = new Range();
+    r.setStart(from, m.from.at);
+    r.setEnd(to, m.to.at);
+    return [r];
+  });
+}
+
+/** Scrolls the match into view, a third of the way down, unless it is in view already. */
+function reveal(el: HTMLElement | null, r: Range): void {
+  if (el === null) return;
+  const box = r.getBoundingClientRect(), view = el.getBoundingClientRect();
+  if (box.top >= view.top + 8 && box.bottom <= view.bottom - 8) return;
+  el.scrollTop += box.top - view.top - view.height / 3;
+}
+
+/**
+ * ⌘F in the page: the matches marked with the CSS Custom Highlight API (no change to the
+ * turns' nodes, nothing the policy refuses), the one shown marked apart and scrolled to. Marked
+ * again as the conversation changes, keeping the one shown.
+ */
+function useFind(scroller: React.RefObject<HTMLDivElement | null>, conv: Conversation): Find {
+  const [shown, setShown] = useState(false);
+  const [query, setQuery] = useState('');
+  const [found, setFound] = useState({ index: -1, count: 0 });
+  const ranges = useRef<Range[]>([]);
+  const at = useRef(-1);
+  /** The query, for what runs outside a draw. */
+  const asked = useRef('');
+  const [opened, setOpened] = useState(0);
+
+  const show = useCallback((i: number, scroll: boolean) => {
+    at.current = i;
+    const r = ranges.current[i];
+    CSS.highlights.set('c-find-now', r === undefined ? new Highlight() : new Highlight(r));
+    if (scroll && r !== undefined) reveal(scroller.current, r);
+    setFound({ index: i, count: ranges.current.length });
+  }, [scroller]);
+
+  /** Marks the matches; a new search (`fresh`) starts at what is in view. */
+  const mark = useCallback((fresh: boolean) => {
+    const el = scroller.current;
+    const turns = el?.querySelector('.c-turns') ?? null;
+    ranges.current = turns === null || asked.current === '' ? [] : findRanges(turns, asked.current);
+    CSS.highlights.set('c-find', new Highlight(...ranges.current));
+    if (!fresh) { show(Math.min(at.current, ranges.current.length - 1), false); return; }
+    show(firstInView(ranges.current.map((r) => r.getBoundingClientRect().top), el?.getBoundingClientRect().top ?? 0), true);
+  }, [scroller, show]);
+
+  const open = useCallback(() => {
+    setShown(true);
+    setOpened((n) => n + 1);
+    // The last search again, from what is in view now.
+    if (asked.current !== '') mark(at.current === -1);
+  }, [mark]);
+  const close = useCallback(() => {
+    setShown(false);
+    ranges.current = [];
+    at.current = -1;
+    CSS.highlights.delete('c-find');
+    CSS.highlights.delete('c-find-now');
+  }, []);
+  const search = useCallback((q: string) => {
+    asked.current = q;
+    setQuery(q);
+    mark(true);
+  }, [mark]);
+  const step = useCallback((back: boolean) => {
+    if (asked.current === '') { open(); return; }
+    if (!shown) { setShown(true); mark(false); }
+    show(stepMatch(at.current, ranges.current.length, back), true);
+  }, [open, shown, mark, show]);
+
+  // The turns changed: marked again once they settle.
+  useEffect(() => {
+    if (!shown || asked.current === '') return;
+    const t = setTimeout(() => { mark(false); }, 100);
+    return () => { clearTimeout(t); };
+  }, [conv, shown, mark]);
+  // Another tab's page has none of these.
+  useEffect(() => () => { CSS.highlights.delete('c-find'); CSS.highlights.delete('c-find-now'); }, []);
+
+  return { shown, query, label: findLabel(query, found.index, found.count), opened, open, close, search, step };
+}
+
+/** The find field, over the turns: Return and ⇧Return go through the matches, Esc closes it. */
+function FindBar({ find }: { find: Find }): React.JSX.Element {
+  const field = useRef<HTMLInputElement>(null);
+  // It takes the keys each time it is asked for, its text chosen to type over.
+  useEffect(() => {
+    field.current?.focus();
+    field.current?.select();
+  }, [find.opened]);
+  const done = (): void => {
+    find.close();
+    document.querySelector<HTMLTextAreaElement>('.c-composer .c-input')?.focus();
+  };
+  return (
+    <div className="c-find" role="search">
+      <input ref={field} className="c-find-input" type="text" value={find.query} placeholder="Find in the conversation" spellCheck={false}
+        aria-label="Find in the conversation"
+        onChange={(e) => { find.search(e.target.value); }}
+        onKeyDown={(e) => {
+          const k = findFieldKey(keyOf(e));
+          if (k === null) return;
+          // Esc here closes the field: it isn't Stop.
+          e.preventDefault();
+          if (k === 'close') done(); else find.step(k === 'previous');
+        }} />
+      <span className="c-find-count" aria-live="polite">{find.label}</span>
+      <button type="button" className="c-find-step" aria-label="Previous match" title="Previous match (⇧⌘G)" onClick={() => { find.step(true); }}>↑</button>
+      <button type="button" className="c-find-step" aria-label="Next match" title="Next match (⌘G)" onClick={() => { find.step(false); }}>↓</button>
+      <button type="button" className="c-find-done" onClick={done}>Done</button>
     </div>
   );
 }
@@ -313,13 +529,37 @@ function Composer({ tab, kind, working, queues, send, interrupt, approve }: {
   );
 }
 
-const TurnView = memo(function TurnView({ turn, send }: { turn: Turn; send: (text: string) => void }): React.JSX.Element {
+const TurnView = memo(function TurnView({ turn, send, acts, branch, edit }: {
+  turn: Turn; send: (text: string) => void; acts: TurnActs;
+  /** Branch offered from this turn. */
+  branch: boolean;
+  /** The prompt to edit and send in its place, when that is offered (the last turn's). */
+  edit: string | null;
+}): React.JSX.Element {
   const prompt = turn.items.find((i) => i.kind === 'user');
+  const [editing, setEditing] = useState(false);
   // Worked out again only when the turn changes (TurnView is drawn again only then).
   const changes = turnChanges(turn);
   return (
     <section className="c-turn">
-      {lookRuns(turn.items).map((p) => (p.kind === 'item' ? <ItemView key={p.item.id} item={p.item} /> : <LookRow key={`looks:${p.id}`} run={p} />))}
+      {lookRuns(turn.items).map((p) => {
+        if (p.kind !== 'item') return <LookRow key={`looks:${p.id}`} run={p} />;
+        const i = p.item;
+        if (i.kind === 'agent') return <AgentItem key={i.id} item={i} turnId={turn.id} copy={acts.copy} />;
+        if (i.kind !== 'user') return <ItemView key={i.id} item={i} />;
+        // The turn's prompts, edited as one in place of the first.
+        if (editing && edit !== null) {
+          return i === prompt ? <EditPrompt key={i.id} text={edit} cancel={() => { setEditing(false); }} send={(text) => { setEditing(false); acts.edit(turn.id, text); }} /> : null;
+        }
+        const bubble = <div key={i.id} className="c-user"><Cut n={i.cut} />{i.text}</div>;
+        if (i !== prompt || edit === null) return bubble;
+        return (
+          <div key={i.id} className="c-user-row">
+            <button type="button" className="c-edit-prompt" title="Edit this prompt and send it again" onClick={() => { setEditing(true); }}>Edit</button>
+            {bubble}
+          </div>
+        );
+      })}
       {changes === null ? null : <ChangesRow changes={changes} />}
       {turn.state === 'running' ? <div className="c-working"><span className="mini-spinner" />Working…</div> : null}
       {turn.state === 'interrupted' ? <div className="c-end">Stopped.</div> : null}
@@ -331,7 +571,102 @@ const TurnView = memo(function TurnView({ turn, send }: { turn: Turn; send: (tex
             ? <button type="button" className="c-again" onClick={() => { send(prompt.text); }}>Send Again</button> : null}
         </div>
       ) : null}
+      {branch ? <BranchRow branch={() => { acts.branch(turn.id); }} /> : null}
     </section>
+  );
+});
+
+/** Branch, which says first what it does: a new conversation, the files as they are. */
+function BranchRow({ branch }: { branch: () => void }): React.JSX.Element {
+  const [asking, setAsking] = useState(false);
+  if (!asking) {
+    return (
+      <div className="c-turn-actions">
+        <button type="button" className="c-branch" title="A new conversation from this turn" onClick={() => { setAsking(true); }}>Branch</button>
+      </div>
+    );
+  }
+  return (
+    <div className="c-branch-ask" role="group" aria-label="Branch">
+      <span>{branchNote}</span>
+      <button type="button" onClick={() => { setAsking(false); }}>Cancel</button>
+      <button type="button" className="primary" onClick={() => { setAsking(false); branch(); }}>Branch</button>
+    </div>
+  );
+}
+
+/** The last prompt, being edited: Return sends it in place of its turn, Esc leaves it as it was. */
+function EditPrompt({ text, cancel, send }: { text: string; cancel: () => void; send: (text: string) => void }): React.JSX.Element {
+  const [draft, setDraft] = useState(text);
+  const box = useRef<HTMLTextAreaElement>(null);
+  useEffect(() => {
+    const el = box.current;
+    el?.focus();
+    el?.setSelectionRange(el.value.length, el.value.length);
+  }, []);
+  // As tall as its text, up to a third of the page.
+  useLayoutEffect(() => {
+    const el = box.current;
+    if (el === null) return;
+    el.style.height = 'auto';
+    el.style.height = `${String(Math.min(el.scrollHeight, Math.round(window.innerHeight / 3)))}px`;
+  }, [draft]);
+  const go = (): void => { if (draft.trim() !== '') send(draft); };
+  return (
+    <div className="c-editing" role="group" aria-label="Edit the prompt">
+      <textarea ref={box} className="c-input" rows={1} value={draft} spellCheck={false} aria-label="The prompt"
+        onChange={(e) => { setDraft(e.target.value); }}
+        onKeyDown={(e) => {
+          const k = editKey(keyOf(e));
+          if (k === null) return;
+          // Esc here isn't Stop.
+          e.preventDefault();
+          if (k === 'send') go(); else cancel();
+        }} />
+      <div className="c-editing-note">{editNote}</div>
+      <div className="c-editing-buttons">
+        <button type="button" onClick={cancel}>Cancel</button>
+        <button type="button" className="primary" disabled={draft.trim() === ''} onClick={go}>Send</button>
+      </div>
+    </div>
+  );
+}
+
+/** How long Copy says Copied. */
+const copiedMs = 1500;
+
+/**
+ * The agent's message, with Copy (its Markdown) under it, and Copy on each block of code in
+ * it (drawn with the Markdown, `agentHTML`): main copies either from the conversation it has.
+ */
+const AgentItem = memo(function AgentItem({ item, turnId, copy }: {
+  item: Item & { kind: 'agent' }; turnId: string; copy: TurnActs['copy'];
+}): React.JSX.Element {
+  const [copied, setCopied] = useState(0);
+  useEffect(() => {
+    if (copied === 0) return;
+    const t = setTimeout(() => { setCopied(0); }, copiedMs);
+    return () => { clearTimeout(t); };
+  }, [copied]);
+  const block = (e: React.MouseEvent<HTMLDivElement>): void => {
+    const b = e.target instanceof Element ? e.target.closest('.c-copy-block') : null;
+    if (b === null) return;
+    copy(turnId, item.id, [...e.currentTarget.querySelectorAll('.c-copy-block')].indexOf(b));
+    b.textContent = 'Copied';
+    setTimeout(() => { b.textContent = 'Copy'; }, copiedMs);
+  };
+  return (
+    <div className="c-agent" onClick={block}>
+      <Cut n={item.cut} />
+      <AgentText text={item.text} running={item.status === 'running'} />
+      {item.text.trim() === '' ? null : (
+        <div className="c-actions">
+          <button type="button" className="c-copy" title="Copy the message as Markdown" onClick={() => { copy(turnId, item.id, null); setCopied((n) => n + 1); }}>
+            {copied > 0 ? 'Copied' : 'Copy'}
+          </button>
+        </div>
+      )}
+    </div>
   );
 });
 
@@ -397,6 +732,7 @@ const ItemView = memo(function ItemView({ item }: { item: Item }): React.JSX.Ele
   switch (item.kind) {
     case 'user':
       return <div className="c-user"><Cut n={item.cut} />{item.text}</div>;
+    // A turn draws it as `AgentItem`, with its Copy.
     case 'agent':
       return (
         <div className="c-agent">
