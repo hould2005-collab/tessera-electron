@@ -93,7 +93,8 @@ class Context {
     });
     this.cliHosts = this.hosts.map((h) => ({ name: h.name, home: h.home }));
     this.cliSessions = this.rows.map((r) => ({ host: this.hosts.indexOf(r.h), name: r.ref.name }));
-    this.ran = C.ranIn(this.request, (name) => this.cliSessions.some((x) => x.name === name && x.host === caller.host));
+    const live = this.host?.live ?? [];
+    this.ran = C.ranIn(this.request, (name) => live.find((x) => x.name === name && !x.exited)?.holder ?? null);
     this.place = C.place(caller.host, this.ran.session, this.request.cwd === '' ? null : this.request.cwd);
   }
 

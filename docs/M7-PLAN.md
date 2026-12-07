@@ -988,9 +988,11 @@ Each verb, from a zellij pane today, and what it needs from a hold pane:
 
 The model: **the script says both pairs of names, and the app decides** (AGENTS.md rule 4).
 - The script posts `hold_session` and `hold_pane` beside `session` and `pane`.
-- `ranIn` (`src/core/cli.ts`) picks: hold's, when posted, unless the host doesn't list hold's
-  session and does list zellij's. hold's names are Tessera's own; zellij's may be those of a
-  zellij the person started inside a hold pane, which isn't Tessera's session. `CLIRunner`
+- `ranIn` (`src/core/cli.ts`) picks. A pair counts when its session runs now in its own
+  holder on the caller's host, since a program keeps the names it started with. hold's when
+  it counts, else zellij's when it counts, else hold's when posted. hold's names are Tessera's
+  own; zellij's may be those of a zellij the person started inside a hold pane, which isn't
+  Tessera's session. `CLIRunner`
   uses the pair for the place and for `context`.
 - "…has no agent: name a pane, as in ~/x#1" names the holder's first pane (`firstPane`: 0 in
   zellij, 1 in hold).

@@ -35,18 +35,24 @@ describe('requests', () => {
     expect(hold.hold).toEqual({ session: '~∕a', pane: '2' });
     expect(from('arg=context&session=z&pane=3').hold).toBeUndefined();
   });
+  // What runs on the caller's host: a name, and the holder it runs in. A closed row isn't there.
   test.each([
-    ['a zellij pane', zellij, ['z'], { session: 'z', pane: '3' }],
-    ["an older script's request, with no word of hold", from('arg=x&session=z&pane=3'), ['z'], { session: 'z', pane: '3' }],
-    ['a hold pane', hold, ['~∕a'], { session: '~∕a', pane: '2' }],
-    ['outside both', from('arg=x&hold_session=&hold_pane='), [], { session: '', pane: '' }],
-    ["the person's own zellij inside a hold pane: hold's is Tessera's", both, ['~∕a'], { session: '~∕a', pane: '2' }],
-    ["both listed: hold's, the pane's own word", both, ['~∕a', 'mine'], { session: '~∕a', pane: '2' }],
-    ["hold's not listed and zellij's is: zellij's", both, ['mine'], { session: 'mine', pane: '0' }],
-    ["neither listed: hold's, so the answer names it", both, [], { session: '~∕a', pane: '2' }],
-    ['a pane of hold with no number', from('arg=x&hold_session=h'), ['h'], { session: 'h', pane: '' }],
-  ] as const)('where it ran, %s', (_what, r, listed, want) => {
-    expect(C.ranIn(r, (n) => (listed as readonly string[]).includes(n))).toEqual(want);
+    ['a zellij pane', zellij, { z: 'zellij' }, { session: 'z', pane: '3' }],
+    ["an older script's request, with no word of hold", from('arg=x&session=z&pane=3'), { z: 'zellij' }, { session: 'z', pane: '3' }],
+    ['a hold pane', hold, { '~∕a': 'hold' }, { session: '~∕a', pane: '2' }],
+    ['outside both', from('arg=x&hold_session=&hold_pane='), {}, { session: '', pane: '' }],
+    ["the person's own zellij inside a hold pane: hold's is Tessera's", both, { '~∕a': 'hold' }, { session: '~∕a', pane: '2' }],
+    ["both run, each in its own holder: hold's", both, { '~∕a': 'hold', mine: 'zellij' }, { session: '~∕a', pane: '2' }],
+    ["hold's stale, its session ended (a closed row runs nowhere): zellij's", both, { mine: 'zellij' }, { session: 'mine', pane: '0' }],
+    ["hold's stale, its name now a zellij session: zellij's", both, { '~∕a': 'zellij', mine: 'zellij' }, { session: 'mine', pane: '0' }],
+    ["zellij's stale, its session ended: hold's", both, { '~∕a': 'hold' }, { session: '~∕a', pane: '2' }],
+    ["zellij's stale, its name now a hold session: hold's", both, { '~∕a': 'hold', mine: 'hold' }, { session: '~∕a', pane: '2' }],
+    ["each names a session of the other holder: hold's, so the answer names it", both, { '~∕a': 'zellij', mine: 'hold' }, { session: '~∕a', pane: '2' }],
+    ["neither runs: hold's, so the answer names it", both, {}, { session: '~∕a', pane: '2' }],
+    ["only zellij's posted, and it is a hold session now: still zellij's word", zellij, { z: 'hold' }, { session: 'z', pane: '3' }],
+    ['a pane of hold with no number', from('arg=x&hold_session=h'), { h: 'hold' }, { session: 'h', pane: '' }],
+  ] as const)('where it ran, %s', (_what, r, running, want) => {
+    expect(C.ranIn(r, (n) => (running as Record<string, 'hold' | 'zellij' | undefined>)[n] ?? null)).toEqual(want);
   });
 
   const body = 'arg=agents';

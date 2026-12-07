@@ -1025,11 +1025,16 @@ addon too, and the others are kept hidden. The page's decisions are
     page yet) is only logged. The ⌘ moves' alert takes its reason from the same function.
 - **A program's copy** *(ISOLATION.md's part B)*: OSC 52 (neovim's yank over ssh, tmux's copy)
   reaches the Mac's clipboard as from zellij's page, through the same message to main
-  (`{ copy }`). `osc52Copy` (`src/core/osc52.ts`) decides: any selection is the one clipboard,
-  padding may be left off, a read (`?`) is refused and answered with nothing, and bad base64,
-  nothing, or more than 1 MB copies nothing. Never during a replay, which holds every copy
-  the program ever made. Only the page does it: a pane no page holds copies nothing
-  (BACKLOG.md).
+  (`{ copy }`).
+  - **Any pane writes it:** a program in any pane of a session the app has a page for sets
+    the clipboard, whether its tab or its session is shown or not, with no question asked.
+    zellij's page did the same; kitty and Ghostty allow writes by default too.
+  - **None reads it:** a read (`?`) is refused and answered with nothing.
+  - **At most 1 MB** of text at once (`copyLimit`); more is dropped whole.
+  - `osc52Copy` (`src/core/osc52.ts`) decides: any selection is the one clipboard, padding
+    may be left off, and bad base64 or nothing copies nothing. Never during a replay, which
+    holds every copy the program ever made. Only the page does it: a pane no page holds
+    copies nothing (BACKLOG.md).
 - **Looks:** `terminalLook`'s font, size and colours, Night's or Day's as
   `prefers-color-scheme` says, followed live; Unicode 11 widths; 50,000 lines kept above the
   screen. WebGL draws; when its context is lost the addon is let go and xterm.js draws with
@@ -1821,11 +1826,15 @@ buttons. Edit is shown for a file, not a folder. `demo.html` is the same pages w
   which hosts this `tessera` reaches (`access`).
 - **Where it was typed** (M7 step 7's second part). The script posts two pairs of names: zellij's
   (`ZELLIJ_SESSION_NAME`, `ZELLIJ_PANE_ID`) and hold's (`TESSERA_SESSION`, `TESSERA_PANE`), each
-  empty outside its kind of pane. `ranIn` (`src/core/cli.ts`) picks one: hold's when the
-  caller's host lists that session, or when it lists neither (a pane's program outlives a
-  poll); zellij's only when it lists zellij's session and not hold's. hold's names are
-  Tessera's own, while zellij's may be those of a zellij the person started inside a hold pane. `.`, `#N`, `context`, `tab`, `agent` and `agents`' own row all go by
-  it. Past that, a verb reaches a hold session as any other: the host gives the session's
+  empty outside its kind of pane. `ranIn` (`src/core/cli.ts`) picks one. A pair counts
+  when its session runs now, in its own holder, on the caller's host (`Host.live`): a program
+  keeps the names it started with, so a pair may name a session that has ended (a closed row)
+  or one the other holder has since. hold's pair when it counts; else zellij's when that
+  counts; else hold's when posted, so the answer names it. With both counting it is hold's:
+  its names are Tessera's own, while zellij's may be those of a zellij the person started
+  inside a hold pane. The pair's session is the place a command ran (`place`): `.`, `#N`, a
+  target left out, and `tab` or `agent` with no `--in` go by it. Only `context` uses the
+  pair's pane. Past that, a verb reaches a hold session as any other: the host gives the session's
   holder (`Host.holderOf`), and the "name a pane" hint counts from the holder's first pane
   (`firstPane`: 0 in zellij, 1 in hold).
 - **commands.log** has a line per command, as 0.2 writes it (`commandNote`), naming the caller

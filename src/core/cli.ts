@@ -9,6 +9,7 @@
 import { splitTabId, tabSuffix } from './agent-tabs';
 import { launchable, type AgentState } from './agents';
 import { conversationAgents, type AgentKind } from './conversation';
+import type { HolderKind } from './holder';
 import { waitForClient } from './host-scripts';
 import { fuzzyTerms } from './navigation';
 import { zellijKey } from './pane-keys';
@@ -56,15 +57,19 @@ export function requestFromForm(form: readonly (readonly [string, string])[]): C
 }
 
 /**
- * The session and pane `tessera` ran in, of the two its script posts. hold's names are
- * Tessera's own, so they count first: a zellij the person started inside a hold pane sets
- * zellij's for a session that isn't Tessera's. zellij's count when hold's session isn't one
- * the host lists (`listed`) and zellij's is.
+ * The session and pane `tessera` ran in, of the two its script posts. A pair counts when its
+ * session runs now in its own holder on the caller's host (`runs`: the holder a running session
+ * of that name is in, null for none): a program keeps the names it was started with, so a pair
+ * may name a session that has ended, or one the other holder has since. Both counting, hold's:
+ * its names are Tessera's own, while zellij's may be those of a zellij the person started inside
+ * a hold pane. Neither counting, hold's when posted, else zellij's, so the answer names it.
  */
-export function ranIn(r: CLIRequest, listed: (session: string) => boolean): { session: string; pane: string } {
+export function ranIn(r: CLIRequest, runs: (session: string) => HolderKind | null): { session: string; pane: string } {
   const zellij = { session: r.session, pane: r.pane };
-  if (r.hold === undefined || r.hold.session === '') return zellij;
-  return listed(r.hold.session) || !listed(r.session) ? r.hold : zellij;
+  const hold = r.hold !== undefined && r.hold.session !== '' ? r.hold : null;
+  if (hold === null) return zellij;
+  if (runs(hold.session) === 'hold') return hold;
+  return r.session !== '' && runs(r.session) === 'zellij' ? zellij : hold;
 }
 
 /** application/x-www-form-urlencoded, as `curl --data-urlencode` sends it. */
