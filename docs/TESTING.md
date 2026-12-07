@@ -1685,6 +1685,13 @@ Not tried: a real connection dropped under a hold session in the app (ssh's own 
 asleep): the e2e ends the link's process on This Mac, and the stand-in host covers a link
 that ends (`test/host/hold-holder.test.ts`).
 
+From ISOLATION.md's part B (what a hold session lacked against a zellij one): a program's
+copy. The decision in Vitest (`test/core/osc52.test.ts`), and in the app
+(`test/e2e/hold-copy.spec.ts`: a script's OSC 52 on the test profile's recorded clipboard, a
+read answered with nothing, and nothing copied again when the link is ended and the pane
+replayed). Not tried: neovim's own yank and tmux's copy in a hold pane, on This Mac and over
+ssh, reaching the real clipboard.
+
 From the review of commit 3 (the fixes after it): what a host does when it isn't reached is
 checked only against a stand-in host (`test/host/hold-holder.test.ts`) and in the decisions
 (`test/core`). Not tried:

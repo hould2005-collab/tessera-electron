@@ -69,7 +69,7 @@ export interface PanesBridge {
    * A link to open, a file found on screen to open or give its menu, or a line for web.log:
    * main's `terminalMessage`, as zellij's page sends them.
    */
-  tell(m: { open: string } | { openPath: PathHit } | { pathMenu: PathHit } | { log: string; text: string }): void;
+  tell(m: { open: string } | { copy: string } | { openPath: PathHit } | { pathMenu: PathHit } | { log: string; text: string }): void;
   /** Which of a row's words are files on the host (main's `pathRequest`, the pane named): main's `PathHit`s. */
   paths(req: { row: number; pane: number; tokens: { text: string; col: number; fileLink: boolean }[] }): Promise<unknown>;
   /** View ▸ Hover Previews as the page loaded; main sets `window.__zmPreviewMode` when it changes. */

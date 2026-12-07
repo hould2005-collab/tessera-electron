@@ -103,6 +103,22 @@ Known problems and work not started, most useful first. Take an item off when it
   from OSC 133; nor a report's `progress` ("working 40%" in zellij), nor OSC 7's folder (an
   agent's `cwd` is the folder its pane started in).
 
+- **What a hold session still lacks against a zellij one, for daily use** (part B's list,
+  against docs/0.2). Fixed there: `tessera` typed in a pane, a program's copy (OSC 52), the
+  status answer's ending, the packaged app's page. Left, each with its own entry here: no
+  answer to "where is the cursor" while no app is connected; agents' attention from output
+  not yet seen, a quiet pane and a command's end, a report's `progress`, and OSC 7's folder;
+  a paste over 768 KB; scrollback past hold's last 4 MB after a replay; a copy from a pane no page holds. And one with no entry: `tessera
+  keys` refuses a key a terminal has no bytes for (`Super a`), which zellij's `send-keys` takes. Nothing resumes a session
+  that ended: by decision, hold has no resurrect. A session zellij holds isn't moved to hold;
+  the two run side by side (M7 step 8).
+
+- **A program's copy from a hold pane no page holds is lost** (part B). OSC 52 is carried
+  out by the session's page, so a program in a session not yet opened in this run of the app
+  (an agent that copies while its session was never shown) copies nothing; zellij's page has
+  the same limit. A copy over 1 MB is dropped whole, and nothing says so. The headless
+  terminal could carry it out when no page holds the pane.
+
 - **A pane shown in a page comes twice over the link** (M7 step 5, commit 5). The app's
   headless terminal for the pane stays attached under the page, so hold sends the page's
   channel and the headless terminal's channel the same output, and at each connect every

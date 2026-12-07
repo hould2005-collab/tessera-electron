@@ -1023,6 +1023,13 @@ addon too, and the others are kept hidden. The page's decisions are
   - **A refused move is said** over the focused pane, as a note (`refusedIntent`: "This tab
     has one pane.", "No room for that here.", …); one the person can do nothing about (no
     page yet) is only logged. The ⌘ moves' alert takes its reason from the same function.
+- **A program's copy** *(ISOLATION.md's part B)*: OSC 52 (neovim's yank over ssh, tmux's copy)
+  reaches the Mac's clipboard as from zellij's page, through the same message to main
+  (`{ copy }`). `osc52Copy` (`src/core/osc52.ts`) decides: any selection is the one clipboard,
+  padding may be left off, a read (`?`) is refused and answered with nothing, and bad base64,
+  nothing, or more than 1 MB copies nothing. Never during a replay, which holds every copy
+  the program ever made. Only the page does it: a pane no page holds copies nothing
+  (BACKLOG.md).
 - **Looks:** `terminalLook`'s font, size and colours, Night's or Day's as
   `prefers-color-scheme` says, followed live; Unicode 11 widths; 50,000 lines kept above the
   screen. WebGL draws; when its context is lost the addon is let go and xterm.js draws with

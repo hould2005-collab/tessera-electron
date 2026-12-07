@@ -17,6 +17,7 @@ import './panes.css';
 import { palettes } from '../core/appearance';
 import type { KeyPress } from '../core/keys';
 import { maxWrite } from '../core/hold-frames';
+import { osc52Copy } from '../core/osc52';
 import { refusedText, type PaneEvent } from '../core/pane-feed';
 import { StatusEnds, statusQueryAnswer } from '../core/pane-mirror';
 import { drawnEvery, drawnEveryMs, KittyKeys, noteMs, pageLine, paneKeyBytes, paneScrollback, PaneView, usablePane, type PageDo, type PanesBridge } from '../core/pane-page';
@@ -755,6 +756,13 @@ function start(bridge: PanesBridge, { bar, area: areaEl, stage, lines: linesEl, 
     P.registerOscHandler(7501, (d) => {
       const a = statusQueryAnswer(d, b.statusEnds.take());
       if (a !== null && b.view.answers) bridge.say({ kind: 'typed', pane: b.pane, data: a, binary: false, answer: true });
+      return true;
+    });
+    // A program's copy (OSC 52) reaches the Mac's clipboard, as from zellij's page; it never
+    // reads it. Not during a replay, which holds every copy the program ever made.
+    P.registerOscHandler(52, (d) => {
+      const text = osc52Copy(d);
+      if (text !== null && b.view.passes(false)) bridge.tell({ copy: text });
       return true;
     });
     // A full reset (ESC c) is the keyboard's too; xterm.js does the rest.
