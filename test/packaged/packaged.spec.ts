@@ -135,6 +135,17 @@ test("the conversation's page loads from the asar under its request filter, and 
     (globalThis as unknown as { tesseraTest: { conversation: { pageReady: boolean } } }).tesseraTest.conversation.pageReady), 30_000);
 });
 
+test("a Markdown file's formula is drawn by the viewer's worker, loaded from the asar", async () => {
+  writeFileSync(join(a().home, 'formula.md'), '# Formula\n\n$$\n\\frac{a}{b}\n$$\n');
+  expect(await a().app.evaluate((_e, input) => (globalThis as unknown as { tesseraTest: TesseraTest }).tesseraTest.store.ask({ kind: 'openFile', input }), '~/formula.md')).toBeNull();
+  const shown = () => a().app.windows().find((p) => p.url().startsWith('zmfile://') && decodeURIComponent(p.url()).includes('/formula.md'));
+  await until('the viewer page', () => shown() !== undefined, 30_000);
+  const page = shown();
+  if (page === undefined) throw new Error('no viewer page');
+  // Drawn, not the file's text with the note a worker that failed to load would leave.
+  await expect(page.locator('article .math-display > math mfrac')).toBeVisible({ timeout: 30_000 });
+});
+
 test("the settings are kept in the bundle's UserDefaults, as 0.2 reads them, and read again at launch", async () => {
   test.setTimeout(120_000);
   await dispatch({ kind: 'sidebar', width: 333, hidden: true });
