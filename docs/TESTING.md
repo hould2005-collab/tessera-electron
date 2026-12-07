@@ -1960,3 +1960,10 @@ the prompt then going), and in Vitest. Not tried:
   opened after the search.
 - **Over ssh,** where a branch's three requests are slow and a turn may start in between
   (the link then makes no branch, saying so).
+
+**macOS Dictation** (agreed 2026-12-07: the app has no speech recognition of its own; it
+relies on the system's). Not tried, as it needs a voice: Edit ▸ Start Dictation… shown (macOS
+adds it to a menu named Edit); the Dictation key in the conversation's composer, its edit
+box and find field, the palette, a sheet's fields, zellij's page and the hold page; what is
+dictated arriving once, Return while it is still being composed not sending, and Chinese
+and English mixed in one dictation.
