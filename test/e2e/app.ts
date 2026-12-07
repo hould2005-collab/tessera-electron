@@ -8,6 +8,7 @@ import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, 
 import { join } from 'node:path';
 import { _electron as electron, test, type ElectronApplication, type Page } from '@playwright/test';
 import { localEnvironment } from '../../src/core/environment';
+import { agentFree } from '../support/agent-free';
 import { testProfile } from '../../src/core/profile';
 import { freePort, until } from './throwaway-zellij';
 
@@ -87,7 +88,7 @@ export async function launchApp(o: {
     app = await electron.launch({
       ...(o.executable === undefined ? { args: [join(repo, 'out/main/index.js')] } : { executablePath: o.executable, args: ['--use-mock-keychain'] }),
       env: {
-        ...localEnvironment(process.env, home),
+        ...agentFree(localEnvironment(process.env, home), root),
         HOME: home, TESSERA_PROFILE: 'test', TESSERA_TEST_ROOT: root, TESSERA_TEST_PORT: String(port),
         ...(o.defaults === true ? { TESSERA_TEST_DEFAULTS: '1' } : {}),
         ...(o.holder === undefined ? {} : { TESSERA_HOLDER: o.holder }),

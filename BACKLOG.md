@@ -51,14 +51,12 @@ Known problems and work not started, most useful first. Take an item off when it
   the item ends at `x`, and lines after it can't change it. The viewer reads both as text and
   as a formula.
 
-- **`npm run test:host` and `npm run e2e` fail on a Mac with Codex 0.173** (`sessions.test.ts`;
-  `hold-view.spec.ts`, where the app quits and starts again). Its agent tab types `codex` into a
-  shell in the test's HOME, and that Codex starts an app-server daemon of its own
-  (`~/.codex/packages/app-server-daemon`) that outlives the session, so the harness finds the
-  test's processes still running; in `hold-view.spec.ts` the app started again shows a Codex
-  agent under the session and the replay never comes; it passes with `~/.local/bin` (where
-  `codex` is) left off the PATH. The tests take the developer's PATH, so what is installed there
-  changes them: a `codex` stand-in on the test's PATH would keep the real one out.
+- **An agent installed in `/usr/local/bin` can still run in a test.** The tests put stand-ins
+  for `codex`, `claude` and `agy` first on their PATH (`test/support/agent-free.ts`), so one
+  installed in `~/.local/bin` or Homebrew's folder is never found: Codex 0.173 started an
+  app-server daemon that outlived the test. A login zsh runs `path_helper`, which puts
+  `/etc/paths` (`/usr/local/bin` first) before the rest, so an agent there would still come
+  first in a session's login shell.
 
 - **A path or an address that wraps onto the next row is cut at the row's end** (M7 step 6,
   commit 6a). The rules read one row at a time, as the shim's do on zellij's page: a long
