@@ -72,6 +72,10 @@ when you add tests:
   agent and no model is ever called, and nothing writes `~/.codex` or `~/.gemini`. Only M5's
   step 0 ran the real `codex app-server`, in a `CODEX_HOME` of its own, against a stand-in
   model on 127.0.0.1 (TESTING.md, "Checks before M5").
+- No agent CLI installed on the Mac is found by a test: a folder on the tests' PATH that holds
+  `codex`, `claude` or `agy` is replaced by links to the rest of it (`test/support/agent-free.ts`),
+  and the test profile looks for agents only under its own HOME, never in `/opt/homebrew/bin`,
+  `/usr/local/bin` or Codex.app (`HostSide.homeAgentsOnly`).
 
 ## How to work
 
@@ -135,6 +139,10 @@ Nothing here runs as `local.zellij-manager` or installs into `/Applications`: th
 builds with `local.zellij-manager.test` into `dist/test`, and build.sh's tests install stand-ins
 into temporary folders. The switch itself is the owner's, on their Mac (SWITCH.md).
 
+Since the isolation work's part A, settings are a file in the data folder (no UserDefaults),
+and the profiles are `local.tessera`, `local.tessera.dev` and `local.tessera.test`
+(AGENTS.md rule 7); SWITCH.md says 1.0 takes nothing of 0.2.
+
 ## Where M5 stands
 
 The plan is [M5-PLAN.md](M5-PLAN.md): Codex and agy conversations the app draws itself, beside
@@ -160,39 +168,45 @@ Keeping a turn running through a drop is the owner's decision (BACKLOG.md).
 
 ## Where the isolation work stands
 
-Agreed with the owner on 2026-12-07, nothing built: [ISOLATION.md](ISOLATION.md). The owner
-ends 0.2 and its sessions by hand, and 1.0 starts clean under its own identity, with the rules
-there for every version after it. Three parts, in this order:
+Agreed with the owner on 2026-12-07: [ISOLATION.md](ISOLATION.md). The owner ends 0.2 and its
+sessions by hand, and 1.0 starts clean under its own identity, with the rules there for every
+version after it.
 
-| Part | What | State | Rough size, at M7's pace |
-|---|---|---|---|
-| A | The rules: the identity, settings in a file for every profile, `data-v<D>` and its import, hold's window [P − 1, P], the guard and its samples, the docs (AGENTS.md rules 5, 7 and 11) | not started; needs neither B nor C | 2–4 days |
-| B | hold covers what the owner uses: `tessera` on hold sessions (the rest of M7 step 7); Claude Code says nothing in a hold pane, since nothing answers its `OSC 7501 ; ?`; hold in the e2e and the Docker host checks; then what the owner finds using it | not started | 3–5 days, and what use turns up |
-| C | zellij goes (M7 step 9, before the release; step 8 is dropped): 92 of the 201 files in `src` name zellij, and most e2e specs run on zellij sessions and move to hold | needs B | 3–5 days |
+| Part | What | State |
+|---|---|---|
+| A | The identity, settings in a file for every profile, `data-v<D>` and its import, hold's window [P − 1, P], the guard and its samples, AGENTS.md rules 5, 7 and 11 | done (2026-12-08/09), reviewed; its review's open points are in BACKLOG.md |
+| B | hold covers what the owner uses: `tessera` from a hold pane, `OSC 7501 ; ?` answered with its ending, OSC 52 copy, hold in the e2e and Docker checks, the packaged app's `panes.html` | done, reviewed; what a hold session still lacks is in BACKLOG.md |
+| C | zellij goes (M7 step 9, before the release; step 8 is dropped) | not started; drawn up before it starts |
 
-Then the owner's clean-up of 0.2 (ISOLATION.md) and the first release.
+Also done in those days: a conversation's Code/Preview for HTML and SVG blocks and pictures as
+thumbnails (reviewed for what an attacker could write into a message; the open points are in
+BACKLOG.md), and the tests' PATH free of agent CLIs, the test profile looking for agents only
+under its own HOME (`HostSide.homeAgentsOnly`). And `fix/zellij-ended-resume`, from GitHub: a
+zellij session's page that stays painted after its last tab closes is dropped once a list shows
+the session ended, so Resume Session works (`zellijEnded`).
 
-What ISOLATION.md doesn't say, for part A:
-- The new names move the dev profile's folders, so `devDataVersion` goes up (rule 11). The new
-  dev version still has to find the older ones under their old names
-  (`ZellijManager-dev-<n>`, `~/.config/zellij-manager-dev-<n>`, `zm-dev<n>`), to take its
-  hosts from the newest and end and remove the rest (`dev-spaces.ts`, `dev-data.ts`).
-- Until C, the standard profile still runs zellij in zellij's own socket folder on port 8082,
-  as 0.2 does. Keep the guard that stops 1.0 while 0.2 runs (`standard-conflict.ts`,
-  `standard-check.ts`), reworded, until then.
-- The standard profile starts at D = 1, and imports nothing of 0.2.
-- No support for P − 1 is written until P is raised after the first release. Part A builds
-  its place, and the samples' folders and rule.
-- The guard goes in with a sample of `data-v1`.
+Next, in order: part C; then keeping a Codex turn running through a dropped connection, through
+hold (decided by the owner on 2026-12-08, BACKLOG.md); then files in tabs of each session.
+Then the owner's clean-up of 0.2 (ISOLATION.md) and the first release. Don't install a standard
+build before part C and the clean-up (BACKLOG.md, "Until zellij goes").
 
-Not merged yet, from the same days:
-- `fix/tests-agent-free-path` keeps the Mac's installed agent CLIs off the tests' PATH. Until
-  it is merged, on a Mac with Codex 0.173 in `~/.local/bin`, run `test:host` and `e2e` with
-  that folder off PATH (BACKLOG.md).
-- `fix/palette-picture-scrollbar`: the demo's pictures without scroll bars, for a Mac with a
-  mouse.
-- [#6](https://github.com/hould2005-collab/tessera-electron/pull/6): `check:agents`, the opt-in
-  check against the installed Codex, agy and Claude Code.
+Where things are in code: `src/core/spaces.ts` (the one decision for each folder, server and
+host folder), `src/core/data-folders.ts` and `src/host/data-start.ts` (the start),
+`src/core/hold-window.ts`, `src/core/settings-file.ts` and `src/app/file-settings.ts`,
+`test/core/versions.test.ts` (the guard) and `test/fixtures/` (the samples).
+
+The dev profile moved to data version 3 with part A. Its first start takes the hosts of the
+newest older dev version (2, under 0.2's names) and ends and removes everything older dev
+versions left: their sessions on this Mac, and on each host as it connects; their settings,
+open conversation tabs and recent folders don't come along.
+
+On this Mac, `npm run check` can time out in cases that write a program and run it: macOS
+assesses each new program on its first run (0.5–1.5 s here in December 2026), and they queue
+when several suites run at once. Vitest's timeout is 20 s for it; run a failing file alone
+before taking it for a fault.
+
+Open: [#6](https://github.com/hould2005-collab/tessera-electron/pull/6), `check:agents`, the
+opt-in check against the installed Codex, agy and Claude Code.
 
 ## Where to look
 
