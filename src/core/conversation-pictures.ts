@@ -128,11 +128,17 @@ export function parsePictureURL(url: string): PicturePlace | null {
 /** What main loads for a picture: a file of the tab's host, or data (base64). */
 export type PictureSource = { kind: 'file'; path: string } | { kind: 'data'; data: string };
 
+const inFolder = (path: string, folder: string): boolean => {
+  const root = folder.replace(/\/+$/, '');
+  return root !== '' && path.startsWith(`${root}/`) && !path.split('/').includes('..');
+};
+
 /**
  * The picture at a place in the conversation, for main to load; null when there is none there to
  * load: no such item or picture, an address in the agent's text that isn't one of its images
  * (the page asking for a path of its own), a web address, data too large to keep, a file not
- * named as an image. A file in the agent's text is taken in the tab's folder (`folder`, whole).
+ * named as an image. A file in the agent's text is taken in the tab's folder (`folder`, whole),
+ * and only there.
  */
 export function pictureSource(c: Conversation, p: Omit<PicturePlace, 'tab'>, folder: string, home: string): PictureSource | null {
   const item = c.turns.find((t) => t.id === p.turn)?.items.find((i) => i.id === p.item);
@@ -141,7 +147,9 @@ export function pictureSource(c: Conversation, p: Omit<PicturePlace, 'tab'>, fol
   if ('src' in p.which) {
     if (item.kind !== 'agent' || !markdownPictures(item.text).includes(p.which.src)) return null;
     const to = conversationLink(p.which.src, folder, home);
-    picture = to?.kind === 'file' ? { kind: 'file', path: to.path } : undefined;
+    // Only a file in the tab's folder: a message, which anyone may have written, makes the app
+    // read nothing else of the host (a folder macOS asks about, a network mount, a device).
+    picture = to?.kind === 'file' && inFolder(to.path, folder) ? { kind: 'file', path: to.path } : undefined;
   } else {
     picture = item.kind === 'user' || item.kind === 'tool' ? item.pictures?.[p.which.n] : undefined;
   }

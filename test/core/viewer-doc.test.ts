@@ -180,4 +180,10 @@ describe('links', () => {
   test('without a click, a page\'s script sends the view nowhere', () => {
     for (const u of [`zmfile://${TAB}/w/b.md`, 'https://example.com/', 'mailto:a@example.com']) expect(go(u, false)).toEqual({ kind: 'cancel' });
   });
+  test("a page written from an agent's message opens nothing in the browser, clicked or not", () => {
+    const fromMessage = (url: string) => D.navigation(url, { tab: TAB, current, clicked: true, note: null, fromMessage: true });
+    for (const u of ['https://example.com/?secret', 'HTTP://example.com/', 'mailto:a@example.com']) expect(fromMessage(u)).toEqual({ kind: 'cancel' });
+    expect(fromMessage(current)).toEqual({ kind: 'allow' });
+    expect(fromMessage(`zmfile://${TAB}/w/b.md`)).toEqual({ kind: 'follow', path: '/w/b.md', line: null, isDirectory: false });
+  });
 });

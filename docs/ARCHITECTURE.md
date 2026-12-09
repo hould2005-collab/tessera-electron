@@ -2490,22 +2490,29 @@ session's panes ([M5-PLAN.md](M5-PLAN.md)).
       the one way out no policy covers (a STUN server over UDP, a TURN server over TCP, found
       by the e2e): the view sends no UDP but through a proxy (`webRTCPolicy`), and the
       partition's proxy goes nowhere, this Mac's own addresses included (`pageProxy`; in
-      `npm run dev`, not for the dev server). A preconnect from the frame makes no connection;
-      `dns-prefetch` is off in a page with no web origin.
+      `npm run dev`, not for the dev server). A preconnect from the frame makes no connection.
+      Not covered: a name looked up in DNS (a TURN server's name, which WebRTC resolves before
+      it uses the proxy, and perhaps a `<link rel="dns-prefetch">`) says that name to the
+      resolver and what it asks; the e2e's probe has an address, not a name, so it can't hear
+      one (BACKLOG.md).
     - Open in Viewer (by the block's place, as Copy) writes the block to
       `<caches>/previews/<uuid>/preview.html` (an SVG in a page that draws it as an image, since
       the viewer shows an `.svg` as code; `snippetFile`) and opens it in the viewer on This Mac,
       where Fill Window gives it the window. The viewer serves that file with `previewPolicy`
       in place of its own rules (`ownPolicy`, `snippetPolicy`), so it runs there as in its
       frame; its view sends no UDP of WebRTC's either, but its partition has no proxy, since
-      other HTML files there load from the web (BACKLOG.md). Each in a folder of its own, since a page in the viewer may load its folder's
+      other HTML files there load from the web (BACKLOG.md). It opens nothing in the browser,
+      clicked or not (`navigation`'s `fromMessage`), since its script can wait for any click to
+      send the browser where it likes. Each in a folder of its own, since a page in the viewer may load its folder's
       files; the folder is emptied when the app first writes one. Without This Mac in the
       sidebar it says so.
   - Pictures (`conversation-pictures.ts`, `src/app/conversation-files.ts`): a row of
     thumbnails in the turn, where an image was attached (above the prompt), looked at or made
     (under its tool's row, which is never folded into a run of reads), 120 px high. An agent's
-    Markdown image of a file (relative to the tab's folder, `~` its host's home) is drawn in
-    place, 180 px high at most; one of a web address stays its words, as loading it would tell
+    Markdown image of a file in the tab's folder is drawn in place, 180 px high at most (one
+    elsewhere, `~/…` included, stays its words: a message, which anyone may have written, makes
+    the app read no other file of the host, such as a folder macOS asks about or a network
+    mount); one of a web address stays its words, as loading it would tell
     that server the conversation is open. A web picture, or data too large to keep, is its name.
     - The page loads each from `zmimage://picture/?tab&turn&item&n` (an item's own nth) or
       `&src` (the Markdown image's address as drawn), with `loading="lazy"`, so only as it

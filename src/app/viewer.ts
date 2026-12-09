@@ -92,6 +92,12 @@ export class Viewer {
 
   private display(t: V.ViewerTab): string { return abbreviate(t.path, this.d.host(t.host)?.home ?? ''); }
 
+  /** Whether a tab shows a page the app wrote from an agent's message (Open in Viewer): its own policy. */
+  wroteFromMessage(id: string): boolean {
+    const doc = this.doc(id);
+    return doc !== null && this.d.ownPolicy?.(doc.host, doc.path) != null;
+  }
+
   doc(id: string): D.Doc | null {
     const t = this.v.tabs.find((x) => x.id === id);
     const s = this.states.get(id);

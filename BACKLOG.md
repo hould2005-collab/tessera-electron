@@ -36,6 +36,19 @@ Known problems and work not started, most useful first. Take an item off when it
   the profile's, and `crashDumps` is never set. Nothing was seen written there; not checked.
 - **A dev app of a later version exits silently while an older one (3 on) runs** (part A).
   From version 3 dev versions share `Tessera-dev` and its instance lock.
+- **A preview can say a name to DNS** (conversation previews' review). WebRTC resolves a TURN
+  server's name before it turns to the proxy that goes nowhere, and a `<link
+  rel="dns-prefetch">` may be looked up too, in the frame and in the viewer: a preview an
+  attacker wrote could spell a secret into a name its resolver sees. Taking `RTCPeerConnection`
+  away from the frame (a script served before the block) and `x-dns-prefetch-control: off` would
+  close it; a test needs a resolver of its own to hear a lookup.
+- **Previews and pictures, smaller** (the same review): each `zmimage:` and `zmpreview:` request
+  parses the whole message again in main, and a streaming message's picture is asked for again at
+  each word (`no-store`); a data picture is decoded at each request. A preview whose script never
+  stops is untested (the frame is cross-site, so it should have a process of its own). The 404s
+  carry no policy (empty, and the frame's sandbox holds). A failed `setProxy` is only logged.
+  Preview files stay in the caches until the next Open in Viewer; opened on the Mac, one would
+  run in a browser with no policy.
 
 - **A branch Codex copied but the app didn't keep stays in Codex**. A branch copies the
   thread, then drops the turns after the one chosen; when the copy's turns don't match what
