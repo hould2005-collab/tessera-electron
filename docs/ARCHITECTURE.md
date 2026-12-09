@@ -265,7 +265,8 @@ first), 98 for `web_server_bus`. Test roots are under `/tmp/zmT.*` for this reas
 - **Navigation.** Main-frame loads pass through the partition's `webRequest.onBeforeRequest`. Its callback can wait, so a reload of an ended session can be refused after asking the host, as 0.2 does. zellij's own reloads, after its web server restarts, come through here too.
   - A page's own reload is allowed only when the host is ready and a list taken then shows its session running (`mayReload`). M3 also loads a view only while its host is ready.
   - When a complete host list shows a running zellij session has ended, the store drops its
-    old view. Resume opens a fresh page that attaches to the saved session. Further lists
+    old view (`zellijEnded` in `store-rules.ts`), since its page can stay painted without
+    reloading. Resume opens a fresh page that attaches to the saved session. Further lists
     showing the same ended session leave the new page alone while it attaches.
 - **Overlays.** Views draw above the window's page, so the palette, sheets and alerts go in a full-window overlay view. The transfer panel goes in a corner one.
 - **The viewer** is a view of its own with its own partition and no preload, because HTML files run their own scripts there.

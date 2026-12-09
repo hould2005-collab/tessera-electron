@@ -3,8 +3,10 @@
 
 import { agentTitle, launchable, type AgentPane } from './agents';
 import { finderCompare } from './folder-completion';
+import { sessionStatus } from './holder';
 import { agentForNewTab, type ToolState } from './host-setup';
 import { appendingPathComponent, standardizingPath } from './ns-path';
+import type { ListedSession } from './parsing';
 import type { RememberedFolder } from './state-file';
 import { abbreviate, displayPathForName, expand, nameForDisplayPath } from './session-name';
 import { fontSizes } from './terminal-look';
@@ -118,6 +120,19 @@ export function followSwitch(moved: boolean, oldIsSelected: boolean): 'show' | '
  */
 export function endedViews(open: Iterable<string>, status: (name: string) => 'running' | 'exited' | 'closed'): string[] {
   return [...open].filter((n) => status(n) !== 'running');
+}
+
+/**
+ * A host's complete list against the last one: the zellij sessions that ran then and don't now
+ * (`ended`), whose views go, as a zellij page can stay painted after its socket closes, without
+ * reloading; and the ones running now (`running`), for the next list. Only a change counts: a
+ * page Resume opens attaches to a session still listed as ended, and is left to attach.
+ */
+export function zellijEnded(before: readonly string[], live: readonly ListedSession[]): { ended: string[]; running: string[] } {
+  return {
+    ended: endedViews(before, (n) => sessionStatus(live, n)),
+    running: live.filter((s) => s.holder === 'zellij' && !s.exited).map((s) => s.name),
+  };
 }
 
 /** ⌃↓ / ⌃↑ through the rows, round the ends. null when there are none. */

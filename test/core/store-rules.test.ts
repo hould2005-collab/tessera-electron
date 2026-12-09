@@ -1,5 +1,6 @@
 import { describe, expect, test } from 'vitest';
 import type { AgentPane } from '../../src/core/agents';
+import type { ListedSession } from '../../src/core/parsing';
 import { defaultTemplate } from '../../src/core/setup-prompt';
 import { nameForDisplayPath } from '../../src/core/session-name';
 import * as R from '../../src/core/store-rules';
@@ -192,5 +193,21 @@ describe("a host's pages loading again", () => {
     const status = (n: string): 'running' | 'exited' | 'closed' => (n === 'a' ? 'running' : n === 'b' ? 'exited' : 'closed');
     expect(R.endedViews(new Set(['a', 'b', 'c']), status)).toEqual(['b', 'c']);
     expect(R.endedViews([], status)).toEqual([]);
+  });
+});
+
+describe('a zellij session that ends while its page is open', () => {
+  const z = (name: string, exited = false): ListedSession => ({ name, holder: 'zellij', exited, created: '' });
+  const h = (name: string): ListedSession => ({ name, holder: 'hold', exited: false, created: '' });
+  test('one that ran on the last list and is ended or gone on this one loses its view', () => {
+    expect(R.zellijEnded(['a', 'b', 'c'], [z('a'), z('b', true)])).toEqual({ ended: ['b', 'c'], running: ['a'] });
+  });
+  test('only a change counts: one listed as ended that Resume is opening keeps its page', () => {
+    // Ended on both lists: it ran on neither, so its new page is left to attach.
+    expect(R.zellijEnded([], [z('a', true)])).toEqual({ ended: [], running: [] });
+    expect(R.zellijEnded(['b'], [z('a', true), z('b')])).toEqual({ ended: [], running: ['b'] });
+  });
+  test("hold's sessions are its own to end; one moved to hold is still running", () => {
+    expect(R.zellijEnded(['a'], [h('a'), h('b')])).toEqual({ ended: [], running: [] });
   });
 });

@@ -546,16 +546,15 @@ export class Store {
       const socket = this.hostSocket(c);
       deps.commandSocket = () => socket;
     }
-    let runningZellij: string[] = [];
+    let runningZellij: readonly string[] = [];
     const events: HostEvents = {
       changed: () => { this.tellThemes(); this.changed(); },
       listed: (h) => {
-        // A zellij page can stay painted after its socket closes, without reloading. Only
-        // act on transitions: a fresh page can be attaching to a session that still lists as ended.
+        // A list some holder has still to add to says nothing of what ended (a connect begins).
         if (h.listComplete) {
-          const ended = R.endedViews(runningZellij, (name) => h.status(name));
-          runningZellij = h.live.filter((session) => session.holder === 'zellij' && !session.exited).map((session) => session.name);
-          for (const name of ended) {
+          const z = R.zellijEnded(runningZellij, h.live);
+          runningZellij = z.running;
+          for (const name of z.ended) {
             if (this.attached.get(h.id)?.has(name) === true) this.terminalEnded(h.id, name);
           }
         }
