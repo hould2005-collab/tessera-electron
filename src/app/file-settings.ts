@@ -13,8 +13,11 @@ export class FileSettings implements Settings {
   private timer: NodeJS.Timeout | null = null;
   private trouble: string | null = null;
 
-  /** `saving`: told before each write (`DataFolder.changing`). */
-  constructor(private readonly path: string, private readonly delayMs = 200, private readonly saving: () => void = () => undefined) {}
+  /** `saving`: told before each write (`DataFolder.changing`). `log`: a write that failed, a value refused. */
+  constructor(
+    private readonly path: string, private readonly delayMs = 200, private readonly saving: () => void = () => undefined,
+    private readonly log: (line: string) => void = () => undefined,
+  ) {}
 
   /** What went wrong reading the file, if anything: it was set aside and the app started with none. */
   get problem(): string | null {
@@ -34,8 +37,13 @@ export class FileSettings implements Settings {
       why = e instanceof Error ? e.message : String(e);
     }
     const aside = `${this.path}.unreadable`;
-    renameSync(this.path, aside);
-    this.trouble = `${this.path} couldn't be read (${why}), so it was moved to ${aside}.`;
+    try {
+      renameSync(this.path, aside);
+      this.trouble = `${this.path} couldn't be read (${why}), so it was moved to ${aside}.`;
+    } catch (e) {
+      // Left where it is: the next write replaces it.
+      this.trouble = `${this.path} couldn't be read (${why}), nor moved aside (${e instanceof Error ? e.message : String(e)}).`;
+    }
     return this.values;
   }
 
@@ -52,7 +60,7 @@ export class FileSettings implements Settings {
     if (value === undefined) Reflect.deleteProperty(values, key);
     // A value of another kind would be dropped at the next read: it isn't kept now either.
     else if (isSetting(settingsKeys[key], value)) values[key] = structuredClone(value);
-    else return;
+    else { this.log(`Setting ${key}: a value of another kind was refused.`); return; }
     this.timer ??= setTimeout(() => { this.flush(); }, this.delayMs);
   }
 
@@ -61,10 +69,16 @@ export class FileSettings implements Settings {
     if (this.timer === null) return;
     clearTimeout(this.timer);
     this.timer = null;
-    this.saving();
-    mkdirSync(dirname(this.path), { recursive: true });
-    const part = `${this.path}.part`;
-    writeFileSync(part, settingsText(this.read()));
-    renameSync(part, this.path);
+    // A write that fails (a full disk) is said, and tried again at the next change: it must not
+    // throw out of a timer, nor out of the quit, which flushes last.
+    try {
+      this.saving();
+      mkdirSync(dirname(this.path), { recursive: true });
+      const part = `${this.path}.part`;
+      writeFileSync(part, settingsText(this.read()));
+      renameSync(part, this.path);
+    } catch (e) {
+      this.log(`The settings couldn't be saved: ${e instanceof Error ? e.message : String(e)}`);
+    }
   }
 }

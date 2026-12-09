@@ -7,6 +7,36 @@ Known problems and work not started, most useful first. Take an item off when it
 
 ## Found in 1.0
 
+- **Until zellij goes, a standard build acts on 0.2's zellij** (isolation, part A's review).
+  The standard profile still runs zellij in zellij's own socket folder with its web server on
+  port 8082. On its first connect it finds a web server it didn't start with its own config,
+  stops it and starts its own, on This Mac and on each host, and 0.2's and the owner's own
+  zellij sessions are listed and can be ended from it. Only the check that 0.2 isn't running
+  guards it. Don't install a standard build before the owner's clean-up of 0.2
+  (ISOLATION.md) and M7 step 9; `scripts/build.sh --install` doesn't refuse yet.
+- **The second 1.0 install deletes the kept 0.2 app** (part A's review). The first
+  `build.sh --install` keeps the app it replaces for `--rollback`; the next one replaces that
+  one. Copy 0.2's app first (ISOLATION.md, the clean-up's step 1).
+- **An import that failed is not tried again once the app has saved** (part A's review). A
+  run whose import was due and failed removes nothing, and the app starts with no data. Its
+  first save makes `data-v<D>` with no `imported.json`, which then counts as made here, so the
+  import isn't tried again; at D + 1 the older folder it was owed from would be removed.
+  Unreachable until the standard profile's D is first raised. A marker of the import owed, and a
+  folder owed one never taken as a source, would close it. Also: a source file that can't be
+  read (EACCES, EIO) is imported as absent.
+- **hold's guard reads the frame table in the Go comments, not the frames** (part A's review).
+  `test/core/versions.test.ts` hashes the comment tables in `hold/main.go` and `hold/link.go`:
+  a frame or a JSON payload (`S`, `n`, `l`, the attention facts) changed in code alone passes
+  `npm run check`; only `test/thismac/hold-sample.test.ts` (in `test:host`) runs a built server.
+  The hold-p3 sample covers about half of protocol 3 (not `G`, `C`, `P`'s answer, `r`, `m`,
+  `e`, `s`'s body, `I`, `K`, OSC 52). The data digest covers state.json's schema, not
+  agent-tabs' or usage's.
+- **Electron's own default folder is the standard profile's** (part A's review). With
+  `productName` Tessera, `userData` is `~/Library/Application Support/Tessera` until main sets
+  the profile's, and `crashDumps` is never set. Nothing was seen written there; not checked.
+- **A dev app of a later version exits silently while an older one (3 on) runs** (part A).
+  From version 3 dev versions share `Tessera-dev` and its instance lock.
+
 - **A branch Codex copied but the app didn't keep stays in Codex**. A branch copies the
   thread, then drops the turns after the one chosen; when the copy's turns don't match what
   was counted (a turn came meanwhile), or the drop fails, the app makes no tab, but the copy

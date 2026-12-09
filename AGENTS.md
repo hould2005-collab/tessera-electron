@@ -92,7 +92,7 @@ Each `src` folder has its own tsconfig, and `eslint.config.js` sets which folder
    | This Mac's folders | `~/Library/{Application Support,Caches,Logs}/Tessera` | `…/Tessera-dev` | under the test's root |
    | Host root, This Mac included | `~/.config/tessera` | `~/.config/tessera-dev-<n>` | `~/.config/tessera-test` |
 
-   - Nothing is 0.2's: 1.0 reads no file, setting or socket 0.2 left. Settings are a file in the data folder, for every profile.
+   - Nothing is 0.2's: 1.0 reads no file or setting 0.2 left. Settings are a file in the data folder, for every profile.
    - Until zellij goes (M7 step 9), the **standard** profile still runs zellij in zellij's own socket folder with its web server on port 8082, as 0.2 does, so it doesn't start while 0.2 runs. Only release builds use it.
    - **dev** and **test** have their own zellij socket folder and ports. Development and tests use these, so they never touch the user's sessions or data.
    - dev's zellij also has a home of its own, so its sessions, ended ones and tokens are never mixed with the user's.
@@ -102,7 +102,7 @@ Each `src` folder has its own tsconfig, and `eslint.config.js` sets which folder
    - Close what you open.
    - Say what you couldn't try.
 10. Text in the app is plain and short. Comments say why, not what.
-11. Everything a build touches outside itself is one of three kinds, each with its rule ([docs/ISOLATION.md](docs/ISOLATION.md)). `npm run check` holds the first two: a change to the data's form or to hold's frames without a raise fails `test/core/versions.test.ts`, which says which number to raise and which sample to add.
+11. Everything a build touches outside itself is one of three kinds, each with its rule ([docs/ISOLATION.md](docs/ISOLATION.md)). `npm run check` holds the last two: a change to the data's form, or to the frame table in hold's comments (`hold/main.go`, `hold/link.go`), without a raise fails `test/core/versions.test.ts`, which says which number to raise and which sample to add. It reads the comments, not the frames: a frame changed in code alone isn't seen (BACKLOG), so keep the table true.
     - **Identity** (rule 7): never changed.
     - **Data**, what a later run reads back (state.json, settings.json, agent-tabs.json, usage.json, `Setup Prompt.md`): in `<support>/data-v<D>/`, `dataVersion` in `src/core/profile.ts`. Raise D in the commit after which a build can't read what the last release wrote, with a pure import step from the version before (`dataSteps` in `src/core/data-folders.ts`) and a sample of the new folder (`test/fixtures/data-v<D>/`). The older folder is never written again: it is the rolled-back build's. A change that still reads the old data keeps D. Caches are never imported.
     - **Runtime**, hold's session servers, which outlive the app: `holdProtocol`. The app speaks its own protocol P and, once a release has shipped it, P − 1 (`src/core/hold-window.ts`, the one place for what it does for an older server). A server outside the window is listed as started by an older or a newer Tessera and can be ended, not opened; the app never ends one because of its version. The commit that raises P records a session with the new server (`test/fixtures/hold-p<P>/`), and removes what spoke P − 2 and its sample.

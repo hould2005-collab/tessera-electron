@@ -71,10 +71,17 @@ if (!app.requestSingleInstanceLock()) {
 
 let store: Store | null = null;
 let window: AppWindow | null = null;
-const log = (line: string): void => { if (store !== null) store.note(line); else process.stderr.write(`${line}\n`); };
+// Lines from before the store (the data folder's start: an import, a folder kept aside or
+// removed) go into its log once it is there, so a packaged app keeps them too.
+const early: string[] = [];
+const log = (line: string): void => {
+  if (store !== null) { store.note(line); return; }
+  process.stderr.write(`${line}\n`);
+  early.push(line);
+};
 const stamp = new DataStamp(profile.dataFolder, log);
 // Read when first asked (the store, as it starts), which is after the data folder is made ready (`startData`).
-const settings = new FileSettings(join(profile.dataFolder, 'settings.json'), undefined, stamp.saving);
+const settings = new FileSettings(join(profile.dataFolder, 'settings.json'), undefined, stamp.saving, log);
 
 // Made before the store, which tells it the look as it starts; it gets the store and the window then.
 const terminals = new TerminalPool({ platform: () => platform, log, pasteboard: launch.pasteboard });
@@ -127,6 +134,7 @@ async function start(): Promise<void> {
   } catch (e) {
     fail(`Tessera couldn't start: ${e instanceof Error ? e.message : String(e)}`);
   }
+  for (const line of early.splice(0)) store.note(line);
   if (settings.problem !== null) log(settings.problem);
   const s = store;
   window = new AppWindow(settings);

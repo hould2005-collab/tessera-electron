@@ -162,7 +162,11 @@ they are derived, and never imported.
   used last, not the stale one between (`dataStanding`).
 - **Clean-up.** After the import, folders older than the newest older one are removed (but
   not the one the build's own was made from, while that is how it knows of a rollback). A newer
-  version's folder is never touched: it is a rolled-back build's future.
+  version's folder is never touched: it is a rolled-back build's future. A run whose import was
+  due and failed removes nothing, and says so in the log (lines from before the store are put
+  in its log once it starts).
+- **Settings** are written whole a moment after a change and on quit; a write that fails is
+  logged and tried again at the next change, never thrown, so it can't keep the app from quitting.
 - **Dev** imports only the hosts of the newest older version, without their login tokens
   (`seededState`), and removes every older version's data.
 

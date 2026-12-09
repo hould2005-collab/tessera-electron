@@ -576,6 +576,10 @@ describe("the app's headless terminal for each pane", () => {
     expect(await w.holder.writeBytes('proj', 1, utf8Encode('x'))).toBe(said);
     const newer = "next on box was started by a newer Tessera, which this one can't open. Use the newer Tessera for it, or end it and start it again here.";
     expect(await w.holder.writeBytes('next', 1, utf8Encode('x'))).toBe(newer);
+    // Nor is a tab started in it (the + on its row), which would ask its server for a pane.
+    const before = w.sim.pane('proj', 1).standby.length;
+    expect(await w.holder.newTab('proj', { name: 'x', folder: null, line: 'x', what: 'x', shown: false })).toEqual({ ok: false, message: said });
+    expect([w.sim.pane('proj', 1).standby.length, w.sim.channels()]).toEqual([before, []]);
     // Its page is told the same, and attaches nothing however long it is shown.
     const t = w.terminal('next');
     t.handle.ready(80, 24);

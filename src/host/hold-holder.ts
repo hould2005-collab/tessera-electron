@@ -685,6 +685,9 @@ export class HoldHolder implements SessionHolder {
    * channel closes, or nothing answers in time. The channel is let go either way.
    */
   private job<T>(session: string, pane: number, begin: (j: Job<T>, panes: readonly HoldPane[]) => void): Promise<Result<T>> {
+    // A server of another protocol is told nothing (a new tab included), as the page and writes aren't.
+    const other = this.notSpoken(session);
+    if (other !== null) return Promise.resolve({ ok: false, message: other });
     return new Promise((resolve) => {
       let channel: number | null = null;
       let over = false, wrote = false;
@@ -826,6 +829,8 @@ export class HoldHolder implements SessionHolder {
    * commit 3 shows the focused pane).
    */
   async newTab(session: string, tab: NewTab): Promise<Result<number>> {
+    const other = this.notSpoken(session);
+    if (other !== null) return { ok: false, message: other };
     const tag = this.tabTag(++this.tags);
     // The session's channel writes it into the layout when it hears of it, whichever channel hears first.
     // The session's channel writes it into the layout when it hears of it: in 'n', or in 'S' for

@@ -81,14 +81,17 @@ describe('a profile whose data is imported', () => {
     expect(p.names()).toHaveLength(3);
   });
 
-  test("an import that can't be made leaves the older folder, and the build starts with none", () => {
+  test("an import that can't be made leaves every older folder, and the build starts with none", () => {
     const p = place(5);
     put(p.v(3), { 'state.json': 'three' });
     put(p.v(2), { 'state.json': 'two' });
     p.start();
-    // No step from 3: 3 stays as the source still due, and 2 goes all the same.
-    expect(p.names()).toEqual(['data-v3']);
-    expect(p.log[0]).toBe('Data version 5: no import from data version 3 to 4; nothing was imported.');
+    // No step from 3: nothing is removed in a run whose import failed, 2 included.
+    expect(p.names()).toEqual(['data-v2', 'data-v3']);
+    expect(p.log).toEqual([
+      'Data version 5: no import from data version 3 to 4; nothing was imported.',
+      'Data version 5: no older data folder is removed until the import is made.',
+    ]);
   });
 
   test('a part left by an import the app quit in is removed', () => {

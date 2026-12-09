@@ -5,7 +5,7 @@
 // - The standard and test profiles: the build's folder is made from an older one when that is
 //   due (`dataStanding`: none yet, or the older one was used since), a pure step a version
 //   (`importData`), written beside and renamed into place; a folder it replaces is renamed
-//   aside. Then the folders no build needs any more are removed.
+//   aside. Then the folders no build needs any more are removed (none in a run whose import failed).
 // - The dev profile takes only the hosts of the newest older version, removes the older
 //   versions' data, and ends what they left running on this Mac. Hosts over ssh are seen to as
 //   they connect (`HostDeps.olderDev`). A version whose app is running is left alone.
@@ -75,11 +75,15 @@ export function startVersionedData(o: Pick<DataStartOptions, 'profile' | 'log' |
 
   const before = stand();
   const source = before.folders.find((f) => verdict({ kind: 'data', ...f }, before.at) === 'import');
+  // An import that was due and failed: nothing is removed in this run, so no older folder goes
+  // while the one it was to be made from is still owed (BACKLOG: the retry).
+  let failed = false;
   if (source !== undefined) {
     const texts: DataTexts = {};
     for (const f of dataFiles) { const t = text(source.version, f); if (t !== null) texts[f] = t; }
     const made = importData(texts, source.version, current, o.steps);
     if (!made.ok) {
+      failed = true;
       log(`Data version ${String(current)}: ${made.message}; nothing was imported.`);
     } else {
       try {
@@ -94,13 +98,15 @@ export function startVersionedData(o: Pick<DataStartOptions, 'profile' | 'log' |
         renameSync(part, profile.dataFolder);
         log(`Data version ${String(current)}: imported from version ${String(source.version)}${aside === null ? '' : `, used since; what was here is kept as “${aside}”`}.`);
       } catch (e) {
+        failed = true;
         rmSync(part, { recursive: true, force: true });
         log(`Data version ${String(current)}: couldn't import from version ${String(source.version)}: ${e instanceof Error ? e.message : String(e)}`);
       }
     }
   }
 
-  // With the import done (or failed: its source is then still due, and kept).
+  if (failed) { log(`Data version ${String(current)}: no older data folder is removed until the import is made.`); return; }
+  // With the import done.
   const after = stand();
   for (const f of after.folders) {
     if (verdict({ kind: 'data', ...f }, after.at) !== 'remove') continue;

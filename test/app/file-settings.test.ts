@@ -68,3 +68,25 @@ test('a file it can\'t read is set aside', () => {
   expect(existsSync(`${path}.unreadable`)).toBe(true);
   expect(s.get('LastAgent')).toBeUndefined();
 });
+
+test("a write that fails is said, not thrown, so the quit that flushes still ends; the next change tries again", () => {
+  const blocked = join(dir, 'blocked');
+  writeFileSync(blocked, 'a file where the folder should be');
+  const lines: string[] = [];
+  const s = new FileSettings(join(blocked, 'settings.json'), 200, undefined, (l) => { lines.push(l); });
+  s.set('LastAgent', 'codex');
+  expect(() => { s.flush(); }).not.toThrow();
+  expect(lines).toEqual([expect.stringMatching(/^The settings couldn't be saved: /) as string]);
+  expect(s.get('LastAgent')).toBe('codex');
+  s.set('LastAgent', 'agy');
+  s.flush();
+  expect(lines).toHaveLength(2);
+});
+
+test('a value of another kind is refused, and said', () => {
+  const lines: string[] = [];
+  const s = new FileSettings(join(dir, 'd.json'), 200, undefined, (l) => { lines.push(l); });
+  s.set('LastAgent', 42);
+  expect(s.get('LastAgent')).toBeUndefined();
+  expect(lines).toEqual(['Setting LastAgent: a value of another kind was refused.']);
+});
