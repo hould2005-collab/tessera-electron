@@ -68,8 +68,8 @@ describe.each<HostKind>(['debian', 'alpine'])('tessera in a hold session on %s',
     h = await startHost(kind);
     root = mkdtempSync('/tmp/zmP.');
     expect(h.exec(`mkdir -p "$HOME/hp" && cat > "$HOME/agent.sh" <<'EOF'\n${agent}EOF\nchmod 755 "$HOME/agent.sh"`).status).toBe(0);
-    mkdirSync(profile().folders.support, { recursive: true });
-    writeFileSync(join(profile().folders.support, 'state.json'), stateText({ hosts: [{ id: ID, name: 'box', kind: 'ssh', target: h.alias, tokenName: null, fullAccess: false }], folders: {} }));
+    mkdirSync(profile().dataFolder, { recursive: true });
+    writeFileSync(join(profile().dataFolder, 'state.json'), stateText({ hosts: [{ id: ID, name: 'box', kind: 'ssh', target: h.alias, tokenName: null, fullAccess: false }], folders: {} }));
     store = await Store.start({ profile: profile(), platform: fakePlatform(), env: h.env, isolated: h.isolated, writtenBy: 'Tessera test', home: join(root, 'mac'), hold: { binaries: builtHold().binaries } });
     await until(() => store.hosts[0]?.state.kind === 'ready', 120_000, 'the host');
     await until(() => store.hosts[0]?.holdState?.state === 'ready', 60_000, 'hold');

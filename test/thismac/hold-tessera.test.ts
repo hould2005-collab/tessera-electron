@@ -86,8 +86,8 @@ describe('tessera from a hold pane on This Mac', () => {
     writeFileSync(join(mac.home, 'ht a/notes.md'), '# notes\n');
     // A prompt of the test's own, no first-run questions, and the stand-in agent before any installed one.
     writeFileSync(join(mac.home, '.zshrc'), "PS1='zm$ '\nunsetopt PROMPT_SP\nexport PATH=\"$HOME/bin:$PATH\"\n");
-    mkdirSync(mac.profile.folders.support, { recursive: true });
-    writeFileSync(join(mac.profile.folders.support, 'state.json'), stateText({ hosts: [{ id, name: 'This Mac', kind: 'local', target: null, tokenName: null, fullAccess: false }], folders: {} }));
+    mkdirSync(mac.profile.dataFolder, { recursive: true });
+    writeFileSync(join(mac.profile.dataFolder, 'state.json'), stateText({ hosts: [{ id, name: 'This Mac', kind: 'local', target: null, tokenName: null, fullAccess: false }], folders: {} }));
     p = fakePlatform();
     store = await Store.start({
       profile: mac.profile, platform: p, env: mac.env, isolated: null, writtenBy: 'Tessera test', home: mac.home,

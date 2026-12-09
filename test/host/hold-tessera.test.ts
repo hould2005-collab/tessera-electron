@@ -100,8 +100,8 @@ const until = async (f: () => boolean) => {
 };
 
 beforeAll(async () => {
-  mkdirSync(profile.folders.support, { recursive: true });
-  writeFileSync(join(profile.folders.support, 'state.json'), stateText({
+  mkdirSync(profile.dataFolder, { recursive: true });
+  writeFileSync(join(profile.dataFolder, 'state.json'), stateText({
     hosts: [{ id: MAC, name: 'This Mac', kind: 'local', target: null, tokenName: null, fullAccess: false }],
     folders: { [MAC]: [{ path: '~/proj', lastOpened: null }, { path: '~/other', lastOpened: null }] },
   }));
