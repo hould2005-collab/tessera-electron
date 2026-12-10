@@ -41,6 +41,11 @@ export interface ViewerDeps {
   drawMarkdown?(text: string): Promise<string | null>;
   /** The policy for a file of the app's own (a conversation's preview), served in place of the viewer's rules; null for any other. */
   ownPolicy?(host: string, path: string): string | null;
+  /**
+   * Whether a path is a page the app wrote from an agent's message (Open in Viewer), by the
+   * path alone: a page is known for one whatever became of its tab.
+   */
+  messagePage?(path: string): boolean;
 }
 
 /** A tab's folder, listed: its files in the viewer's order, and the tab's own file's name. */
@@ -92,10 +97,14 @@ export class Viewer {
 
   private display(t: V.ViewerTab): string { return abbreviate(t.path, this.d.host(t.host)?.home ?? ''); }
 
-  /** Whether a tab shows a page the app wrote from an agent's message (Open in Viewer): its own policy. */
-  wroteFromMessage(id: string): boolean {
-    const doc = this.doc(id);
-    return doc !== null && this.d.ownPolicy?.(doc.host, doc.path) != null;
+  /**
+   * Whether the page at `current`, the address the view has loaded, is one the app wrote from an
+   * agent's message. By the address, not the tab: a navigation the page asked for may have
+   * replaced its tab already while the page still runs.
+   */
+  showsMessagePage(current: string): boolean {
+    const r = D.parseFileURL(current);
+    return r !== null && this.d.messagePage?.(r.path) === true;
   }
 
   doc(id: string): D.Doc | null {

@@ -500,6 +500,23 @@ describe('what a tab\'s page loads', () => {
     expect(asked).toEqual(['A /c/previews/1/preview.html']);
     v.stop();
   });
+  test("a page is known for one written from a message by the address loaded, whatever became of its tab", async () => {
+    const { a } = setup({ '/c/previews/1/preview.html': file('<p>x</p>'), '/w/b.md': file('# b') });
+    const v = new Viewer({ host: () => a.host, changed: () => undefined, watchMs: 0, messagePage: (path) => path.startsWith('/c/previews/') });
+    v.open('A', '/c/previews/1/preview.html', null, 's1');
+    await settle();
+    const d = v.current();
+    if (d === null) throw new Error('nothing open');
+    const page = url(d, '/c/previews/1/preview.html');
+    // The page asked to follow a file: its tab shows that one now, and the page still runs.
+    v.open('A', '/w/b.md', null, 's1');
+    await settle();
+    expect(v.current()?.path).toBe('/w/b.md');
+    expect(v.showsMessagePage(page)).toBe(true);
+    expect(v.showsMessagePage(url(d, '/w/b.md'))).toBe(false);
+    expect(v.showsMessagePage('https://example.com/')).toBe(false);
+    v.stop();
+  });
   test('a tab in the background answers nothing, not even its own page', async () => {
     const { v, a, open } = setup();
     const md = await open('/home/me/a.md');

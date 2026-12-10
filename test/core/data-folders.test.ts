@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'vitest';
 import {
-  dataStanding, importData, importedText, readDataFolder, readImported, readStamp, replacedName, stampText,
+  dataStanding, importOwed, importData, importedText, readDataFolder, readImported, readStamp, replacedName, stampText,
   type DataFolder, type DataStep, type Imported,
 } from '../../src/core/data-folders';
 import { dataFolderName } from '../../src/core/profile';
@@ -54,6 +54,10 @@ describe('where the data stands', () => {
   });
   test('a folder made by a first run has no source, whatever is beside it', () => {
     expect(stand(2, whole(1, 2), { 1: 6 })).toMatchObject({ importDue: false, madeFrom: null });
+  });
+  test('an import that failed is owed: due again, whatever was saved since, and its source kept', () => {
+    expect(stand(2, whole(1, 2), { 1: 6, 2: 3 }, { 2: { from: 1, count: importOwed } })).toEqual({ newestOlder: 1, source: 1, importDue: true, madeFrom: 1 });
+    expect(stand(2, whole(1, 2), { 1: 0 }, { 2: { from: 1, count: importOwed } })).toMatchObject({ importDue: true });
   });
   test('rolled back two versions: the one used last is the source, not the stale one between', () => {
     // 2 was made from 1 at count 5; 1 has been used since; 3 was made from 2.

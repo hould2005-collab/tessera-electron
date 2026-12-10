@@ -14,6 +14,8 @@ export interface PictureHost {
   readonly id: string;
   fileInfo(path: string): Promise<FileInfo | null>;
   readFile(path: string, limit: number): Promise<Uint8Array | null>;
+  /** Only a file in `root` once symlinks are followed, and not a hidden one. */
+  readFileWithin(path: string, limit: number, root: string): Promise<Uint8Array | null>;
 }
 
 /** A picture to draw: an image's bytes, and what they are. */
@@ -45,7 +47,7 @@ export class ConversationFiles {
     if (s.kind === 'data') return checked(Buffer.from(s.data, 'base64'));
     const info = await h.fileInfo(s.path);
     if (info === null || info.isDirectory || info.size > pictureLimit) return null;
-    const key = `${h.id}\n${s.path}`;
+    const key = `${h.id}\n${s.within ?? ''}\n${s.path}`;
     const kept = this.kept.get(key);
     if (kept?.stamp === info.stamp) {
       this.kept.delete(key);
@@ -53,7 +55,8 @@ export class ConversationFiles {
       return kept.picture;
     }
     const at = `${key}\n${info.stamp}`;
-    const reading = this.reading.get(at) ?? h.readFile(s.path, pictureLimit).then((b) => (b === null ? null : checked(b)));
+    const read = () => (s.within === undefined ? h.readFile(s.path, pictureLimit) : h.readFileWithin(s.path, pictureLimit, s.within));
+    const reading = this.reading.get(at) ?? read().then((b) => (b === null ? null : checked(b)));
     this.reading.set(at, reading);
     try {
       const picture = await reading;

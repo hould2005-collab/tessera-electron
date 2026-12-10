@@ -273,6 +273,24 @@ export function mergeAgents(
  */
 export const firstPane = (holder: HolderKind): number => (holder === 'hold' ? 1 : 0);
 
+/**
+ * Lists asked for one after another (a poll, a reload's check, a start) can come back in
+ * another order: an answer older than the last one taken says what was before, and counts for
+ * nothing.
+ */
+export class NewestAnswer {
+  private asked = 0;
+  private taken = 0;
+  /** The number of the question being asked now. */
+  ask(): number { this.asked += 1; return this.asked; }
+  /** Whether the answer to question `n` is to be taken: not when a later one's was. */
+  take(n: number): boolean {
+    if (n < this.taken) return false;
+    this.taken = n;
+    return true;
+  }
+}
+
 export function sessionStatus(live: readonly ListedSession[], name: string): SessionStatus {
   const s = live.find((l) => l.name === name);
   return s === undefined ? 'closed' : s.exited ? 'exited' : 'running';

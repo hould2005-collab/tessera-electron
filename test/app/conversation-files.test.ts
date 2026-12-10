@@ -13,7 +13,7 @@ const text = new TextEncoder().encode('not an image');
 
 type File = { data: Uint8Array; stamp: string; size?: number } | 'dir';
 
-function fakeHost(files: Record<string, File>, id = 'h') {
+function fakeHost(files: Record<string, File>, id = 'h', links: Record<string, string> = {}) {
   const reads: string[] = [];
   const host: PictureHost = {
     id,
@@ -25,6 +25,14 @@ function fakeHost(files: Record<string, File>, id = 'h') {
       reads.push(path);
       await Promise.resolve();
       const f = files[path];
+      return f === undefined || f === 'dir' ? null : f.data.subarray(0, limit);
+    },
+    readFileWithin: async (path, limit, root) => {
+      const real = links[path] ?? path;
+      if (!real.startsWith(`${root}/`)) return null;
+      reads.push(`${path} within ${root}`);
+      await Promise.resolve();
+      const f = files[real];
       return f === undefined || f === 'dir' ? null : f.data.subarray(0, limit);
     },
   };
@@ -48,6 +56,13 @@ describe('pictures', () => {
     const other = fakeHost({ '/p/a.png': { data: png, stamp: '2' } }, 'h2');
     await f.picture(other.host, { kind: 'file', path: '/p/a.png' });
     expect(other.reads).toEqual(['/p/a.png']);
+  });
+  test("an agent's Markdown image is read only in its folder once symlinks are followed", async () => {
+    const h = fakeHost({ '/p/a.png': { data: png, stamp: '1' }, '/p/out.png': { data: png, stamp: '1' }, '/Volumes/share/x.png': { data: png, stamp: '1' } }, 'h', { '/p/out.png': '/Volumes/share/x.png' });
+    const f = new ConversationFiles(join(root, 'w'));
+    expect(await f.picture(h.host, { kind: 'file', path: '/p/a.png', within: '/p' })).toEqual({ bytes: png, type: 'image/png' });
+    expect(await f.picture(h.host, { kind: 'file', path: '/p/out.png', within: '/p' })).toBeNull();
+    expect(h.reads).toEqual(['/p/a.png within /p']);
   });
   test('one on screen twice at once is read once', async () => {
     const h = fakeHost({ '/p/a.png': { data: png, stamp: '1' } });

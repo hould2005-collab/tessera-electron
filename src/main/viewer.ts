@@ -170,7 +170,7 @@ export class ViewerView {
     const tab = l.id;
     const doc = this.d.store.viewer.doc(tab);
     const note = doc?.path === l.path && doc.content.kind === 'binary' ? l.path : null;
-    const n = navigation(url, { tab, current: this.wc.getURL(), clicked: this.clicked(), note, fromMessage: this.d.store.viewer.wroteFromMessage(tab) });
+    const n = navigation(url, { tab, current: this.wc.getURL(), clicked: this.clicked(), note, fromMessage: this.d.store.viewer.showsMessagePage(this.wc.getURL()) });
     switch (n.kind) {
       case 'allow': return true;
       case 'follow':

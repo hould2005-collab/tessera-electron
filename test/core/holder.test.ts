@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'vitest';
 import type { AgentPane } from '../../src/core/agents';
-import { agentsAfterPoll, firstPane, holderFor, mergeAgents, MergedSessions, mergeLists, sameAgents, sessionStatus, startProblem, type HolderKind } from '../../src/core/holder';
+import { agentsAfterPoll, firstPane, holderFor, mergeAgents, MergedSessions, mergeLists, NewestAnswer, sameAgents, sessionStatus, startProblem, type HolderKind } from '../../src/core/holder';
 import type { ListedSession } from '../../src/core/parsing';
 
 const pane = (title: string) =>
@@ -223,5 +223,16 @@ describe('the agents after a poll', () => {
     const other = agentsAfterPoll(before, ['a', 'b'], [{ session: 'a', json: `[${pane('agy').replace('"tab_name": "t"', '"tab_name": "u"')}]` }]);
     expect(sameAgents(other, before)).toBe(false);
     expect(sameAgents(agentsAfterPoll(before, ['a'], []), before)).toBe(false);
+  });
+});
+
+describe('lists that come back out of order', () => {
+  test('an answer older than the last one taken is not taken', () => {
+    const n = new NewestAnswer();
+    const first = n.ask(), second = n.ask(), third = n.ask();
+    expect(n.take(second)).toBe(true);
+    expect(n.take(first)).toBe(false);
+    expect(n.take(third)).toBe(true);
+    expect(n.take(n.ask())).toBe(true);
   });
 });

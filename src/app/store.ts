@@ -186,6 +186,8 @@ export class Store {
       host: (id) => this.host(id), changed: () => { this.changed(); }, watchMs: o.timing?.viewerMs, now: () => this.p.now(), drawMarkdown: o.drawMarkdown,
       // A preview Open in Viewer wrote runs as it does in its frame: nothing from anywhere.
       ownPolicy: (host, path) => snippetPolicy(this.host(host)?.isLocal === true, path, this.conversationFiles.folder),
+      // Any host: a page judged one wrongly is only held to less.
+      messagePage: (path) => snippetPolicy(true, path, this.conversationFiles.folder) !== null,
     });
     this.macFiles = new MacFiles({
       cacheRoot: `${o.profile.folders.caches}/files`, downloads: o.profile.downloads,

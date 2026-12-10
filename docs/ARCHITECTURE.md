@@ -162,11 +162,15 @@ they are derived, and never imported.
   used last, not the stale one between (`dataStanding`).
 - **Clean-up.** After the import, folders older than the newest older one are removed (but
   not the one the build's own was made from, while that is how it knows of a rollback). A newer
-  version's folder is never touched: it is a rolled-back build's future. A run whose import was
-  due and failed removes nothing, and says so in the log (lines from before the store are put
-  in its log once it starts).
+  version's folder is never touched: it is a rolled-back build's future. An import that was due
+  and failed is owed: the build's folder gets an `imported.json` made from that version at a
+  count no folder has (`importOwed`), so each run tries it again, even after the app has saved
+  there, and nothing is removed until it is made; what was saved meanwhile is then kept aside
+  as "replaced". Each step says so in the log (lines from before the store are put in its log
+  once it starts). If the import's last rename fails, the folder moved aside for it comes back.
 - **Settings** are written whole a moment after a change and on quit; a write that fails is
-  logged and tried again at the next change, never thrown, so it can't keep the app from quitting.
+  logged and tried again at the next change or flush, the quit's included, never thrown, so it
+  can't keep the app from quitting.
 - **Dev** imports only the hosts of the newest older version, without their login tokens
   (`seededState`), and removes every older version's data.
 
@@ -264,10 +268,13 @@ first), 98 for `web_server_bus`. Test roots are under `/tmp/zmT.*` for this reas
 - **Sessions start with the app's config.** A session started without `web_sharing "on"` refuses the web client, which then loads again every few seconds.
 - **Navigation.** Main-frame loads pass through the partition's `webRequest.onBeforeRequest`. Its callback can wait, so a reload of an ended session can be refused after asking the host, as 0.2 does. zellij's own reloads, after its web server restarts, come through here too.
   - A page's own reload is allowed only when the host is ready and a list taken then shows its session running (`mayReload`). M3 also loads a view only while its host is ready.
-  - When a complete host list shows a running zellij session has ended, the store drops its
-    old view (`zellijEnded` in `store-rules.ts`), since its page can stay painted without
-    reloading. Resume opens a fresh page that attaches to the saved session. Further lists
-    showing the same ended session leave the new page alone while it attaches.
+  - When a complete host list shows a zellij session that was running listed as ended, the
+    store drops its old view (`zellijEnded` in `store-rules.ts`), since its page can stay
+    painted without reloading. Resume opens a fresh page that attaches to the saved session.
+    Further lists showing the same ended session leave the new page alone while it attaches.
+    A name missing from the list doesn't count: zellij's list script ends with 0, so a list it
+    failed to make reads as none, and a session renamed in zellij goes on under its new name.
+    A list that comes back after a later one is dropped (`NewestAnswer`).
 - **Overlays.** Views draw above the window's page, so the palette, sheets and alerts go in a full-window overlay view. The transfer panel goes in a corner one.
 - **The viewer** is a view of its own with its own partition and no preload, because HTML files run their own scripts there.
   - Its pages (`src/core/viewer-page.ts`) carry their script inline under a fresh nonce. The script and CSS are `assets/viewer/page.js` and `page.css`.
@@ -2505,9 +2512,11 @@ session's panes ([M5-PLAN.md](M5-PLAN.md)).
       where Fill Window gives it the window. The viewer serves that file with `previewPolicy`
       in place of its own rules (`ownPolicy`, `snippetPolicy`), so it runs there as in its
       frame; its view sends no UDP of WebRTC's either, but its partition has no proxy, since
-      other HTML files there load from the web (BACKLOG.md). It opens nothing in the browser,
-      clicked or not (`navigation`'s `fromMessage`), since its script can wait for any click to
-      send the browser where it likes. Each in a folder of its own, since a page in the viewer may load its folder's
+      other HTML files there load from the web (BACKLOG.md). It goes nowhere, clicked or not:
+      not to the browser, not to another file (`navigation`'s `fromMessage`). Its script can
+      wait for any click, and a file it followed would replace its tab while it still runs; so
+      main knows such a page by the address the view has loaded (`showsMessagePage`), not by
+      its tab. Each in a folder of its own, since a page in the viewer may load its folder's
       files; the folder is emptied when the app first writes one. Without This Mac in the
       sidebar it says so.
   - Pictures (`conversation-pictures.ts`, `src/app/conversation-files.ts`): a row of
@@ -2516,7 +2525,8 @@ session's panes ([M5-PLAN.md](M5-PLAN.md)).
     Markdown image of a file in the tab's folder is drawn in place, 180 px high at most (one
     elsewhere, `~/…` included, stays its words: a message, which anyone may have written, makes
     the app read no other file of the host, such as a folder macOS asks about or a network
-    mount); one of a web address stays its words, as loading it would tell
+    mount). It is read as an HTML page's files are (`readFileWithin`): a symlink in the folder
+    that leads out of it, or a hidden file, isn't read. A tab whose folder is home allows home; one of a web address stays its words, as loading it would tell
     that server the conversation is open. A web picture, or data too large to keep, is its name.
     - The page loads each from `zmimage://picture/?tab&turn&item&n` (an item's own nth) or
       `&src` (the Markdown image's address as drawn), with `loading="lazy"`, so only as it

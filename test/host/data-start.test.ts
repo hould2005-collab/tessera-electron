@@ -87,11 +87,29 @@ describe('a profile whose data is imported', () => {
     put(p.v(2), { 'state.json': 'two' });
     p.start();
     // No step from 3: nothing is removed in a run whose import failed, 2 included.
-    expect(p.names()).toEqual(['data-v2', 'data-v3']);
+    expect(p.names()).toEqual(['data-v2', 'data-v3', 'data-v5']);
+    expect(files(p.v(5))).toEqual({ 'imported.json': '{"from":3,"count":-1}\n' });
     expect(p.log).toEqual([
       'Data version 5: no import from data version 3 to 4; nothing was imported.',
       'Data version 5: no older data folder is removed until the import is made.',
     ]);
+  });
+  test('an import that failed is owed: a later run, after a save, imports and removes nothing it still needs', () => {
+    const p = place();
+    put(p.v(2), { 'state.json': 'two', 'stamp.json': '{"count":4}\n' });
+    put(p.v(1), { 'state.json': 'one' });
+    // The step from 2 throws, as a bug in it would.
+    const failing = { ...p.profile };
+    startVersionedData({ profile: failing, log: (l) => { p.log.push(l); }, now: () => 0, steps: { 2: () => { throw new Error('step 2 broke'); } } });
+    expect(p.names()).toEqual(['data-v1', 'data-v2', 'data-v3']);
+    // The build started with none, and saved.
+    new DataStamp(p.v(3), () => undefined).saving();
+    writeFileSync(join(p.v(3), 'state.json'), 'three, from nothing');
+    // The next run, with the step that works: imported; what was saved is kept aside; 1 goes.
+    p.start();
+    expect(files(p.v(3))).toEqual({ 'imported.json': '{"from":2,"count":4}\n', 'state.json': 'two >3' });
+    expect(p.names()).toEqual(['data-v2', 'data-v3', 'data-v3 2026-12-08T10-00-01Z replaced']);
+    expect(files(p.v('data-v3 2026-12-08T10-00-01Z replaced'))).toMatchObject({ 'state.json': 'three, from nothing' });
   });
 
   test('a part left by an import the app quit in is removed', () => {

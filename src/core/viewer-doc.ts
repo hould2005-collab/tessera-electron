@@ -226,13 +226,13 @@ export type Navigation =
  * address the view shows. `clicked`: the person just clicked or pressed a key in the view; a
  * page's own script gets to send it nowhere. `note`: the view shows the app's note for a file
  * it doesn't show, whose file is `path`. `fromMessage`: the page is one the app wrote from an
- * agent's message (Open in Viewer), which anyone may have written: it opens nothing in the
- * browser, since its script can wait for any click to send the browser where it likes.
+ * agent's message (Open in Viewer), which anyone may have written: it goes nowhere, clicked or
+ * not. Its script can wait for any click, and a file it followed would replace its tab while
+ * it still runs, to send the browser or the viewer where it likes.
  */
 export function navigation(url: string, o: { tab: string; current: string; clicked: boolean; note: string | null; fromMessage?: boolean }): Navigation {
   if (url === o.current) return { kind: 'allow' };
-  if (!o.clicked) return { kind: 'cancel' };
-  if (o.fromMessage === true && !url.toLowerCase().startsWith(`${zmfileScheme}:`)) return { kind: 'cancel' };
+  if (!o.clicked || o.fromMessage === true) return { kind: 'cancel' };
   const scheme = /^([a-z][a-z0-9+.-]*):/i.exec(url)?.[1]?.toLowerCase();
   switch (scheme) {
     case zmfileScheme: {

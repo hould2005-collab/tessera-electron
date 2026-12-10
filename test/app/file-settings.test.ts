@@ -83,6 +83,17 @@ test("a write that fails is said, not thrown, so the quit that flushes still end
   expect(lines).toHaveLength(2);
 });
 
+test("a change a failed write didn't save is written by the quit's flush, with no change since", () => {
+  const blocked = join(dir, 'blocked-then-free');
+  writeFileSync(blocked, 'a file where the folder should be');
+  const s = new FileSettings(join(blocked, 'settings.json'), 200, undefined, () => undefined);
+  s.set('LastAgent', 'codex');
+  s.flush();
+  rmSync(blocked);
+  s.flush();
+  expect(JSON.parse(readFileSync(join(blocked, 'settings.json'), 'utf8'))).toMatchObject({ LastAgent: 'codex' });
+});
+
 test('a value of another kind is refused, and said', () => {
   const lines: string[] = [];
   const s = new FileSettings(join(dir, 'd.json'), 200, undefined, (l) => { lines.push(l); });

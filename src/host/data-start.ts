@@ -5,7 +5,8 @@
 // - The standard and test profiles: the build's folder is made from an older one when that is
 //   due (`dataStanding`: none yet, or the older one was used since), a pure step a version
 //   (`importData`), written beside and renamed into place; a folder it replaces is renamed
-//   aside. Then the folders no build needs any more are removed (none in a run whose import failed).
+//   aside. Then the folders no build needs any more are removed: none while an import is owed
+//   (one that failed, noted in the build's folder and tried again at the next run).
 // - The dev profile takes only the hosts of the newest older version, removes the older
 //   versions' data, and ends what they left running on this Mac. Hosts over ssh are seen to as
 //   they connect (`HostDeps.olderDev`). A version whose app is running is left alone.
@@ -14,7 +15,7 @@ import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, w
 import { dirname, join } from 'node:path';
 import { succeeded, summary } from '../core/command-result';
 import {
-  dataFiles, dataStanding, importData, importedFile, importedText, readDataFolder, readImported, readStamp, replacedName, stampFile,
+  dataFiles, dataStanding, importData, importedFile, importedText, importOwed, readDataFolder, readImported, readStamp, replacedName, stampFile,
   type DataFolder, type DataStanding, type DataStep, type DataTexts,
 } from '../core/data-folders';
 import { holdWindow } from '../core/hold-window';
@@ -75,8 +76,8 @@ export function startVersionedData(o: Pick<DataStartOptions, 'profile' | 'log' |
 
   const before = stand();
   const source = before.folders.find((f) => verdict({ kind: 'data', ...f }, before.at) === 'import');
-  // An import that was due and failed: nothing is removed in this run, so no older folder goes
-  // while the one it was to be made from is still owed (BACKLOG: the retry).
+  // An import that was due and failed: nothing is removed, in this run or a later one, until it
+  // is made; the build's folder records it as owed, so the next run tries again.
   let failed = false;
   if (source !== undefined) {
     const texts: DataTexts = {};
@@ -86,11 +87,11 @@ export function startVersionedData(o: Pick<DataStartOptions, 'profile' | 'log' |
       failed = true;
       log(`Data version ${String(current)}: ${made.message}; nothing was imported.`);
     } else {
+      let aside: string | null = null;
       try {
         mkdirSync(part, { recursive: true });
         for (const f of dataFiles) { const t = made.value[f]; if (t !== undefined) writeFileSync(join(part, f), t); }
         writeFileSync(join(part, importedFile), importedText({ from: source.version, count: readStamp(text(source.version, stampFile)) }));
-        let aside: string | null = null;
         if (existsSync(profile.dataFolder)) {
           aside = replacedName(current, new Date(o.now()));
           renameSync(profile.dataFolder, join(support, aside));
@@ -101,6 +102,18 @@ export function startVersionedData(o: Pick<DataStartOptions, 'profile' | 'log' |
         failed = true;
         rmSync(part, { recursive: true, force: true });
         log(`Data version ${String(current)}: couldn't import from version ${String(source.version)}: ${e instanceof Error ? e.message : String(e)}`);
+        // What was moved aside for the import comes back, so the build starts with what it had.
+        if (aside !== null && !existsSync(profile.dataFolder)) {
+          try { renameSync(join(support, aside), profile.dataFolder); } catch { log(`Data version ${String(current)}: what was here is kept as “${aside}”.`); }
+        }
+      }
+    }
+    if (failed) {
+      try {
+        mkdirSync(profile.dataFolder, { recursive: true });
+        writeFileSync(join(profile.dataFolder, importedFile), importedText({ from: source.version, count: importOwed }));
+      } catch (e) {
+        log(`Data version ${String(current)}: couldn't note the import as owed: ${e instanceof Error ? e.message : String(e)}`);
       }
     }
   }

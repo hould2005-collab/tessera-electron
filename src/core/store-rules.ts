@@ -123,14 +123,19 @@ export function endedViews(open: Iterable<string>, status: (name: string) => 'ru
 }
 
 /**
- * A host's complete list against the last one: the zellij sessions that ran then and don't now
- * (`ended`), whose views go, as a zellij page can stay painted after its socket closes, without
- * reloading; and the ones running now (`running`), for the next list. Only a change counts: a
- * page Resume opens attaches to a session still listed as ended, and is left to attach.
+ * A host's complete list against the last one: the zellij sessions that ran then and are listed
+ * as ended now (`ended`), whose views go, as a zellij page can stay painted after its last tab
+ * closes, without reloading; and the ones running now (`running`), for the next list.
+ * - Only a change counts: a page Resume opens attaches to a session still listed as ended, and
+ *   is left to attach.
+ * - Only one listed as ended: a name not listed at all may be a list zellij failed to make (its
+ *   script ends with 0, and an error reads as no sessions) or a session renamed in zellij, whose
+ *   page shows it under its new name. A session that is gone ends its page the old way, when
+ *   the page loads again and the host says it isn't there (`mayReload`).
  */
 export function zellijEnded(before: readonly string[], live: readonly ListedSession[]): { ended: string[]; running: string[] } {
   return {
-    ended: endedViews(before, (n) => sessionStatus(live, n)),
+    ended: before.filter((n) => sessionStatus(live, n) === 'exited'),
     running: live.filter((s) => s.holder === 'zellij' && !s.exited).map((s) => s.name),
   };
 }

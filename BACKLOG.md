@@ -17,13 +17,9 @@ Known problems and work not started, most useful first. Take an item off when it
 - **The second 1.0 install deletes the kept 0.2 app** (part A's review). The first
   `build.sh --install` keeps the app it replaces for `--rollback`; the next one replaces that
   one. Copy 0.2's app first (ISOLATION.md, the clean-up's step 1).
-- **An import that failed is not tried again once the app has saved** (part A's review). A
-  run whose import was due and failed removes nothing, and the app starts with no data. Its
-  first save makes `data-v<D>` with no `imported.json`, which then counts as made here, so the
-  import isn't tried again; at D + 1 the older folder it was owed from would be removed.
-  Unreachable until the standard profile's D is first raised. A marker of the import owed, and a
-  folder owed one never taken as a source, would close it. Also: a source file that can't be
-  read (EACCES, EIO) is imported as absent.
+- **A source file that can't be read is imported as absent** (part A's review). An import
+  reads each file of the older folder as text; one that can't be read (EACCES, EIO) is taken
+  for one that isn't there, and the import goes on without it.
 - **hold's guard reads the frame table in the Go comments, not the frames** (part A's review).
   `test/core/versions.test.ts` hashes the comment tables in `hold/main.go` and `hold/link.go`:
   a frame or a JSON payload (`S`, `n`, `l`, the attention facts) changed in code alone passes

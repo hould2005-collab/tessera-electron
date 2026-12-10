@@ -186,8 +186,8 @@ describe('what main loads for a picture', () => {
   });
   test("an image of the agent's text: a file, in the tab's folder and nowhere else", () => {
     expect(markdownPictures(text)).toEqual(['shots/a.png', 'my%20shot.png', '~/c.png', 'notes.txt', 'https://e.com/w.png']);
-    expect(at('a', { src: 'shots/a.png' })).toEqual({ kind: 'file', path: '/home/me/p/shots/a.png' });
-    expect(at('a', { src: 'my%20shot.png' })).toEqual({ kind: 'file', path: '/home/me/p/my shot.png' });
+    expect(at('a', { src: 'shots/a.png' })).toEqual({ kind: 'file', path: '/home/me/p/shots/a.png', within: folder });
+    expect(at('a', { src: 'my%20shot.png' })).toEqual({ kind: 'file', path: '/home/me/p/my shot.png', within: folder });
     // Home, but outside the tab's folder: not read.
     expect(at('a', { src: '~/c.png' })).toBeNull();
     const outside = conv([makeItem('a', { kind: 'agent', text: '![x](/Users/me/Documents/x.png) ![y](../y.png) ![z](/net/host/z.png) ![p](/home/me/p2/p.png)' }, 'done')]);

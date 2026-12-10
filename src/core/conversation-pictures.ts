@@ -125,8 +125,11 @@ export function parsePictureURL(url: string): PicturePlace | null {
   return { tab, turn, item, which: n !== null ? { n } : { src: src ?? '' } };
 }
 
-/** What main loads for a picture: a file of the tab's host, or data (base64). */
-export type PictureSource = { kind: 'file'; path: string } | { kind: 'data'; data: string };
+/**
+ * What main loads for a picture: a file of the tab's host, or data (base64). `within`: a file
+ * read only if it is in that folder once symlinks are followed (an agent's Markdown image).
+ */
+export type PictureSource = { kind: 'file'; path: string; within?: string } | { kind: 'data'; data: string };
 
 const inFolder = (path: string, folder: string): boolean => {
   const root = folder.replace(/\/+$/, '');
@@ -143,16 +146,16 @@ const inFolder = (path: string, folder: string): boolean => {
 export function pictureSource(c: Conversation, p: Omit<PicturePlace, 'tab'>, folder: string, home: string): PictureSource | null {
   const item = c.turns.find((t) => t.id === p.turn)?.items.find((i) => i.id === p.item);
   if (item === undefined) return null;
-  let picture: Picture | undefined;
   if ('src' in p.which) {
     if (item.kind !== 'agent' || !markdownPictures(item.text).includes(p.which.src)) return null;
     const to = conversationLink(p.which.src, folder, home);
     // Only a file in the tab's folder: a message, which anyone may have written, makes the app
     // read nothing else of the host (a folder macOS asks about, a network mount, a device).
-    picture = to?.kind === 'file' && inFolder(to.path, folder) ? { kind: 'file', path: to.path } : undefined;
-  } else {
-    picture = item.kind === 'user' || item.kind === 'tool' ? item.pictures?.[p.which.n] : undefined;
+    if (to?.kind !== 'file' || !inFolder(to.path, folder)) return null;
+    // By its text it is in the folder; a symlink there may still lead out of it.
+    return pictureFile(to.path) ? { kind: 'file', path: to.path, within: folder } : null;
   }
+  const picture: Picture | undefined = item.kind === 'user' || item.kind === 'tool' ? item.pictures?.[p.which.n] : undefined;
   switch (picture?.kind) {
     case 'file': return pictureFile(picture.path) ? { kind: 'file', path: picture.path } : null;
     case 'data': return picture.data === '' ? null : { kind: 'data', data: picture.data };

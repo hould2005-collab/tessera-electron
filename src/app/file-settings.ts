@@ -11,6 +11,8 @@ import type { Settings } from './platform';
 export class FileSettings implements Settings {
   private values: Partial<Record<SettingsKey, unknown>> | null = null;
   private timer: NodeJS.Timeout | null = null;
+  /** A change no write has saved yet. */
+  private unsaved = false;
   private trouble: string | null = null;
 
   /** `saving`: told before each write (`DataFolder.changing`). `log`: a write that failed, a value refused. */
@@ -61,22 +63,24 @@ export class FileSettings implements Settings {
     // A value of another kind would be dropped at the next read: it isn't kept now either.
     else if (isSetting(settingsKeys[key], value)) values[key] = structuredClone(value);
     else { this.log(`Setting ${key}: a value of another kind was refused.`); return; }
+    this.unsaved = true;
     this.timer ??= setTimeout(() => { this.flush(); }, this.delayMs);
   }
 
-  /** Writes now, if anything changed. */
+  /** Writes now, if anything changed since the last write that worked. */
   flush(): void {
-    if (this.timer === null) return;
-    clearTimeout(this.timer);
+    if (this.timer !== null) clearTimeout(this.timer);
     this.timer = null;
-    // A write that fails (a full disk) is said, and tried again at the next change: it must not
-    // throw out of a timer, nor out of the quit, which flushes last.
+    if (!this.unsaved) return;
+    // A write that fails (a full disk) is said, and tried again at the next change or flush, the
+    // quit's included: it must not throw out of a timer, nor out of the quit, which flushes last.
     try {
       this.saving();
       mkdirSync(dirname(this.path), { recursive: true });
       const part = `${this.path}.part`;
       writeFileSync(part, settingsText(this.read()));
       renameSync(part, this.path);
+      this.unsaved = false;
     } catch (e) {
       this.log(`The settings couldn't be saved: ${e instanceof Error ? e.message : String(e)}`);
     }

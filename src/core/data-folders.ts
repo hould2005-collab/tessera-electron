@@ -64,6 +64,13 @@ export function readImported(text: string | null): Imported | null {
 
 export const importedText = (i: Imported): string => `${JSON.stringify(i)}\n`;
 
+/**
+ * `imported.json`'s count when an import was due and failed: made from that version at a count
+ * no folder has, so the next run imports again, even once this one has saved in the folder
+ * (one with no record would be taken for a first run's, and the older folders removed).
+ */
+export const importOwed = -1;
+
 export interface DataStanding {
   /** The newest version below the build's that has a folder; null for none. */
   newestOlder: number | null;
@@ -99,7 +106,8 @@ export function dataStanding(o: {
   }
   if (!whole.has(o.current)) return { newestOlder, source, importDue: true, madeFrom: null };
   const made = o.importedOf(o.current);
-  // Made by a first run with nothing older: nothing says an older folder is its source.
+  // Made by a first run with nothing older: nothing says an older folder is its source. (A run
+  // whose import failed says so: `importOwed`.)
   if (made === null) return { newestOlder, source, importDue: false, madeFrom: null };
   const madeFrom = whole.has(made.from) && made.from < o.current ? made.from : null;
   if (made.from === source) return { newestOlder, source, importDue: made.count !== o.count(source), madeFrom };
