@@ -183,7 +183,9 @@ test('pictures: thumbnails read from the host, a file gone as its name; a click 
   const sizes = async () => Promise.all([...await prompted.all(), ...await tools.all()].map((i) => i.evaluate((x: HTMLImageElement) => `${String(x.naturalWidth)}x${String(x.naturalHeight)}`)));
   await expect.poll(sizes).toEqual(['240x150', '96x96', '240x150', '160x160', '240x135']);
   const md = turn.locator('.c-agent .c-md');
-  await expect.poll(() => md.locator('img.c-md-picture').evaluate((x: HTMLImageElement) => x.naturalWidth)).toBe(240);
+  // gone.png is an image too until its load fails: name the one measured.
+  const shot = md.locator('img.c-md-picture[data-src="shot.png"]');
+  await expect.poll(() => shot.evaluate((x: HTMLImageElement) => x.naturalWidth)).toBe(240);
   await expect(md.locator('.c-image')).toHaveText(['[image: the logo]', '[image: the old one]']);
   // The page stays where the last test left it, away from the end.
   await turn.locator('.c-user-pictured').scrollIntoViewIfNeeded();
@@ -194,7 +196,7 @@ test('pictures: thumbnails read from the host, a file gone as its name; a click 
   await until('shot.png in the viewer', async () => (await viewing())?.path === join(a().home, 'proj/shot.png'), 20_000);
   await tools.last().click();
   await until('the screenshot in the viewer', async () => /\/previews\/[0-9a-f-]{36}\/image\.png$/.test((await viewing())?.path ?? ''), 20_000);
-  await md.locator('img.c-md-picture').click();
+  await shot.click();
   await until('shot.png again', async () => (await viewing())?.path === join(a().home, 'proj/shot.png'), 20_000);
   expect((await counted())['conversation.openPicture']).toEqual({ mouse: 3 });
   expect(refused).toEqual([]);
