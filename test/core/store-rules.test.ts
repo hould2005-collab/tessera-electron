@@ -202,9 +202,11 @@ describe('a zellij session that ends while its page is open', () => {
   test('one that ran on the last list and is listed as ended on this one loses its view', () => {
     expect(R.zellijEnded(['a', 'b'], [z('a'), z('b', true)])).toEqual({ ended: ['b'], running: ['a'] });
   });
-  test("one not listed at all keeps it: a list zellij failed to make, or a session renamed in zellij", () => {
-    expect(R.zellijEnded(['a', 'b'], [])).toEqual({ ended: [], running: [] });
-    expect(R.zellijEnded(['a'], [z('a2')])).toEqual({ ended: [], running: ['a2'] });
+  test("one not listed at all keeps it, and is still watched: a list zellij failed to make, or a session renamed in zellij", () => {
+    expect(R.zellijEnded(['a', 'b'], [])).toEqual({ ended: [], running: ['a', 'b'] });
+    expect(R.zellijEnded(['a'], [z('a2')])).toEqual({ ended: [], running: ['a2', 'a'] });
+    // It ended while the list was bad: the next good list still drops its view.
+    expect(R.zellijEnded(['a', 'b'], [z('a', true), z('b')])).toEqual({ ended: ['a'], running: ['b'] });
   });
   test('only a change counts: one listed as ended that Resume is opening keeps its page', () => {
     // Ended on both lists: it ran on neither, so its new page is left to attach.

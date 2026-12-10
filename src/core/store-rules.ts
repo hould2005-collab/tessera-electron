@@ -125,7 +125,8 @@ export function endedViews(open: Iterable<string>, status: (name: string) => 'ru
 /**
  * A host's complete list against the last one: the zellij sessions that ran then and are listed
  * as ended now (`ended`), whose views go, as a zellij page can stay painted after its last tab
- * closes, without reloading; and the ones running now (`running`), for the next list.
+ * closes, without reloading; and, for the next list, the ones running now and those of the last
+ * that are missing from this one (`running`), so a list zellij failed to make forgets nothing.
  * - Only a change counts: a page Resume opens attaches to a session still listed as ended, and
  *   is left to attach.
  * - Only one listed as ended: a name not listed at all may be a list zellij failed to make (its
@@ -136,7 +137,10 @@ export function endedViews(open: Iterable<string>, status: (name: string) => 'ru
 export function zellijEnded(before: readonly string[], live: readonly ListedSession[]): { ended: string[]; running: string[] } {
   return {
     ended: before.filter((n) => sessionStatus(live, n) === 'exited'),
-    running: live.filter((s) => s.holder === 'zellij' && !s.exited).map((s) => s.name),
+    running: [
+      ...live.filter((s) => s.holder === 'zellij' && !s.exited).map((s) => s.name),
+      ...before.filter((n) => sessionStatus(live, n) === 'closed'),
+    ],
   };
 }
 

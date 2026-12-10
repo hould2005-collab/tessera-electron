@@ -166,7 +166,9 @@ they are derived, and never imported.
   and failed is owed: the build's folder gets an `imported.json` made from that version at a
   count no folder has (`importOwed`), so each run tries it again, even after the app has saved
   there, and nothing is removed until it is made; what was saved meanwhile is then kept aside
-  as "replaced". Each step says so in the log (lines from before the store are put in its log
+  as "replaced", unread. If the data version is raised first, the next build imports from the
+  version the import was owed from, and what was saved under the owed folder is not read; it
+  goes with the other older folders a version later (BACKLOG). Each step says so in the log (lines from before the store are put in its log
   once it starts). If the import's last rename fails, the folder moved aside for it comes back.
 - **Settings** are written whole a moment after a change and on quit; a write that fails is
   logged and tried again at the next change or flush, the quit's included, never thrown, so it

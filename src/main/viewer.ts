@@ -193,7 +193,8 @@ export class ViewerView {
   /** A right-click on a link to a file (a folder's row): the path's menu, for this tab's own host. */
   private linkMenu(link: string): void {
     const tab = this.d.store.viewer.tabs.tabs.find((t) => t.id === this.loaded?.id);
-    const n = tab === undefined ? null : navigation(link, { tab: tab.id, current: '', clicked: true, note: null });
+    // A page written from a message gets no menu for a path it names, as it goes nowhere.
+    const n = tab === undefined ? null : navigation(link, { tab: tab.id, current: '', clicked: true, note: null, fromMessage: this.d.store.viewer.showsMessagePage(this.wc.getURL()) });
     if (tab === undefined || n?.kind !== 'follow') return;
     this.d.menus.showFile({ host: tab.host, path: n.path, line: n.line, isDirectory: n.isDirectory, session: tab.session });
   }

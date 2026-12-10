@@ -17,6 +17,14 @@ Known problems and work not started, most useful first. Take an item off when it
 - **The second 1.0 install deletes the kept 0.2 app** (part A's review). The first
   `build.sh --install` keeps the app it replaces for `--rollback`; the next one replaces that
   one. Copy 0.2's app first (ISOLATION.md, the clean-up's step 1).
+- **What was saved under a folder owed an import loses to it** (part A's review). After an
+  import failed, the app starts with no data and saves in the build's folder; a later run that
+  makes the import keeps that aside as "replaced", unread, and a build of a higher data version
+  imports from the version the import was owed from and removes the owed folder a version
+  later. Whether the import or what was used since should win is open; nothing merges them.
+- **A Markdown image's `stat` follows a symlink** (the previews' review). The read is kept to the
+  tab's folder (`readFileWithin`), but the `fileInfo` before it, for the cache, stats the link's
+  target, so a link to a dead network path can wait out its 10 s.
 - **A source file that can't be read is imported as absent** (part A's review). An import
   reads each file of the older folder as text; one that can't be read (EACCES, EIO) is taken
   for one that isn't there, and the import goes on without it.
