@@ -777,7 +777,11 @@ test("scroll mode's search: / and a query in the bar; Return finds the newest ma
   } finally {
     await page.emulateMedia({ colorScheme: null });
   }
-  await until('marked as before', async () => (await outline()) === before, 10_000);
+  // Seen to fail now and then (BACKLOG.md): what the page has then says which half is behind.
+  await until('marked as before', async () => (await outline()) === before, 10_000).catch(async (e: unknown) => {
+    const now = await page.evaluate(() => window.matchMedia('(prefers-color-scheme: light)').matches);
+    throw new Error(`${String(e)}: ${JSON.stringify({ before, outline: await outline(), light, now, marks: await marks(), mode: await mode() })}`);
+  });
   await page.keyboard.type('/zzz');
   await page.keyboard.press('Escape');
   await until('the search kept', async () => (await mode()) === 'Scroll /needle · 3 of 3', 10_000);
