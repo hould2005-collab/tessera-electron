@@ -163,7 +163,8 @@ describe('the ways a host can refuse', () => {
       // Which of the two new channels sshd refuses depends on which asked first.
       const got = first.map((r, i) => (r.sessionRefused ? 'refused' : r.stdout === `${String(i + 1)}\n` ? 'ran' : r.stdout));
       expect(got.toSorted()).toEqual(['ran', 'ran', 'refused']);
-      expect(k.rec.log.at(-1)).toBe(`${h.alias}: the host allows 2 ssh sessions; the rest wait`);
+      // Seen to say 3 once (BACKLOG.md): the whole log, when it does.
+      expect(k.rec.log.at(-1), k.rec.log.join(' | ')).toBe(`${h.alias}: the host allows 2 ssh sessions; the rest wait`);
       expect((await three()).map((r) => r.stdout)).toEqual(['1\n', '2\n', '3\n']);
       // A run that needs a session of its own still gets one: an idle channel gives way.
       expect((await k.host.runDirect('echo direct', { timeoutMs: 10_000 })).stdout).toBe('direct\n');

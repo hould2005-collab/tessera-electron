@@ -340,6 +340,14 @@ Known problems and work not started, most useful first. Take an item off when it
   back, or the search made again for it (`panes.ts`, the `change` listener) drew no mark. The
   second would be the app's bug, not the test's. The failure's message now says which.
 
+- **`test/hosts/connect.test.ts`, "a host with fewer ssh sessions", once learned a limit of 3
+  from a host that allows 2** (CI, PR 8, 2026-12-15; the other run of the same commit passed).
+  The limit learned is the sessions in use at a refusal, less the one refused, so four were
+  counted where the test opens three. The connect's own agent and editor checks run just after
+  `ready`, when the test starts its three, but how that ends at 3 isn't known. In the app a
+  limit learned too high costs one more run refused, which then lowers it. The failure now
+  prints the whole log.
+
 - **While hold isn't answering, only an open hold session says so** (M7 step 5, commits 3
   and 4). The line under a hold session's terminal gives the reason while there is no link.
   A host with no hold session open still looks like any other: its rows stay, a start is
