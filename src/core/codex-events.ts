@@ -5,6 +5,7 @@
 //
 // Read defensively: a field that isn't what the protocol says is left out, never thrown on.
 
+import { dataPicture, somePictures, urlPicture } from './conversation-pictures';
 import { asInt, asObject, asObjects, asString, type JSONObject } from './json';
 import { splitDiff } from './turn-changes';
 import {
@@ -18,6 +19,7 @@ import {
   type ItemBody,
   type ItemStatus,
   type Look,
+  type Picture,
   type PlanStep,
   type Turn,
   type TurnState,
@@ -65,15 +67,43 @@ const short = (v: unknown): string => {
   return s.length > 2000 ? `${s.slice(0, 1999)}…` : s;
 };
 
+/** A prompt's words; its images are its pictures (`userPictures`). */
 function userText(content: unknown): string {
   return (asObjects(content) ?? []).map((p) => {
     switch (p.type) {
       case 'text': return asString(p.text) ?? '';
-      case 'image': case 'localImage': return '[image]';
       case 'skill': case 'mention': return `@${asString(p.name) ?? ''}`;
       default: return '';
     }
   }).filter((s) => s !== '').join('\n');
+}
+
+/** The images a prompt holds: a file on the host (`localImage`), or an address (`image`), data or not. */
+function userPictures(content: unknown): Picture[] {
+  return (asObjects(content) ?? []).flatMap((p): Picture[] => {
+    const path = asString(p.path), url = asString(p.url);
+    if (p.type === 'localImage' && path !== null) return [{ kind: 'file', path }];
+    return p.type === 'image' && url !== null ? [urlPicture(url)] : [];
+  });
+}
+
+/**
+ * A tool's result without its images, as its output, and its images as pictures: an MCP tool's
+ * `{ type: 'image', data, mimeType }`, a dynamic tool's `{ type: 'inputImage', imageUrl }`.
+ */
+function toolContent(content: unknown): { output: string; pictures: Picture[] } {
+  const items = Array.isArray(content) ? content : null;
+  if (items === null) return { output: short(content ?? ''), pictures: [] };
+  const pictures: Picture[] = [];
+  const rest = items.filter((x) => {
+    const o = asObject(x);
+    const data = asString(o?.data), url = asString(o?.imageUrl);
+    if (o?.type === 'image' && data !== null) { pictures.push(dataPicture(asString(o.mimeType) ?? '', data)); return false; }
+    if (o?.type === 'inputImage' && url !== null) { pictures.push(urlPicture(url)); return false; }
+    return true;
+  });
+  // Only images: nothing else to show as its output.
+  return { output: pictures.length > 0 && rest.length === 0 ? '' : short(pictures.length > 0 ? rest : content), pictures };
 }
 
 function fileChanges(v: unknown): FileChange[] {
@@ -132,7 +162,7 @@ export function codexItem(v: unknown): Item | null {
   const status = itemStatus(i.status);
   switch (i.type) {
     case 'userMessage':
-      return makeItem(id, { kind: 'user', text: userText(i.content) }, 'done');
+      return makeItem(id, { kind: 'user', text: userText(i.content), ...somePictures(userPictures(i.content)) }, 'done');
     case 'agentMessage':
       return makeItem(id, { kind: 'agent', text: asString(i.text) ?? '' }, 'done');
     case 'reasoning': {
@@ -153,21 +183,30 @@ export function codexItem(v: unknown): Item | null {
     case 'mcpToolCall': {
       const result = asObject(i.result);
       const error = asObject(i.error);
+      const got = error !== null ? { output: short(error.message ?? error), pictures: [] } : toolContent(result?.content ?? '');
       return makeItem(id, {
         kind: 'tool', name: `${asString(i.server) ?? 'mcp'}: ${asString(i.tool) ?? ''}`, detail: short(i.arguments),
-        output: error !== null ? short(error.message ?? error) : short(result?.content ?? ''),
+        output: got.output, ...somePictures(got.pictures),
       }, status);
     }
-    case 'dynamicToolCall':
-      return makeItem(id, { kind: 'tool', name: asString(i.tool) ?? 'tool', detail: short(i.arguments), output: short(i.contentItems) }, status);
+    case 'dynamicToolCall': {
+      const got = toolContent(i.contentItems);
+      return makeItem(id, { kind: 'tool', name: asString(i.tool) ?? 'tool', detail: short(i.arguments), output: got.output, ...somePictures(got.pictures) }, status);
+    }
     case 'collabAgentToolCall':
       return makeItem(id, { kind: 'tool', name: `agent: ${asString(i.tool) ?? ''}`, detail: short(i.prompt), output: '' }, status);
     case 'webSearch':
       return makeItem(id, { kind: 'tool', name: 'web search', detail: asString(i.query) ?? '', output: '' }, 'done');
-    case 'imageView':
-      return makeItem(id, { kind: 'tool', name: 'view image', detail: asString(i.path) ?? '', output: '' }, 'done');
-    case 'imageGeneration':
-      return makeItem(id, { kind: 'tool', name: 'image', detail: asString(i.revisedPrompt) ?? '', output: asString(i.savedPath) ?? '' }, status);
+    case 'imageView': {
+      const path = asString(i.path);
+      return makeItem(id, { kind: 'tool', name: 'view image', detail: path ?? '', output: '', ...somePictures(path === null ? [] : [{ kind: 'file', path }]) }, 'done');
+    }
+    case 'imageGeneration': {
+      // Drawn from the file it was saved to, else from the image it gave.
+      const saved = asString(i.savedPath), result = asString(i.result);
+      const pictures: Picture[] = saved !== null ? [{ kind: 'file', path: saved }] : result !== null && result !== '' ? [dataPicture('image/png', result)] : [];
+      return makeItem(id, { kind: 'tool', name: 'image', detail: asString(i.revisedPrompt) ?? '', output: saved ?? '', ...somePictures(pictures) }, status);
+    }
     case 'contextCompaction':
       return makeItem(id, { kind: 'note', text: 'The conversation was compacted.', error: false }, 'done');
     case 'enteredReviewMode':

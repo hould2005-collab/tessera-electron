@@ -9,6 +9,7 @@
 import { splitTabId, tabSuffix } from './agent-tabs';
 import { launchable, type AgentState } from './agents';
 import { conversationAgents, type AgentKind } from './conversation';
+import type { HolderKind } from './holder';
 import { waitForClient } from './host-scripts';
 import { fuzzyTerms } from './navigation';
 import { zellijKey } from './pane-keys';
@@ -31,6 +32,8 @@ export interface CLIRequest {
   /** $ZELLIJ_SESSION_NAME and $ZELLIJ_PANE_ID where it ran ("" outside zellij). */
   session: string;
   pane: string;
+  /** $TESSERA_SESSION and $TESSERA_PANE, which hold gives each pane's program ("" outside hold). */
+  hold?: { session: string; pane: string };
   cwd: string;
   /** What it read from stdin, when an argument was "-". */
   stdin: string | null;
@@ -45,10 +48,28 @@ export function requestFromForm(form: readonly (readonly [string, string])[]): C
     else if (same(k, 'via')) r.via = v;
     else if (same(k, 'session')) r.session = v;
     else if (same(k, 'pane')) r.pane = v;
+    else if (same(k, 'hold_session')) r.hold = { session: v, pane: r.hold?.pane ?? '' };
+    else if (same(k, 'hold_pane')) r.hold = { session: r.hold?.session ?? '', pane: v };
     else if (same(k, 'cwd')) r.cwd = v;
     else if (same(k, 'stdin')) r.stdin = v;
   }
   return r;
+}
+
+/**
+ * The session and pane `tessera` ran in, of the two its script posts. A pair counts when its
+ * session runs now in its own holder on the caller's host (`runs`: the holder a running session
+ * of that name is in, null for none): a program keeps the names it was started with, so a pair
+ * may name a session that has ended, or one the other holder has since. Both counting, hold's:
+ * its names are Tessera's own, while zellij's may be those of a zellij the person started inside
+ * a hold pane. Neither counting, hold's when posted, else zellij's, so the answer names it.
+ */
+export function ranIn(r: CLIRequest, runs: (session: string) => HolderKind | null): { session: string; pane: string } {
+  const zellij = { session: r.session, pane: r.pane };
+  const hold = r.hold !== undefined && r.hold.session !== '' ? r.hold : null;
+  if (hold === null) return zellij;
+  if (runs(hold.session) === 'hold') return hold;
+  return r.session !== '' && runs(r.session) === 'zellij' ? zellij : hold;
 }
 
 /** application/x-www-form-urlencoded, as `curl --data-urlencode` sends it. */

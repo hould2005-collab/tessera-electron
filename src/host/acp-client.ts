@@ -38,6 +38,8 @@ export class AcpClient implements AgentClient {
   /** The agent's version, when `initialize` gave one. */
   version: string | null = null;
   readonly replays = true;
+  /** ACP has no way to copy a session or drop its last turns. */
+  readonly history = null;
 
   private readonly process: AgentProcess;
   private readonly rpc: JsonRpcConnection;

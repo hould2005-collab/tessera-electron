@@ -32,6 +32,10 @@ const answers: Readonly<Record<string, string>> = {
   'thread/start': 'ThreadStartResponse',
   'thread/resume': 'ThreadResumeResponse',
   'thread/read': 'ThreadReadResponse',
+  // No schema of their own is committed: their thread, all the client reads of them, is a
+  // Thread as thread/read's is (its turns given, the schema says, for fork and rollback too).
+  'thread/fork': 'ThreadReadResponse',
+  'thread/rollback': 'ThreadReadResponse',
   'thread/list': 'ThreadListResponse',
   'turn/start': 'TurnStartResponse',
   'turn/steer': 'TurnSteerResponse',
@@ -106,7 +110,7 @@ describe('the messages, against Codex\'s schema', () => {
     symlinkSync(process.execPath, join(home, 'bin/node'));
     const log = join(home, 'codex.log');
     const env = { HOME: home, LANG: 'en_US.UTF-8', PATH: `${join(home, 'bin')}:/usr/bin:/bin`, FAKE_CODEX_LOG: log, FAKE_CODEX_STATE: join(home, 'threads.json') };
-    const side = { folder: '.config/zellij-manager-test', webPort: null, writtenBy: 'Tessera test' };
+    const side = { folder: '.config/tessera-test', webPort: null, writtenBy: 'Tessera test' };
 
     let c: Conversation = emptyConversation;
     let changed: () => void = () => undefined;
@@ -148,6 +152,17 @@ describe('the messages, against Codex\'s schema', () => {
     expect(c.turns.at(-1)?.items.map((i) => i.kind)).toEqual(['user', 'fileChange', 'turnDiff', 'agent']);
     await turn('look');
     expect(c.turns.at(-1)?.items.map((i) => (i.kind === 'command' ? i.looks?.map((l) => l.kind).join() : i.kind))).toEqual(['user', 'read', 'reasoning', 'search', 'list', 'agent']);
+    await turn('code');
+    await turn('pictures');
+    expect(c.turns.at(-1)?.items.map((i) => `${i.kind} ${String('pictures' in i ? i.pictures?.length ?? 0 : 0)}`)).toEqual(['user 2', 'tool 1', 'tool 1', 'tool 1', 'agent 0']);
+    await turn('preview');
+    // A branch's three steps: the record read, the thread copied, the copy's last turns dropped.
+    const read = await client.read(id);
+    const fork = await client.fork(id);
+    if (!read.ok || !fork.ok) throw new Error('read or fork failed');
+    expect(fork.value.turns.map((t) => t.id)).toEqual(read.value.map((t) => t.id));
+    const back = await client.rollback(fork.value.threadId, 2);
+    expect(back.ok && back.value.map((t) => t.id)).toEqual(read.value.slice(0, -2).map((t) => t.id));
     const slow = await client.send(id, 'slow', null);
     const turnId = slow.ok ? slow.value : '';
     await until((x) => x.turns.at(-1)?.items.some((i) => i.kind === 'agent') === true);
@@ -165,6 +180,8 @@ describe('the messages, against Codex\'s schema', () => {
     // It did check each kind of message, not just some.
     expect([...r.checked].sort()).toEqual(expect.arrayContaining([
       'ClientNotification initialized', 'ClientRequest initialize', 'ClientRequest thread/resume', 'ClientRequest thread/start',
+      'ClientRequest thread/fork', 'ClientRequest thread/read', 'ClientRequest thread/rollback',
+      'ThreadReadResponse (thread/fork)', 'ThreadReadResponse (thread/read)', 'ThreadReadResponse (thread/rollback)',
       'ClientRequest turn/interrupt', 'ClientRequest turn/start', 'ClientRequest turn/steer',
       'CommandExecutionRequestApprovalResponse (item/commandExecution/requestApproval)',
       'InitializeResponse (initialize)', 'ServerNotification item/agentMessage/delta', 'ServerNotification item/commandExecution/outputDelta',

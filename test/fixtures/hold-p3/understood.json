@@ -1,0 +1,43 @@
+{
+ "the link says its version": [
+  "V protocol 3 build 9693df97a05c5dbc"
+ ],
+ "a channel attached to the session": [
+  "+ 1"
+ ],
+ "hello, as a driver: the session and its layout": [
+  "S sample panes 1:/bin/sh:80x24",
+  "L rev 0 \"\""
+ ],
+ "pane 1 attached: its replay": [
+  "d 1 on",
+  "z 1 80x24",
+  "o 1 \"\\u001b[?1034h$ \"",
+  "l 1 80x24 trimmed false redraw false driver true ended false"
+ ],
+ "input, and the output it makes": [
+  "o 1 \"echo tessera-$((40+2))\\r\\ntessera-42\\r\\n$ \""
+ ],
+ "what each pane has in front": [
+  "F 1:bash"
+ ],
+ "a pane opened with a tag and a place, whose program ends": [
+  "n 2 /bin/sh -c exit 3 tag sample-tag place {\"of\":1,\"dir\":\"right\"}",
+  "x 2 status 3",
+  "s 2"
+ ],
+ "the ended pane seen: it goes": [
+  "g 2"
+ ],
+ "the layout set": [
+  "L rev 1 \"{\\\"sample\\\":true}\""
+ ],
+ "a frame hold does not know": [
+  "E '?' unknown"
+ ],
+ "pane 1 closed: it goes, and the session with it": [
+  "x 1 status 129",
+  "g 1",
+  "- 1 ended"
+ ]
+}

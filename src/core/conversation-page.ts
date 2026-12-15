@@ -1,13 +1,19 @@
 // The conversation's page (M5): its own view, page and preload, with no privileges. What main
 // sends it (the tab shown, the conversation and then its changes, its queue) and what it may
 // ask (send, interrupt, answer, act on a queued prompt, start a stuck agent again, follow a
-// link): every message from it is checked here, since the page draws an agent's text.
+// link, copy a message or its code, branch from a turn, edit the last prompt, open a preview
+// or a picture in the viewer, step the viewer with ⌥⌘→ ⌥⌘←; and, to be counted, what it did by
+// itself): every message from it is checked here, since the page draws an agent's text.
 
 import type { AgentKind, Ask, Conversation } from './conversation';
 import type { ConversationPatch } from './conversation-patch';
 import type { QueueView } from './prompt-queue';
 import { agentTitles, askLine } from './conversation';
+import { previewScheme } from './conversation-preview';
 import { expand, normalize } from './session-name';
+
+/** The scheme of the app's own addresses for a conversation's pictures (conversation-pictures.ts). */
+export const pictureScheme = 'zmimage';
 
 export const conversationChannels = { toPage: 'conversation:show', fromPage: 'conversation:ask' } as const;
 
@@ -45,14 +51,47 @@ export type FromPage =
   /** Loaded, or lost track: the whole conversation again. */
   | { kind: 'ready' }
   | { kind: 'send'; tab: string; text: string }
-  | { kind: 'interrupt'; tab: string }
-  | { kind: 'answer'; tab: string; key: string; approve: boolean }
+  /** `via`, here and in `answer`: a key or a button, for the counts (`src/core/usage.ts`). */
+  | { kind: 'interrupt'; tab: string; via?: 'key' | 'mouse' }
+  | { kind: 'answer'; tab: string; key: string; approve: boolean; via?: 'key' | 'mouse' }
   /** Edit (back into the composer), Remove or Send Now on a queued prompt, by its id. */
   | { kind: 'queued'; tab: string; id: number; act: QueueAct }
   /** Start Again on a stuck tab (main does nothing for one that isn't). */
   | { kind: 'startAgain'; tab: string }
   /** A link in the agent's text was clicked. */
-  | { kind: 'link'; tab: string; href: string };
+  | { kind: 'link'; tab: string; href: string }
+  /**
+   * Copy an agent's message (`block` null), or a block of code in it by its place from 0: main
+   * copies it from the conversation it has, so the page can only copy what the agent said.
+   */
+  | { kind: 'copy'; tab: string; turn: string; item: string; block: number | null }
+  /** A new conversation from this turn and those before it (conversation-actions.ts). */
+  | { kind: 'branch'; tab: string; turn: string }
+  /** The last turn's prompt, edited: sent in its place, the turn dropped. */
+  | { kind: 'edit'; tab: string; turn: string; text: string }
+  /** Open in Viewer on a block's preview, by its place (as Copy names a block): main writes it to a file and opens it. */
+  | { kind: 'preview'; tab: string; turn: string; item: string; block: number }
+  /** A picture clicked, by its place: its own `n`th of the item, or the agent's image at `src` (conversation-pictures.ts). */
+  | { kind: 'picture'; tab: string; turn: string; item: string; n: number | null; src: string | null }
+  /** Something the page did by itself (find, the jump, a turn key): only counted (`src/core/usage.ts`). */
+  | { kind: 'used'; tab: string; id: ConversationUse; via: 'key' | 'mouse' }
+  /**
+   * ⌥⌘→ ⌥⌘← out of the composer: the viewer's next or previous file. Main leaves the keys to
+   * the page, which knows where its focus is, and takes the ask only for the key it saw go
+   * there (`fileStepTake`).
+   */
+  | { kind: 'fileStep'; tab: string; delta: 1 | -1 };
+
+/**
+ * What the page does by itself, which main hears of only to count it: ⌘F, a match gone to (⌘G,
+ * ⇧⌘G, Return in the field, its arrows), Jump to the End, ⌥⌘↑ and ⌥⌘↓, a block's Preview and Code.
+ */
+export const conversationUses = [
+  'conversation.find', 'conversation.findMatch.next', 'conversation.findMatch.previous', 'conversation.jumpToEnd',
+  'conversation.turn.previous', 'conversation.turn.next', 'conversation.showPreview', 'conversation.showCode',
+] as const;
+export type ConversationUse = (typeof conversationUses)[number];
+const isConversationUse = (v: unknown): v is ConversationUse => conversationUses.some((u) => u === v);
 
 export type QueueAct = 'edit' | 'remove' | 'now';
 const queueActs: ReadonlySet<unknown> = new Set<QueueAct>(['edit', 'remove', 'now']);
@@ -69,6 +108,9 @@ export const maxPrompt = 1024 * 1024;
 const maxField = 64 * 1024;
 
 const str = (x: unknown, max = maxField): x is string => typeof x === 'string' && x.length <= max;
+const whole = (x: unknown): x is number => typeof x === 'number' && Number.isSafeInteger(x) && x >= 0;
+/** `{ via }` when the page said one it may. */
+const how = (v: unknown): { via?: 'key' | 'mouse' } => (v === 'key' || v === 'mouse' ? { via: v } : {});
 
 /** A message from the page, or null when it isn't one it may send. */
 export function parseFromPage(x: unknown): FromPage | null {
@@ -77,14 +119,29 @@ export function parseFromPage(x: unknown): FromPage | null {
   switch (m.kind) {
     case 'ready': return { kind: 'ready' };
     case 'send': return str(m.tab) && str(m.text, maxPrompt) ? { kind: 'send', tab: m.tab, text: m.text } : null;
-    case 'interrupt': return str(m.tab) ? { kind: 'interrupt', tab: m.tab } : null;
+    case 'interrupt': return str(m.tab) ? { kind: 'interrupt', tab: m.tab, ...how(m.via) } : null;
     case 'startAgain': return str(m.tab) ? { kind: 'startAgain', tab: m.tab } : null;
     case 'answer':
-      return str(m.tab) && str(m.key) && typeof m.approve === 'boolean' ? { kind: 'answer', tab: m.tab, key: m.key, approve: m.approve } : null;
+      return str(m.tab) && str(m.key) && typeof m.approve === 'boolean' ? { kind: 'answer', tab: m.tab, key: m.key, approve: m.approve, ...how(m.via) } : null;
     case 'queued':
       return str(m.tab) && typeof m.id === 'number' && Number.isSafeInteger(m.id) && m.id > 0 && queueActs.has(m.act)
         ? { kind: 'queued', tab: m.tab, id: m.id, act: m.act as QueueAct } : null;
     case 'link': return str(m.tab) && str(m.href) ? { kind: 'link', tab: m.tab, href: m.href } : null;
+    case 'copy': {
+      const block = m.block === null ? null : typeof m.block === 'number' && Number.isSafeInteger(m.block) && m.block >= 0 ? m.block : undefined;
+      return str(m.tab) && str(m.turn) && str(m.item) && block !== undefined ? { kind: 'copy', tab: m.tab, turn: m.turn, item: m.item, block } : null;
+    }
+    case 'branch': return str(m.tab) && str(m.turn) ? { kind: 'branch', tab: m.tab, turn: m.turn } : null;
+    case 'edit': return str(m.tab) && str(m.turn) && str(m.text, maxPrompt) ? { kind: 'edit', tab: m.tab, turn: m.turn, text: m.text } : null;
+    case 'preview': return str(m.tab) && str(m.turn) && str(m.item) && whole(m.block) ? { kind: 'preview', tab: m.tab, turn: m.turn, item: m.item, block: m.block } : null;
+    case 'picture': {
+      const n = m.n === null ? null : whole(m.n) ? m.n : undefined;
+      const src = m.src === null ? null : str(m.src) ? m.src : undefined;
+      if (!str(m.tab) || !str(m.turn) || !str(m.item) || n === undefined || src === undefined || (n === null) === (src === null)) return null;
+      return { kind: 'picture', tab: m.tab, turn: m.turn, item: m.item, n, src };
+    }
+    case 'used': return str(m.tab) && isConversationUse(m.id) && (m.via === 'key' || m.via === 'mouse') ? { kind: 'used', tab: m.tab, id: m.id, via: m.via } : null;
+    case 'fileStep': return str(m.tab) && (m.delta === 1 || m.delta === -1) ? { kind: 'fileStep', tab: m.tab, delta: m.delta } : null;
     default: return null;
   }
 }
@@ -122,11 +179,64 @@ export const linkGap = 500;
 export const linkAfterInput = 1000;
 
 /**
+ * `now` is just after the person clicked or typed in the page, at `input`: a link followed or
+ * a copy asked then is theirs, not the page's own (a page doesn't fill the clipboard by itself).
+ */
+export const afterInput = (input: number | null, now: number): boolean => input !== null && now >= input && now - input <= linkAfterInput;
+
+/** How the person allowed one Copy, Branch or Edit: a click, or Return or Space. */
+export type GestureVia = 'key' | 'mouse';
+/** A gesture seen in the page, not yet taken by a Copy, Branch or Edit. */
+export interface Gesture { at: number; via: GestureVia }
+/**
+ * What main feeds the gesture rule: the page's mouse input (`input-event`), its keys
+ * (`before-input-event`), and an ask that needs a gesture, at `now`.
+ */
+export type GestureEvent =
+  | { kind: 'mouse'; type: string }
+  | { kind: 'key'; type: string; key: string; meta: boolean; control: boolean; alt: boolean; isAutoRepeat: boolean }
+  | { kind: 'ask'; covered: boolean };
+
+/**
+ * Copy, Branch and Edit only from the person, one for each gesture: a click's release (a
+ * click fires after it), Return pressed or Space let go (as a button fires on them, so a
+ * Space held on one counts once), each within `linkAfterInput` before the ask, while the view
+ * isn't covered. Main can't see where the focus is, so a Return or a Space typed in the
+ * composer allows one too. An ask takes the gesture, allowed or not. Returns the gesture now
+ * waiting, and how the ask was allowed (null: it wasn't, or this was no ask).
+ */
+export function gestureStep(g: Gesture | null, e: GestureEvent, now: number): { gesture: Gesture | null; allowed: GestureVia | null } {
+  switch (e.kind) {
+    case 'mouse': return { gesture: e.type === 'mouseUp' ? { at: now, via: 'mouse' } : g, allowed: null };
+    case 'key': {
+      const plain = !e.meta && !e.control && !e.alt;
+      const fires = (e.type === 'keyDown' && e.key === 'Enter' && !e.isAutoRepeat) || (e.type === 'keyUp' && e.key === ' ');
+      return { gesture: plain && fires ? { at: now, via: 'key' } : g, allowed: null };
+    }
+    case 'ask': return { gesture: null, allowed: g !== null && !e.covered && afterInput(g.at, now) ? g.via : null };
+  }
+}
+
+/**
  * A link may be followed `now`: the person clicked or typed in the page at `input`, and the
  * last link was followed at `last`.
  */
 export const linkAllowed = (last: number | null, input: number | null, now: number): boolean =>
-  input !== null && now >= input && now - input <= linkAfterInput && (last === null || now - last >= linkGap || now < last);
+  afterInput(input, now) && (last === null || now - last >= linkGap || now < last);
+
+/** ⌥⌘→ or ⌥⌘← as main saw it go to the page (`before-input-event`): which way, when, and whether a held key's repeat. */
+export interface FileStepKey { at: number; delta: 1 | -1; repeat: boolean }
+
+/**
+ * The page's ask for the viewer's next or previous file, against the last ⌥⌘→ or ⌥⌘← main saw
+ * reach the page: the same way, within `linkAfterInput`, while the view isn't covered. An ask
+ * takes the key, allowed or not, so one key steps once. Returns whether the key was a held
+ * key's repeat (counted once, as main's keys are), or null when the ask isn't allowed: a page
+ * asking by itself steps nothing.
+ */
+export function fileStepTake(k: FileStepKey | null, delta: 1 | -1, covered: boolean, now: number): { repeat: boolean } | null {
+  return k !== null && k.delta === delta && !covered && afterInput(k.at, now) ? { repeat: k.repeat } : null;
+}
 
 /**
  * Whether main acts on a message from the page: only for the tab it shows. One page draws
@@ -276,8 +386,16 @@ export function askView(a: Ask, host: string): AskView {
   return { title: visibleControls(askLine(a)), body: body === null ? null : visibleBlanks(visibleControls(body)), extent, rows };
 }
 
-/** A request the conversation's page may make: its own files (under `dir`), or, in `npm run dev`, its dev server's (`origin`). */
-export function pageRequestAllowed(url: string, page: { dir: string } | { origin: string }): boolean {
+/**
+ * A request the conversation's page may make, of Electron's resource type `type`: its own files
+ * (under `dir`), or, in `npm run dev`, its dev server's (`origin`); a preview's frame, its own
+ * block from main; a picture, from the app's own address for it. A frame never loads anything
+ * else, so a preview that navigates itself goes nowhere.
+ */
+export function pageRequestAllowed(url: string, page: { dir: string } | { origin: string }, type = 'mainFrame'): boolean {
+  if (url.startsWith(`${previewScheme}:`)) return type === 'subFrame';
+  if (url.startsWith(`${pictureScheme}:`)) return type === 'image';
+  if (type === 'subFrame') return false;
   if ('origin' in page) {
     const o = /^http(s?):\/\/(.+)$/.exec(page.origin);
     // Vite's reload channel is a web socket to the same server.
@@ -288,6 +406,21 @@ export function pageRequestAllowed(url: string, page: { dir: string } | { origin
   // Chromium resolves ".." before it asks; one still there is refused rather than worked out.
   if (m === null || path.split('/').includes('..')) return false;
   return normalize(path).startsWith(`${normalize(page.dir)}/`);
+}
+
+/**
+ * WebRTC is the one way out of a preview that no policy closes: a page may reach a STUN server
+ * over UDP or a TURN server over TCP, and say what it likes in doing so. So the page's view sends
+ * no UDP but through a proxy (`webRTCPolicy`), and its partition's proxy goes nowhere
+ * (`pageProxy`): a TURN server over TCP is then asked of a proxy that can't be found. `<-loopback>`
+ * takes this Mac's own addresses through it too, which Chromium would leave out; the page's own
+ * files, its schemes and, in `npm run dev`, its dev server don't go through it.
+ */
+export const webRTCPolicy = 'disable_non_proxied_udp';
+
+export function pageProxy(page: { dir: string } | { origin: string }): { mode: 'fixed_servers'; proxyRules: string; proxyBypassRules: string } {
+  const dev = 'origin' in page ? /^https?:\/\/([^/]+)/.exec(page.origin)?.[1] : undefined;
+  return { mode: 'fixed_servers', proxyRules: 'http://nowhere.invalid:1', proxyBypassRules: dev === undefined ? '<-loopback>' : `<-loopback>;${dev}` };
 }
 
 /** How long to wait before loading the page again after it crashed, given when it crashed in the last few minutes (this one too). */

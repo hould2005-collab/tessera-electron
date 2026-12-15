@@ -25,7 +25,7 @@ test('Quit revokes the login token the app made, removes its socket, and leaves 
   const app = t;
   await until('This Mac ready', () => app.app.evaluate(() =>
     (globalThis as unknown as { tesseraTest: { store: Store } }).tesseraTest.store.snapshot().hosts[0]?.state.kind === 'ready'), 60_000);
-  const saved = () => (JSON.parse(readFileSync(join(app.root, 'support/state.json'), 'utf8')) as { hosts: { tokenName?: string | null }[] }).hosts[0]?.tokenName ?? null;
+  const saved = () => (JSON.parse(readFileSync(join(app.root, 'support/data-v1/state.json'), 'utf8')) as { hosts: { tokenName?: string | null }[] }).hosts[0]?.tokenName ?? null;
   await until('its token saved', () => saved() !== null, 10_000);
   const name = saved() ?? '';
   const profile = testProfile(app.root, app.port);

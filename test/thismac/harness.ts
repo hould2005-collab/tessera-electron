@@ -8,6 +8,7 @@ import { existsSync, mkdirSync, mkdtempSync, rmSync } from 'node:fs';
 import { createServer, type AddressInfo } from 'node:net';
 import { join } from 'node:path';
 import { localEnvironment } from '../../src/core/environment';
+import { agentFree } from '../support/agent-free';
 import { hostSide, testProfile, type HostSide, type Profile } from '../../src/core/profile';
 import { macSocketBudgets } from '../../src/core/socket-paths';
 
@@ -43,7 +44,7 @@ export async function thisMac(): Promise<ThisMac> {
   const profile = testProfile(root, port);
   const over = macSocketBudgets(profile, { home, tmp: '/tmp', uid: process.getuid?.() ?? 501 }).filter((b) => b.room < 0);
   if (over.length > 0) throw new Error(`socket paths too long: ${over.map((b) => b.path).join(', ')}`);
-  const env = { ...localEnvironment(process.env, home, profile.zellijSocketDir ?? undefined), HOME: home };
+  const env = agentFree({ ...localEnvironment(process.env, home, profile.zellijSocketDir ?? undefined), HOME: home }, root);
   const zellij = (...args: string[]) => {
     const r = spawnSync('zellij', args, { env, encoding: 'utf8', timeout: 20_000, stdio: ['ignore', 'pipe', 'pipe'] });
     return { out: `${r.stdout}${r.stderr}`, ok: r.status === 0 };

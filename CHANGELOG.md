@@ -52,6 +52,24 @@ Versions before 1.0 were built in Swift. Their changes are in that repository's 
   them, show as one row, "Read parse.ts, 2 searches", which opens to each; a single one reads
   "Read parse.ts". For Codex, commands that only look (as Codex says of them); for
   Antigravity, its read, search and fetch tools, a fetch named by its address.
+- Copy under each of an agent's messages copies it as Markdown, and Copy on a block of code
+  copies the code. In a Codex conversation, Branch on a turn makes a new conversation of the
+  turns up to it, in a new tab; Edit on the last prompt sends it again, changed, in place of
+  its turn. Both go back only in the conversation: files stay as they are, as the app says
+  where you choose them. Not yet past a turn that had a prompt added as it ran. Antigravity
+  offers neither.
+- A block of HTML or SVG in an agent's message has Code and Preview once it has been written.
+  An SVG is drawn as a picture. A page runs in a box in the message, cut off from the app and
+  the network; Open in Viewer opens it in the viewer, where Fill Window shows it whole. Its
+  links go nowhere there.
+- Pictures in a conversation: an image attached to a prompt, one the agent looked at or made,
+  and a tool's, as thumbnails in their turn, and an image of a file in the tab's folder (outside
+  its hidden folders) in an agent's message, in place. They load as they come into view, from the conversation's host. A
+  click opens one in the viewer. An image on the web, or of a file elsewhere, is not loaded:
+  its address is shown.
+- ⌘F finds text in a conversation: ⌘G and ⇧⌘G (or Return and ⇧Return) go to the next and
+  previous match, Esc closes it. Jump to the End shows while the conversation is scrolled
+  up; ⌥⌘↑ and ⌥⌘↓ go to the turn above or below.
 - ⌘Return approves a conversation's question once, from the box with nothing typed in it,
   once its buttons are ready. Deny is still a click. The conversation's keys are in the
   shortcuts list (⌘/).
@@ -59,12 +77,28 @@ Versions before 1.0 were built in Swift. Their changes are in that repository's 
   `read` prints one as Markdown or `--json`, `send`, `wait`, `go` and `seen` take them,
   `approve` and `deny` answer a question by its key (from a host only with Full Access for
   tessera), `interrupt` stops a turn, and `tessera new --agent codex FOLDER` (or `agy`) starts one.
-- A release build runs in 0.2's place, with 0.2's settings, window place, hosts and saved
-  state, and keeps them where 0.2 reads them. It won't start while 0.2 runs, and says so.
-  About and each host's config say which build it is, as 0.2's did ("Tessera 1.0.0 (build
-  412, 1a2b3c4)").
-- `scripts/build.sh --install` puts the app in /Applications in 0.2's place, as 0.2's
-  `build.sh` did, keeping the app it replaces; `--rollback` puts that one back.
+- Tessera 1.0 is an app of its own, not 0.2 in place: its bundle id is `local.tessera`, its
+  folders are `~/Library/{Application Support,Caches,Logs}/Tessera`, and on every host, this
+  Mac included, it keeps its files in `~/.config/tessera`. It reads nothing 0.2 left: add your
+  hosts again, and macOS asks once more for the permissions. Until zellij goes it uses the
+  same zellij web server as 0.2, so it won't start while 0.2 runs, and says so. About and each
+  host's config say which build it is ("Tessera 1.0.0 (build 412, 1a2b3c4)").
+- The settings (the sidebar, the font size, the window's place, favourites and the rest) are
+  kept in a file, `settings.json`, in Tessera's folder in Application Support, not in macOS's
+  defaults. The first window opens centred.
+- What Tessera keeps between runs (the hosts, the settings, agent tabs, the setup prompt, the
+  counts of what you do) is in a folder by data version, `data-v1` in Tessera's folder in
+  Application Support. A later version that changes its form makes its own folder from this
+  one and leaves this one as it is, so after `scripts/build.sh --rollback` the older build
+  finds its data whole. Upgrading again takes what you used last; what that replaces is kept
+  beside it, named "replaced".
+- The list of hosts (`state.json`) is plain JSON.
+- A session of Tessera's own kind that an older or a newer Tessera started, with a way of
+  talking this build doesn't know, shows "older Tessera" or "newer Tessera" on its row. It
+  can't be opened, and says why; Kill ends it. (That kind of session is still only in
+  development builds.)
+- `scripts/build.sh --install` puts the app in /Applications, keeping the app it replaces;
+  `--rollback` puts that one back.
 - `tessera keys` presses keys in a pane (`Esc`, `Up`, `"Ctrl c"`), `tessera type` types text
   without pressing Return, and `tessera write` writes bytes as they are, from stdin.
 - `tessera read --full` adds the scrollback, and `--ansi` the colours and styles.
@@ -116,6 +150,25 @@ Versions before 1.0 were built in Swift. Their changes are in that repository's 
   before this version turns too, once the app has connected to its host again. On a host
   whose zellij is older than 0.46.1, zellij's own bars stay Night; Install zellij updates it,
   for sessions started after.
+- The app keeps a count of the actions you use, and how: by a key, a menu, the palette, a
+  click or a notification. It counts what was done, never names, folders or what you type, in
+  `usage.json` in its support folder. It stays on this Mac, and nothing shows it yet.
+- The viewer goes to the next or previous file in the shown file's folder, as Quick Look does:
+  ⌥⌘→ and ⌥⌘←, Next and Previous File in Folder in the View menu, or `:next-file` and
+  `:previous-file` in ⌘K. Folders are skipped, hidden files are not, in the order the viewer
+  lists the folder; it beeps at either end, once for a key held down. It goes in the preview
+  tab and never changes a kept tab: from a kept tab the next file opens in the preview tab,
+  and a file a kept tab shows is shown there. A click on the file's name in the viewer's bar
+  lists the folder's files to pick one.
+- Formulas in Markdown, in the viewer and in Codex and Antigravity conversations: TeX between
+  `$$…$$` or `$…$` is drawn as math. Conversations also read `\(…\)` and `\[…\]`; the viewer
+  reads GitHub's ```` ```math ```` blocks and `` $`…`$ `` instead, since in a file `\[1\]` and
+  `\(` are Markdown's escapes. Prices, shell variables and patterns (`$5 and $10`,
+  `$HOME/$USER`, `/^a$/`) stay text, `H$_2$O` and `km$^2$` don't, and in the viewer a `$$`
+  never closed is text. A formula that can't be drawn (too long, one that defines a command
+  or holds a `%` comment), or one past what a page or message may draw, shows as written, with
+  why on hover. The viewer draws Markdown apart from the rest of the app: a file that would take
+  too long or too much memory shows as its text.
 
 ### Changed
 - Keys for going between sessions and agents, by how often they are used: ⌘↓ and ⌘↑ the next
@@ -145,8 +198,6 @@ Versions before 1.0 were built in Swift. Their changes are in that repository's 
   sessions on it, ssh no longer logs in again by itself.
 - `tessera` on a host reaches only that host's sessions, unless you give the host full access
   in Tessera. This Mac's reaches every host. `tessera context` says which.
-- Full access is saved under a key 0.2 doesn't know. After a rollback, 0.2 drops it the next
-  time it saves, and the host is limited to itself again.
 - commands.log names who ran a command by the socket it came in on, and notes it when the
   command claimed to come from somewhere else.
 
@@ -156,6 +207,8 @@ Versions before 1.0 were built in Swift. Their changes are in that repository's 
   pane or tab, until the word was typed again.
 - zellij's setup screen ("Welcome to Zellij") no longer floats over a new session, taking the
   keyboard, on a host where it was never approved.
+- Closing the last zellij tab clears the old terminal. Resume Session can then reopen the
+  saved session even if its old page never reloaded.
 - Downloading a folder from a host no longer sometimes says “Couldn't write the data”
   when it worked: the rest of the archive after its end is read too.
 - A host with a lower ssh session limit is no longer sometimes taken to allow fewer still: a

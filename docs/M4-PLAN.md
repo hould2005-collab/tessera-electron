@@ -1,5 +1,9 @@
 # Tessera 1.0, M4: the switch
 
+*Kept as the record of M4. The isolation work ([ISOLATION.md](ISOLATION.md), 2026-12-07) undid
+its premise: 1.0 no longer takes 0.2's bundle id, folders, settings or `state.json`. The build,
+install and rollback (step 3) stand, under 1.0's own names.*
+
 ## Context
 - **Done:** M3, on `feat/m3` and the step branches `feat/m3-step6` … `feat/m3-step10`
   (pull requests open into `feat/m3`). The app is at parity with 0.2 in the dev and test

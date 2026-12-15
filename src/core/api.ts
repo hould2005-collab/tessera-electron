@@ -247,6 +247,10 @@ export type Intent =
   | { kind: 'viewer'; action: 'toggle' | 'hide' | 'fill' | 'unfill' | 'closeAll' }
   | { kind: 'viewerTab'; id: string; action: 'select' | 'close' | 'keep' | 'reload' | 'edit' }
   | { kind: 'viewerWidth'; width: number }
+  /** ⌥⌘→ ⌥⌘←: the tab on screen goes to the next or previous file in its folder. `repeat`: the key is held down. */
+  | { kind: 'viewerStep'; delta: 1 | -1; repeat?: boolean }
+  /** The name's menu: tab `id` goes to the file `name` of its folder. */
+  | { kind: 'viewerSibling'; id: string; name: string }
   | { kind: 'hints'; shown: boolean }
   | { kind: 'markSeen'; host: string; session: string; paneID: number }
   | { kind: 'copySessionPath'; ref: SessionRef }

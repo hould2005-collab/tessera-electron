@@ -34,8 +34,12 @@ The terminal, split into three layers:
 
 ## Constraints
 
-- 1.0 still has to replace 0.2 (M4's switch): zellij sessions keep working throughout. The new
-  kind of session lives beside zellij's, chosen per session, until nothing needs zellij.
+- 1.0 shares nothing with 0.2 ([ISOLATION.md](ISOLATION.md), 2026-12-07): its own bundle id,
+  folders and host root, and no file of 0.2's read. The owner ends 0.2 and its zellij
+  sessions by hand before the first 1.0 release, so no zellij session has to keep working
+  through a switch, and the first release has only hold's sessions. Until step 9 lands, zellij
+  stays in the code, and hold is still switched on by `TESSERA_HOLDER=hold` in the dev and test
+  profiles only.
 - A holder of Tessera's own is a program installed on each host. AGENTS.md rule 5 allows only
   `config.kdl`, `bin/tessera` and a socket (and zellij through the app's install): the rule
   changes with the owner's OK when that step lands, not before.
@@ -796,6 +800,23 @@ Commits:
        first; `show` sends a take before its resize, in case another's take is on its way;
        e2e, a tab made hidden as the page opened is measured and drawn when shown. Left: a
        take sent at a show still lands after a quick switch back, as an attach did before.
+   - **As built, 6c:** `@xterm/addon-search` 0.16.0 in `package.json` (checked against
+     npm's integrity; no scripts, no dependencies). `src/core/page-keys.ts`: the search mode
+     (`/` in scroll mode, its draft, Esc, Return, ⌃C), `n` and `N`, the `find` and `unfind`
+     it asks for, `findOptions` (the case counts with a capital), and `modeLabel` with where
+     the search is. `src/renderer/panes.ts`: an addon per box, loaded at its first search,
+     whose results the bar shows for the focused pane; the marks go when scroll mode ends.
+     It searches the page's terminal, not main's headless one, so it finds what the pane has
+     drawn since it was attached. Tests: five cases in `test/core/page-keys.test.ts`, one in
+     `test/e2e/hold-view.spec.ts` (no match with a capital, the newest of three, n and N,
+     Esc keeping it, q taking the marks).
+     - After the review: a search typed starts from the bottom, not from a selection; the
+       bar's "+" only at the marks' limit, and only how many when the match shown isn't
+       among those counted (output having moved the scrollback); the addon is let go when
+       the search ends, so its search after output can't come back; the session going
+       takes the marks too; Day or Night makes the search again, in its colours, on the
+       same match; Backspace with nothing typed goes back, as vim's does. The e2e checks a
+       search typed after `n`, and Day or Night.
 
 Each commit has one adversarial review of its diff before it lands, as in step 5.
 
@@ -816,8 +837,9 @@ Asked of the owner on 2026-12-04, and chosen:
 The agents' part drawn up on 2026-12-05, first, because the owner found a Codex in a hold
 session with no row in the sidebar and no notices; built the same day on
 `feat/m7-hold-agents` (ARCHITECTURE.md, "A hold session's agents"). `tessera`'s part (its verbs from a hold
-pane, which has `TESSERA_SESSION` and `TESSERA_PANE`) is drawn up after it. As in steps 5 and
-6, nothing a user sees changes until step 8.
+pane, which has `TESSERA_SESSION` and `TESSERA_PANE`) is drawn up after it, below ("`tessera`
+from a hold pane"). As in steps 5 and 6, nothing a user sees changes until hold is the holder
+releases use (ISOLATION.md, part C).
 
 What the code sets:
 - The app's agents are `AgentPane`s by session (`SessionHolder.agents`), one map for a host's
@@ -935,5 +957,73 @@ Left for later (BACKLOG.md): zellij's other sources of attention (output not yet
 gone quiet, a command's end from OSC 133), a report's `progress`, and OSC 7's folder.
 No CHANGELOG line: hold is in the dev and test profiles only, and nothing changes in a release.
 
-### 8. New sessions of either kind, side by side; e2e and Docker host checks (drawn up before it starts)
-### 9. zellij goes when nothing needs it (after the switch from 0.2)
+#### `tessera` from a hold pane
+Drawn up on 2026-12-08 (ISOLATION.md's part B), after the agents' part, and built the same day
+on `feat/hold-b`.
+
+What the code sets:
+- The script (`assets/host/tessera.sh`) posts its arguments with where it ran: `via` (the
+  socket it used), `session` and `pane` from `$ZELLIJ_SESSION_NAME` and `$ZELLIJ_PANE_ID`, and
+  `cwd`. A hold pane has neither of zellij's; hold gives its program `TESSERA_SESSION` (the
+  session's name, Tessera's own) and `TESSERA_PANE` (its id, from 1).
+- `CLIRunner` asks everything of `Host`, which asks the session's holder (`Host.of`), and
+  `HoldHolder` has had every verb of `SessionHolder` since steps 5 to 7. So each verb below
+  already does its work on a hold session named by its id; what was missing is knowing which
+  session and pane `tessera` itself ran in.
+
+Each verb, from a zellij pane today, and what it needs from a hold pane:
+
+| Verb | From a zellij pane | From a hold pane |
+|---|---|---|
+| `context` | host by the socket; session and pane from zellij's two names | the same from hold's two names |
+| `sessions`, `agents`, `seen` with no target | lists by what the caller may see | nothing: hold's sessions and agents are in the host's lists |
+| a target `""`, `.` or `#N` (`send`, `read`, `wait`, `keys`, `type`, `write`, `watch`, `go`, `seen`, `quit`, `delete`) | the session it ran in, and pane N of it | the session from `TESSERA_SESSION`; N is hold's pane id |
+| `send`, `keys`, `type`, `write` | zellij's actions on the pane's id | `HoldHolder`'s writes, through the page or the headless terminal (step 5) |
+| `read`, `watch`, `wait --quiet/--match` | `dump-screen`, in a loop on the host | the headless terminal's screen (step 5, commit 5) |
+| `wait` on an agent, `seen` | the agents' poll; `mark-pane-seen` | hold's facts; `m` (step 7) |
+| `tab` (no `--in`) | a tab in the session it ran in, the agent typed into its shell | the same session, `HoldHolder.newTab` (a pane with a tab of its own) |
+| `go` | the session shown, the pane focused | the same, on the app's page (`focusPane`) |
+| `open` | the viewer, with the session for its Edit | the same |
+| `new`, `quit`, `delete` | `Host.startSession`, `killSession`, `deleteSession` | the same; a new session is hold's where the switch is on |
+| conversations (`@codex-N`) | need the host, not a pane | nothing |
+
+The model: **the script says both pairs of names, and the app decides** (AGENTS.md rule 4).
+- The script posts `hold_session` and `hold_pane` beside `session` and `pane`.
+- `ranIn` (`src/core/cli.ts`) picks. A pair counts when its session runs now in its own
+  holder on the caller's host, since a program keeps the names it started with. hold's when
+  it counts, else zellij's when it counts, else hold's when posted. hold's names are Tessera's
+  own; zellij's may be those of a zellij the person started inside a hold pane, which isn't
+  Tessera's session. `CLIRunner`
+  uses the pair for the place and for `context`.
+- "…has no agent: name a pane, as in ~/x#1" names the holder's first pane (`firstPane`: 0 in
+  zellij, 1 in hold).
+- No frame is added, and hold doesn't change: the protocol stays 3 and `devDataVersion` 2. The
+  script is written at every connect, so no build reads an older one's.
+
+Tests:
+- Vitest, `test/core/cli.test.ts`: the form's two new fields; `ranIn` for a zellij pane, a hold
+  pane, neither, a zellij inside a hold pane, and names the host doesn't list; the real script
+  run with `TESSERA_SESSION` and `TESSERA_PANE`, for a verb and for `watch`.
+  `test/core/holder.test.ts`: `firstPane`.
+- Vitest, `test/host/hold-tessera.test.ts`, the store with a host on the stand-in hold
+  (`test/support/sim-hold.ts`) and the real script: `context`, a target of `.` and `#N`, and
+  the pane verbs, from a request that carries hold's names.
+- `test:host`, `test/thismac/hold-tessera.test.ts`: the store with hold on, the real binary,
+  and the script run by the pane's own shell: `new`, `context`, `read`, `type`, `keys`,
+  `write`, `wait --match`, `watch`, `tab` with a stand-in agent that asks `OSC 7501 ; ?`,
+  `agents`, `wait`, `seen`, `go`, `open`, `quit` and `delete`.
+- e2e, `test/e2e/hold-tessera.spec.ts`, with `TESSERA_HOLDER=hold`: the verbs typed into the
+  app's own page.
+- `check:hosts`, `test/hosts/hold-tessera.test.ts`: the script in a hold pane under dash and
+  busybox, through the forward (built with part B's host checks; step 8 is dropped).
+
+### 8. Dropped
+It was new sessions of either kind, side by side, for a switch from 0.2 that kept its zellij
+sessions. No session crosses now (Constraints), so there is nothing to run side by side.
+Steps 5 to 7's "until step 8" now reads "until step 9".
+
+### 9. zellij goes, before the first 1.0 release
+Part C of the isolation work (ISOLATION.md, "What it changes"; HANDOFF.md says where it
+stands). hold is every profile's holder; zellij, its web client, the shims, the pin to 0.46.1,
+the standard profile's port 8082 and its refusal to start beside 0.2 go; the e2e and Docker
+host checks run on hold alone. Drawn up before it starts.

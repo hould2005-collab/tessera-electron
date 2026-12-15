@@ -5,17 +5,19 @@ import { playwrightAttached } from './playwright-hold';
 import { mkdirSync, readFileSync } from 'node:fs';
 import { homedir, tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
-import { app, dialog, net, powerMonitor, systemPreferences } from 'electron';
-import { DefaultsSettings } from '../app/defaults-settings';
+import { app, dialog, net, powerMonitor } from 'electron';
+import { DataStamp } from '../app/data-stamp';
 import { FileSettings } from '../app/file-settings';
 import { Store } from '../app/store';
 import { localEnvironment } from '../core/environment';
-import { chooseProfile, devDataVersion, macSocket, type Launch } from '../core/profile';
+import { chooseProfile, macSocket, type Launch } from '../core/profile';
 import { standardConflict } from '../core/standard-conflict';
 import { buildStamp, infoPlistString, parseBuildInfo, type BuildInfo } from '../core/build-info';
 import { holdBinaries } from '../core/hold';
-import { appKitFrameKeys } from '../core/window-frame';
-import { startDevData } from '../host/dev-data';
+import { markdownWorker } from '../core/viewer-doc';
+import { startData } from '../host/data-start';
+import { MarkdownDrawer } from '../host/markdown-drawer';
+import createMarkdownWorker from '../host/markdown-worker?nodeWorker';
 import { runningExecutables, socketAnswers } from '../host/standard-check';
 import { ConversationView } from './conversation-view';
 import { connectPages } from './ipc';
@@ -42,7 +44,7 @@ function fail(message: string): never {
   throw new Error(message);
 }
 
-/** A packaged build's bundle id, which is its UserDefaults domain. */
+/** A packaged build's bundle id, which says whether it is a release. */
 function bundleId(): string | null {
   if (!app.isPackaged) return null;
   try {
@@ -69,14 +71,17 @@ if (!app.requestSingleInstanceLock()) {
 
 let store: Store | null = null;
 let window: AppWindow | null = null;
-const log = (line: string): void => { if (store !== null) store.note(line); else process.stderr.write(`${line}\n`); };
-const settings = launch.settings === 'defaults'
-  ? new DefaultsSettings(systemPreferences, log)
-  : new FileSettings(join(profile.folders.support, 'settings.json'));
-/** 0.2's window frames, from its UserDefaults: where the window opens until 1.0 has saved its own. */
-const appKitFrames = (): string[] => launch.settings === 'defaults'
-  ? appKitFrameKeys.map((k) => systemPreferences.getUserDefault(k, 'string')).filter((f) => f !== '')
-  : [];
+// Lines from before the store (the data folder's start: an import, a folder kept aside or
+// removed) go into its log once it is there, so a packaged app keeps them too.
+const early: string[] = [];
+const log = (line: string): void => {
+  if (store !== null) { store.note(line); return; }
+  process.stderr.write(`${line}\n`);
+  early.push(line);
+};
+const stamp = new DataStamp(profile.dataFolder, log);
+// Read when first asked (the store, as it starts), which is after the data folder is made ready (`startData`).
+const settings = new FileSettings(join(profile.dataFolder, 'settings.json'), undefined, stamp.saving, log);
 
 // Made before the store, which tells it the look as it starts; it gets the store and the window then.
 const terminals = new TerminalPool({ platform: () => platform, log, pasteboard: launch.pasteboard });
@@ -85,7 +90,7 @@ const platform: MainPlatform = electronPlatform({
   settings, terminals, record: profile.name === 'test', pasteboard: launch.pasteboard, temp: profile.folders.temp,
   window: () => window?.win ?? null,
   showWindow: () => { window?.show(); },
-  dispatch: (i) => { void store?.dispatch(i); },
+  dispatch: (i, via) => { void store?.dispatch(i, via); },
   log,
 });
 
@@ -107,23 +112,32 @@ async function start(): Promise<void> {
     if (problem !== null) fail(problem);
   }
   const env = { ...localEnvironment(process.env, launch.home, profile.zellijSocketDir ?? undefined), HOME: launch.home };
-  // Before the store reads state.json and connects: older dev data versions (dev-spaces.ts).
-  const olderDev = profile.name === 'dev' ? await startDevData({ profile, current: devDataVersion, home: launch.home, tmp: tmpdir(), env, log }) : null;
-  const stamp = buildStamp(buildInfo(), app.getVersion(), profile.name);
-  app.setAboutPanelOptions({ applicationName: 'Tessera', ...stamp.about });
+  // Before the store or the settings read anything: the data folder, from an older version's
+  // when that is due, and what older versions left (data-start.ts).
+  const olderDev = await startData({ profile, home: launch.home, tmp: tmpdir(), env, log, now: () => Date.now() });
+  const build = buildStamp(buildInfo(), app.getVersion(), profile.name);
+  app.setAboutPanelOptions({ applicationName: 'Tessera', ...build.about });
+  // The viewer's Markdown, drawn in a worker with limits of its own: a file past them ends it, not the app.
+  const markdown = new MarkdownDrawer({
+    create: () => createMarkdownWorker({ resourceLimits: { maxOldGenerationSizeMb: markdownWorker.heapMb } }),
+    timeoutMs: markdownWorker.ms,
+  });
+  app.once('will-quit', () => { void markdown.close(); });
   try {
     store = await Store.start({
-      profile, platform, env, isolated: launch.ssh, home: launch.home, writtenBy: stamp.writtenBy, appVersion: app.getVersion(),
+      profile, platform, env, isolated: launch.ssh, home: launch.home, writtenBy: build.writtenBy, appVersion: app.getVersion(),
+      drawMarkdown: (text) => markdown.draw(text),
       // The switch is the profile's (`chooseProfile`): the standard one never has it.
       hold: launch.holder === 'hold' ? { binaries: holdBinaries({ packaged: app.isPackaged, resources: process.resourcesPath, main: import.meta.dirname }) } : null,
-      olderDev,
+      olderDev, saving: stamp.saving,
     });
   } catch (e) {
     fail(`Tessera couldn't start: ${e instanceof Error ? e.message : String(e)}`);
   }
-  if (settings instanceof FileSettings && settings.problem !== null) log(settings.problem);
+  for (const line of early.splice(0)) store.note(line);
+  if (settings.problem !== null) log(settings.problem);
   const s = store;
-  window = new AppWindow(settings, appKitFrames());
+  window = new AppWindow(settings);
   terminals.attach(s, window);
   watchKeys(window, s, log);
   const menus = new Menus({ store: s, window, terminals, record: profile.name === 'test', log });

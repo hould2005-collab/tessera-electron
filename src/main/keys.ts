@@ -3,13 +3,14 @@
 
 import type { Store } from '../app/store';
 import { appKey, hintsAfterMs } from '../core/app-keys';
+import type { Via } from '../core/usage';
 import type { AppWindow } from './window';
 
 export function watchKeys(win: AppWindow, store: Store, log: (line: string) => void): void {
   let timer: NodeJS.Timeout | null = null;
   let shown = false;
-  const dispatch = (i: Parameters<Store['dispatch']>[0]) => {
-    store.dispatch(i).catch((e: unknown) => { log(`key: ${String(e)}`); });
+  const dispatch = (i: Parameters<Store['dispatch']>[0], via?: Via) => {
+    store.dispatch(i, via).catch((e: unknown) => { log(`key: ${String(e)}`); });
   };
   const done = () => {
     if (timer !== null) clearTimeout(timer);
@@ -23,7 +24,8 @@ export function watchKeys(win: AppWindow, store: Store, log: (line: string) => v
       const a = appKey(input, { filling: win.current?.viewer.filling ?? false, from });
       if (a === null) return;
       switch (a.kind) {
-        case 'intent': e.preventDefault(); done(); dispatch(a.intent); break;
+        // A key held down counts once.
+        case 'intent': e.preventDefault(); done(); dispatch(a.intent, input.isAutoRepeat ? undefined : 'key'); break;
         case 'metaDown':
           if (timer !== null) clearTimeout(timer);
           timer = setTimeout(() => { timer = null; shown = true; dispatch({ kind: 'hints', shown: true }); }, hintsAfterMs);

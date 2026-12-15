@@ -11,10 +11,10 @@ How Tessera 1.0 is built. 0.2's behaviour, which 1.0 matches, is in
 | M1 | `src/core`: ZMCore and the app layer's decisions, with every zm-check case | ZMCore done, the shims included. The app layer's decisions come over with the code that uses them, in M2 and M3 |
 | M2 | `src/host` and `src/app`: connections, polling, transfers, the store, and `tessera`'s isolation and pane verbs | done |
 | M3 | The Electron app at parity, and the features asked for since | on `feat/m3`: step 0's checks are in TESTING.md; the window's decisions are in `src/core` (step 1); main's shell, the app's pages and the demo (step 2); the terminal views, keys, paste and drop (step 3); the sidebar, the detail's panels and the menus (step 4); the palette, the sheets, the questions and the transfer panel (step 5); the viewer, hover previews and the Mac's side of files (step 6); attention on screen (step 7); the Host menu (step 8); favourites and order, Copy as Plain Text, Open in Editor and LazyVim (step 9); the e2e filled out, with pictures of the real window (step 10). Left: the checks by hand, and the merge into `main` ([HANDOFF.md](HANDOFF.md)) |
-| M4 | Switch: the standard profile, install and rollback, checks by hand | on `feat/m4` ([M4-PLAN.md](M4-PLAN.md)): settings in UserDefaults (step 1); the standard profile in a packaged build (step 2); the build, install and rollback, and the packaged e2e (step 3); the owner's notes for the switch, [SWITCH.md](SWITCH.md) (step 4) |
+| M4 | Switch: the standard profile, install and rollback, checks by hand | on `feat/m4` ([M4-PLAN.md](M4-PLAN.md)): settings in UserDefaults (step 1; in a file since the isolation work); the standard profile in a packaged build (step 2); the build, install and rollback, and the packaged e2e (step 3); the owner's notes for the switch, [SWITCH.md](SWITCH.md) (step 4) |
 | M5 | Codex and agy GUI | on `feat/m5` ([M5-PLAN.md](M5-PLAN.md)): the checks it rests on, with the real Codex and a stand-in model (step 0); the conversation and Codex's events, in `src/core` (step 1); the Codex connection: JSON-RPC, the client, starting `codex app-server` on a host (step 2); one link a host, reconnecting (step 3); the tabs in the store, and attention (step 4); the conversation's view, page and preload (step 5); the tabs in the sidebar, menus and palette (step 6); the `tessera` verbs for conversations (step 7); agy over ACP: its events, client and stand-in, one link for both agents (step 8); the docs (step 9). Left: the checks by hand ([TESTING.md](TESTING.md)), and the merges into `main` |
 | M6 | The conversations beside the agents' own apps | on `feat/m6` ([M6-PLAN.md](M6-PLAN.md)), from `feat/m5`: all seven steps built, 1 (the queue), 2 (Start Again), 3 (the plan in view), 4 (a turn's changes), 5 (the sidebar line), 6 (⌘Return on the approval bar) and 7 (reads and searches together); `check`, `e2e`, `test:host`, `e2e:packaged` and `check:hosts` (Docker through OrbStack) pass here |
-| M7 | The terminal's tabs, panes and keys become Tessera's | on `feat/m7` ([M7-PLAN.md](M7-PLAN.md)), from `feat/m6`: ⌘ keys for zellij's tabs and panes (step 1); ⌃Space and one key, as in tmux (step 2); the holder interface, with zellij behind it (step 3); a prototype of two holders, tmux's control mode and `hold`, and `hold` chosen (step 4); `Host` split into the connection and a `ZellijHolder` (step 5, commit 1); `hold` built at `hold/` (commit 2); `hold` shipped in the app, written on hosts on connect, and its sessions listed, started and ended, behind `TESSERA_HOLDER=hold` in the dev and test profiles (commit 3: nothing shows them yet); the app's end of `hold link`, one a host, and writing to a hold pane (commit 4a); a hold session shown in the app's own terminal page, xterm.js 6.0 (commit 4b); a headless terminal in the app for every hold pane, with hold's standby attach and protocol 2 (commit 5); Day and Night, asked for beside them. Step 6, tabs and splits for hold sessions: the layout in `src/core` (commit 1); hold's protocol 3, with a pane's place, `F` and unknown frames refused (commit 2); the holder keeps each session's layout on a channel of its own, and a page is fed the focused pane (commit 3); the page shows a tab bar and the shown tab's panes, a click focuses a pane, a dragged line resizes, and the ⌘ moves work on hold sessions (commit 4); ⌃Space and its modes in the page, rename, scroll and resize (commit 5); links and paths on the page (commit 6a); the other tabs' panes kept attached, so a tab is shown at once. Step 7: the agents in hold sessions, from what each pane's program says of itself (OSC 7501, its title, notices and the bell), with the same rows and notices as zellij's; `tessera` on hold sessions still to come |
+| M7 | The terminal's tabs, panes and keys become Tessera's | on `feat/m7` ([M7-PLAN.md](M7-PLAN.md)), from `feat/m6`: ⌘ keys for zellij's tabs and panes (step 1); ⌃Space and one key, as in tmux (step 2); the holder interface, with zellij behind it (step 3); a prototype of two holders, tmux's control mode and `hold`, and `hold` chosen (step 4); `Host` split into the connection and a `ZellijHolder` (step 5, commit 1); `hold` built at `hold/` (commit 2); `hold` shipped in the app, written on hosts on connect, and its sessions listed, started and ended, behind `TESSERA_HOLDER=hold` in the dev and test profiles (commit 3: nothing shows them yet); the app's end of `hold link`, one a host, and writing to a hold pane (commit 4a); a hold session shown in the app's own terminal page, xterm.js 6.0 (commit 4b); a headless terminal in the app for every hold pane, with hold's standby attach and protocol 2 (commit 5); Day and Night, asked for beside them. Step 6, tabs and splits for hold sessions: the layout in `src/core` (commit 1); hold's protocol 3, with a pane's place, `F` and unknown frames refused (commit 2); the holder keeps each session's layout on a channel of its own, and a page is fed the focused pane (commit 3); the page shows a tab bar and the shown tab's panes, a click focuses a pane, a dragged line resizes, and the ⌘ moves work on hold sessions (commit 4); ⌃Space and its modes in the page, rename, scroll and resize (commit 5); links and paths on the page (commit 6a); the other tabs' panes kept attached, so a tab is shown at once; hover previews and the link hint (commit 6b); search in scroll mode (commit 6c). Step 7: the agents in hold sessions, from what each pane's program says of itself (OSC 7501, its title, notices and the bell), with the same rows and notices as zellij's. The isolation work (December 2026, [ISOLATION.md](ISOLATION.md)): part B, `tessera` from a hold pane, `OSC 7501 ; ?` answered with the ending it came with, a program's copy (OSC 52) from a hold pane, and hold in the e2e and Docker checks; part A, Tessera's own identity, settings in a file, `data-v<D>` and its import, hold's window [P − 1, P], and the guard with its samples. Beside it, a conversation's Code/Preview for HTML and SVG and its pictures as thumbnails. Left: part C (zellij goes, step 9) |
 
 Parts below marked *(planned)* aren't built yet.
 
@@ -61,26 +61,42 @@ writes the sizes `byteCount` writes.
 0.2 unchanged but for `config.kdl`'s keys (M7 step 2: ⌃Space and one key, as in tmux) and its
 themes (Day and Night: `theme_dark` and `theme_light` in place of `theme`, and Alucard Velvet).
 `src/core` imports them with `?raw`. The scripts with values in them are template literals in
-`src/core/host-scripts.ts` and `host-setup.ts`, with every value quoted by `shq`. Under the
-standard profile, all of them come out byte for byte as 0.2's do, but for those keys and themes
-(`oracle.test.ts` puts 0.2's back and compares).
+`src/core/host-scripts.ts` and `host-setup.ts`, with every value quoted by `shq`. With 0.2's
+host folder in place of the standard profile's own, all of them come out byte for byte as
+0.2's do, but for those keys and themes (`oracle.test.ts` puts 0.2's back and compares).
 
 ## Profiles
 
-A profile fixes everything that touches the outside world: the bundle id, the folders (userData, Chromium's own data, Logs, Caches, the config folder on the Mac and on hosts), the zellij socket folder, the web port, the `tessera` socket and the single-instance lock.
+*The rules for identity, data and hold's sessions are in [ISOLATION.md](ISOLATION.md), agreed
+on 2026-12-07. This section says how they are built. Part A of that work is done (the
+identity, settings in a file, data versions, hold's window, the guard); zellij still runs until
+part C.*
 
-| Profile | Used by | Settings |
-|---|---|---|
-| `standard` | releases | 0.2's: `local.zellij-manager`, `ZellijManager` folders, `~/.config/zellij-manager`, port 8082, `mac.sock`, zellij's default socket folder |
-| `dev` | `npm run dev` | `local.zellij-manager.dev`, `ZellijManager-dev-<n>` folders, `~/.config/zellij-manager-dev-<n>`, port 8182, its own zellij socket folder (`zm-dev<n>`) and zellij home; `<n>` is the dev data version |
-| test | tests | temp folders and free ports, per test |
+A profile fixes everything that touches the outside world: the bundle id, the folders (the
+support folder with the data folder in it, Chromium's own data, Logs, Caches, the host root on
+the Mac and on hosts), the zellij socket folder, the web port, the `tessera` socket and the
+single-instance lock. Each profile's identity is its own and is never changed, and no two
+share a folder, a socket, a lock or a bundle id, so a dev app and a release run at once.
+
+| Profile | Used by | Bundle id | This Mac's folders | Host root | zellij, until it goes |
+|---|---|---|---|---|---|
+| `standard` | releases | `local.tessera` | `~/Library/{Application Support,Caches,Logs}/Tessera` | `~/.config/tessera` | zellij's own socket folder, port 8082 |
+| `dev` | `npm run dev` | `local.tessera.dev` | `…/Tessera-dev` | `~/.config/tessera-dev-<n>` | its own socket folder (`zm-dev<n>`) and home, port 8182; `<n>` is the dev data version |
+| test | tests | `local.tessera.test` | under the test's root | `~/.config/tessera-test` | a socket folder under the root, a free port |
+
+Nothing is 0.2's. 1.0 reads no file, setting or socket that 0.2 left: the owner adds the hosts
+again (ISOLATION.md, "The owner's clean-up of 0.2"), and macOS asks once for the permissions
+of the new bundle id. One thing is still shared until zellij goes: the standard profile runs
+zellij in zellij's own socket folder with its web server on port 8082, as 0.2 does, so it
+refuses to start while 0.2 runs (`standardConflict`).
 
 Every command the app runs on this Mac gets `localEnvironment` (`src/core/environment.ts`):
 - the install places are added to PATH;
 - zellij's, Electron's, Vite's and npm's variables are left out;
 - the profile's socket folder is set.
 
-So a dev app started from inside a zellij pane can't act on that session.
+So a dev app started from inside a zellij pane can't act on that session; nor one started in
+a release's pane, since `TESSERA_*` is left out too.
 
 They are defined in `src/core/profile.ts`. What the host scripts need from a profile is its
 `HostSide`: the host folder, the web port, the "Written by" stamp, and whether zellij has a
@@ -119,18 +135,81 @@ and its tokens are never mixed with the user's, in either direction.
 - The config also turns off zellij's setup screen: zellij offers it until it is approved in
   zellij's own data folder, which is new here.
 
-**Dev data versions** (`devDataVersion` in `profile.ts`, `src/core/dev-spaces.ts`,
-`src/host/dev-data.ts`). Every place the dev profile keeps data carries a number:
-`ZellijManager-dev-<n>` on this Mac, `~/.config/zellij-manager-dev-<n>` on hosts, the zellij
-socket folders `zm-dev<n>`. It is raised by hand when a build can't use what an older one left
-(AGENTS.md, rule 11), so a dev build never meets data it doesn't understand. Version 0 is the
-dev profile from before versions: `ZellijManager-dev`, `zellij-manager-dev`, `zm-dev`.
+**Data versions** (`dataVersion` and `Profile.dataFolder` in `profile.ts`,
+`src/core/data-folders.ts`, `src/host/data-start.ts`, `src/app/data-stamp.ts`). What a later
+run reads back is in `<support>/data-v<D>/`: `state.json`, `settings.json`, `agent-tabs.json`,
+`usage.json` and `Setup Prompt.md`. D is `dataVersion` (1) for releases and tests, and
+`devDataVersion` for dev. Chromium's data, the logs and the caches are beside it, not in it:
+they are derived, and never imported.
+- **Raising D.** D goes up in the commit after which a build can't read what the last release
+  wrote. That commit adds `dataSteps[D − 1]`, a pure function from the older folder's files (as
+  text) to the new one's, and a sample of the new folder in `test/fixtures/`. A change that
+  still reads the old data keeps D.
+- **Import.** As the app starts, before the store or the settings read anything
+  (`startData`), a build with no `data-v<D>` makes it from the newest older folder: each step
+  in turn (`importData`), written to `data-v<D>.part` and renamed into place, with
+  `imported.json` saying which version it came from and that folder's count then. The older
+  folder is never written. A step that is missing or throws imports nothing: the build starts
+  with no data, the older folder stays, and the log says so.
+- **The stamp.** `stamp.json` in a data folder is a count that goes up with the first save of
+  every run (`DataStamp.saving`, which the store, the settings, the agent tabs and the usage
+  counts call before they write).
+- **Rollback, and upgrading again.** The build before finds its folder as it left it. When the
+  newer build starts again and the older folder's count isn't the one its import took, the
+  older build was used since: it imports again, and the folder that replaces is renamed aside
+  ("data-v2 2026-12-08T10-00-00Z replaced") and never read. A folder a rolled-back build made
+  but never saved in doesn't count as used. Rolled back two versions, the source is the folder
+  used last, not the stale one between (`dataStanding`).
+- **Clean-up.** After the import, folders older than the newest older one are removed (but
+  not the one the build's own was made from, while that is how it knows of a rollback). A newer
+  version's folder is never touched: it is a rolled-back build's future. An import that was due
+  and failed is owed: the build's folder gets an `imported.json` made from that version at a
+  count no folder has (`importOwed`), so each run tries it again, even after the app has saved
+  there, and nothing is removed until it is made; what was saved meanwhile is then kept aside
+  as "replaced", unread. If the data version is raised first, the next build imports from the
+  version the import was owed from, and what was saved under the owed folder is not read; it
+  goes with the other older folders a version later (BACKLOG). Each step says so in the log (lines from before the store are put in its log
+  once it starts). If the import's last rename fails, the folder moved aside for it comes back.
+- **Settings** are written whole a moment after a change and on quit; a write that fails is
+  logged and tried again at the next change or flush, the quit's included, never thrown, so it
+  can't keep the app from quitting.
+- **Dev** imports only the hosts of the newest older version, without their login tokens
+  (`seededState`), and removes every older version's data.
+
+**One decision for what is found** (`verdict` in `src/core/spaces.ts`): a data folder, a
+hold server, a cache, or the dev profile's folder of another version on a host, in a profile
+at its data version and window of hold's protocols, is used, imported, kept, removed, shown as
+older or newer, or (dev only) ended. `data-start.ts` and the dev scripts carry it out; hold's
+list reads a server's standing the same way (`serverStanding`). No cache carries a form
+number today: the downloaded zellij is in a folder named with its version, and the files cache
+is checked against the host's file each time.
+
+**The guard** (`test/core/versions.test.ts`, in `npm run check`). A digest of the data's form
+(the state's schema as JSON Schema, the settings' table, the agent tabs' and the usage file's
+own versions, and what each writer writes for one of everything) and a digest of hold's frame
+table (the comment tables in `hold/main.go` and `hold/link.go`) are written down for the
+current D and P in `test/fixtures/versions.json`. A change to either fails the check with what
+to do: raise the number and add its sample, or, when the old data is still read (a frame only
+added), write the new digest. It also holds that there is a sample `data-v<k>` for every data
+version up to D, each imported to D and read whole, and a recorded session `hold-p<k>` for
+exactly the protocols in the window.
+
+**Dev data versions** (`devDataVersion` in `profile.ts`, `src/core/spaces.ts`,
+`src/host/data-start.ts`). The dev profile pays for no compatibility: its data folder on this
+Mac (`Tessera-dev/data-v<n>`), its host root (`~/.config/tessera-dev-<n>`) and its zellij
+socket folders (`zm-dev<n>`) carry the number, so its runtime carries it too. It is raised by
+hand when a build can't use what an older one left (AGENTS.md, rule 11), so a dev build never
+meets data or a server it doesn't understand. The versions before 3 had 0.2's names and a
+support folder each, and are still found by them: `ZellijManager-dev-<n>`,
+`~/.config/zellij-manager-dev-<n>`; version 0 is the dev profile from before versions
+(`ZellijManager-dev`, `zellij-manager-dev`, `zm-dev`).
 - As it starts, a dev app at version n with no state.json of its own takes the hosts of the
   newest older version's, without their login tokens (that version's zellij made them).
-- Then it removes the older versions' folders on this Mac. As each host connects, This Mac
-  included, it ends what they left there: hold's servers (SIGTERM, from their own `hold list`),
-  zellij's sessions and web server (with that version's `bin/zellij`, or the host's zellij for
-  version 0). Then it removes their host folder and socket folder.
+- Then it removes the older versions' data on this Mac (a version before 3: all its folders).
+  As each host connects, This Mac included, it ends what they left there: hold's servers
+  (SIGTERM, from their own `hold list`), zellij's sessions and web server (with that version's
+  `bin/zellij`, or the host's zellij for version 0). Then it removes their host root and socket
+  folder.
 - A newer version is never touched, nor an older one whose app is running (its `mac.sock`
   answered when this one started).
 - On a host it runs once per app run (`Host.olderDevEnded`), after zellij is found and before
@@ -154,8 +233,8 @@ is free before starting a server.
 **Every socket path has a budget** (`src/core/socket-paths.ts`, checked for each profile):
 103 bytes for a unix socket on macOS, 86 for the ssh master's (OpenSSH binds 17 bytes past it
 first), 98 for `web_server_bus`. Test roots are under `/tmp/zmT.*` for this reason.
-- The ssh master's socket is `<temp>/ssh/<via>`, in the profile's temp folder. 0.2 kept its
-  own in `$TMPDIR/zm`, so the two apps never share a master.
+- The ssh master's socket is `<temp>/ssh/<via>`, in the profile's temp folder, so no two
+  profiles (nor 0.2) share a master.
 - A host's `tessera` reaches this Mac through a socket of its own,
   `sockets/hosts/<via>.sock`, so the app knows the caller by the socket. The Mac's own
   `tessera` looks only in `sockets/`.
@@ -191,9 +270,33 @@ first), 98 for `web_server_bus`. Test roots are under `/tmp/zmT.*` for this reas
 - **Sessions start with the app's config.** A session started without `web_sharing "on"` refuses the web client, which then loads again every few seconds.
 - **Navigation.** Main-frame loads pass through the partition's `webRequest.onBeforeRequest`. Its callback can wait, so a reload of an ended session can be refused after asking the host, as 0.2 does. zellij's own reloads, after its web server restarts, come through here too.
   - A page's own reload is allowed only when the host is ready and a list taken then shows its session running (`mayReload`). M3 also loads a view only while its host is ready.
+  - When a complete host list shows a zellij session that was running listed as ended, the
+    store drops its old view (`zellijEnded` in `store-rules.ts`), since its page can stay
+    painted without reloading. Resume opens a fresh page that attaches to the saved session.
+    Further lists showing the same ended session leave the new page alone while it attaches.
+    A name missing from the list doesn't count: zellij's list script ends with 0, so a list it
+    failed to make reads as none, and a session renamed in zellij goes on under its new name.
+    A list that comes back after a later one is dropped (`NewestAnswer`).
 - **Overlays.** Views draw above the window's page, so the palette, sheets and alerts go in a full-window overlay view. The transfer panel goes in a corner one.
 - **The viewer** is a view of its own with its own partition and no preload, because HTML files run their own scripts there.
   - Its pages (`src/core/viewer-page.ts`) carry their script inline under a fresh nonce. The script and CSS are `assets/viewer/page.js` and `page.css`.
+  - Formulas in Markdown (`src/core/markdown-math.ts`, a markdown-it plugin the conversations use too): TeX drawn by Temml 0.14 as MathML, which Chromium lays out itself, in macOS's STIX Two Math. Nothing is loaded.
+    - `$$…$$` (with no space just inside, so `PID is $$ and parent $$` is text) and `$…$`. The conversations also read `\(…\)` and `\[…\]`, which models write; the viewer reads GitHub's set instead, ` ```math ` fences and `` $`…`$ `` too, because in a file `\[1\]` and `\(` are Markdown's escapes, which Pandoc and HTML-to-Markdown tools write. Read before markdown-it's escape, which makes `\(` a `(`.
+    - `$…$` as Pandoc reads it (no space just inside either `$`, no digit just after the closing one), and more. No letter, digit or backslash just before the opening `$`, unless the formula starts with `_`, `^` or `\` (`H$_2$O`, `km$^2$`, `3$\sigma$`). No letter or digit just after the closing one, unless it starts with `_` or `^`; no `{`; no `(` after one that starts with `(`. No `'`, `)`, `]` or `}` just inside the opening `$`, and no `"` just inside either with a space on its other side. No price (`$5.$`); no closing HTML tag between. The first `$` after the opening one decides. So `$5 and $10`, `US$5`, `$HOME/$USER`, `echo $a,$b`, `$(CC)$(LD)`, `/^a$/`, `the "$" sign`, `'$' and '$'` and `<kbd>$</kbd> and <kbd>$</kbd>` stay text, and so do `the $n$th` and `2$x$`; `设$x$为`, `$x$/$y$`, `|$x$|`, `$f$($x$)` and `$"a"$` are formulas. The cases are in `markdown-math.test.ts`.
+    - A line that starts with `$$` (or, in a conversation, `\[`) opens a formula of its own (also after a line of text), which ends with the first line that ends with its closer, `.`, `,` or another stop after it allowed (drawn with the formula, as after an inline `$$…$$`). In a conversation, one with no closer runs to the end, as a fence does, and shows as code, so a message still arriving never has a part end inside one. In the viewer, one with no closer before a blank line (TeX allows none in a formula) is text, so `$$ is the pid` never takes the file with it.
+    - Code spans and code blocks stay code; a formula holding a backtick isn't one.
+    - One Temml can't draw shows as written, as code, with Temml's reason on hover.
+    - Temml trusts nothing (no `\href`, `\includegraphics` or `\html…`); sizes are held to 10em and 100pt, and `\ref` and `\eqref`, which are links, are refused.
+    - No command is defined (`\def`, `\let`, `\newcommand` and the rest: `\def\a{xx…}\a\a…` would be megabytes). Temml's definers are replaced, through its `macros` option, with macros that refuse: a macro expands before Temml's parser sees a command, so whatever spelling Temml reads as `\def` (one behind a comment ran the heap out), what runs is the refusal. `\tag` and `\nonumber`, which Temml writes with `\gdef`, are replaced with ones that set what they set without it. A test reads Temml's source for every place that sets a macro, and fails on one the list doesn't know.
+    - The TeX is also read here with Temml's own token pattern, for what the macros can't see: `\verb` (one token to Temml's lexer, which once hid a `\def`), a comment (`%`, of no use in Markdown, which hid one from this reading; `\%` is a percent sign), Temml's own commands with `@`, and anything that can't be read to its end. Each is refused.
+    - What one formula costs is bounded: at most 4,000 characters of TeX, and 100,000 tokens read by Temml, its own macros' included (`\set{\set{…}}` reads its argument again at each level). mhchem's `\ce` and `\pu` take at most 500 characters each, measured on what Temml hands mhchem, since their time grows faster than their text. The parsed tree weighs at most 10,000 before anything is built, counting what Temml builds more than once (`\llap`'s body twice, `\cancelto`'s three times, a part the tree holds in two places twice), since nesting those grows as a power. MathML over 300 kB is refused. One then takes at most some tens of milliseconds. Temml's 1,000 expansions only stop a macro that expands for ever.
+    - What one text's formulas cost is bounded too (`MathBudget`), by what is the same each time, so a page draws the same each time it loads and a message drawn in parts as it would whole: 600,000 units of work (a token read, a node of the tree, 4 for a character of `\ce`, 1 for 20 characters of MathML) and 4 million characters of MathML. Measured on this Mac, an ordinary formula is about 120 units at 0.45 µs each and the slowest for their work about 1.3 µs, so a note of 1,600 paragraphs of ordinary formulas (4,800, 250 kB) draws whole and the worst page in under a second. Past it, no formula after is drawn (each would be read first): the rest show as written, "Not drawn: too many formulas here" on hover. A formula drawn before costs the same again. The viewer has one for each page; a conversation's message one, which its settled parts spend in order and the rest takes what they left (`AgentDrawing`), so a part drawn once is what the whole would draw. Measured: 500 formulas of 714 kB each, which ran the heap out, take 4 ms; 48 `\pu` of 3.6 kB, which took 7 s, 13 ms; a 1 kB formula behind a comment, which ran the heap out, 1 ms. An 8 MB page is mostly markdown-it's own time and memory (0.6 s with no formulas, 0.9 s with 250,000).
+    - A text full of openers with no closer is read once: what is next from a place is remembered for each text, and where each run of backticks starts, by its length, is found once.
+    - Each formula is drawn once and kept, the last 5 million characters' worth: more than a text may draw, so a message drawn again with each word draws none of its formulas again.
+    - The viewer keeps Temml's style attributes, which its policy allows; the conversation's are classes or dropped, those Temml sets as attributes too (`\pmb`, `\sideset`), and a test draws each of Temml's commands to see none is left. Equation numbers that Temml leaves to CSS (`align`, `equation`) aren't drawn; `\tag` is.
+    - The CSS is `assets/math.css`, on both pages: after Temml's own, for Chromium, which draws no `<menclose>` (`\overline`, `\cancel`, `\fbox`). A formula of its own is centred, and scrolls sideways when wider than the page; an inline one may break after a relation or an operator.
+    - Markdown is drawn in `viewer-page.ts`, not in `viewer.ts`, which the window's pages import for paths: so they don't load markdown-it and Temml.
+    - A Markdown file is drawn in a worker thread of main's (`src/host/markdown-drawer.ts`, `markdown-worker.ts`, built by electron-vite's `?nodeWorker`), with 768 MB and 5 s (`markdownWorker`): a file past them ends the worker, not the app, and shows as its text, saying it couldn't be drawn. The next file gets a new worker. Every bound above held, three reviews still each found a way to take the heap; the worker is so the next one can't take main. An 8 MB file draws there in under a second.
   - A PDF opens in Chromium's PDF viewer (`plugins: true`); 0.2 used PDFKit.
   - How a page is kept to its own tab's files is under "The window", `viewer-doc.ts` and `viewer.ts`.
   - They name the installed JetBrainsMono Nerd Font Mono. 0.2 had to send the font files to the page, because WebKit hides installed fonts from pages; Chromium doesn't.
@@ -871,8 +974,9 @@ addon too, and the others are kept hidden. The page's decisions are
   end. **From the page:** `PageSaid` (`panes:say`): `ready` and `resize` with the cells the
   area holds; by pane, `typed` (with `answer` for what the terminal says by itself), `drawn`,
   `modes` (bracketed paste, application cursor keys), `endShown` with the replay's number and
-  `close`; and `intent` (`PageIntent`, `pageIntent`). Main checks each (`pageSaid`), and takes
-  a sender only from its own view.
+  `close`; `intent` (`PageIntent`, `pageIntent`), with whether a key or the pointer did it;
+  and `used`, what the page did by itself, only to be counted (the usage counts, below). Main
+  checks each (`pageSaid`), and takes a sender only from its own view.
 - **The page is the pane's driver, in the order the output is parsed.** xterm.js parses a
   write later, so every event but output is applied from the callback of an empty write
   (`term.write('', …)`) and lands between the same bytes it came between (`PaneView.apply`):
@@ -888,7 +992,10 @@ addon too, and the others are kept hidden. The page's decisions are
     status and cursor reports, mode requests, the window reports, the colours (OSC 4, 10, 11,
     12 with `?`), DECRQSS and XTVERSION. A replay holds every question the program ever
     asked; answered again they would be typed into it. The page answers OSC 7501's `?` as
-    zellij does (`statusQueryAnswer`, step 7), which xterm.js doesn't know.
+    zellij does (`statusQueryAnswer`, step 7), which xterm.js doesn't know, ended as the
+    question was, with BEL or ST. xterm.js's handler isn't told which, so `StatusEnds`
+    (`src/core/pane-mirror.ts`) reads the same bytes beside it, as its parser does, and keeps
+    each such question's ending until the handler asks for it.
   - **What goes to the program** is told apart at its source. Keys and pastes pass through
     xterm.js inside a call the page makes, so they are the person's and go on even during a
     replay (the feed keeps them until it ends). What xterm.js sends by itself (an answer, a
@@ -971,6 +1078,23 @@ addon too, and the others are kept hidden. The page's decisions are
       wide character didn't fit in, trailing spaces and newlines off), through the platform's
       pasteboard, and a note says so. A shell that has marked nothing gets a note saying so;
       one whose marks are gone (cleared, scrolled off) gets another.
+    - **"/", the search** *(commit 6c)*: the query is typed in the bar, where the key
+      element moves (Backspace, a paste on one line); Return looks for it with
+      `@xterm/addon-search`, up from the bottom of the scrollback (any selection is dropped
+      first, since the addon goes on from one). Every match is marked (the first 1000), the
+      one found is selected, outlined and scrolled to, and the bar says where it is: "Scroll
+      /needle · 2 of 3", "· no match", "· 5 of 1000+" past the marks, or only how many
+      ("· 3 matches") when the match shown isn't among those counted, the scrollback having
+      moved since. `n` goes on up from the match shown and `N` back down, wrapping at the
+      ends, as after vim's `?`. The case counts only when the query has a capital
+      (`findOptions`). Esc, Return with nothing typed, or Backspace with nothing left goes
+      back to scroll mode with the search before; ⌃C leaves scroll mode. While a search is
+      on, output has the addon look again 200 ms after it stops, so the marks follow and the
+      selection is its match again; Day or Night makes the search again on the match shown,
+      in the new colours. Leaving scroll mode, whichever way (the focus leaving the pane, or
+      the session going, too), lets the addon go, with its marks and the selection. The
+      page's own scrollback is searched, not main's headless terminal: what the pane has
+      drawn since it was attached, and its replay.
   - **"r" is resize mode:** the arrows and h j k l move the focused pane's border that way, a
     cell at a time, on the page only (`previewResize`: a step the layout refuses is dropped
     as it is made). The boxes and lines move; each terminal keeps the size its program has
@@ -981,6 +1105,18 @@ addon too, and the others are kept hidden. The page's decisions are
   - **A refused move is said** over the focused pane, as a note (`refusedIntent`: "This tab
     has one pane.", "No room for that here.", …); one the person can do nothing about (no
     page yet) is only logged. The ⌘ moves' alert takes its reason from the same function.
+- **A program's copy** *(ISOLATION.md's part B)*: OSC 52 (neovim's yank over ssh, tmux's copy)
+  reaches the Mac's clipboard as from zellij's page, through the same message to main
+  (`{ copy }`).
+  - **Any pane writes it:** a program in any pane of a session the app has a page for sets
+    the clipboard, whether its tab or its session is shown or not, with no question asked.
+    zellij's page did the same; kitty and Ghostty allow writes by default too.
+  - **None reads it:** a read (`?`) is refused and answered with nothing.
+  - **At most 1 MB** of text at once (`copyLimit`); more is dropped whole.
+  - `osc52Copy` (`src/core/osc52.ts`) decides: any selection is the one clipboard, padding
+    may be left off, and bad base64 or nothing copies nothing. Never during a replay, which
+    holds every copy the program ever made. Only the page does it: a pane no page holds
+    copies nothing (BACKLOG.md).
 - **Looks:** `terminalLook`'s font, size and colours, Night's or Day's as
   `prefers-color-scheme` says, followed live; Unicode 11 widths; 50,000 lines kept above the
   screen. WebGL draws; when its context is lost the addon is let go and xterm.js draws with
@@ -1062,16 +1198,27 @@ keeps bytes, not screens, so the app keeps a terminal for every hold pane itself
   and take the pane from the page, so the attach's new meaning is a new protocol. Protocol 3
   (step 6, commit 2) keeps `N`'s place, answers `F` and refuses a frame it doesn't know,
   where 2 dropped it. A session
-  an older `bin/hold` started keeps its server, which says its protocol in the list: the app
-  keeps no terminal for it (`holdSpeaks`), and reading it or writing to it says it was
-  started by another version of hold. Its page is refused at the hello (BACKLOG.md).
+  an older `bin/hold` started keeps its server, which says its protocol in the list.
+- **The window** (`src/core/hold-window.ts`, ISOLATION.md). The app speaks hold's protocols
+  from `oldestSpoken` to `holdProtocol`: the last release's and its own, so a session started
+  before an upgrade is still shown, typed in and reported after it. Today both are 3, and
+  nothing for an older protocol is written: the release that raises P keeps P − 1 (the client
+  goes by the protocol the server's hello gives). A server outside the window
+  (`serverStanding`) is listed with "older Tessera" or "newer Tessera" on its row: the app
+  keeps no terminal for it and opens no channel to it (`notSpoken`), opening, reading or
+  writing it says "Started by an older Tessera. End it, then start it again." (or "a newer"),
+  and it can be ended: Kill and Delete run the app's own `hold kill`, which sends the server the
+  one frame `K` and waits for it to go, so every protocol has to keep `K` as it is. Its page
+  is refused at the hello.
+  `test/fixtures/hold-p<k>/` holds a session recorded from hold at each protocol in the window,
+  which the app's side is run against (`hold-window.test.ts`).
 - **Exactly one terminal answers.** It attaches as a standby (`toHold.standby`), so hold makes
   it the pane's driver only while no page drives the pane, and gives the pane back to it when
   the page lets go. It answers only while it drives, and only past a replay (`MirrorView`,
   kept in the order xterm.js parses the output, as the page's `PaneView`): DSR 6 and what
   xterm.js answers itself, kitty's `CSI ? u` (`KittyKeys`), OSC 10, 11 and 12 with the
   app's colours (`colourAnswer`), which xterm.js answers only where it draws, and OSC 7501's
-  `?` (`statusQueryAnswer`, step 7). It never sets
+  `?` (`statusQueryAnswer`, step 7), ended as it was asked (`StatusEnds`). It never sets
   the pane's size, never takes the pane to answer, and a paused one takes nothing.
 - **Not as planned:** the plan had the page's terminal or a headless one for a pane, not
   both. Here the headless terminal stays attached under a page, so nothing switches in the
@@ -1237,23 +1384,22 @@ the same, so an agent is one row, with the same notices, in a session of either 
   blocked agent's ask.
 - **Claude Code asks first.** It sends `OSC 7501 ; ?` before a DA1 and reports only to a
   terminal that answers in time. zellij answers; so do hold while no terminal drives the pane,
-  and the app's terminals while they drive (`statusQueryAnswer`, with ST).
+  and the app's terminals while they drive (`statusQueryAnswer`). Each ends its answer as the
+  question ended, with BEL or ST.
 - **Not yet:** zellij's other sources (output not yet seen, a pane gone quiet, a command's end
   from OSC 133), a report's `progress`, OSC 7's folder (BACKLOG.md). A session an older hold
   started has no agents until it is started again.
 
 ## The app's state *(M2: the rules are in `src/core`, the store in `src/app`)*
 
-- **`state.json`** (`src/core/state-file.ts`): the hosts and each one's remembered folders,
-  read with zod and written as 0.2's `JSONEncoder` writes it: sorted keys, `"key" : value`,
-  `\/`, whole-second dates, uppercase ids, no newline at the end. 0.2 reads it and writes it
-  back byte for byte, so a rollback finds every host.
-  - 0.2 loads no hosts at all from a file with a key missing or an id that isn't a UUID, so 1.0
-    always writes both keys. A file 1.0 can't read is renamed aside ("state <date> unreadable.json")
-    and the app says so; 0.2 started empty and wrote over it at the next save.
+- **`state.json`** (`src/core/state-file.ts`), in the data folder (Profiles, "Data versions"):
+  the hosts and each one's remembered folders, read with zod and written as plain JSON, two
+  spaces deep, `hosts` then `folders`. Its form is 1.0's own: a change that an older build
+  couldn't read raises the data version, and the guard says so.
+  - A file 1.0 can't read is renamed aside ("state <date> unreadable.json") and the app says
+    so.
   - It is written whole: a new file renamed over the old, one write after another.
-  - A host's full access for `tessera` is 1.0's own key, written only when it is on. 0.2
-    ignores it, and drops it when it saves after a rollback: that host is then isolated again.
+  - 0.2's `state.json` is never read: the owner adds the hosts again.
 - **Attention** (`src/core/attention.ts`): 0.2's bookkeeping of what is news, told what is on
   screen and the time. A poll's answer goes in; out come the notifications to post and take
   back, and the panes zellij should mark seen (once per state). The badge, the state shown, and
@@ -1269,7 +1415,7 @@ the same, so an agent is one row, with the same notices, in a session of either 
   alert, the install waiting for an OK, the question up (one at a time: a newer one counts as
   No for a paste or download waiting on the older), the transfers, and the view settings, and
   carries out the intents of `src/core/api.ts`. Removing a host takes its questions with it. Whatever shows it subscribes to snapshots (at most one a
-  tick). The settings are 0.2's UserDefaults keys (`settingsDefaults`).
+  tick). The settings keep the names 0.2 gave them (`settingsDefaults`).
   - Electron's pieces come in as `Platform` (`src/app/platform.ts`): each host's cookie jar,
     the terminal views (drop, reload, the look), notifications and the badge, beep,
     opening a file (Edit Shell Setup Prompt falls back to TextEdit, as 0.2's did), showing one in Finder, the clipboard (text, and a file as Finder copies
@@ -1288,9 +1434,23 @@ the same, so an agent is one row, with the same notices, in a session of either 
     the path menu's Open all come to `viewer.open`. A link in a doc opens what it names on
     the doc's host; a folder's rows browse (a folder in place, a file beside the folder, which
     is kept). A removed host's tabs go. The width isn't saved, as in 0.2.
+    - ⌥⌘→ ⌥⌘← (`viewer.step`), View's Next and Previous File in Folder, `:next-file` and
+      `:previous-file` show the next or previous file of the shown file's folder, as Quick
+      Look does; the name's menu in the bar picks one (`viewer.goTo`). They browse in the
+      preview tab and never change a kept tab: from the preview tab the tab moves, from a kept
+      one the file opens in the preview tab (made if there is none), and a file a kept tab
+      shows is selected there. The folder is listed through the tab's host (`listFolder`), and
+      the listing is kept 3 s, so a held key over ssh lists it once; one that failed isn't
+      kept, and says so (the alert: "Couldn't list ~/x on server."), with nothing moved. With
+      no file on screen (the viewer hidden, no tab, a folder, or a path not yet read, which may
+      be a folder whatever its name) a step beeps, as at either end. A file reached from its
+      folder's listing is one from the start. A held key's repeat waits until the last step's
+      file has loaded, and one that would do nothing does nothing: no beep, no listing of a
+      folder that just failed, no note; a press beeps or says so once. Steps pressed while a
+      slow host lists the folder each go one on from where the last left the viewer. The
+      decisions are `viewer-folder.ts`' and `moveTo`'s.
   - **Favourites and the order you set** are settings, `FavoriteSessions` and `SessionOrder`,
-    "host-uuid\tname" lines as `RecentSessions` is, not `state.json`. 0.2 keeps settings it
-    doesn't know, so a rollback and a return (M4) lose neither. A deleted session, a forgotten
+    "host-uuid\tname" lines as `RecentSessions` is, not `state.json`. A deleted session, a forgotten
     folder and a removed host leave both lists. ⌘1–9, ⌘↑↓, the palette and `tessera`'s rows
     follow the sidebar's order (`src/core/sidebar.ts`): favourites, then each host's rows in
     the order dragged, then those never placed, in 0.2's order. Moving a favourite leaves the
@@ -1309,6 +1469,98 @@ the same, so an agent is one row, with the same notices, in a session of either 
   failing; a quiet one nobody saw goes without a word). Also where a paste goes and what it,
   a copy or a download says, and sizes as `ByteCountFormatter` writes them.
 
+## What is done, and how, counted *(asked 2026-12-07)*
+
+The app counts how often each action is done, and how: by a key, a menu, the palette, a click
+or a notification. Nothing shows the counts yet, and they never leave this Mac.
+
+- **An action's id** (`src/core/usage.ts`) is made only from its intent's kind and its fixed
+  choices: a direction, a place from 1 to 9, an agent's command, a mode. So `usage.json` never
+  holds a host, a session, a folder, a path or anything typed: `terminalMove.split.right`,
+  `neighbour.next`, `fontStep.+1`, `newAgentTab.codex`, `file.copyPath`. A page's intent is
+  checked again as the id is made: a choice it doesn't know leaves the bare kind, and a kind it
+  doesn't know is nothing.
+  - One action has one id however it is done. The palette's command has its menu item's
+    (`runId`; `palette.test.ts` checks every pair). The hold page's own moves have the
+    Terminal menu's (`pageActionId`, checked against `moveIntent`). A sheet has what it is
+    for: New Session… is `newSession`, as `:new ~/x` is.
+  - Opening the palette (`palette.goTo`, `palette.commands`, `palette.newAgentTab`,
+    `palette.shortcuts`) and what is then chosen in it are two actions.
+- **How** (`Via`: `key`, `menu`, `context`, `mouse`, `palette`, `notification`) is said by
+  the caller. The store counts an intent only when it comes with one (`dispatch(intent, via)`),
+  so its own intents, the ones it runs for another, and `tessera`'s count nothing.
+  - main's keys (`appKey`): `key`. A key held down counts once: Electron marks the repeats
+    (`isAutoRepeat`).
+  - The menu bar: `menu`, or `key` when Electron says its key equivalent did it
+    (`triggeredByAccelerator`). A context menu's items: `context` (`menuVia`). A key
+    equivalent held down counts each repeat macOS sends: the event in the menu's click doesn't
+    say which is one. An item clicked from code (`MenuItem.click()`, the e2e) has no event,
+    and counts as `menu`.
+  - The window's and the corner's pages: `mouse`. The overlay's, a session or agent chosen in
+    the palette: `palette` (`pageVia`). A palette command counts once as `palette`, in
+    `runCommand`, not again as the intent it runs. A refused one doesn't count.
+  - One act is one count. A favourite dragged back to its host's list sends two intents
+    (`dropIntents`): the page sends the second with `counted` false (`AppBridge.send`).
+  - A notification clicked: `notification`.
+  - The hold page says how with each intent (`via` in `PageSaid`): its keys `key`; a click on a
+    pane or a tab, and a line dragged (once, when let go), `mouse`. What the page does by itself
+    reaches main only to be counted (`used`): scroll mode begun (`pane.scroll`) and a search
+    made (`pane.search`, `pageKeyUses`). Scroll mode's `e` and `c` count as
+    `pane.scrollback.edit` and `.copy`. Rename and resize count when written (`tab.rename`,
+    `pane.resize`): left with Esc they did nothing.
+  - The conversation page says whether Stop and Approve Once or Deny came from a key or a
+    button. Start Again and a queued prompt's buttons are `mouse`. Copy (`conversation.copy`,
+    `conversation.copyCode`), Branch and Edit and resend (`conversation.branch`,
+    `conversation.edit`), Open in Viewer on a preview (`conversation.openPreview`) and a
+    picture opened (`conversation.openPicture`) count once done, by the gesture main allowed them on: a click
+    `mouse`, a Return or Space `key` (`conversationIds`). What the page does by itself reaches
+    main only to be counted (`used`, `conversationUses`): ⌘F (`conversation.find`), a match
+    gone to (`conversation.findMatch.next`, `.previous`: ⌘G, Return in the field, or its
+    arrows; only when there is a match), Jump to the End (`conversation.jumpToEnd`), a turn
+    key that moved (`conversation.turn.previous`, `.next`) and a block's Preview and Code
+    (`conversation.showPreview`, `.showCode`). Its ⌥⌘→ ⌥⌘← (`fileStep`) are
+    `key`, held down once, as main's keys are: main knows a repeat from the key it saw.
+  - Links and paths followed by a click in a terminal, the viewer and a conversation, and the
+    menu bar's own actions (Paste, Close Window, About), are counted where main does them.
+- **Counted when asked, not when done.** An intent counts as the store takes it, before it
+  knows how it ends: a delete that fails, Remove Host… answered Cancel, and a sheet put away
+  all count. Where main can tell at once that nothing happened, it doesn't count: a hold
+  page's move with no session yet or refused (`intent`), a link that goes nowhere or isn't
+  allowed (`openLink`, `followAgentLink`), a queued prompt already gone or Send Now refused
+  (`pageQueued`), a conversation's Copy, Branch or Edit refused or failed (no gesture, nothing
+  to copy, `pageBranch`, `pageEdit`), and a palette command with a problem.
+  - Two count only once done (`countedWhenDone`), in `dispatch`, by any way: a step through
+    the viewer's folder (`viewerStep.next`, `.previous`) that moved, not one that beeped at
+    either end, found its folder unlistable or was a held key's while the last file loaded;
+    and a pick from the name's menu (`viewerSibling`, never which file) that changed the tab,
+    not the file already shown. A palette command for a step leaves its count to `dispatch`.
+- **Not counted:**
+  - Electron's role items (Copy, Cut, Undo, Select All, Quit, Hide, Minimize, Full Screen):
+    Electron gives them no click to count in.
+  - Keys and clicks in zellij's own page: its prefix keys and its tab bar are zellij's.
+  - What is typed in a terminal or a conversation's composer, and the prompts sent.
+  - Answers to questions, an alert or overlay put away, a divider dragged, ⌘ held for the
+    hints, Return on a pane that has ended.
+  - The sheets' own buttons (Create, Add Host, Open): the sheet counted when it came up.
+- **`usage.json`** is in the profile's data folder: `{ "version": 1, "counts": { id: { via:
+  n } } }`, with the ids sorted.
+  - `Usage` (`src/app/usage.ts`) reads it at start. It writes it whole (`.part`, then renamed),
+    2 s after a change and at quit; quitting begins that first, before the hosts are waited
+    for. Once quitting has begun, each change is written at once: main stops waiting for the
+    hosts after `quitWaitMs`, and a write begun then may still be cut short.
+  - A `.part` there at start is from a write cut short (one app runs per profile), and is
+    removed.
+  - A file of another version or shape is kept aside ("usage <date> unreadable.json") and
+    counting starts again. One read only in part (a count that isn't one, an action that
+    isn't an object, a key beside `version` and `counts`) is kept aside too ("usage <date>
+    partly read.json"), and counting goes on from the part read. One that can't be read at
+    all is left alone, and not written that run. A way of doing things this build doesn't
+    know is kept as it is.
+  - It isn't in `state.json`, nor in the settings.
+  - It is data a later run reads back. So it goes with the data version of
+    [ISOLATION.md](ISOLATION.md), part A, when that is built: into `data-v<D>/`, and into the
+    schema digest. A change to the ids or the form that an older build can't read raises D.
+
 ## The window *(M3: the decisions are in `src/core`; main and the renderer carry them out)*
 
 Main and the renderer only carry these out. Each is a module with Vitest cases, worked out
@@ -1321,11 +1573,19 @@ tests:
   tiny page as its size.
 - **`menus.ts`:** the menu bar and every context menu as data: id, title, Electron accelerator,
   enabled, checked, and what a click does (an intent, a main action such as Paste, or an
-  Electron role). ⌃⇥ is shown but caught before the menu, as in 0.2.
+  Electron role). ⌃⇥ is shown but caught before the menu, as in 0.2. A file's or folder's name
+  in a title goes through `menuName`: a control character or a mark that turns text round
+  shows as �, and a name past 60 characters loses its middle (the intent keeps the real
+  name). Every label goes to Electron through `menuLabel`, which doubles "&": Chromium reads
+  it as Windows' mark for an item's key, on macOS too. The name's menu (`folderMenu`) has
+  checkboxes, not radio items: Electron ticks a radio group's first item when none is
+  checked, as when the shown file is no longer listed.
 - **`palette.ts`:** 0.2's Palette.swift: the commands as data (the store runs them through the
   `run` query), the Go to, Command and Keys modes, the scoring, ⇥ completion and its ghost,
   folder completion after `:new`, what Return does, and the texts. New: `:edit` (`:e`, as in
   vim) opens a file in the host's editor; `:open` keeps the viewer. `:fill` and `:favourite`.
+  `:next-file` and `:previous-file` (`:prev-file`) step the viewer through its file's folder,
+  and say so when no file is shown.
   - What the menus do, the commands do too, and a case walks the menus to keep it so: every
     item with an intent has its command, or is listed with why it has none (`palette.test.ts`).
     The Terminal menu's moves (`:next-tab`, `:previous-tab`, `:tab 3`, `:shell`, `:split right`,
@@ -1350,6 +1610,20 @@ tests:
   file has a kept tab; a tab is kept by a double-click on its title, Keep Open, or browsing a
   folder in it. Closing shows the next tab; the last one hides the viewer. Filling the window
   ends when the viewer hides.
+- **`viewer-folder.ts`:** the files beside the one on screen, for ⌥⌘→ ⌥⌘← and the name's menu.
+  Their order is the viewer's for a folder (`sortedEntries`, here since: folders first, then by
+  name as Finder sorts them), files only, hidden ones too as the folder's listing has them. A
+  step stops at either end, never round; a file no longer listed steps from where it would
+  be. A name picked from the menu must be a plain name in the tab's folder (`besidePath`). The
+  menu holds 200 files at most: in a longer folder, those around the shown one, with how many
+  are left out before and after. A press that can't step beeps, and its key's repeats do
+  nothing (`cantGo`); a tab is a file once read, or when reached from its folder's listing
+  (`tabFile`). `moveTo` (in `viewer-tabs.ts`): a step never changes a kept tab, so from one
+  the file opens as `open` would (its kept tab, else the preview tab, made if there is none);
+  the preview tab steps in its place, without its line, under a new id, as `open` gives it
+  one: its page may have learned the old id, and runs until the next page loads. A kept tab
+  that shows the file already is selected instead. It is only for looking: the viewer doesn't
+  rename, move or delete.
 - **`viewer-doc.ts`:** what a viewer tab shows and what its page may load (0.2's
   `FileViewer.Doc` and `ZMFileScheme`, as decisions).
   - A tab's files have the address `zmfile://<tab id>/<absolute path>`. The id is random, so
@@ -1364,6 +1638,8 @@ tests:
     Markdown's files and a picture are sent with the policy `sandbox`, so one that is a page
     (opened in a frame, or in place) can't run a script that reads the host through that tab.
     A PDF isn't: Chromium's PDF viewer won't draw in a sandbox, and it is sent as a PDF only.
+    A page the app wrote for a conversation's Open in Viewer is sent with the policy its
+    preview has (`ownPolicy` in `src/app/viewer.ts`, `snippetPolicy`): it runs, loading nothing.
   - `docPage()`: the app's page for a doc (Markdown, code, a picture, a folder's rows as links,
     a file that isn't shown, one that couldn't be read, with Try Again). `docURL()`: an HTML
     page or a PDF is loaded as the file itself (`?v=N`), anything else as the app's page for it
@@ -1374,8 +1650,9 @@ tests:
     has 0.2's Open on This Mac on its note (`?mac=1`). Main allows it only while that note is
     on screen, for its own file: a document (an HTML page's script, a Markdown link) can't
     open a file with its Mac app, which could run it outside the viewer's rules.
-  - The limits (text 8 MB, a PDF or a page's file 80 MB), folders sorted folders first, types
-    by extension, and whether an unknown file reads as text.
+  - The limits (text 8 MB, a PDF or a page's file 80 MB), folders sorted folders first (in
+    `viewer-folder.ts`, whose steps keep that order), types by extension, and whether an
+    unknown file reads as text.
 - **`editor-tab.ts`:** Open in Editor: a new tab named after the file, in its folder, given
   `$EDITOR [+N] 'path' && exit`. The editor is the host's `EDITOR`, else `VISUAL`, else `vi`,
   from a probe of its own (an interactive run of the sessions' shell), so 0.2's `tools` script
@@ -1392,22 +1669,20 @@ tests:
   placeholder, quitting, the host's state, refused, the terminal, Start or Resume), and the
   window's title. Only the terminal state shows a terminal view.
 - **`window-frame.ts`:** where the window opens (`openingFrame`): the saved frame while its top
-  is on a screen's work area; else 0.2's, the first time 1.0 runs in its place; else 1280×800
-  (or less) centred. Kept as `WindowFrame` in the settings. 0.2's is AppKit's frame autosave,
-  `NSWindow Frame main` (or `main-AppWindow-1`) in its UserDefaults: "x y width height" from
-  the bottom left of the main screen, flipped with the primary display's height. 1.0 never
-  writes AppKit's, so 0.2 finds its own after a rollback.
+  is on a screen's work area; else 1280×800 (or less) centred. Kept as `WindowFrame` in the
+  settings.
 
 **Main** (`src/main`):
 - **`index.ts`:** the profile from the environment (`chooseProfile`: `TESSERA_PROFILE=test`
   with `TESSERA_TEST_ROOT` and `TESSERA_TEST_PORT`, else dev unpackaged and standard
-  packaged). The standard profile runs only in a packaged build with 0.2's bundle id (read
-  from its Info.plist), so neither an unpackaged run nor a test build meets the user's
-  sessions or 0.2's files. It doesn't start while 0.2 runs (`standardConflict`: a process
-  whose executable is `ZellijManager`, or anything answering on `mac.sock`, looked at before
-  the store listens there; only this user's processes; ps failing refuses too). The other way
-  round isn't covered: 0.2 started while 1.0 runs takes `mac.sock`, and both write
-  `state.json` (BACKLOG.md). A refusal shows a dialog in a packaged build, even before
+  packaged). The standard profile runs only in a packaged build with its bundle id,
+  `local.tessera` (read from its Info.plist), so neither an unpackaged run nor a test build
+  meets the user's sessions. Until zellij goes it doesn't start while 0.2 runs, since both
+  would run zellij's web server on port 8082 (`standardConflict`: a process whose executable
+  is `ZellijManager`; only this user's processes; ps failing refuses too), nor while anything
+  answers on its own `mac.sock`. The other way round isn't covered: 0.2 started while 1.0
+  runs stops 1.0's web server (ISOLATION.md's clean-up has the owner quit 0.2 for good).
+  A refusal shows a dialog in a packaged build, even before
   `ready`. A packaged build's `build-info.json` gives About and the "Written by" stamp 0.2's
   form, "Tessera 1.0.0 (build 412, 1a2b3c4)", with the profile after it when it isn't the
   standard one. The profile's folders become Chromium's userData, logs and temp, and the single-instance lock
@@ -1421,19 +1696,11 @@ tests:
   (`tesseraTest.recorded`), and Copy “name” writes the test's own pasteboard
   (`zm-test-<port>`), through JXA (`src/app/pasteboard.ts`). An unsigned build's notification
   fails, which is logged.
-- **Settings** (`Launch.settings`, from `chooseProfile`):
-  - The standard profile's are UserDefaults in the bundle's domain, which is 0.2's
-    (`src/app/defaults-settings.ts`, over Electron's `systemPreferences`). Each key is written
-    in the type 0.2 reads it as (`src/core/defaults-keys.ts`), and a value of another type isn't
-    written. UserDefaults reads a missing key as its type's zero, never as missing, so 0.2's own
-    defaults (`SidebarWidth`, `LastAgent`, `HoverPreviewMode`) are registered before the store
-    reads anything. 1.0's own keys (`FavoriteSessions`, `SessionOrder`, `WindowFrame`) are kept
-    there too; 0.2 doesn't read them.
-  - The dev and test profiles' are a JSON file in the support folder
-    (`src/app/file-settings.ts`), written whole a moment after a change and at quit; one that
-    can't be read is set aside.
-  - A packaged test build (its own bundle id) takes UserDefaults with `TESSERA_TEST_DEFAULTS=1`,
-    so the packaged e2e tries them. Unpackaged, that is refused: the domain would be Electron's.
+- **Settings** (`src/app/file-settings.ts`, `src/core/settings-file.ts`): every profile's are
+  `settings.json` in its data folder, read at the first use and written whole a moment after a
+  change and at quit. `settingsKeys` names each key and its kind: a key not in it is refused,
+  and a value of another kind in the file is dropped when read. A file that can't be read is
+  set aside. Nothing is in UserDefaults, and 0.2's settings are never read.
 - **`window.ts`:** the window (hidden title bar, at least 760×440) and its page. ⌘W and the
   red button only hide it. Views are placed from `layout()` on every resize and snapshot. Main
   keeps which view should have focus and gives it back when the window becomes key (step 0),
@@ -1518,7 +1785,14 @@ tests:
   ⌘↓ ⌘↑ (the next and previous session) only from a terminal or the window's page, which has
   no text to edit: the window says which kind each page and view is (`eachContents`), and in
   the viewer, a conversation and the overlay they stay the cursor's. Their menu items are
-  `shownOnly`. ⌘] ⌘[ are the Session menu's own: the next and previous line under the selected
+  `shownOnly`. ⌥⌘→ ⌥⌘← (the viewer's next and previous file, by `code`) from the terminals, the
+  window's page, the corner and the viewer, but not the overlay (the palette's and sheets'
+  fields, over the viewer) or a conversation: main can't see whether the conversation's box has
+  the keys, so it leaves them to the page, which asks for the step (`fileStep`) only when the
+  box doesn't, and main takes that ask only for the key it saw go there (`fileStepTake`). View's
+  items for them are `shownOnly` too, but Electron leaves accelerators unregistered only on
+  Linux and Windows: on macOS a key a page doesn't take may still reach the item, so ⌥⌘→ in
+  the composer or the palette's field may step the viewer (not checked by hand). ⌘] ⌘[ are the Session menu's own: the next and previous line under the selected
   session (`agentStep` in `src/core/sidebar.ts`), its agents' panes and its conversations in
   the sidebar's order, round from the end, from the line on screen (with agents split in one
   tab, the one last stepped to).
@@ -1578,7 +1852,9 @@ tests:
   (About, Close Window, the three pastes: ⌘V into a terminal goes to the pool, anywhere else
   it is the page's paste). The window's page asks for a context menu by name (`ContextMenu`
   in `app-page.ts`); a path's menu comes from the pool, with the terminal's own host and
-  session. In the test profile context menus are kept, not shown (`Menus.lastContext`), and a
+  session. The viewer's name menu (`showFolder`) waits for the store to list the tab's folder,
+  and shows only if the viewer still shows that tab with nothing over it (`folderMenuShows`):
+  a slow host's list doesn't come up over another file, a hidden viewer or the palette. In the test profile context menus are kept, not shown (`Menus.lastContext`), and a
   test clicks an item by id (`Menus.click`).
 - The window's focus, hiding and minimizing reach the store (`focusChanged`), which counts
   again the clients of a refused session that is showing.
@@ -1601,7 +1877,9 @@ host is a query. `CornerPage.tsx` is the corner's: the transfer rows, measured w
 at the layout's `viewer`: the tabs (the preview tab's name in italics; a double-click on it
 keeps it, a right-click asks for its menu), the bar with the path and host, Reload, Fill Window
 (also a double-click on the tab bar), ⋯ and Hide, and the divider, whose drag holds the
-terminals' resizes. Filling the window it covers the sidebar, and leaves room for the window's
+terminals' resizes. A file's name in the bar is a button (`folderMenu`, a request): main lists
+its folder through the host, then shows its files as a menu under the name, the shown one
+checked. The folder before the name gives way first when the bar is narrow. Filling the window it covers the sidebar, and leaves room for the window's
 buttons. Edit is shown for a file, not a folder. `demo.html` is the same pages with
 0.2's demo data and a fake backend that answers the queries (`src/renderer/demo`;
 `?page=overlay` or `corner`), for tests and pictures with no app behind it.
@@ -1630,6 +1908,19 @@ buttons. Edit is shown for a file, not a folder. `demo.html` is the same pages w
 - **CLIRunner** (`src/app/cli-runner.ts`): 0.2's, with the scope. Problems are answered, not
   shown; only `go`, `open` and `--go` change what is on screen. `tessera context` now says
   which hosts this `tessera` reaches (`access`).
+- **Where it was typed** (M7 step 7's second part). The script posts two pairs of names: zellij's
+  (`ZELLIJ_SESSION_NAME`, `ZELLIJ_PANE_ID`) and hold's (`TESSERA_SESSION`, `TESSERA_PANE`), each
+  empty outside its kind of pane. `ranIn` (`src/core/cli.ts`) picks one. A pair counts
+  when its session runs now, in its own holder, on the caller's host (`Host.live`): a program
+  keeps the names it started with, so a pair may name a session that has ended (a closed row)
+  or one the other holder has since. hold's pair when it counts; else zellij's when that
+  counts; else hold's when posted, so the answer names it. With both counting it is hold's:
+  its names are Tessera's own, while zellij's may be those of a zellij the person started
+  inside a hold pane. The pair's session is the place a command ran (`place`): `.`, `#N`, a
+  target left out, and `tab` or `agent` with no `--in` go by it. Only `context` uses the
+  pair's pane. Past that, a verb reaches a hold session as any other: the host gives the session's
+  holder (`Host.holderOf`), and the "name a pane" hint counts from the holder's first pane
+  (`firstPane`: 0 in zellij, 1 in hold).
 - **commands.log** has a line per command, as 0.2 writes it (`commandNote`), naming the caller
   by its socket. When the request posted another via, that is added, quoted, since a program
   on a host can post anything.
@@ -1710,10 +2001,11 @@ buttons. Edit is shown for a file, not a folder. `demo.html` is the same pages w
 
 ## The build *(M4)*
 
-`scripts/build.sh` does what 0.2's `build.sh` does, with the same paths, so either app replaces
-the other and rolls back to it:
+`scripts/build.sh` builds, installs and rolls back as 0.2's `build.sh` did, with 1.0's own
+bundle id and keep folder. It installs to `/Applications/Tessera.app`, which is where 0.2 is:
+the first install moves 0.2 to the keep folder, and a rollback then brings it back.
 - **Build:** `electron-vite build`, then electron-builder (`electron-builder.json`, `--mac
-  --dir`): bundle id `local.zellij-manager`, executable Tessera, 0.2's icon, Electron from
+  --dir`): bundle id `local.tessera`, executable Tessera, 0.2's icon, Electron from
   `node_modules` (no download, no rebuild), node-pty unpacked from the asar. The version (from
   `VERSION`, which `package.json` follows), the build number (commits on the branch) and the
   commit (with `-dirty`) go into the Info.plist (`CFBundleShortVersionString`,
@@ -1730,19 +2022,19 @@ the other and rolls back to it:
     `out/hold/manifest.json` isn't there, and before installing any app (one given by
     `TESSERA_BUILT` too) whose Resources have no manifest.
 - **`--install`:** copies the new app in beside the installed one (`Tessera.app.new`), quits the
-  installed app (by bundle id, only when its process runs; ended after 10 s, then waited for,
-  since 1.0 refuses to start while 0.2 is still there), moves it to
-  `~/Library/Application Support/ZellijManager/Previous/Tessera.app`, moves the new one into
+  installed app (by the bundle id it has, which is 0.2's the first time; only when its process runs; ended after 10 s, then
+  waited for), moves it to
+  `~/Library/Application Support/Tessera/Previous/Tessera.app`, moves the new one into
   place, and opens it again if it was running. The app kept before goes only once the new one
   is in place. A step that fails puts back what it moved and opens the app again; what it
   couldn't put back (`swap.app`, `old.app` in the keep folder) is named, and the next run
   stops until it is dealt with. **`--rollback`** swaps the two, the same way. Any other
   argument is refused.
 - **For the tests:** `TESSERA_BUNDLE_ID` and `TESSERA_DIST` build with another bundle id
-  elsewhere (`npm run e2e:packaged`: `local.zellij-manager.test` in `dist/test`);
+  elsewhere (`npm run e2e:packaged`: `local.tessera.test` in `dist/test`);
   `TESSERA_APPLICATIONS`, `TESSERA_KEEP` and `TESSERA_BUILT` install a stand-in into
   temporary folders (`TESSERA_APPLICATIONS` and `TESSERA_KEEP` go together). Only an app
-  whose Info.plist says `local.zellij-manager` is installed in `/Applications`, and a build
+  whose Info.plist says `local.tessera` is installed in `/Applications`, and a build
   with another `TESSERA_BUNDLE_ID` is refused there too.
 
 `scripts/release.sh`, as 0.2's: from a clean `main` with the version's CHANGELOG section, the
@@ -1757,8 +2049,10 @@ session's panes ([M5-PLAN.md](M5-PLAN.md)).
   tool call, the plan, a note), each turn's state (running, done, interrupted, failed, cut off),
   and the questions waiting on the user, each with the answers to send for Approve (once) and
   Deny. Events change it: a turn started or ended, an item started or completed, text streamed
-  onto an item, a question asked or resolved, the agent's record after a resume, and the
-  connection dropped (the running turn cut off, what waited lost, with a note saying so).
+  onto an item, a question asked or resolved, the agent's record after a resume, a turn
+  dropped from the record (`rolledBack`: it and the turns after it, with what waited on them),
+  and the connection dropped (the running turn cut off, what waited lost, with a note saying
+  so).
   - Only a turn's start (or a note) makes a turn; anything else for a turn the app doesn't have
     is dropped, so a late event can't bring back a turn left out for the limits. A turn that
     ends done settles what never said it finished; one that ends otherwise fails it.
@@ -1768,6 +2062,13 @@ session's panes ([M5-PLAN.md](M5-PLAN.md)).
   - Limits, counted: 2,000 items and 16 MB of text in all (the oldest items go, a turn with its
     last one, never the newest item), and 4 MB an item (past it, the start goes down to 3 MB,
     so streaming onto a long item doesn't copy it each time).
+  - Pictures (`Picture`): a prompt's images, and a tool's (an image it looked at or made, a
+    tool's image content), as a file on the host, data, or a web address
+    (`conversation-pictures.ts`; Codex's `localImage` and `image` inputs, `imageView`,
+    `imageGeneration` by its saved file else its data, an MCP tool's `image` content, a dynamic
+    tool's `inputImage`). Data counts in the 16 MB as text; past 4 MB of base64 (about 3 MB of
+    image) only its size is kept, and 20 pictures an item. A prompt's images were `[image]` in
+    its text before. agy's are not read yet (BACKLOG.md).
   - The app's own notes (a connection lost, a request it couldn't answer) are marked as its, with
     ids from a count that never goes down; the agent's notes (Codex's "compacted") are its items.
 - **A resume** merges the agent's record with what the app saw by turn id, since Codex's item
@@ -1899,6 +2200,13 @@ session's panes ([M5-PLAN.md](M5-PLAN.md)).
   agent), threads started and resumed, a prompt as `turn/start` or, during a turn,
   `turn/steer`, `turn/interrupt`, and answers to the questions by their keys, each once. A
   request it can't answer gets an error answer at once and a note in the tab.
+  - Its `history` (`ThreadHistory`) reads a thread's record (`thread/read` with its turns),
+    copies a thread (`thread/fork`) and drops a thread's last turns (`thread/rollback`), each
+    giving the turns Codex then has. Codex's Thread schema says its turns are filled in on
+    fork and rollback (and on a read that asks for them); the client takes the answer's
+    turns, and reads them only when they aren't there. `thread/fork` sends no folder: the
+    copy's is the one Codex kept for the thread. agy's client has none (`history` null): ACP
+    has no way to copy a session or drop its last turns.
   - When the process goes, the connection ends once all of it has arrived (the child's
     `close`), so what waited fails, and the owner hears, with why: its exit, the last line of
     its stderr, or that there's no codex. Its output ends before the exit says why; something
@@ -1972,6 +2280,33 @@ session's panes ([M5-PLAN.md](M5-PLAN.md)).
     is there already, so a second load that times out shows Start Again again.
   - A start tells the host whether it found the program (`agentFound`), so its menus offer an
     agent installed by hand without waiting for the host's next check.
+  - A branch (`branchThread`, Codex only): Codex's record of the thread read, and the turns
+    after the one chosen counted in it (`turnsAfter`), not in what the app keeps, which may
+    have left old turns out; the thread copied, and that many turns dropped from the copy.
+    The copy must have the record's turns, and after the drop those up to the one chosen
+    (`sameTurns`: by id where the copy keeps the record's ids, else by their prompts):
+    otherwise a turn came, or was edited, meanwhile and the wrong ones would go, so no branch
+    is made (the copy stays in Codex, BACKLOG.md). Its conversation is the copy's record with
+    what the app saw of those turns, matched by turn id as a resume is
+    (`branchConversation`). Not while a turn runs. It counts as a start, so the program isn't
+    ended under it.
+  - An edit's drop (`dropLastTurn`, Codex only): the turn must be the last both in Codex's
+    record and in the tab, and none running; Codex drops it (`thread/rollback`, one turn),
+    then the tab. It says whether that was the thread's only turn. The tab changes only on
+    what Codex says. When the drop fails, the record is read again and the tab follows it, as
+    Codex may have dropped the turn and the answer been lost. Unread (the program gone), the
+    tab keeps the turn and says "Couldn’t tell whether the turn was dropped" (`unsure`): the
+    rollback may never have reached Codex. Either way the thread is marked, and read against
+    the record at the next contact: its resume on the next program, or the next prompt.
+  - Whenever Codex's record is read (a branch, an edit, a marked thread's check) and the tab
+    ends with turns it lacks, the tab follows it (`lateDropped`): a rollback answered late, or
+    not at all, can't leave a turn shown that Codex dropped, nor "no record of that turn" for
+    good. Only where what is left ends as the record does, and not while a turn runs; a turn
+    the app made for its notes stays.
+  - Neither drops a turn holding more than one prompt (one added as it ran) or none
+    (`evenCut`): Codex's rollback may count prompts, not turns, and then its record and what
+    the model remembers would part. Until that is tried with a real Codex, such a cut is
+    refused (docs/TESTING.md).
   - What the program last wrote on stderr, if within 5 s of its end (`lastWords`: the last 8
     lines that say something, at most 2,000 characters), is in the link's down state and shown
     under the tab's note as host text, its hidden marks shown (`visibleControls`).
@@ -1986,8 +2321,8 @@ session's panes ([M5-PLAN.md](M5-PLAN.md)).
   - The JSON is the exact record, with each question's key and without the answers the app
     keeps.
 - **The tabs** (`src/app/conversations.ts`, `src/core/agent-tabs.ts`): kept in
-  `agent-tabs.json` in the support folder (host, session, kind, number, thread, title,
-  folder), never in `state.json` or the settings 0.2 reads. One link a host and agent, made
+  `agent-tabs.json` in the data folder (host, session, kind, number, thread, title,
+  folder), never in `state.json` or the settings. One link a host and agent, made
   when a tab needs it.
   - At launch each tab kept is opened on its host's link, and tabs of hosts that are gone are
     dropped. A file 1.0 can't read (another version, another shape) is kept aside under a dated
@@ -1997,6 +2332,16 @@ session's panes ([M5-PLAN.md](M5-PLAN.md)).
     after one); its first prompt that goes is its title. It is shown when it has started,
     unless the person went to another session meanwhile. Numbers count up in each session and
     are never given again there, even after the session is deleted.
+  - Branch (`branch`): a new tab in the same session for the branch the link made, its title
+    the conversation's marked once ("Branch · Fix it", `branchTitle`), shown unless the person
+    went to another session meanwhile. Edit (`editLast`): the last turn dropped, then the new
+    text goes; as the thread's only prompt it names the tab again, a branch still marked as
+    one (`editedTitle`). Neither for agy, nor while a turn runs or a prompt is on its way
+    (`rewindRefused`).
+  - While a branch is made, or the last turn dropped for an edit, the tab's queue holds
+    (`rewinding`): prompts wait, and no other branch or edit starts, so the turns counted
+    don't change. The tab isn't working meanwhile, so its end is no news. Once it is over a
+    prompt sent meanwhile goes, as it would have; the edit's own prompt goes first.
   - Closing a tab lets its thread go (Codex keeps it). A session deleted, or forgotten while it
     isn't running, takes its tabs; so does one that has no row when its host lists (ended and
     deleted outside the app), since its tabs would have nowhere to show. A host removed takes
@@ -2024,27 +2369,42 @@ session's panes ([M5-PLAN.md](M5-PLAN.md)).
   needs the host, not the session running). Unlike a terminal it has no smallest size.
   - The page is the app's own but has no privileges: a partition of its own with every
     permission refused, no navigating away, no new windows, and a preload that passes only the
-    conversation and its queue in and six asks out (send, interrupt, answer, a queued
-    prompt's Edit, Remove or Send Now, follow a link, Start Again). Main checks
+    conversation and its queue in and thirteen asks out (send, interrupt, answer, a queued
+    prompt's Edit, Remove or Send Now, follow a link, Start Again, copy, branch, edit the last
+    prompt, Open in Viewer on a preview, open a picture, ⌥⌘→ ⌥⌘← pressed out of the composer
+    for the viewer's next or previous file, and what it did by itself, only to be counted). Main checks
     each ask (`parseFromPage`) and acts only for the tab it shows (`askAllowed`): one page
     draws every host's agents in turn, so one agent's text can't prompt or approve on another
     host's tab. A prompt sent as the tab changed goes back to its composer. Its policy is
     `default-src 'none'` (and `base-uri`, `form-action` none), with only its own scripts and
-    styles; behind it the partition refuses every request but the page's own files, or its
-    dev server's (`pageRequestAllowed`). Under `npm run dev` only, Vite's server loosens the
+    styles, images from the app's own address for a picture (`zmimage:`) and data (an SVG's
+    preview), and frames from a preview's (`zmpreview:`); behind it the partition refuses every
+    request but the page's own files, or its dev server's, a preview's address only as a frame
+    and a picture's only as an image, and any other frame (`pageRequestAllowed`). Under `npm run dev` only, Vite's server loosens the
     policy for its inline styles and its reload socket (`devPolicy` in
     `electron.vite.config.ts`, which fails if that policy is reworded). A link is followed only
     within a second of a click (its press or release) or a key in
     the page, while the view isn't covered, and at most one each 500 ms (`linkAllowed`); a web
     address only up to 2,048 characters, with no name before its host and nothing in it that
-    reads one way and goes another. A page that crashes, or fails to load, is loaded again,
-    after a wait that grows if it keeps happening.
+    reads one way and goes another. Copy, Branch, Edit, Open in Viewer and a picture's click
+    only within a second of a gesture
+    while the view isn't covered, each gesture for one of them (`gestureStep`, which main only
+    feeds): a click's release, Return pressed, or Space let go, as a button fires on them. A
+    page acting for itself can't fill the clipboard or branch over and over. Main can't see
+    where the focus is: a Return or a Space, typed ones included, allows one action. An edit refused
+    so goes back to the composer. The page names what to copy (the turn, the item, the block
+    of code by its place), not the text: main copies from its own conversation
+    (`copiedText`). The viewer's step is taken only for the ⌥⌘→ or ⌥⌘← main saw go to the
+    page (`before-input-event`), the same way, within a second, while the view isn't covered,
+    one step a key (`fileStepTake`): a page asking by itself steps nothing. A page that
+    crashes, or fails to load, is loaded again, after a wait that grows if it keeps happening.
   - Under the viewer filling the window it is hidden and keeps its tab (`viewerFills`); it
     doesn't take the keys while covered, and takes them back when the fill ends.
   - A prompt that didn't go (Codex gone, the tab closed) is put back in the composer, before
     what is there (`withUnsent`); the store says why.
-  - The agent's Markdown (`conversation-markdown.ts`): raw HTML is shown as text, an image as
-    its words and address (never loaded), and a link kept only to a web page, mail or a file
+  - The agent's Markdown (`conversation-markdown.ts`): raw HTML is shown as text, an image of
+    a file drawn as a picture (below), one of a web address or data as its words and address
+    (never loaded), and a link kept only to a web page, mail or a file
     (`x.ts:12` and `x.ts:12-20` are a file and its line; `http:80` is no file). A table's
     alignment is a class, since the policy refuses style attributes. A message being written is
     drawn as the blocks that have ended, each once (`settledParts`: where markdown-it starts a
@@ -2052,7 +2412,19 @@ session's panes ([M5-PLAN.md](M5-PLAN.md)).
     a list), so they stay selectable, and only the rest again with each word. Until the message
     ends, a reference link whose definition is in another part shows as text, or goes where a
     second definition of its name says. (A definition is a block of its own only from
-    markdown-it 15, which the parts rely on: a test says so.)
+    markdown-it 15, which the parts rely on: a test says so.) Each block of code is drawn with
+    a Copy button of the app's (the agent's own HTML is text, so it can't make one), numbered
+    in the order drawn, which is the order `codeBlocks` finds them in.
+    Formulas are drawn as in the viewer (`markdown-math.ts`, under "zellij's page inside
+    Electron"), with no style attributes, so the policy stays as it is: the few of Temml's
+    styles that change how a formula reads (an array's rules and gaps, `\boxed`,
+    `\boldsymbol`, an accent's size) become classes (`styleClasses`), and the rest go, with
+    colours and ids. A formula of its own is a block, so the parts never end inside one; one
+    not closed yet shows as code, as a fence does, and so does one cut by a list item's end
+    (lines after it can't change it). A message's formulas share one budget, spent by its
+    settled parts in order (`AgentDrawing`): each part is drawn once, as the whole would draw
+    it. The thinking, plans, prompts and questions
+    are plain text, with no formulas.
     A click asks main, which sends a web page or mail to the browser and opens a file in the
     viewer on the tab's host (a relative path in the tab's folder, `path:line` and `#L12`
     kept). Past 200,000 characters a text is shown as it is.
@@ -2111,6 +2483,94 @@ session's panes ([M5-PLAN.md](M5-PLAN.md)).
     typed, ⌘Return does nothing.
   - The composer: Return sends, ⇧Return is a new line, an input method's Return stays its own;
     Esc or ⌘. stops the turn. Each tab keeps its draft while another is shown.
+  - Copy (`conversation-actions.ts`): under each agent message, its Markdown; on each block of
+    code, the code. Main copies (above); the button says Copied for 1.5 s.
+  - Code and Preview (`conversation-preview.ts`, `src/renderer/previews.ts`): a fence of `html`
+    (or `htm`) or `svg`, up to 1 MB, has a switch over it once it has ended (a settled part, or
+    the message over), Code first; while it is written it is code. Which blocks show their
+    preview is the message's state in the page, by the block's place, so the message drawn
+    again (ending) keeps it. Copy still copies the source.
+    - An SVG is drawn by the page as an `<img>` of a data address (`svgImage`): none of its
+      scripts runs and it loads nothing.
+    - HTML runs in a frame in the message, 360 px high, `sandbox="allow-scripts"` only, from
+      `zmpreview://preview/?tab&turn&item&block` (`previewURL`). Main serves it from its own
+      conversation, only for the tab it shows and only a block of HTML (`servedPreview`), with
+      `previewPolicy` as a header: the same sandbox (an origin of its own: no cookies,
+      storage, or reach into the page, the app or its preload), its own inline scripts and
+      styles, images, fonts and media only from data, no fetch, socket, frame, worker, form or
+      base. Not `srcdoc`, which would take the page's own policy, nor `allow-same-origin`. The
+      partition refuses its requests anyway, and the sandbox its navigating the app. WebRTC is
+      the one way out no policy covers (a STUN server over UDP, a TURN server over TCP, found
+      by the e2e): the view sends no UDP but through a proxy (`webRTCPolicy`), and the
+      partition's proxy goes nowhere, this Mac's own addresses included (`pageProxy`; in
+      `npm run dev`, not for the dev server). A preconnect from the frame makes no connection.
+      Not covered: a name looked up in DNS (a TURN server's name, which WebRTC resolves before
+      it uses the proxy, and perhaps a `<link rel="dns-prefetch">`) says that name to the
+      resolver and what it asks; the e2e's probe has an address, not a name, so it can't hear
+      one (BACKLOG.md).
+    - Open in Viewer (by the block's place, as Copy) writes the block to
+      `<caches>/previews/<uuid>/preview.html` (an SVG in a page that draws it as an image, since
+      the viewer shows an `.svg` as code; `snippetFile`) and opens it in the viewer on This Mac,
+      where Fill Window gives it the window. The viewer serves that file with `previewPolicy`
+      in place of its own rules (`ownPolicy`, `snippetPolicy`), so it runs there as in its
+      frame; its view sends no UDP of WebRTC's either, but its partition has no proxy, since
+      other HTML files there load from the web (BACKLOG.md). It goes nowhere, clicked or not:
+      not to the browser, not to another file (`navigation`'s `fromMessage`). Its script can
+      wait for any click, and a file it followed would replace its tab while it still runs; so
+      main knows such a page by the address the view has loaded (`showsMessagePage`), not by
+      its tab. Each in a folder of its own, since a page in the viewer may load its folder's
+      files; the folder is emptied when the app first writes one. Without This Mac in the
+      sidebar it says so.
+  - Pictures (`conversation-pictures.ts`, `src/app/conversation-files.ts`): a row of
+    thumbnails in the turn, where an image was attached (above the prompt), looked at or made
+    (under its tool's row, which is never folded into a run of reads), 120 px high. An agent's
+    Markdown image of a file in the tab's folder is drawn in place, 180 px high at most (one
+    elsewhere, `~/…` included, stays its words: a message, which anyone may have written, makes
+    the app read no other file of the host, such as a folder macOS asks about or a network
+    mount). It is read as an HTML page's files are (`readFileWithin`): a symlink in the folder
+    that leads out of it, or a hidden file, isn't read. A tab whose folder is home allows home; one of a web address stays its words, as loading it would tell
+    that server the conversation is open. A web picture, or data too large to keep, is its name.
+    - The page loads each from `zmimage://picture/?tab&turn&item&n` (an item's own nth) or
+      `&src` (the Markdown image's address as drawn), with `loading="lazy"`, so only as it
+      comes into view. It names a place, never a path: main finds the picture in its own
+      conversation (`pictureSource`), an address only if it is one of that message's images,
+      and serves only the tab it shows. A file is read through the tab's host as the viewer
+      reads files (ssh too), only when named as an image and up to 20 MB, and drawn only if
+      its bytes are an image (`pictureType`: PNG, JPEG, GIF, WebP, AVIF, BMP, ICO, SVG); kept by
+      host, path, size and time up to 64 MB, two reads at once made once. Data is checked the
+      same way. Served with the policy `sandbox`, as the viewer serves an image. One that can't
+      be shown (gone, not an image) is its name, "Couldn't show" and its path on hover; a
+      Markdown image, `[image: its words]`.
+    - A click opens it in the viewer: a file on the tab's host, as a link to it would; data
+      written to `<caches>/previews` first (an SVG in a page, as above). `tessera read` gives a
+      line for each picture, a file by its path.
+  - Branch and Edit (`conversation-actions.ts`, Codex only; agy shows neither): offered only
+    while no turn runs and no prompt is on its way (`rewindOffers`). Branch on each turn of the
+    agent's (not a turn the app made for its notes) asks first, saying only the conversation
+    goes back and the files stay as they are (`branchNote`). Edit on the last turn's prompt
+    puts it in a box in its place, saying it replaces
+    the prompt, drops its answer, and leaves the files (`editNote`); Return sends, Esc leaves
+    it. Not for a prompt cut short to fit, which isn't what was sent, nor where the turn's
+    first items were left out for the limits (what is left may be a prompt added later).
+    Where `evenCut` refuses, the button is shown dimmed, its tooltip saying why. A box left
+    open while the edit can't go keeps what is written, Send waiting with the reason
+    (`editHeld`: a turn running, a prompt on its way, or why Edit isn't offered). Once its
+    turn isn't the last (`tessera send` started one) it closes, and what was written, if
+    changed, goes to the composer. A Branch or an edit holds the tab's queue until it is made,
+    has failed or has thrown.
+  - Find (⌘F, `conversation-find.ts`): a field over the turns. The page reads its own text,
+    what is drawn (a folded command's output isn't; buttons and the edit box aren't searched),
+    and marks the matches with the CSS Custom Highlight API, which changes no node and needs
+    nothing the policy refuses. Case counts only with a capital in the query, as scroll
+    mode's search; a match may run across a word in bold, not from one block into the next;
+    at most 1,000. A formula is read as drawn (`$x^2$` as "x2"), not as its TeX. A new search
+    starts at the first match in view. Return and ⌘G go to the next, ⇧Return and ⇧⌘G the
+    previous, round from the last to the first; Esc closes it (not Stop) and gives the
+    composer the keys. Marked again 100 ms after the conversation changes.
+  - Jump to the End, a button over the turns while they aren't at their end. ⌥⌘↑ and ⌥⌘↓ go
+    to the turn above or below, and past the last to the end (`turnJump`). None of the page's
+    keys is in a menu, main's keys or a terminal's (a test says so); the palette's "?" lists
+    them.
   - The plan in view (M6, `plan-line.ts`): the last turn's plan is a line over the questions,
     queue and composer. It is the newest plan with steps, else the newest with words: each
     agent updates its plan in place (`plan-<turn>`), so where a plan sits says nothing of
@@ -2220,7 +2680,7 @@ Their plans are written when they're reached. The outline:
       the terminal. The oracle's `fillSetupPrompt` cases with the built-in text are
       `fixedIn10`, and each field filled alone is checked against them instead; a template of
       the user's own is filled as 0.2 filled it.
-- **M4:** the standard profile, reading 0.2's `state.json` and settings, with install and rollback.
+- **M4:** the standard profile, reading 0.2's `state.json` and settings, with install and rollback. (Since the isolation work it reads nothing of 0.2's: ISOLATION.md.)
 - **M5:** Codex through `codex app-server` and agy through `agy acp`, over stdio, through the host's ssh ([M5-PLAN.md](M5-PLAN.md)).
 - **M6:** the conversations beside the agents' own apps: a queue for prompts sent while an agent works, a way back when one is stuck, the plan in view, a turn's changes at its end ([M6-PLAN.md](M6-PLAN.md)).
 - **M7:** the terminal's tabs, panes and keys become Tessera's: ⌘ keys and a prefix on today's zellij sessions, then a holder interface, and a pane Tessera draws itself over a holder that can be swapped ([M7-PLAN.md](M7-PLAN.md)).

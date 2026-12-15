@@ -8,6 +8,7 @@ import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, 
 import { join } from 'node:path';
 import { _electron as electron, test, type ElectronApplication, type Page } from '@playwright/test';
 import { localEnvironment } from '../../src/core/environment';
+import { agentFree } from '../support/agent-free';
 import { testProfile } from '../../src/core/profile';
 import { freePort, until } from './throwaway-zellij';
 
@@ -36,13 +37,12 @@ export interface TestApp {
  * `prepareHome`: writes into the test's HOME before the app starts (an rc file, a tool).
  * `executable`: a packaged test build's binary (`Tessera.app/Contents/MacOS/Tessera`) in place
  * of `out/main/index.js` under the repository's Electron, in the test profile all the same, with
- * Chromium's mock keychain so the login keychain is never asked. `defaults`: its settings in
- * its UserDefaults (`TESSERA_TEST_DEFAULTS`), which only a test bundle id is let have.
+ * Chromium's mock keychain so the login keychain is never asked.
  * `again`: the root of an app that `quit`, started again on it as it was left (the rest is ignored).
  * `holder`: `TESSERA_HOLDER`, which switches Tessera's own holder on (M7 step 5).
  */
 export async function launchApp(o: {
-  settings?: Record<string, unknown>; state?: string; prepareHome?: (home: string) => void; executable?: string; defaults?: boolean;
+  settings?: Record<string, unknown>; state?: string; prepareHome?: (home: string) => void; executable?: string;
   again?: Pick<TestApp, 'root' | 'home' | 'port'>;
   holder?: 'hold';
 } = {}): Promise<TestApp> {
@@ -55,9 +55,11 @@ export async function launchApp(o: {
     home = join(root, 'home');
     mkdirSync(home);
     o.prepareHome?.(home);
-    mkdirSync(join(root, 'support'));
-    if (o.settings !== undefined) writeFileSync(join(root, 'support/settings.json'), JSON.stringify(o.settings));
-    if (o.state !== undefined) writeFileSync(join(root, 'support/state.json'), o.state);
+    // The test profile's data folder (`Profile.dataFolder`): a port isn't needed to name it.
+    const data = testProfile(root, 0).dataFolder;
+    mkdirSync(data, { recursive: true });
+    if (o.settings !== undefined) writeFileSync(join(data, 'settings.json'), JSON.stringify(o.settings));
+    if (o.state !== undefined) writeFileSync(join(data, 'state.json'), o.state);
     port = await freePort();
   }
   /** The test's sessions and web server, which outlive the app as they should, then its folder. */
@@ -87,9 +89,8 @@ export async function launchApp(o: {
     app = await electron.launch({
       ...(o.executable === undefined ? { args: [join(repo, 'out/main/index.js')] } : { executablePath: o.executable, args: ['--use-mock-keychain'] }),
       env: {
-        ...localEnvironment(process.env, home),
+        ...agentFree(localEnvironment(process.env, home), root),
         HOME: home, TESSERA_PROFILE: 'test', TESSERA_TEST_ROOT: root, TESSERA_TEST_PORT: String(port),
-        ...(o.defaults === true ? { TESSERA_TEST_DEFAULTS: '1' } : {}),
         ...(o.holder === undefined ? {} : { TESSERA_HOLDER: o.holder }),
         // Playwright's loader can't go into a packaged app: the app waits for Playwright itself.
         ...(o.executable === undefined ? {} : { TESSERA_TEST_PLAYWRIGHT: '1' }),

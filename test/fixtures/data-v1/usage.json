@@ -1,0 +1,12 @@
+{
+  "version": 1,
+  "counts": {
+    "session.new": {
+      "key": 3,
+      "menu": 1
+    },
+    "sidebar.toggle": {
+      "key": 12
+    }
+  }
+}

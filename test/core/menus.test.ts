@@ -76,6 +76,18 @@ describe('the menu bar', () => {
     expect(byID(open, 'view.viewer').title).toBe('Hide Viewer');
     expect(byID(open, 'view.fill')).toMatchObject({ title: 'Stop Filling the Window', accelerator: 'Shift+Cmd+\\', enabled: true });
   });
+  test("the next and previous file in the viewer's folder: caught by main, while a file is shown", () => {
+    const tab = { id: 't', host: MAC, path: '/x/a', display: '/x/a', name: 'a', line: null, kind: 'code' as const, preview: true };
+    const open = world({ viewer: { tabs: [tab], current: 't', shown: true, filling: false, width: 560 } });
+    expect(byID(open, 'view.nextFile')).toMatchObject({ title: 'Next File in Folder', accelerator: 'Alt+Cmd+Right', shownOnly: true, enabled: true, intent: { kind: 'viewerStep', delta: 1 } });
+    expect(byID(open, 'view.previousFile')).toMatchObject({ title: 'Previous File in Folder', accelerator: 'Alt+Cmd+Left', shownOnly: true, enabled: true, intent: { kind: 'viewerStep', delta: -1 } });
+    // Nothing open, the viewer hidden, a folder on screen.
+    const folder = world({ viewer: { ...open.viewer, tabs: [{ ...tab, kind: 'directory' }] } });
+    for (const w of [s, world({ viewer: { ...open.viewer, shown: false } }), folder]) {
+      expect(byID(w, 'view.nextFile').enabled).toBe(false);
+      expect(byID(w, 'view.previousFile').enabled).toBe(false);
+    }
+  });
   test('font sizes stop at their ends', () => {
     expect(byID(world({ settings: { ...s.settings, fontDelta: 27 } }), 'view.fontBigger').enabled).toBe(false);
     expect(byID(world({ settings: { ...s.settings, fontDelta: -6 } }), 'view.fontSmaller').enabled).toBe(false);
@@ -251,6 +263,62 @@ describe('context menus', () => {
       .toEqual({ kind: 'file', action: 'copyText', file: { host: GPU, path: '/x/a.md', line: null, isDirectory: false, session: null } });
     expect(M.allItems(M.pathMenu(s, f(GPU, '/x/a.md'))).find((e) => e.id === 'ctx.path.copyText')?.intent)
       .toEqual({ kind: 'file', action: 'copyText', file: f(GPU, '/x/a.md') });
+  });
+  test("the file's name in the viewer's bar: its folder's files, the shown one checked", () => {
+    const m = M.folderMenu('t1', ['a.md', 'b.ts', '.env'], 'b.ts');
+    expect(titles(m)).toEqual(['a.md', 'b.ts', '.env']);
+    expect(M.allItems(m).map((it) => [it.type, it.checked])).toEqual([['checkbox', false], ['checkbox', true], ['checkbox', false]]);
+    expect(M.allItems(m)[2]?.intent).toEqual({ kind: 'viewerSibling', id: 't1', name: '.env' });
+    // The shown one no longer listed: none is ticked (Electron would tick a radio group's first).
+    expect(M.allItems(M.folderMenu('t1', ['a.md', 'b.ts'], 'gone.md')).map((it) => it.checked)).toEqual([false, false]);
+    // A name as a menu can show it; the pick keeps the real one.
+    const odd = M.allItems(M.folderMenu('t1', ['R&D.md', 'x\ny.md'], 'R&D.md'));
+    expect(odd.map((it) => it.title)).toEqual(['R&D.md', 'x\ufffdy.md']);
+    expect(odd[1]?.intent).toEqual({ kind: 'viewerSibling', id: 't1', name: 'x\ny.md' });
+    // Thousands: those around the shown one, and how many more there are.
+    const many = Array.from({ length: 1000 }, (_, i) => `f${String(i)}`);
+    const long = M.folderMenu('t1', many, 'f500');
+    expect(titles(long).slice(0, 3)).toEqual(['400 more before (off)', '—', 'f400']);
+    expect(titles(long).slice(-3)).toEqual(['f599', '—', '400 more after (off)']);
+    expect(M.allItems(long).find((it) => it.checked === true)?.title).toBe('f500');
+  });
+  test("a name as a menu shows it: controls and turning marks as �, a long one cut in its middle, its extension kept", () => {
+    expect(M.menuName('notes.md')).toBe('notes.md');
+    expect(M.menuName('a\tb\nc\u0000d\u007fe\u0085f')).toBe('a\ufffdb\ufffdc\ufffdd\ufffde\ufffdf');
+    // "gpj.exe" turned round to read "exe.jpg".
+    expect(M.menuName('photo\u202egpj.exe')).toBe('photo\ufffdgpj.exe');
+    expect(M.menuName('a\u2028b\u2066c\u200fd')).toBe('a\ufffdb\ufffdc\ufffdd');
+    const long = `${'a'.repeat(50)}-middle-${'z'.repeat(50)}.md`;
+    expect(M.menuName(long)).toBe(`${'a'.repeat(30)}…${'z'.repeat(26)}.md`);
+    expect(M.menuName(long)).toHaveLength(M.menuNameMost);
+    expect(M.menuName('abcdefghij', 5)).toBe('ab…ij');
+    // Cut between characters, never inside one.
+    expect(M.menuName('👩‍👩‍👧'.repeat(4), 3)).toBe('👩‍👩‍👧…👩‍👩‍👧');
+    expect(M.menuName('x'.repeat(M.menuNameMost))).toBe('x'.repeat(M.menuNameMost));
+  });
+  test("a title as Electron's label: & is doubled, so Chromium's Windows-style marks leave it", () => {
+    expect(M.menuLabel('R&D.md')).toBe('R&&D.md');
+    expect(M.menuLabel('Copy “a && b”')).toBe('Copy “a &&&& b”');
+    expect(M.menuLabel('Open')).toBe('Open');
+  });
+  test("every file's or folder's name in a menu goes through menuName", () => {
+    const name = `R&D\n${'x'.repeat(80)}.md`;
+    const shown = M.menuName(name);
+    expect(shown).toBe(`R&D\ufffd${'x'.repeat(26)}…${'x'.repeat(26)}.md`);
+    expect(titles(M.pathMenu(s, f(MAC, `/Users/me/${name}`)))).toContain(`Copy “${shown}”`);
+    const tab = { id: 't1', host: GPU, path: `/x/${name}`, display: `/x/${name}`, name, line: null, kind: 'code' as const, preview: true };
+    const v = world({ viewer: { tabs: [tab], current: 't1', shown: true, filling: false, width: 560 } });
+    expect(titles(M.viewerMenu(v, 't1'))[0]).toBe(`Copy “${shown}”`);
+    expect(titles(M.folderMenu('t1', [name], name))).toEqual([shown]);
+  });
+  test("the name's menu, listed at last, comes up only over the viewer still showing that tab", () => {
+    const tab = { id: 't1', host: GPU, path: '/x/a.md', display: '/x/a.md', name: 'a.md', line: null, kind: 'code' as const, preview: true };
+    const v = world({ viewer: { tabs: [tab, { ...tab, id: 't2' }], current: 't1', shown: true, filling: false, width: 560 } });
+    expect(M.folderMenuShows(v, 't1')).toBe(true);
+    expect(M.folderMenuShows(v, 't2')).toBe(false);
+    expect(M.folderMenuShows({ ...v, viewer: { ...v.viewer, shown: false } }, 't1')).toBe(false);
+    expect(M.folderMenuShows({ ...v, overlay: { kind: 'palette', seed: '', nonce: 1 } }, 't1')).toBe(false);
+    expect(M.folderMenuShows({ ...v, alert: "Couldn't list /x on gpu." }, 't1')).toBe(false);
   });
   test('no separators left at the ends or doubled', () => {
     expect(M.tidy(['separator', some(M.allItems(M.addMenu(s))[0]), 'separator', 'separator', 'separator'])).toHaveLength(1);

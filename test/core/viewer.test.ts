@@ -4,6 +4,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterAll, describe, expect, test } from 'vitest';
 import * as V from '../../src/core/viewer';
+import { markdownBody } from '../../src/core/viewer-page';
 
 describe('paths written in terminals', () => {
   test('with line and column', () => { expect(V.pathToken('src/app.ts:42:7')).toEqual({ path: 'src/app.ts', line: 42, column: 7 }); });
@@ -40,7 +41,7 @@ describe('file kinds', () => {
 });
 
 describe('Markdown', () => {
-  const md = V.markdownBody([
+  const md = markdownBody([
     '# T', '', '*e* **s** `c` [l](b.md) <kbd>x</kbd> ~~d~~ ![p](p.png)', '',
     '| a | b |', '|---|--:|', '| 1 | 2 |', '',
     '```swift', 'let x = 1 < 2', '```', '',
@@ -53,11 +54,18 @@ describe('Markdown', () => {
     '<li class="task"><input type="checkbox" disabled> todo</li>', '<li class="task"><input type="checkbox" disabled checked> done</li>',
     '<li>plain</li>',
   ])('has %s', (part) => { expect(md).toContain(part); });
-  test('after raw HTML', () => { expect(V.markdownBody('<script>x</script>\n\nhi')).toContain('<p>hi</p>'); });
+  test('after raw HTML', () => { expect(markdownBody('<script>x</script>\n\nhi')).toContain('<p>hi</p>'); });
   test('front matter as a quiet block', () => {
-    expect(V.markdownBody('---\ntitle: <x>\n---\n# H')).toBe('<pre class="front-matter">title: &lt;x&gt;</pre>\n<h1>H</h1>\n');
+    expect(markdownBody('---\ntitle: <x>\n---\n# H')).toBe('<pre class="front-matter">title: &lt;x&gt;</pre>\n<h1>H</h1>\n');
   });
-  test('no javascript: links', () => { expect(V.markdownBody('[j](javascript:alert(1))')).not.toContain('<a'); });
+  test('no javascript: links', () => { expect(markdownBody('[j](javascript:alert(1))')).not.toContain('<a'); });
+  test("formulas, GitHub's ways too, with Temml's styles (markdown-math.test.ts has the rest)", () => {
+    const html = markdownBody('Euler: $e^{i\\pi} + 1 = 0$, costs $5 and $10.\n\n$$\n\\color{red}{x}\n$$\n\n```math\n\\sqrt{2}\n```\n\n$`a_1`$');
+    expect(html.match(/<math[ >]/g)).toHaveLength(4);
+    expect(html).toContain('costs $5 and $10.');
+    expect(html).toContain('<div class="math-display"><math display="block" class="tml-display"><mrow><mi style="color:#ff0000;">x</mi></mrow></math></div>');
+    expect(html).not.toContain('language-math');
+  });
 });
 
 describe('pane spots', () => {

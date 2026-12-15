@@ -44,12 +44,12 @@ afterEach(async () => { await Promise.all(open.splice(0).map((s) => s.shutdown()
 async function start(more: string[] = [], tabs: AgentTab[] = []) {
   const dir = join(root, `p${String(n++)}`);
   const profile = testProfile(dir, 1);
-  mkdirSync(profile.folders.support, { recursive: true });
-  writeFileSync(join(profile.folders.support, 'state.json'), stateText({
+  mkdirSync(profile.dataFolder, { recursive: true });
+  writeFileSync(join(profile.dataFolder, 'state.json'), stateText({
     hosts: [entry(GPU, 'gpu'), entry(LAB, 'lab')],
     folders: { [GPU]: ['~/a', ...more].map((path) => ({ path, lastOpened: null })), [LAB]: [{ path: '/srv/x', lastOpened: null }] },
   }));
-  writeFileSync(join(profile.folders.support, 'agent-tabs.json'), agentTabsText({
+  writeFileSync(join(profile.dataFolder, 'agent-tabs.json'), agentTabsText({
     tabs: [tab(), tab({ host: LAB, session: X, threadId: 't3', title: 'Train', folder: '/srv/x' }), ...tabs], next: {},
   }));
   const links = new Map<string, FakeLink>();

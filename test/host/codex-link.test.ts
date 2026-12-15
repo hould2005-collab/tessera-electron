@@ -1,20 +1,23 @@
 // A Codex link against the fake app-server on This Mac: the program killed mid-turn and
 // mid-approval, started again and the thread resumed; a host that is down; no codex; a tab
-// kept from before; a program that keeps crashing; and starts overtaken by tabs closing.
+// kept from before; a program that keeps crashing; starts overtaken by tabs closing; and a
+// branch, and an edit's drop, from Codex's own record: refused past a turn with a prompt
+// added as it ran, and read again when a drop fails.
 
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { afterEach, expect, test } from 'vitest';
+import { afterEach, describe, expect, test } from 'vitest';
 import { agentLaunch, agentMissingMessage } from '../../src/core/agent-launch';
 import type { LinkState } from '../../src/core/agent-link';
 import type { Conversation } from '../../src/core/conversation';
+import { rewindProblems } from '../../src/core/conversation-actions';
 import { CodexClient } from '../../src/host/codex-client';
 import { HostAgentLink } from '../../src/host/agent-link';
 import { start, type PipedChild } from '../../src/host/process';
 
 const fake = join(import.meta.dirname, '../support/fake-codex.mjs');
-const side = { folder: '.config/zellij-manager-test', webPort: null, writtenBy: 'Tessera test' };
+const side = { folder: '.config/tessera-test', webPort: null, writtenBy: 'Tessera test' };
 const dirs: string[] = [];
 const links: HostAgentLink[] = [];
 afterEach(() => {
@@ -331,4 +334,154 @@ test("a tab kept from before: its thread opened on a new program, with Codex's r
   expect(two.l.loaded('no-such-thread')).toBe(false);
   two.l.closeThread(id);
   expect(two.l.loaded(id)).toBe(false);
+});
+
+test("a branch from a turn: Codex's copy of the thread with its last turns dropped, what the app saw of the rest kept; neither while a turn runs", async () => {
+  const e = env();
+  const { l, until } = link(e);
+  const id = await thread(l);
+  for (const [i, p] of ['look', 'code', 'hello'].entries()) {
+    expect((await l.send(id, p)).ok).toBe(true);
+    await until(() => conv(l, id).turns.length === i + 1 && idle(conv(l, id)));
+  }
+  const [first, second] = conv(l, id).turns;
+  if (first === undefined || second === undefined) throw new Error('no turns');
+  const r = await l.branchThread(id, second.id);
+  if (!r.ok) throw new Error(r.message);
+  const b = r.value;
+  // Its first two turns, with the commands the app saw: Codex's record has the messages only.
+  expect([b !== id, l.threadIds.includes(b), l.loaded(b)]).toEqual([true, true, true]);
+  expect(conv(l, b).turns.map((t) => t.id)).toEqual([first.id, second.id]);
+  expect(shape(conv(l, b))).toEqual(shape(conv(l, id)).slice(0, 2));
+  expect([asked(e, 'thread/fork'), asked(e, 'thread/rollback')]).toEqual([1, 1]);
+  // The branch goes on from there; the conversation it came from is as it was.
+  expect((await l.send(b, 'hello')).ok).toBe(true);
+  await until(() => conv(l, b).turns.length === 3 && idle(conv(l, b)));
+  expect(conv(l, id).turns).toHaveLength(3);
+  // From the last turn: nothing to drop.
+  const whole = await l.branchThread(id, conv(l, id).turns[2]?.id ?? '');
+  expect(whole.ok && conv(l, whole.value).turns.length).toBe(3);
+  expect(asked(e, 'thread/rollback')).toBe(1);
+  expect(await l.branchThread(id, 'turn-none')).toEqual({ ok: false, message: 'Codex has no record of that turn.' });
+  await l.send(id, 'slow');
+  await until(() => conv(l, id).turns.length === 4);
+  expect(await l.branchThread(id, first.id)).toEqual({ ok: false, message: 'Wait for Codex to finish the turn first.' });
+  expect(await l.dropLastTurn(id, conv(l, id).turns[3]?.id ?? '')).toEqual({ ok: false, message: 'Wait for Codex to finish the turn first.' });
+  await l.interrupt(id);
+  await until(() => idle(conv(l, id)));
+});
+
+test("an edit's drop: the last turn out of Codex's record and the tab's, only when it is the last in both", async () => {
+  const e = env();
+  const { l, until } = link(e);
+  const id = await thread(l);
+  for (const [i, p] of ['hello', 'code'].entries()) {
+    expect((await l.send(id, p)).ok).toBe(true);
+    await until(() => conv(l, id).turns.length === i + 1 && idle(conv(l, id)));
+  }
+  const [first, last] = conv(l, id).turns;
+  if (first === undefined || last === undefined) throw new Error('no turns');
+  expect(await l.dropLastTurn(id, first.id)).toEqual({ ok: false, message: 'That prompt is no longer the last one.' });
+  expect(await l.dropLastTurn(id, last.id)).toEqual({ ok: true, value: { only: false } });
+  expect(conv(l, id).turns.map((t) => t.id)).toEqual([first.id]);
+  // The prompt sent next follows the first turn in Codex's record too.
+  expect((await l.send(id, 'hello')).ok).toBe(true);
+  await until(() => conv(l, id).turns.length === 2 && idle(conv(l, id)));
+  const ids = conv(l, id).turns.map((t) => t.id);
+  expect(ids[0]).toBe(first.id);
+  l.close();
+  // Codex's record, read by a new program, is the tab's.
+  const again = link(e);
+  expect(await again.l.openThread(id, '/p')).toEqual({ ok: true, value: null });
+  expect(conv(again.l, id).turns.map((t) => t.id)).toEqual(ids);
+  // Dropping the only turn left says so: its prompt, edited, names the tab again.
+  expect(await again.l.dropLastTurn(id, ids[1] ?? '')).toEqual({ ok: true, value: { only: false } });
+  expect(await again.l.dropLastTurn(id, ids[0] ?? '')).toEqual({ ok: true, value: { only: true } });
+  expect(conv(again.l, id).turns).toEqual([]);
+});
+
+test('a turn with a prompt added as it ran: not dropped for an edit nor branched past, as Codex may count prompts', async () => {
+  const e = env();
+  const { l, until } = link(e);
+  const id = await thread(l);
+  expect((await l.send(id, 'hello')).ok).toBe(true);
+  await until(() => conv(l, id).turns.length === 1 && idle(conv(l, id)));
+  expect((await l.send(id, 'slow')).ok).toBe(true);
+  await until(() => conv(l, id).turns.length === 2);
+  expect((await l.send(id, 'and faster')).ok).toBe(true);
+  await until(() => conv(l, id).turns[1]?.items.filter((i) => i.kind === 'user').length === 2);
+  await l.interrupt(id);
+  await until(() => idle(conv(l, id)));
+  const [first, steered] = conv(l, id).turns;
+  if (first === undefined || steered === undefined) throw new Error('no turns');
+  expect(await l.branchThread(id, first.id)).toEqual({ ok: false, message: rewindProblems.uneven });
+  expect(await l.dropLastTurn(id, steered.id)).toEqual({ ok: false, message: rewindProblems.uneven });
+  // From the turn itself: nothing after it to drop.
+  expect((await l.branchThread(id, steered.id)).ok).toBe(true);
+  expect([asked(e, 'thread/fork'), asked(e, 'thread/rollback')]).toEqual([1, 0]);
+});
+
+describe("an edit's drop that failed: the tab changes only as Codex's record says", () => {
+  const twoTurns = async (e: Record<string, string>) => {
+    const { l, until } = link(e);
+    const id = await thread(l);
+    for (const [i, p] of ['hello', 'code'].entries()) {
+      expect((await l.send(id, p)).ok).toBe(true);
+      await until(() => conv(l, id).turns.length === i + 1 && idle(conv(l, id)));
+    }
+    return { l, id, until, ids: conv(l, id).turns.map((t) => t.id) };
+  };
+  const turnIds = (x: { l: HostAgentLink; id: string }) => conv(x.l, x.id).turns.map((t) => t.id);
+  /** A prompt, its turn over: the turns the tab then has. */
+  const prompted = async (x: Awaited<ReturnType<typeof twoTurns>>, turns: number) => {
+    expect((await x.l.send(x.id, 'hello')).ok).toBe(true);
+    await x.until(() => conv(x.l, x.id).turns.length === turns && idle(conv(x.l, x.id)));
+    return turnIds(x);
+  };
+
+  test('done, its answer lost: read again at once, the turn goes from the tab too', async () => {
+    const lost = await twoTurns({ ...env(), FAKE_CODEX_LOSE: 'thread/rollback' });
+    expect((await lost.l.dropLastTurn(lost.id, lost.ids[1] ?? '')).ok).toBe(false);
+    expect(turnIds(lost)).toEqual(lost.ids.slice(0, 1));
+  });
+  test('refused, not done: the turn stays', async () => {
+    const refused = await twoTurns({ ...env(), FAKE_CODEX_REFUSE: 'thread/rollback' });
+    expect(await refused.l.dropLastTurn(refused.id, refused.ids[1] ?? '')).toEqual({ ok: false, message: "Codex couldn't go back in the conversation: thread/rollback refused" });
+    expect(turnIds(refused)).toEqual(refused.ids);
+  });
+  test("never done, Codex gone before it could be read: the turn stays, and still does once its record says so", async () => {
+    const gone = await twoTurns({ ...env(), FAKE_CODEX_EXIT_ON: 'thread/rollback' });
+    expect(await gone.l.dropLastTurn(gone.id, gone.ids[1] ?? '')).toEqual({ ok: false, message: rewindProblems.unsure });
+    expect(turnIds(gone)).toEqual(gone.ids);
+    // The next contact resumes the thread on a new program: the turn is in Codex's record.
+    expect((await prompted(gone, 3)).slice(0, 2)).toEqual(gone.ids);
+  });
+  test("done, Codex gone before it answered: the turn stays until Codex's record is read, then goes", async () => {
+    const done = await twoTurns({ ...env(), FAKE_CODEX_EXIT_AFTER: 'thread/rollback' });
+    expect(await done.l.dropLastTurn(done.id, done.ids[1] ?? '')).toEqual({ ok: false, message: rewindProblems.unsure });
+    expect(turnIds(done)).toEqual(done.ids);
+    const now = await prompted(done, 2);
+    expect([now[0], now.includes(done.ids[1] ?? '')]).toEqual([done.ids[0], false]);
+  });
+  test('done late, after the record was read again: the next prompt, edit or branch reads it, and the tab follows', async () => {
+    const env2 = { ...env(), FAKE_CODEX_LATE: 'thread/rollback' };
+    const late = await twoTurns(env2);
+    expect(await late.l.dropLastTurn(late.id, late.ids[1] ?? '')).toEqual({ ok: false, message: "Codex couldn't go back in the conversation: thread/rollback had no answer in time" });
+    expect(turnIds(late)).toEqual(late.ids);
+    await new Promise((r) => setTimeout(r, 500));
+    const now = await prompted(late, 2);
+    expect([now[0], now.includes(late.ids[1] ?? '')]).toEqual([late.ids[0], false]);
+    // An edit tried again reads the record first: the turn goes, not "no record" for good.
+    const edit = await twoTurns(env2);
+    await edit.l.dropLastTurn(edit.id, edit.ids[1] ?? '');
+    await new Promise((r) => setTimeout(r, 500));
+    expect(await edit.l.dropLastTurn(edit.id, edit.ids[1] ?? '')).toEqual({ ok: false, message: rewindProblems.noTurn('codex') });
+    expect(turnIds(edit)).toEqual(edit.ids.slice(0, 1));
+    // As does a branch, which then goes on from what is left.
+    const branch = await twoTurns(env2);
+    await branch.l.dropLastTurn(branch.id, branch.ids[1] ?? '');
+    await new Promise((r) => setTimeout(r, 500));
+    const made = await branch.l.branchThread(branch.id, branch.ids[0] ?? '');
+    expect([made.ok, turnIds(branch)]).toEqual([true, branch.ids.slice(0, 1)]);
+  });
 });

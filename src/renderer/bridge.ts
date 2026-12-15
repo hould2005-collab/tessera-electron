@@ -13,7 +13,8 @@ export interface Page {
   kind: PageKind;
   snapshot: Snapshot;
   // Properties, not methods: pages take them apart (`const { ask } = page`).
-  send: (i: Intent) => void;
+  /** `counted` false: an intent after the first of one act's (`AppBridge.send`). */
+  send: (i: Intent, counted?: boolean) => void;
   request: (r: PageRequest) => void;
   /** A question the store answers (a palette command, folders, a sheet's action). */
   ask: <Q extends Query>(q: Q) => Promise<AnswerTo<Q>>;
@@ -32,7 +33,7 @@ export function usePage(bridge: AppBridge): Page | null {
   }, [bridge]);
   // The same functions every render, so effects that ask the store run only when what they ask changes.
   const calls = useMemo(() => ({
-    send: (i: Intent) => { bridge.send(i); },
+    send: (i: Intent, counted?: boolean) => { bridge.send(i, counted); },
     request: (r: PageRequest) => { bridge.request(r); },
     ask: <Q extends Query>(q: Q) => bridge.ask(q),
   }), [bridge]);

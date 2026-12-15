@@ -1,5 +1,6 @@
 /* The conversation's page: an agent tab's turns, its questions and the composer, on the
    terminal's colours (velvet.css). Its classes start with c-. */
+@import '../../assets/math.css';
 
 .c-page { display: flex; flex-direction: column; height: 100%; background: var(--background); }
 
@@ -18,7 +19,29 @@
   user-select: text; -webkit-user-select: text;
 }
 
+.c-scroll-place { flex: 1; min-height: 0; position: relative; display: flex; flex-direction: column; }
 .c-scroll { flex: 1; overflow-y: auto; }
+/* Back to the newest, when the turns aren't at their end. */
+.c-jump {
+  position: absolute; bottom: 12px; left: 50%; transform: translateX(-50%); width: 30px; height: 30px; padding: 0;
+  border: 1px solid var(--raised); border-radius: 50%; background: var(--sidebar); color: var(--text); cursor: pointer;
+  box-shadow: 0 2px 8px rgb(0 0 0 / 0.25);
+}
+.c-jump:hover { background: var(--raised); }
+
+/* ⌘F: a field over the turns, its matches marked without touching them (the Custom Highlight API). */
+.c-find { display: flex; gap: 6px; align-items: center; padding: 6px 20px; border-bottom: 1px solid color-mix(in srgb, var(--raised) 60%, transparent); }
+.c-find-input {
+  flex: 1; min-width: 0; max-width: 360px; height: 26px; box-sizing: border-box; padding: 0 8px; border: 1px solid var(--raised); border-radius: 6px;
+  background: var(--sidebar); color: var(--text); font: inherit; outline: none;
+}
+.c-find-input:focus { border-color: var(--purple); }
+.c-find-count { min-width: 72px; font-size: 12px; color: var(--comment); white-space: nowrap; }
+.c-find-step, .c-find-done {
+  height: 24px; padding: 0 8px; border: 1px solid var(--raised); border-radius: 6px; background: transparent; color: var(--text); cursor: pointer;
+}
+::highlight(c-find) { background-color: color-mix(in srgb, var(--orange) 35%, transparent); }
+::highlight(c-find-now) { background-color: var(--orange); color: var(--background); }
 .c-turns { max-width: 860px; margin: 0 auto; padding: 12px 20px 24px; user-select: text; -webkit-user-select: text; }
 .c-empty, .c-dropped { color: var(--comment); text-align: center; padding: 24px 0; }
 .c-dropped { padding: 4px 0 12px; font-size: 11px; }
@@ -30,11 +53,92 @@
   align-self: flex-end; max-width: 80%; padding: 7px 11px; border-radius: 10px;
   background: var(--raised); white-space: pre-wrap; overflow-wrap: anywhere;
 }
+/* The last prompt, with Edit beside it. */
+.c-user-row { align-self: flex-end; max-width: 80%; display: flex; gap: 6px; align-items: center; }
+.c-user-row > .c-user { max-width: none; min-width: 0; }
+
+/* Copy, Branch and Edit: in view on a hover, or with the keys on them; the last turn's Branch always. */
+.c-actions, .c-turn-actions { display: flex; gap: 6px; }
+.c-actions { margin-top: 2px; }
+.c-copy, .c-branch, .c-edit-prompt {
+  flex: none; height: 22px; padding: 0 8px; border: 1px solid transparent; border-radius: 5px; background: transparent;
+  color: var(--comment); font-size: 11.5px; cursor: pointer; opacity: 0; user-select: none; -webkit-user-select: none;
+}
+.c-copy:hover, .c-branch:hover, .c-edit-prompt:hover { color: var(--text); border-color: var(--raised); }
+.c-agent:hover > .c-actions > .c-copy, .c-turn:hover > .c-turn-actions > .c-branch, .c-turn:last-child > .c-turn-actions > .c-branch,
+.c-user-row:hover > .c-edit-prompt, .c-copy:focus-visible, .c-branch:focus-visible, .c-edit-prompt:focus-visible { opacity: 1; }
+.c-branch-ask {
+  display: flex; gap: 8px; align-items: center; padding: 6px 8px; border-radius: 6px; background: var(--sidebar); font-size: 12px; color: var(--dim);
+}
+.c-branch-ask > span { flex: 1; min-width: 0; }
+.c-branch-ask button, .c-editing-buttons button { min-height: 26px; padding: 0 10px; }
+.c-branch-ask button:not(.primary), .c-editing-buttons button:not(.primary) {
+  border: 1px solid var(--raised); border-radius: 6px; background: transparent; color: var(--text); cursor: pointer;
+}
+.c-branch-ask .primary, .c-editing-buttons .primary { min-width: 80px; }
+/* The last prompt being edited, in its place. */
+.c-editing { display: flex; flex-direction: column; gap: 6px; }
+.c-editing > .c-input { flex: none; width: 100%; }
+.c-editing-note { font-size: 12px; color: var(--comment); }
+.c-editing-note.held { color: var(--orange); }
+.c-branch:disabled, .c-edit-prompt:disabled { cursor: default; }
+.c-branch:disabled:hover, .c-edit-prompt:disabled:hover { color: var(--comment); border-color: transparent; }
+.c-editing-buttons { display: flex; gap: 8px; justify-content: flex-end; }
 .c-text { white-space: pre-wrap; overflow-wrap: anywhere; color: var(--dim); }
 .c-cut { font-size: 11px; color: var(--comment); font-style: italic; }
 
 /* The agent's Markdown. */
 .c-md { line-height: 1.5; overflow-wrap: anywhere; }
+/* A block of code, with its Copy: the block keeps the space after it. */
+.c-md .c-block { position: relative; margin: 0 0 8px; }
+.c-md .c-block > pre { margin: 0; }
+.c-copy-block {
+  position: absolute; top: 4px; right: 4px; height: 20px; padding: 0 7px; border: 1px solid var(--raised); border-radius: 5px;
+  background: var(--background); color: var(--dim); font-size: 11px; cursor: pointer; opacity: 0; user-select: none; -webkit-user-select: none;
+}
+.c-block:hover > .c-copy-block, .c-copy-block:focus-visible { opacity: 1; }
+/* A block of HTML or SVG: Code and Preview over it, with its Copy (and the preview's Open in
+   Viewer) in view. The preview is drawn on white, as a page or a picture expects. */
+.c-block-bar {
+  display: flex; gap: 6px; align-items: center; padding: 4px 6px; border-radius: 6px 6px 0 0;
+  background: color-mix(in srgb, var(--raised) 55%, var(--sidebar)); user-select: none; -webkit-user-select: none;
+}
+.c-md .c-previewable > pre { border-top-left-radius: 0; border-top-right-radius: 0; }
+.c-switch { display: flex; padding: 2px; border-radius: 6px; background: var(--sidebar); margin-right: auto; }
+.c-switch > button {
+  height: 20px; padding: 0 9px; border: 0; border-radius: 4px; background: transparent; color: var(--comment); font-size: 11.5px; cursor: pointer;
+}
+.c-switch > button[aria-pressed="true"] { background: var(--raised); color: var(--text); }
+.c-switch > button:hover { color: var(--text); }
+.c-block-bar > .c-copy-block, .c-open-preview {
+  position: static; opacity: 1; height: 20px; padding: 0 7px; border: 1px solid var(--raised); border-radius: 5px;
+  background: var(--background); color: var(--dim); font-size: 11px; cursor: pointer;
+}
+.c-open-preview:hover, .c-block-bar > .c-copy-block:hover { color: var(--text); }
+.c-previewable.previewing > pre { display: none; }
+.c-preview { border: 1px solid color-mix(in srgb, var(--raised) 55%, var(--sidebar)); border-top: 0; border-radius: 0 0 6px 6px; overflow: hidden; background: #fff; }
+.c-preview > iframe { display: block; width: 100%; height: 360px; border: 0; background: #fff; color-scheme: light; }
+.c-preview-svg { display: flex; align-items: center; justify-content: center; height: 360px; padding: 8px; box-sizing: border-box; }
+.c-preview-svg > img { max-width: 100%; max-height: 100%; }
+
+/* Pictures: a row where they were attached, looked at or made; in the agent's text, in place.
+   A fixed height, so one that loads doesn't move the turns. */
+.c-pictures { display: flex; flex-wrap: wrap; gap: 6px; }
+.c-pictures.mine { justify-content: flex-end; }
+.c-picture {
+  display: block; height: 120px; padding: 0; border: 1px solid var(--raised); border-radius: 8px; overflow: hidden;
+  background: var(--sidebar); cursor: zoom-in;
+}
+.c-picture > img { display: block; height: 100%; width: auto; min-width: 80px; max-width: 240px; object-fit: contain; }
+.c-picture:focus-visible { outline: 2px solid var(--purple); outline-offset: 1px; }
+.c-picture-name { font-size: 12px; color: var(--comment); font-style: italic; overflow-wrap: anywhere; }
+.c-md .c-md-picture {
+  display: block; height: 180px; width: auto; min-width: 80px; max-width: 100%; object-fit: contain; margin: 4px 0;
+  border: 1px solid var(--raised); border-radius: 6px; background: var(--sidebar); cursor: zoom-in;
+}
+.c-user-pictured { align-self: flex-end; max-width: 80%; display: flex; flex-direction: column; align-items: flex-end; gap: 6px; }
+.c-user-pictured > .c-user, .c-user-pictured > .c-user-row { max-width: 100%; }
+.c-pictured { display: flex; flex-direction: column; gap: 6px; }
 .c-md > :first-child, .c-md > .c-md-part:first-child > :first-child { margin-top: 0; }
 .c-md > :last-child, .c-md > .c-md-part:last-child > :last-child { margin-bottom: 0; }
 .c-md p, .c-md ul, .c-md ol, .c-md pre, .c-md blockquote, .c-md table { margin: 0 0 8px; }
@@ -51,6 +155,28 @@
 .c-md .c-align-right { text-align: right; }
 .c-image { color: var(--comment); font-style: italic; }
 .c-plain { white-space: pre-wrap; font: 12px var(--mono); }
+/* Formulas (math.css): one of its own centred, scrolled sideways when wider than the turn. */
+.c-md .c-math-display { display: block; margin: 0 0 8px; padding: 2px 0; overflow-x: auto; overflow-y: hidden; text-align: center; }
+.c-md p > .c-math-display { margin: 4px 0; }
+.c-md .c-math-display > math { display: inline math; }
+.c-md .c-math-error { cursor: help; }
+/* Temml's styles, which the policy refuses, as classes (styleClasses). */
+.c-md .c-math-pl0 { padding-left: 0; }
+.c-md .c-math-pl1 { padding-left: 1em; }
+.c-md .c-math-pr0 { padding-right: 0; }
+.c-md .c-math-p0 { padding: 0; }
+.c-md .c-math-bt-solid { border-top: 0.06em solid; }
+.c-md .c-math-bb-solid { border-bottom: 0.06em solid; }
+.c-md .c-math-bl-solid { border-left: 0.06em solid; }
+.c-md .c-math-br-solid { border-right: 0.06em solid; }
+.c-md .c-math-bt-dashed { border-top: 0.06em dashed; }
+.c-md .c-math-bb-dashed { border-bottom: 0.06em dashed; }
+.c-md .c-math-bl-dashed { border-left: 0.06em dashed; }
+.c-md .c-math-br-dashed { border-right: 0.06em dashed; }
+.c-md .c-math-bt-double { border-top: 0.15em double; }
+.c-md .c-math-bb-double { border-bottom: 0.15em double; }
+.c-md .c-math-bold { font-weight: bold; }
+.c-md .c-math-depth0 { math-depth: 0; }
 
 /* Commands, file changes, tools and thinking: folded. */
 .c-fold { border-radius: 6px; background: color-mix(in srgb, var(--sidebar) 70%, transparent); }

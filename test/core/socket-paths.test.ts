@@ -13,11 +13,11 @@ const sessionRoom = (p: Profile, m = mac) => sp.macSocketBudgets(p, m).find((b) 
 
 describe('socket paths', () => {
   test('the ssh master: in the profile\'s temp folder, by the host\'s via', () => {
-    expect(sp.controlPath(standardProfile(mac.home, mac.tmp), id)).toBe('/var/folders/xy/abcdefghij0123456789abcdefghij/T/ZellijManager/ssh/1a2b3c4d');
+    expect(sp.controlPath(standardProfile(mac.home, mac.tmp), id)).toBe('/var/folders/xy/abcdefghij0123456789abcdefghij/T/Tessera/ssh/1a2b3c4d');
     expect(sp.controlPath(testProfile(testRoot, 9000), id)).toBe('/tmp/zmT.AbC123/temp/ssh/1a2b3c4d');
   });
   test("a host's socket on this Mac: in hosts/, where the Mac's own tessera doesn't look", () => {
-    expect(sp.callerSocket(devProfile(mac.home, mac.tmp), '/Users/me', id)).toBe(`/Users/me/.config/zellij-manager-dev-${String(devDataVersion)}/sockets/hosts/1a2b3c4d.sock`);
+    expect(sp.callerSocket(devProfile(mac.home, mac.tmp), '/Users/me', id)).toBe(`/Users/me/.config/tessera-dev-${String(devDataVersion)}/sockets/hosts/1a2b3c4d.sock`);
   });
   test("zellij's socket folder: the profile's, or zellij's own", () => {
     expect(sp.zellijSocketFolder(standardProfile(mac.home, mac.tmp), mac.tmp, 501)).toBe('/var/folders/xy/abcdefghij0123456789abcdefghij/T/zellij-501');

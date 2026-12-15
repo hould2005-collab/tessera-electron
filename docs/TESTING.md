@@ -10,7 +10,10 @@ ported, their checks move here.
   `document` in `src/core` fails here.
 - **lint:** typescript-eslint, strict and type-aware, plus the import boundaries between
   folders.
-- **Vitest (`test/`):**
+- **Vitest (`test/`):** each case may take 20 s (`vitest.config.ts`): macOS assesses a program
+  the first time it runs, 0.5–1 s each on the owner's Mac, and many cases write one and run it.
+  With several worktrees' suites at once those queue, and cases that take a second alone took
+  more than Vitest's own 5 s.
   - **zm-check's cases.** Each ported ZMCore file has its own test file in `test/core`, holding
     the cases zm-check has for it. That includes the `tessera` script run end to end against a
     socket that answers like the app.
@@ -42,6 +45,24 @@ ported, their checks move here.
     "?" lists the shortcuts in their groups' order, each group named over its first row, and
     a group's name finds the group; the demo's palette shows the eight headings
     (`overlays.spec.ts`).
+  - **The usage counts** (`usage.test.ts`, `test/app/usage.test.ts`, the store's "counted" in
+    `store.test.ts`): every kind of intent, carrying hosts, sessions, paths and text, gives an
+    id with none of them in it, and what isn't an action none; a choice a page sends that isn't
+    known leaves the bare kind. Every menu item that does something has an id, and its palette
+    command the same one (`palette.test.ts`); each ⌘ move and the hold page's own for it have
+    one id. What the hold page and the conversation page say of how is checked; the page's keys
+    count scroll mode begun and a search made; an intent a page sends as already counted gives
+    no way (`pageVia`). usage.json added to, written in order, read back, kept aside when of
+    another version or read only in part, not written when it can't be read, written at once
+    once quitting has begun, and a stale `.part` removed at start. In the store, only an intent
+    with how it was done counts, a palette command once, and a queued prompt's button only
+    when the prompt was still there. The conversation page's own ids are fixed, and what it
+    says it did is taken only with one of them and a key or a click. The conversation e2e
+    (`conversation-actions.spec.ts`) counts Copy, a block's Copy, Edit and Branch once each as
+    done, nothing for those refused without a gesture, and ⌘F, Return in the find field, Jump
+    to the End and ⌥⌘↑ by how they were done. Edit's Return is sent as the keyboard sends it
+    (`sendInputEvent`): main's `before-input-event` sees no key down from Playwright's, which
+    is a key event, not a raw one, so the click on Edit would be the gesture.
   - **Agent tabs' conversations (M5)** (`conversation`, `codex-events`, `conversation-text`):
     step 0's recordings of the real app-server replayed through the adapter (a turn streamed, a
     command approved and one declined, an interrupt, the process killed mid-turn and
@@ -155,19 +176,47 @@ ported, their checks move here.
     runs of blank lines and spaces said; the approval bar's text and its length; a prompt that
     didn't go put back; the page's requests (its own files, no `..`, or its dev server's); the
     wait before loading a crashed page again; the Markdown's raw HTML, images, links and table
-    alignment, and where a text being written has settled. The detail's `agentTab` state and
+    alignment, and where a text being written has settled. The gesture rule for Copy, Branch
+    and Edit (`gestureStep`): a click's press and an ask, then its release and an ask, allow
+    one; two asks after one gesture, one; a key repeated or with ⌘, ⌃ or ⌥, none; Space held
+    on a button, one, on its release; past a second, or covered, none. A Return or a Space,
+    typed ones included (a Space between words, the Return that sends a prompt), allows one
+    action: main can't see where the focus is. The detail's `agentTab` state and
     `viewerFills` in `detail.test.ts`.
   - **Agents on the Docker hosts (M5)** (`test/hosts/agents.test.ts`): `startAgent` through the
     master with a stand-in codex in sh (no codex; one in `~/.local/bin`; two at most, and one
     ending giving its session back).
-  - **The switch (M4):**
-    - which profile and settings a build runs as (`host-setup`'s profiles): the standard
-      profile only in a packaged build with 0.2's bundle id, and UserDefaults for a test build
-      only with a test bundle id;
-    - the settings in UserDefaults (`test/app/defaults-settings.test.ts`), over a stand-in
-      that reads a missing key as its type's zero, as Electron was seen to; the values 0.2
-      reads, pinned (hover previews' raw values, the recent sessions' lines);
-    - where the window opens (`window-frame`), with 0.2's frame flipped from AppKit's;
+  - **Profiles and data (the isolation work, ISOLATION.md):**
+    - which profile a build runs as (`host-setup`'s profiles): the standard profile only in a
+      packaged build with its bundle id; each profile's identity, and that no two share a
+      folder, a socket or a bundle id;
+    - the one decision for what is found (`spaces.test.ts`): a data folder, a hold server, a
+      cache and dev's folder on a host, in each profile, at an older, the same and a newer
+      version;
+    - data folders (`data-folders.test.ts`): their names, the stamp, where a profile stands
+      (a first run, an upgrade, a rollback and the upgrade again, a rollback of two versions,
+      a folder a rolled-back build made but never saved in), and the import's steps (one
+      missing, one that throws);
+    - the same carried out in folders of the test's own (`test/host/data-start.test.ts`): the
+      folder made through `.part`, the older one never written, the replaced one renamed
+      aside, older ones removed and a newer one left, and dev's hosts taken without tokens.
+      The standard profile can't be run here, so these are what check its start;
+    - the stamp raised by the first save of a run, whichever of the store, the settings, the
+      tabs or the usage counts saves first (`store.test.ts`, `file-settings.test.ts`);
+    - the settings' file (`settings-file.test.ts`, `file-settings.test.ts`): every key the
+      store writes is in the table, an unknown key refused, a value of another kind dropped,
+      a file that can't be read set aside;
+    - hold's window (`hold-window.test.ts`): which protocols are spoken, a server's standing
+      and what its row and refusals say; and the app's side run against the session recorded
+      in `test/fixtures/hold-p<k>` for each protocol in the window (the frames split from the
+      bytes, the hello, the list, the panes' output through a headless terminal, compared
+      with `understood.json`). `test/thismac/hold-sample.test.ts` (in `test:host`) records the
+      same script from the hold just built and expects the same understanding;
+      `TESSERA_RECORD_HOLD=1` writes the sample for a new protocol;
+    - the guard (`versions.test.ts`): the digests of the data's form and of hold's frame
+      table against `test/fixtures/versions.json`, a sample for every data version, each
+      imported and read whole, and a recorded session for exactly the window's protocols;
+    - where the window opens (`window-frame`);
     - 0.2 running, wherever it was built from, or something answering on `mac.sock`
       (`standard-conflict`);
     - the build's stamp, and reading the bundle's Info.plist and `build-info.json`
@@ -192,8 +241,8 @@ ported, their checks move here.
       byte: they differ by the script alone. `ensureWebServer` then reads the server's
       process, which 0.2's doesn't: up to there it is 0.2's with 1.0's script. 0.2 and 1.0 each write their own script on every
       connect, so which one a host has follows the app that last connected (M4).
-  - **Dev data versions and dev's zellij home** (`dev-spaces.test.ts`, `host-setup.test.ts`):
-    the older versions found in Application Support; the hosts a new version takes, without
+  - **Dev data versions and dev's zellij home** (`spaces.test.ts`, `host-setup.test.ts`):
+    the older versions found, under 0.2's names (before version 3) and the profile's own; the hosts a new version takes, without
     tokens; the scripts that find and end older versions, run in a HOME of the test's own with
     stand-ins for hold and zellij (a kept, the current and a newer version untouched; a hold
     server ended with SIGTERM; version 0 ended with the host's zellij). `bin/zellij` runs the
@@ -278,11 +327,8 @@ ported, their checks move here.
   - **The app's state** (`test/core`): `state.json` (`state-file`), attention (`attention`), the
     store's rules (`store-rules`) and the transfers panel (`transfer-list`), each against what
     0.2's AppModel, Attention, Transfers and Clipboard do. Where swiftc and the Swift repository
-    are, two checks ask Swift as they run (`test/support/swift-oracle.ts`):
-    - 0.2's own `Persistence.swift` decodes 62 states 1.0 wrote (names with `/`, control
-      characters, U+2028, emoji; dates with and without milliseconds) and encodes each back
-      byte for byte as 1.0 wrote it without full access; 1.0 reads that back as the same state.
-      It also refuses a file without `folders` and an id that isn't a UUID, as 1.0 expects.
+    are, one check asks Swift as it runs (`test/support/swift-oracle.ts`); `state.json` is
+    1.0's own form now, so 0.2's `Persistence.swift` is no longer asked:
     - Foundation's `ByteCountFormatter` writes 440 sizes (the edges where rounding moves a unit,
       and random ones up to 10^15.5 bytes) as `byteCount` does.
   - **The store** (`test/app/store.test.ts`), with the stand-ins for Electron's pieces in
@@ -445,11 +491,12 @@ the one check that needs macOS's tar (sending files into a folder) is skipped; a
   draws otherwise, CI's included, the tests are skipped with the reason. They were made on
   macOS 26 at 2x with JetBrainsMono Nerd Font installed. The skip was tried with another
   Mac's note in place. The pictures leave scroll bars out (`screens.css`, through
-  `toHaveScreenshot`'s `stylePath`): with "Show scroll bars: automatically", macOS has overlay
-  bars until a mouse is connected and classic ones after (AppKit says so a moment after it
-  starts), and Chromium follows. The pictures were made with overlay bars; the palette's
-  list, which scrolls, then differed by 2,866 pixels in Night and 1,421 in Day with a mouse in,
-  and by none with the bars left out. Not run since with a trackpad alone.
+  `toHaveScreenshot`'s `stylePath`, its only way: it has no `style`, and one passed is
+  ignored): with "Show scroll bars: automatically", macOS has overlay bars until a mouse is
+  connected and classic ones after (AppKit says so a moment after it starts), and Chromium
+  follows. The pictures were made with overlay bars; the palette's list, which scrolls, then
+  differed by 2,866 pixels in Night and 1,421 in Day with a mouse in, and by none with the bars
+  left out. Not run since with a trackpad alone.
   `overlays.spec.ts`, the overlay's and the corner's pages (`demo.html?page=overlay`, and the
   queries the fake backend answers): the palette goes to a session by Return or a click and to
   an agent; ↑↓, ⌃N ⌃P, ⇧⇥ and ⇥ move; a command's folders are asked for, completed with ⇥ or
@@ -493,22 +540,21 @@ the one check that needs macOS's tar (sending files into a folder) is skipped; a
   `test/core/plan-line.test.ts`. Last, a picture of the demo
   conversation in `test-results/pictures/conversation-demo.png`, for a person to look at.
 - **The packaged app** (`test/packaged/packaged.spec.ts`, `npm run e2e:packaged`): built by
-  `scripts/build.sh` with the test bundle id `local.zellij-manager.test` in `dist/test`, never
-  with 0.2's, and launched as the e2e's app is, with its settings in its UserDefaults
-  (`TESSERA_TEST_DEFAULTS`) and Chromium's mock keychain. The Info.plist's keys and
+  `scripts/build.sh` with the test bundle id `local.tessera.test` in `dist/test`, never
+  with the standard one, and launched as the e2e's app is, with Chromium's mock keychain. The Info.plist's keys and
   `build-info.json`; `codesign --verify --deep --strict` (nothing changed after signing); no
   `default_app.asar`, and `spawn-helper` executable; `app.isPackaged`, and the stamp with the
   build's number and commit; node-pty from `app.asar.unpacked` running a pty; This Mac
   connecting and a session's terminal hooked by the shims from the asar; the conversation's
   page (M5) loading from the asar under its request filter, its script running; settings changed in
-  the window found in the domain by `defaults read`, read by 0.2's own calls (a Swift program
-  compiled for the test, where Xcode's tools are), and read again by the app started anew.
-  Afterwards the domain is deleted and the app unregistered from LaunchServices.
+  the window found in `settings.json` in its data folder, with nothing in the bundle id's
+  UserDefaults, and read again by the app started anew.
+  Afterwards the app is unregistered from LaunchServices.
 - **`scripts/build.sh`'s install and rollback** (`test/scripts/build.test.ts`, in `npm run
   check`): stand-in apps in temporary folders (`TESSERA_BUILT`, `TESSERA_APPLICATIONS`,
   `TESSERA_KEEP`), and stand-ins for `osascript`, `pgrep`, `pkill` and `open` that write down
   their calls. Installing into an empty folder, over an app (kept), over a running one (told
-  to quit by bundle id, opened again), over one that won't quit (ended after 10 s); rollback
+  to quit by the bundle id it has, 0.2's or 1.0's, opened again), over one that won't quit (ended after 10 s); rollback
   and rollback again; rollback with nothing kept, and with nothing installed; an app that
   isn't there; a relative `TESSERA_BUILT`; a mistyped flag; a test bundle id refused without
   `TESSERA_APPLICATIONS`, which goes only with `TESSERA_KEEP`; a third install replacing the
@@ -592,7 +638,8 @@ the one check that needs macOS's tar (sending files into a folder) is skipped; a
     settings (`SessionOrder`, `FavoriteSessions`), and the app started again with those
     settings shows the same. ⌘1–9 and the neighbours (⌘↑↓), the menu bar's items clicked as
     macOS clicks them, go by that order, Favourites first; so do ⌘↓ ⌘↑ pressed on the window's
-    page, and ⌥⌘[ ⌥⌘] go back and forward.
+    page, and ⌥⌘[ ⌥⌘] go back and forward. The favourite dragged home, above another row,
+    is two intents and counts once (`favourite.remove`, no `moveSession`).
   - `quit.spec.ts`, with This Mac, checked right after the quit and before `close` stops
     zellij: the web login token the app made (its name in state.json), listed by `zellij web
     --list-tokens` while it ran, is gone; its `tessera` socket (`mac.sock` in the test HOME)
@@ -657,6 +704,11 @@ the one check that needs macOS's tar (sending files into a folder) is skipped; a
     shows their cards. Copy “name” puts a picture and a folder on the test's pasteboard as
     Finder's Copy does; Open on This Mac and Show in Finder are recorded. Copy as Plain Text
     puts a text file's text on the recorded clipboard, and says a picture isn't text.
+  - `usage.spec.ts`, with no host: an item of the + menu (`context`), the sidebar's button
+    (`mouse`), View ▸ Show Sidebar (`menu`), ⌘= (`key`), `:sidebar` in the palette (`palette`)
+    and a notification clicked (`notification`) each count as themselves, and nothing else
+    does; `usage.json` in the support folder has them a little after, and the last one, made
+    just before quitting, at quit.
 - **The terminal page** (`terminal-page.spec.ts`). The built terminal preload in zellij's real
   page, against a throwaway zellij (`throwaway-zellij.ts`: its own socket folder, web server and
   free port). It checks:
@@ -1253,16 +1305,22 @@ compile it failed and left the last build in `out/hold`. shellcheck passes on it
   again and each passing `codesign --verify --strict`; this Mac's runs from there and says
   the manifest's build; `codesign --verify --deep --strict` passes on the app; and started
   with `TESSERA_HOLDER=hold`, the packaged app writes hold from its Resources into the test
-  HOME, where it says that build.
+  HOME, where it says that build. A session started there is drawn: `panes.html` was left out of
+  the package's files until part B, so the packaged app had no page for a hold pane; the
+  case types into it and sees the shell's answer.
 
 ## Not yet checked by hand
 
 The dev data versions and dev's zellij home (ARCHITECTURE.md, Profiles), checked by
-`dev-spaces.test.ts` and `test/thismac/dev-home.test.ts`. The owner's dev app went from version
+`spaces.test.ts` and `test/thismac/dev-home.test.ts`. The owner's dev app went from version
 0 to 1 on This Mac and one ssh host (Linux): the hosts were taken, version 0's folders went on
 both, and the host's log says "ended and removed what dev data versions 0 left". Not yet seen:
 - The move from 1 to 2: version 1's hold sessions, on This Mac and a host, ended as it starts
   and connects.
+- The move from 2 to 3, which is also the move to the profile's own names: `ZellijManager-dev-2`
+  and `~/.config/zellij-manager-dev-2` found and removed, their hosts taken into
+  `Tessera-dev/data-v3`, on the owner's Mac and a real host. The dev app wasn't run for this
+  work (the tests run the scripts in a HOME of their own).
 - `bin/zellij` and `bin/shell` on an ssh host, looked at there: a shell pane's HOME, and
   zellij's cache in its own home. check:hosts has the scripts under shellcheck, not run on
   Debian or Alpine.
@@ -1272,37 +1330,30 @@ both, and the host's log says "ended and removed what dev data versions 0 left".
 - In dev panes XDG_CACHE_HOME and XDG_DATA_HOME are unset, unless the shell's own files set
   them.
 
-From M4, the switch, which only the owner's Mac can show (this one has no 0.2 and no
-`local.zellij-manager` defaults, and nothing runs with that bundle id here):
-- 0.2's settings read by 1.0 in the standard profile: the sidebar's width and whether it is
-  hidden, the font size, hover previews, ⌘T's agent and the recent sessions; and 1.0's read by
-  0.2 after a rollback. The types are checked against a stand-in that reads as Electron was seen
-  to (a missing key as its type's zero), not against 0.2's own domain.
-- 0.2's window frame: which key AppKit saved it under (`defaults read local.zellij-manager`,
-  `NSWindow Frame main` or `NSWindow Frame main-AppWindow-1`). With neither, 1.0's first window
-  opens centred.
+From the isolation work, part A (ISOLATION.md). The standard profile runs only as a release,
+so none of this was seen in it; its decisions are checked in Vitest and its start in folders
+of a test's own (`data-start.test.ts`):
+- The first release under `local.tessera`: started beside nothing, its folders made
+  (`~/Library/Application Support/Tessera/data-v1`), macOS asking once for notifications and
+  any folder access, and the keychain ("Tessera Safe Storage", which the test build doesn't
+  touch: it runs with `--use-mock-keychain`).
+- A release and the dev app running at once, sharing nothing.
+- An upgrade that raises the data version, a rollback and the upgrade again, with real
+  builds: no data version above 1 exists yet, so the import has only made-up steps in tests.
+- A server of a protocol outside the window, from a real older build: none exists (the window
+  is 3 to 3), so "older Tessera" on a row, the refusals and ending it were seen only with a
+  stand-in's list.
 - `scripts/build.sh --install` over the real 0.2 in `/Applications`, with 0.2 running: quit by
-  bundle id, kept in `Previous`, 1.0 opened in its place; then `--rollback` and again, and 0.2's
-  own `./build.sh --rollback`. The test build is installed only into temporary folders.
-- What a new signature asks for: the keychain ("Tessera Safe Storage", which the test build
-  doesn't touch: it runs with `--use-mock-keychain`), notifications, and any folder access
-  macOS asks for again.
+  its own bundle id, kept in `~/Library/Application Support/Tessera/Previous`, 1.0 opened in
+  its place; then `--rollback` and again. The test build is installed only into temporary
+  folders.
+- 1.0 refusing to start while 0.2 runs, with its message seen in a dialog (the test profile
+  never shows one); and 0.2 started while 1.0 runs, which stops 1.0's web server until zellij
+  goes.
 - 1.0 opened from the Finder or the Dock, with launchd's bare PATH: zellij, ssh and the login
   shell found as from a terminal.
-- 0.2's real `state.json`, `Setup Prompt.md` and host configs read by 1.0; `mac.sock` and port
-  8082 taken over, and `tessera` on This Mac answering from 1.0; a host connected by both apps
-  in turn (its `config.kdl` saying which wrote it).
-- 1.0 refusing to start while 0.2 runs, with its message seen in a dialog (the test profile
-  never shows one).
-- Two installs of 1.0 in a row, then 0.2 back (from the copy SWITCH.md asks for, or 0.2's own
-  `./build.sh --install`): only the last replaced app is kept.
-- Full Access given in 1.0, a rollback to 0.2 (which drops it on its next save), and back: the
-  hosts isolated again until it is given again.
-- 1.0's window moved: `NSWindow Frame main…` unchanged, and 0.2 opening in its old place after a
-  rollback.
-- Sessions left running under 0.2, on This Mac and on an ssh host, attached under 1.0 with 0.2's
-  web server reused; and the reverse.
-- 0.2's `./build.sh --rollback` run while 1.0 runs: its 5 s wait against 1.0's 4 s at quit.
+- Two installs of 1.0 in a row: only the last replaced app is kept.
+- The owner's clean-up of 0.2 (ISOLATION.md), and the hosts added again by hand.
 
 From M5 step 2: `test/hosts/agents.test.ts` and shellcheck on the launch script first ran
 here in M6, once OrbStack was on this Mac; one of its cases still expected a failed start
@@ -1323,6 +1374,20 @@ composing (the e2e sends a keydown that says so); a real click on a link in it r
 browser or the viewer, which now needs a real click or key in the page first (the e2e reads
 the asks; `linkAllowed` is checked in core); a link followed with VoiceOver, whose press may
 raise no input event and so be refused; a page that fails to load being loaded again.
+
+Formulas (`markdown-math.ts`): looked at in the conversation demo's picture (Night), and in a
+viewer page made from the same Markdown and CSS in a plain Electron window 520 px wide, Night
+and Day: inline ones, a long inline one broken, display ones centred, a wide one scrolled,
+cases, a matrix, an array's rules, `\cancel`, `\overline`, `\boxed`, and one Temml can't draw.
+The e2e checks a formula in the viewer of the app, not how it looks. Not looked at: the
+conversation in Day; a real agent's formulas as they come (a `$$` block shown as code until it
+closes); selecting and copying one; VoiceOver reading one; Chinese or Japanese text around them;
+a stop after a formula of its own, beside it; a real Markdown file with `$` in prose and shell
+lines. What a formula may cost is checked with the review's inputs and a time bound, not in the
+app's main. The viewer's Markdown worker is checked in `markdown-drawer.test.ts` with the worker
+as Vite builds it, run by Node, and in the app's e2e through `npm run e2e`; not in the packaged
+app, where the worker and its modules load from the app's asar, and not with a file that ends
+it in the app (none is known now), so the note it shows then hasn't been seen.
 
 From M5 step 6: a session's menu, its + menu and the Session menu's conversation items are
 checked as data (`menus.test.ts`), not clicked in the app; the e2e dispatches their intents.
@@ -1392,7 +1457,7 @@ From M7 step 5, commit 3 (hold shipped and installed): everything above ran on t
   over the first's on every connect), a home with no room or `noexec`, a host with SELinux,
   and one whose `uname -m` is none of the five.
 - **macOS on a Mac other than this one:** a hold written into the real `~/.config`
-  (`zellij-manager-dev-<n>`) by the dev app, and whether Gatekeeper or a managed Mac refuses to
+  (`tessera-dev-<n>`) by the dev app, and whether Gatekeeper or a managed Mac refuses to
   run a binary the app wrote there. Here it ran from a test HOME under `/tmp`.
 - **A session through a host's restart or the Mac's sleep**, and one left running for days.
 - **With the dev app:** `TESSERA_HOLDER=hold npm run dev` was never run (the brief for this
@@ -1568,6 +1633,22 @@ tab (the first tab's screens kept while hidden, with no WebGL). Not tried:
 - **By hand:** a font step while a tab is hidden, then the tab shown (measured then); a tab
   of more than 16 panes.
 
+From M7 step 6, commit 6c (search in scroll mode on the hold page): checked in the app on
+This Mac with Playwright (`test/e2e/hold-view.spec.ts`: the key element in the bar while
+the query is typed; a query with a capital finding nothing; the newest of three matches
+selected, every one marked, n up and N down, the bar saying where; a search typed after `n`
+starting from the bottom; Day or Night, through Chromium's emulated colour scheme, marking
+the same match again; Esc keeping the search; q taking the marks and the selection), and
+the keys and the bar's label in Vitest (`test/core/page-keys.test.ts`). Not tried:
+- **By hand:** how the marks, the outlined match and the bar's label look in Day and Night,
+  and a real switch between them; an input method's candidates while the query is typed.
+- **Output while searching:** the addon finds the matches again 200 ms after output stops,
+  keeping the one shown (and a selection made with the mouse becomes its match); not tried,
+  nor a scrollback that drops lines under a search ("· 3 matches"), nor more than 1000
+  matches ("1000+"). Nor the session ending during a search.
+- **A long scrollback** (10,000 lines of matches): how long a search takes on the page.
+- **A full-screen program** (vim, less): scroll mode searches its screen, as it scrolls it.
+
 From M7 step 7 (the agents in hold sessions): checked with stand-ins, never with the real
 agents. A stand-in in `sh` asks `OSC 7501 ; ?`, reads the answer, reports as Codex does and
 rings the bell: on a real hold with the app's headless terminal answering
@@ -1579,8 +1660,9 @@ stand-in hold (`test/host/hold-panes.test.ts`) and in Vitest (`test/core/hold-ag
 `attention.test.ts`). Not tried:
 - **The real Codex and Claude Code in a hold pane,** on This Mac and over ssh: Codex's row
   as it works, asks and ends; whether Claude Code reports once answered (its question's
-  timing against its DA1, and whether it reads an answer ended with ST when it asked with
-  BEL: the page and the headless terminal answer with ST, BACKLOG.md); Claude Code named by
+  timing against its DA1; every terminal answers with the ending it asked with, checked for
+  the bytes in `test/core/pane-mirror.test.ts` beside xterm.js's own parser, and for a
+  stand-in that asks with BEL in `hold-view.spec.ts`); Claude Code named by
   the program in front (`front`) before it reports.
 - **Two Macs on one session:** a bell looked at on one taken off the other's sidebar (`m`
   sets hold's `seen` for both).
@@ -1589,6 +1671,48 @@ stand-in hold (`test/host/hold-panes.test.ts`) and in Vitest (`test/core/hold-ag
   changes no row, as the host test checks; not timed in the app.
 - **By hand:** the rows and notices as they look; Dock badge and Notification Center (the
   test profile records them).
+
+From M7 step 7's second part (`tessera` typed in a hold pane): the decision in Vitest
+(`test/core/cli.test.ts`: `ranIn`, the form's fields, the real script with hold's names in its
+environment); the store on the stand-in hold (`test/host/hold-tessera.test.ts`: every pane
+verb through the real script and socket); a real hold on This Mac
+(`test/thismac/hold-tessera.test.ts`: `new`, `context` typed in the pane, `read`, `type`,
+`keys`, `write`, `wait --match`, `watch`, `tab claude --prompt` with a stand-in that asks
+first, `agents`, `wait`, `seen`, `go`, `open`, `quit`, `delete`); and the app
+(`test/e2e/hold-tessera.spec.ts`: the verbs typed into the page). Not tried:
+- **A real ssh host:** the Docker hosts stand for it (`test/hosts/hold-tessera.test.ts`).
+- **A real agent's `tessera`** from a hold pane (Codex or Claude Code calling `tessera send`
+  on the pane beside it): the stand-ins never call it.
+- **zellij started by hand inside a hold pane** while both sessions run: its panes say both
+  pairs of names, and hold's wins. Reasoned in `ranIn`'s cases, not run.
+
+From ISOLATION.md's part B (hold in the e2e and the Docker checks), what the other hold
+specs left of a day's use:
+- e2e (`test/e2e/hold-flows.spec.ts`): the link's process killed under a shown session (a new
+  link by itself, the session's server and program untouched, the screen replayed once, typing
+  going on); Quit Session (the programs end, hold lists nothing, the page goes, the row stays
+  with Start); started again in the same folder; Delete Session. The rest of the flows are
+  where they were: a new session, typing, tabs, splits, scroll, search and links in
+  `hold-view.spec.ts`, an agent's row and notices in `hold-agents.spec.ts`, `tessera` in
+  `hold-tessera.spec.ts`.
+- Docker (`test/hosts/hold-tessera.test.ts`, Debian with dash and Alpine with busybox, the
+  store with hold on): a session started in hold by the host's own `tessera new`; `tessera
+  context` typed in the pane, through the forward; `type`, `keys`, `wait --match` and `read`;
+  a stand-in agent that asks `OSC 7501 ; ?` first, answered over the link, listed working
+  then done, and seen; `quit`. `hold.test.ts` already had hold written on connect, a session
+  started, linked, listed and ended on both. No host script is new, so shellcheck's list is
+  as it was.
+
+Not tried: a real connection dropped under a hold session in the app (ssh's own end, a Mac
+asleep): the e2e ends the link's process on This Mac, and the stand-in host covers a link
+that ends (`test/host/hold-holder.test.ts`).
+
+From ISOLATION.md's part B (what a hold session lacked against a zellij one): a program's
+copy. The decision in Vitest (`test/core/osc52.test.ts`), and in the app
+(`test/e2e/hold-copy.spec.ts`: a script's OSC 52 on the test profile's recorded clipboard, a
+read after which the program reads no byte back, and nothing copied again when the link is ended and the pane
+replayed). Not tried: neovim's own yank and tmux's copy in a hold pane, on This Mac and over
+ssh, reaching the real clipboard.
 
 From the review of commit 3 (the fixes after it): what a host does when it isn't reached is
 checked only against a stand-in host (`test/host/hold-holder.test.ts`) and in the decisions
@@ -1818,6 +1942,29 @@ Finder and a picture pasted in another app; the Dock's Downloads bouncing; the d
 question on screen; HEIC, TIFF and big pictures through QuickLook; a card for a path the
 pointer rests on with ⌥ held.
 
+From the viewer's steps through a folder (⌥⌘→ ⌥⌘←, View's Next and Previous File in Folder,
+the menu on the file's name): the e2e runs them on This Mac, the keys sent as the views' own
+input events to the window's page, the viewer and the conversation's page out of its box, and
+the name's menu clicked by id (the test profile keeps menus rather than showing them). The keys
+from a terminal, `:next-file` and the decisions are Vitest's. Not tried:
+- real keys from the keyboard (whether macOS, an input method or another app takes ⌥⌘← ⌥⌘→
+  first), and a key held down: one beep at either end, not one a repeat;
+- ⌥⌘→ in a conversation's composer and in the palette's field: main leaves it to the page,
+  but on macOS View's item may still take it (`registerAccelerator` is Linux's and Windows'
+  only), and step the viewer;
+- the menu on screen: its place under the name, a long one scrolling, the tick on the shown
+  file and none when it is no longer listed, and labels as names have them: "R&D.md" with its
+  "&", a name with a line break or a turning mark with �, a long one cut in its middle;
+- the menu not coming up when the viewer was hidden or the palette opened while a slow host
+  listed the folder;
+- a double-click on the name: its first click asks for the menu, so it doesn't select the
+  name (left as it is; a drag still selects it);
+- an ssh host: the folder listed through it, the listing kept 3 s, and the note when the host
+  has dropped;
+- a folder of thousands of files: how long it takes to list, over ssh above all, and the menu
+  of 200 with how many more there are;
+- a step from an HTML page or a PDF that has the keys.
+
 From M7 step 5, hold: nothing here is by hand yet, since the app doesn't use hold until
 commits 3 and 4. Not run: the Linux amd64 and macOS amd64 binaries (built only); hold over
 ssh, and a connection that hangs rather than closes (the keepalive is checked with a client
@@ -1839,3 +1986,87 @@ From M7 step 4, the holder prototype (above). Not tried:
 - keys from the keyboard and a paste from the pasteboard (the spike typed one line with
   Playwright's keys, the rest through xterm.js's `input` and `paste`);
 - the unicode11 addon.
+
+From the usage counts (`usage.json`): the e2e counts a menu item clicked through
+`tesseraTest.menus.click`, a context menu's, ⌘= sent with `sendInputEvent`, a click on the
+sidebar's button, a palette command and a notification clicked as the test calls it, and checks
+the file a little after and at quit. Not tried: a real key equivalent of the menu bar, which
+should count as `key` by Electron's `triggeredByAccelerator` (`sendInputEvent` doesn't reach the
+menu), nor one held down, which by Electron's API counts each repeat; the hold page's counts (its
+intents' `key` and `mouse`, scroll mode and a search), checked as data in Vitest, not driven in
+the app; the conversation page's Stop and answers by key and by button; a notification clicked
+for real; links followed in a terminal, the viewer and a conversation.
+
+Copy, Branch, Edit, ⌘F and Jump to the End in a conversation: checked in the app on This Mac
+with the fake Codex (`test/e2e/conversation-actions.spec.ts`: a message and a block of code
+copied into the recorded clipboard; ⌘F; Jump to the End; the last prompt edited and sent
+again, the fake's record having the new prompt in the old one's place; an edit box kept as a
+`tessera send` starts a turn, its changed text then in the composer; a branch from the first turn in
+a new tab, the fake's copy having that turn only, and a prompt there), in the
+demo page (`test/renderer/conversation.spec.ts`: what each asks of main, the notes where
+Branch and Edit are chosen, agy with neither, ⌘G, Return and ⇧Return through the matches,
+⌥⌘↑ and ⌥⌘↓, an untouched edit box closing with nothing put in the composer, and the real
+reason it is held), against the fake through the link (`test/host/codex-link.test.ts`: a
+drop refused, its answer lost, the program gone before or after it, and one carried out late,
+the tab following Codex's record at the next prompt, edit or branch), in the store
+(`test/app/conversations.test.ts`: a drop failing, or the link throwing, while a prompt waits,
+the prompt then going), and in Vitest. Not tried:
+- **A real Codex:** that `thread/fork` keeps the turn ids, as the fake does (if it doesn't,
+  a branch is Codex's record alone, its commands and the app's notes left out, and its copy
+  is checked by the turns' prompts); that fork and rollback answer with the turns, as the
+  Thread schema says (the client reads the thread when they don't); a rollback on a thread
+  whose turns changed files, the files staying; a fork of a thread whose record is long, or
+  was compacted.
+- **Whether Codex's rollback counts turns or prompts.** If its core counts prompts, dropping a
+  turn with a prompt added as it ran (`turn/steer`) would drop only from that prompt in what
+  the model remembers, while `thread/read` shows the whole turn gone; a turn with no prompt
+  (a compaction) would drop one more. Until tried, Branch and Edit refuse a cut past such a
+  turn (`evenCut`). The fake drops whole turns.
+- **The branch's folder:** `thread/fork` sends no folder, so the branch works where Codex
+  kept the thread's (its rollout's), which the app takes to be the tab's. Not checked with a
+  real Codex, nor for a thread whose folder has moved.
+- **A drop whose answer is lost or late** over a real ssh link: the fake carries out the
+  rollback and answers with an error (`FAKE_CODEX_LOSE`), answers with an error and carries
+  it out 300 ms later (`FAKE_CODEX_LATE`), exits before it (`FAKE_CODEX_EXIT_ON`) or after it
+  unanswered (`FAKE_CODEX_EXIT_AFTER`); a real Codex timing out (60 s) isn't tried.
+- **A record read just after a turn ends:** every Branch or Edit read of the record drops
+  from the tab the end turns it lacks (`lateDropped`). If a real Codex's `thread/read` can lag
+  a turn that has just ended, that turn would leave the tab until the next resume. The fake's
+  record never lags.
+- **By hand:** how Copy, Branch, Edit, the find field, its marks and the Jump button look in
+  Day and Night; a refused Branch or Edit's tooltip; a real click's Copy reaching the Mac's
+  clipboard (the test profile records it); a real ⌘F, ⌘G and ⌥⌘↑ from the keyboard, the
+  e2e's being Playwright's; Space on a focused Copy (held, then let go), and VoiceOver
+  pressing one, which may raise no input event and so be refused; an input method in the
+  find field and the edit box.
+- **Find while the agent writes:** the marks are made again 100 ms after a change, keeping
+  the one shown; not tried, nor more than 1,000 matches ("1000+"), nor a match in a command
+  opened after the search.
+- **Over ssh,** where a branch's three requests are slow and a turn may start in between
+  (the link then makes no branch, saying so).
+
+**Previews and pictures in a conversation** (`conversation-preview.ts`,
+`conversation-pictures.ts`): checked in Vitest, in the renderer's demo with stand-in schemes,
+and in the app's e2e with the fake Codex's pictures and preview on This Mac; their pictures,
+Day and Night, were looked at. Not tried:
+- Pictures from an ssh host: the e2e reads them through This Mac's host only. A slow host's
+  thumbnails as they come, and many large ones at once.
+- A real Codex's images: `localImage` and `image` in a prompt (the app's composer attaches
+  none), `imageView`, `imageGeneration` (saved or not) and an MCP tool's image are built from
+  the schema and the fake, never seen from a real Codex.
+- A preview's network: the e2e's server and UDP socket hear nothing from a page in its frame
+  that tries fetch, an image, a WebSocket, a beacon, preconnect, a STUN server and a TURN server
+  over TCP. Without `webRTCPolicy` and `pageProxy` they heard STUN over UDP and TURN's Allocate
+  over TCP (tried in a plain Electron page too: CSP's `webrtc 'block'` changes nothing in
+  Electron 45). Opened in the viewer, the same page gets only TURN's Allocate out (BACKLOG.md).
+  A DNS lookup (`dns-prefetch`) can't be heard there.
+- By hand: a real click on Preview, Code, Open in Viewer and a thumbnail; VoiceOver on the
+  switch; a preview's page with focus, keys and text selection inside the frame; ⌘F, which
+  doesn't search inside a preview.
+
+**macOS Dictation** (agreed 2026-12-07: the app has no speech recognition of its own; it
+relies on the system's). Not tried, as it needs a voice: Edit ▸ Start Dictation… shown (macOS
+adds it to a menu named Edit); the Dictation key in the conversation's composer, its edit
+box and find field, the palette, a sheet's fields, zellij's page and the hold page; what is
+dictated arriving once, Return while it is still being composed not sending, and Chinese
+and English mixed in one dictation.

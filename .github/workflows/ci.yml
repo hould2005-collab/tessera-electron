@@ -21,7 +21,8 @@ env:
 
 jobs:
   check:
-    name: Typecheck, lint, Vitest, hold
+    # The name main's protection requires; the job runs hold's checks too.
+    name: Typecheck, lint, Vitest
     runs-on: macos-15
     timeout-minutes: 20
     steps:

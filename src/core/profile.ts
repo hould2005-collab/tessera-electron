@@ -1,7 +1,6 @@
-// What a build of the app touches outside itself. The standard profile is 0.2's, so a release
-// finds the settings, host configs and permissions 0.2 left. dev and test have their own, so
-// development never meets the user's sessions, nor the Swift app's web server, config.kdl or
-// mac.sock.
+// What a build of the app touches outside itself: its identity, fixed once (docs/ISOLATION.md).
+// Each profile has a bundle id, folders and a host root of its own, so a release, a dev app and
+// a test never share a folder, a socket or a lock. Nothing here is 0.2's.
 
 import type { Result } from './cli';
 import type { HolderKind } from './holder';
@@ -13,14 +12,25 @@ export interface Profile {
   bundleId: string;
   /** The app's own folders on this Mac. */
   folders: {
-    /** state.json and Setup Prompt.md, as in 0.2. */
+    /** The profile's own folder in Application Support. */
     support: string;
-    /** Chromium's data, kept out of `support` so 0.2 finds only its own files there. */
+    /** Chromium's data, and with it the lock that keeps the profile to one running app. */
     chromium: string;
     logs: string;
     caches: string;
     temp: string;
   };
+  /**
+   * The version of what a later run reads back (docs/ISOLATION.md): `dataVersion`, or for dev
+   * `devDataVersion`.
+   */
+  dataVersion: number;
+  /**
+   * Where that is kept: state.json, settings.json, agent-tabs.json, usage.json and
+   * `Setup Prompt.md`, in `data-v<D>` in the support folder. Made by the app's start
+   * (src/host/data-start.ts), which first brings in an older version's.
+   */
+  dataFolder: string;
   /** Where Download puts a host's files: the person's own Downloads, not the app's, or a test's. */
   downloads: string;
   /** The app's folder on this Mac and on every host, relative to the home folder. */
@@ -58,17 +68,33 @@ function trimSlash(p: string): string {
   return p.length > 1 ? p.replace(/\/+$/, '') : p;
 }
 
-/** 0.2's bundle id, so its UserDefaults domain. */
-export const standardBundleId = 'local.zellij-manager';
+/**
+ * The version of the data a release keeps on this Mac (and a test's). Raised when a build
+ * can't read what the last release wrote, with an import step from the version before
+ * (data-folders.ts) and a sample of the new one (test/fixtures); the guard in
+ * test/core/versions.test.ts says when.
+ */
+export const dataVersion = 1;
 
-/** Releases: 0.2's identity. `tmp` is os.tmpdir(). */
+/** `data-v<D>`, in a profile's support folder. */
+export const dataFolderName = (version: number): string => `data-v${String(version)}`;
+
+/** A release's bundle id: macOS keeps its permissions by it. */
+export const standardBundleId = 'local.tessera';
+
+/**
+ * Releases. `tmp` is os.tmpdir(). Until zellij goes it runs zellij as 0.2 did, in zellij's own
+ * socket folder and on its port, so it doesn't start while 0.2 runs (standard-conflict.ts).
+ */
 export function standardProfile(home: string, tmp: string): Profile {
   return {
     name: 'standard',
     bundleId: standardBundleId,
-    folders: macFolders(home, tmp, 'ZellijManager'),
+    folders: macFolders(home, tmp, 'Tessera'),
+    dataVersion,
+    dataFolder: `${macFolders(home, tmp, 'Tessera').support}/${dataFolderName(dataVersion)}`,
     downloads: `${home}/Downloads`,
-    hostFolder: '.config/zellij-manager',
+    hostFolder: '.config/tessera',
     webPort: null,
     zellijSocketDir: null,
     hostZellijSocketDir: null,
@@ -77,27 +103,40 @@ export function standardProfile(home: string, tmp: string): Profile {
 }
 
 /**
- * The dev profile's data version. Each has folders of its own, on this Mac and on hosts, and a
- * zellij of its own, so a new one starts empty: the dev app never reads an older one's data but
- * its hosts (`seededState`), and ends what an older one left (dev-spaces.ts). Raised with a
- * change that an older dev app's data can't take (AGENTS.md, rule 11).
+ * The dev profile's data version. Its data folder on this Mac, its folder on hosts and its
+ * zellij are named with it, so a new one starts empty: the dev app never reads an older one's
+ * data but its hosts (`seededState`), and ends what an older one left (spaces.ts). Raised
+ * with a change that an older dev app's data can't take (AGENTS.md, rule 11).
  */
-export const devDataVersion = 2;
+export const devDataVersion = 3;
 
 /**
- * `npm run dev`, at a data version (`devDataVersion`; 0 is the one from before there were
- * versions, which had no zellij home). Its zellij socket folder is in the temp folder, as
- * zellij's own is: a socket's path (folder, `contract_version_1/`, session name) must fit in
- * 104 bytes.
+ * The first dev data version under Tessera's own names. Those before it had 0.2's
+ * (`ZellijManager-dev-<n>`, `~/.config/zellij-manager-dev-<n>`), and are still found by them,
+ * to take their hosts and end what they left.
+ */
+export const firstNamedDevVersion = 3;
+
+/**
+ * `npm run dev`, at a data version (`devDataVersion`). An older version's is where that
+ * version kept its things: 0 is the one from before there were versions, which had no zellij
+ * home. Its zellij socket folder is in the temp folder, as zellij's own is, with a short name:
+ * a socket's path (folder, `contract_version_1/`, session name) must fit in 104 bytes.
  */
 export function devProfile(home: string, tmp: string, version = devDataVersion): Profile {
   const n = version === 0 ? '' : String(version);
+  const old = version < firstNamedDevVersion;
+  const oldName = version === 0 ? 'ZellijManager-dev' : `ZellijManager-dev-${n}`;
+  const folders = macFolders(home, tmp, old ? oldName : 'Tessera-dev');
   return {
     name: 'dev',
-    bundleId: 'local.zellij-manager.dev',
-    folders: macFolders(home, tmp, version === 0 ? 'ZellijManager-dev' : `ZellijManager-dev-${n}`),
+    bundleId: old ? 'local.zellij-manager.dev' : 'local.tessera.dev',
+    folders,
+    dataVersion: version,
+    // Before the names, a version's data was its support folder itself.
+    dataFolder: old ? folders.support : `${folders.support}/${dataFolderName(version)}`,
     downloads: `${home}/Downloads`,
-    hostFolder: version === 0 ? '.config/zellij-manager-dev' : `.config/zellij-manager-dev-${n}`,
+    hostFolder: old ? (version === 0 ? '.config/zellij-manager-dev' : `.config/zellij-manager-dev-${n}`) : `.config/tessera-dev-${n}`,
     webPort: 8182,
     zellijSocketDir: `${trimSlash(tmp)}/zm-dev${n}`,
     hostZellijSocketDir: `zm-dev${n}`,
@@ -110,10 +149,12 @@ export function testProfile(root: string, webPort: number): Profile {
   const r = trimSlash(root);
   return {
     name: 'test',
-    bundleId: 'local.zellij-manager.test',
+    bundleId: 'local.tessera.test',
     folders: { support: `${r}/support`, chromium: `${r}/chromium`, logs: `${r}/logs`, caches: `${r}/caches`, temp: `${r}/temp` },
+    dataVersion,
+    dataFolder: `${r}/support/${dataFolderName(dataVersion)}`,
     downloads: `${r}/downloads`,
-    hostFolder: '.config/zellij-manager-test',
+    hostFolder: '.config/tessera-test',
     webPort,
     zellijSocketDir: `${r}/zellij`,
     hostZellijSocketDir: 'zm-test',
@@ -132,12 +173,17 @@ export interface HostSide {
   writtenBy: string;
   /** The host's zellij can't switch between Day and Night: config.kdl keeps to Night (`configText`). */
   nightOnly?: boolean;
+  /**
+   * Agents are looked for only under HOME, never in the Mac's own folders (test): a test's
+   * HOME is its own, and an agent installed on the Mac (Codex.app's `codex`) must not run in it.
+   */
+  homeAgentsOnly?: boolean;
 }
 
 export function hostSide(p: Profile, writtenBy: string): HostSide {
   // The scripts put the folder inside double quotes.
   if (!/^[A-Za-z0-9._/-]+$/.test(p.hostFolder)) throw new Error(`host folder ${p.hostFolder} needs quoting`);
-  return { folder: p.hostFolder, webPort: p.webPort, zellijHome: p.zellijHome, writtenBy };
+  return { folder: p.hostFolder, webPort: p.webPort, zellijHome: p.zellijHome, writtenBy, ...(p.name === 'test' ? { homeAgentsOnly: true } : {}) };
 }
 
 /** The `tessera` socket on this Mac. */
@@ -157,12 +203,6 @@ export interface Launch {
    * (`TESSERA_TEST_PASTEBOARD`), so a test never reads the person's clipboard.
    */
   pasteboard: string | null;
-  /**
-   * Where the settings are kept. 'defaults' is UserDefaults, in the bundle's domain: 0.2's for
-   * the standard profile. 'file' is a JSON file in the support folder, for dev and test, unless
-   * `TESSERA_TEST_DEFAULTS=1` asks a packaged build with a test bundle id for UserDefaults.
-   */
-  settings: 'defaults' | 'file';
   /**
    * The holder new sessions start in. zellij, unless `TESSERA_HOLDER=hold` asks the dev or test
    * profile for Tessera's own (M7 step 5); the standard profile never reads it.
@@ -185,12 +225,12 @@ export function chosenHolder(value: string | undefined, profile: ProfileName): R
 
 /**
  * The profile from the environment: `TESSERA_PROFILE=test` with `TESSERA_TEST_ROOT` and
- * `TESSERA_TEST_PORT` (and optionally `TESSERA_TEST_HOME`, `TESSERA_TEST_PASTEBOARD`,
- * `TESSERA_TEST_DEFAULTS` and `TESSERA_TEST_SSH`, a folder with `config`, `known_hosts` and
- * `id`); `dev`; or, unset, dev for an unpackaged build and standard for a packaged one.
- * `bundleId` is a packaged build's (null unpackaged). Only a packaged build with 0.2's bundle
- * id runs as the standard profile: its settings are that bundle's UserDefaults, and the test
- * builds, with their own id, must never meet the person's sessions. `TESSERA_HOLDER=hold`
+ * `TESSERA_TEST_PORT` (and optionally `TESSERA_TEST_HOME`, `TESSERA_TEST_PASTEBOARD` and
+ * `TESSERA_TEST_SSH`, a folder with `config`, `known_hosts` and `id`); `dev`; or, unset, dev
+ * for an unpackaged build and standard for a packaged one. `bundleId` is a packaged build's
+ * (null unpackaged). Only a packaged build with a release's bundle id runs as the standard
+ * profile: the test builds, with their own id, must never meet the person's sessions or data.
+ * `TESSERA_HOLDER=hold`
  * (dev and test only) starts new sessions in Tessera's own holder. A string is the problem.
  */
 export function chooseProfile(
@@ -202,21 +242,17 @@ export function chooseProfile(
     case 'standard':
       if (!o.packaged) return 'The standard profile is for a packaged build: set TESSERA_PROFILE to dev or test.';
       if (o.bundleId !== standardBundleId) return `This build is ${o.bundleId ?? 'unnamed'}, not ${standardBundleId}: set TESSERA_PROFILE to dev or test.`;
-      return { profile: standardProfile(o.home, o.tmp), home: o.home, ssh: null, pasteboard: null, settings: 'defaults', holder: 'zellij' };
+      return { profile: standardProfile(o.home, o.tmp), home: o.home, ssh: null, pasteboard: null, holder: 'zellij' };
     case 'dev': {
       const holder = chosenHolder(env.TESSERA_HOLDER, 'dev');
       if (!holder.ok) return holder.message;
-      return { profile: devProfile(o.home, o.tmp), home: o.home, ssh: null, pasteboard: null, settings: 'file', holder: holder.value };
+      return { profile: devProfile(o.home, o.tmp), home: o.home, ssh: null, pasteboard: null, holder: holder.value };
     }
     case 'test': {
       const root = env.TESSERA_TEST_ROOT ?? '', port = Number(env.TESSERA_TEST_PORT ?? '');
       if (!root.startsWith('/')) return 'TESSERA_TEST_ROOT must be an absolute folder.';
       if (!Number.isInteger(port) || port < 1024 || port > 65535) return 'TESSERA_TEST_PORT must be a port above 1023.';
       const ssh = env.TESSERA_TEST_SSH;
-      const defaults = env.TESSERA_TEST_DEFAULTS === '1';
-      // The domain is the bundle's: never 0.2's (a release build run as test), nor Electron's own
-      // (unpackaged).
-      if (defaults && !(o.packaged && (o.bundleId ?? '').endsWith('.test'))) return 'TESSERA_TEST_DEFAULTS needs a packaged build with a test bundle id.';
       const holder = chosenHolder(env.TESSERA_HOLDER, 'test');
       if (!holder.ok) return holder.message;
       return {
@@ -224,7 +260,6 @@ export function chooseProfile(
         home: env.TESSERA_TEST_HOME ?? `${trimSlash(root)}/home`,
         ssh: ssh === undefined ? null : { config: `${ssh}/config`, knownHosts: `${ssh}/known_hosts`, identity: `${ssh}/id` },
         pasteboard: env.TESSERA_TEST_PASTEBOARD ?? `zm-test-${String(port)}`,
-        settings: defaults ? 'defaults' : 'file',
         holder: holder.value,
       };
     }

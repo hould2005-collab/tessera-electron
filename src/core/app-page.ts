@@ -48,6 +48,8 @@ export type PageRequest =
   | { kind: 'holdResizes'; on: boolean }
   /** A menu, at a point of the page (a button's corner), or at the pointer when there is none. */
   | { kind: 'menu'; menu: ContextMenu; at?: { x: number; y: number } }
+  /** A click on the file's name in the viewer's bar: the files of its folder, listed through its host first. */
+  | { kind: 'folderMenu'; tab: string; at?: { x: number; y: number } }
   /** Turn On Sharing, at the size the session's terminal will have: main knows the cell size. */
   | { kind: 'turnOnSharing'; ref: SessionRef }
   /** The corner's page: the size its transfer rows take, which its view is given. */
@@ -58,7 +60,8 @@ export interface AppBridge {
   hello(): Promise<Hello>;
   /** Called with each snapshot sent; returns a function that stops it. */
   onSnapshot(f: (s: Snapshot, seq: number) => void): () => void;
-  send(i: Intent): void;
+  /** `counted` false: an intent after the first of one act's (a drop's), so the act counts once. */
+  send(i: Intent, counted?: boolean): void;
   request(r: PageRequest): void;
   /** A question with an answer: the palette's commands, folders, Add Host's check. */
   ask<Q extends Query>(q: Q): Promise<AnswerTo<Q>>;

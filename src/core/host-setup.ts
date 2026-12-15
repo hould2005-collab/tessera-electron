@@ -156,8 +156,9 @@ function deletingLastPathComponent(path: string): string {
 }
 
 /**
- * The `tessera` script. It posts its arguments, where it runs ($ZELLIJ_SESSION_NAME,
- * $ZELLIJ_PANE_ID, $PWD) and which socket it used to the app, and prints the answer. Sockets
+ * The `tessera` script. It posts its arguments, where it runs ($ZELLIJ_SESSION_NAME and
+ * $ZELLIJ_PANE_ID in a zellij pane, $TESSERA_SESSION and $TESSERA_PANE in a hold pane, $PWD)
+ * and which socket it used to the app, and prints the answer. Sockets
  * that refuse (left from an old connection, or another machine's) are skipped.
  */
 export function cliScript(h: HostSide): string {
@@ -352,10 +353,10 @@ ${a.runner} "$tmp/install.sh" </dev/null 2>&1`;
  */
 export function tools(h: HostSide): string {
   const names = agents.map((a) => a.command).join(' ');
+  const system = h.homeAgentsOnly === true ? '' : ' \\\n           /opt/homebrew/bin /usr/local/bin /usr/bin';
   return `${terminalEnvironment(h)}${preferredShell}for t in ${names}; do
   f=""
-  for d in "$HOME/.local/bin" "$HOME/.claude/local" "$HOME/.npm-global/bin" "$HOME/.bun/bin" \\
-           /opt/homebrew/bin /usr/local/bin /usr/bin; do
+  for d in "$HOME/.local/bin" "$HOME/.claude/local" "$HOME/.npm-global/bin" "$HOME/.bun/bin"${system}; do
     if [ -x "$d/$t" ]; then f="$d/$t"; break; fi
   done
   printf 'file_%s=%s\\n' "$t" "$f"

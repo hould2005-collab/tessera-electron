@@ -7,7 +7,8 @@
 // conversation can pass for the app's. The JSON is the exact record; the Markdown is for
 // reading, and shortens long output.
 
-import { agentTitles, type AgentKind, type Ask, type Conversation, type Item, type Turn, type Waiting } from './conversation';
+import { agentTitles, type AgentKind, type Ask, type Conversation, type Item, type Picture, type Turn, type Waiting } from './conversation';
+import { pictureName } from './conversation-pictures';
 import { changesLine, turnChanges } from './turn-changes';
 
 /** The most lines of a command's or a tool's output `read` prints; the start goes first. */
@@ -51,9 +52,16 @@ function commandHead(command: string, how: string): string {
   return command.includes('\n') ? `Command (${how}):\n${fence(command, 'sh')}` : `${code(`$ ${command}`)} (${how})`;
 }
 
+/** Each picture on a line of its own: a file's path, an address, or what data it was. */
+const picturesText = (pictures: readonly Picture[] | undefined): string =>
+  (pictures ?? []).map((p) => `\n*Image:* ${code(p.kind === 'file' ? p.path : p.kind === 'web' ? p.url : pictureName(p))}`).join('');
+
 function itemText(i: Item): string {
   switch (i.kind) {
-    case 'user':
+    case 'user': {
+      const pictures = picturesText(i.pictures);
+      return i.text === '' && pictures !== '' ? pictures.slice(1) : i.text + cutNote(i) + (pictures === '' ? '' : `\n${pictures}`);
+    }
     case 'agent':
       return i.text + cutNote(i);
     case 'reasoning':
@@ -73,7 +81,7 @@ function itemText(i: Item): string {
       const head = `Tool ${code(i.name)}${i.status === 'failed' ? ' (failed)' : ''}`;
       const detail = i.detail.trim() === '' ? '' : `\n${fence(i.detail)}`;
       const output = i.output.trim() === '' ? '' : `\nIt gave:\n${fence(tail(i.output))}`;
-      return `${head}${detail}${output}${cutNote(i)}`;
+      return `${head}${detail}${output}${cutNote(i)}${picturesText(i.pictures)}`;
     }
     case 'plan': {
       const steps = i.steps.map((s) => `- [${s.status === 'completed' ? 'x' : ' '}] ${s.step}${s.status === 'inProgress' ? ' *(doing)*' : ''}`);

@@ -6,7 +6,8 @@
 // sessions' sockets are in `hold/` there (AGENTS.md rule 5). The app writes the binary only
 // when the build id it says differs from the one the app carries.
 
-import { holdProtocol, maxWrite } from './hold-frames';
+import { maxWrite } from './hold-frames';
+import { notSpoken, serverStanding } from './hold-window';
 import type { Result } from './cli';
 import { succeeded, summary, transportFailed, type CommandResult } from './command-result';
 import { asInt, asObject, asObjects, asString, parseJSON } from './json';
@@ -151,13 +152,17 @@ export const holdHangs = (host: string): string =>
   `hold on ${host} didn't answer ${String(holdTimeouts)} times in a row, so it isn't used until the next connect.`;
 
 /**
- * Whether the app speaks the protocol of the server that keeps a session. One started by an
- * older `bin/hold` may not: it refuses the app's hello, so the app keeps no terminal for it.
+ * Whether the app speaks the protocol of the server that keeps a session: one in its window
+ * (hold-window.ts). A server outside it would refuse the app's hello, or say what the app
+ * can't read, so the app keeps no terminal for it and opens no channel to it.
  */
-export const holdSpeaks = (s: { protocol: number }): boolean => s.protocol === holdProtocol;
+export const holdSpeaks = (s: { protocol: number }): boolean => serverStanding(s.protocol) === 'spoken';
 
-export const holdOtherProtocol = (session: string, host: string): string =>
-  `${session} was started by another version of hold on ${host}: end it and start it again to use it here.`;
+/** Why a session whose server the app doesn't speak to can't be opened, read or written to. */
+export function holdOtherProtocol(s: { name: string; protocol: number }, host: string): string {
+  const standing = serverStanding(s.protocol);
+  return notSpoken(standing === 'spoken' ? 'older' : standing, s.name, host);
+}
 
 /** A session as hold lists it: the app's `ListedSession`, with what else hold says of it. */
 export interface HoldSession extends ListedSession {
@@ -169,7 +174,7 @@ export interface HoldSession extends ListedSession {
   clients: number;
   /** The build of the server that keeps it, which may be older than `bin/hold`. */
   build: string;
-  /** The protocol its server speaks: a session started by an older hold may speak another (`holdSpeaks`). */
+  /** The protocol its server speaks: a session started by another build's hold may speak one outside the app's window (`holdSpeaks`, `startedBy`). */
   protocol: number;
   /** Its panes' ids: the app keeps a headless terminal for each (`PaneMirror`). */
   panes: number[];
@@ -202,11 +207,14 @@ export function parseHoldList(text: string, now: number): HoldListed {
     const name = asString(o.name), created = asInt(o.created), panes = asObjects(o.panes);
     if (name === null || name === '' || created === null || panes === null) continue;
     if (sessions.some((s) => s.name === name)) continue;
+    const protocol = asInt(o.protocol) ?? 0;
+    const standing = serverStanding(protocol);
     sessions.push({
       name, holder: 'hold', created: ago(now - created),
+      ...(standing === 'spoken' ? {} : { startedBy: standing }),
       exited: panes.every((p) => p.ended === true),
       folder: asString(o.folder) ?? '', socket, clients: asInt(o.clients) ?? 0, build: asString(o.build) ?? '',
-      protocol: asInt(o.protocol) ?? 0,
+      protocol,
       panes: panes.map((p) => asInt(p.id)).filter((id): id is number => id !== null && id > 0),
     });
   }

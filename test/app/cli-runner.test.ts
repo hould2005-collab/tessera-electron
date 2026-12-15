@@ -63,8 +63,8 @@ const post = (socket: string, fields: [string, string][]) => new Promise<string>
 let store: Store;
 let gpu: string, lab: string;
 beforeAll(async () => {
-  mkdirSync(profile.folders.support, { recursive: true });
-  writeFileSync(join(profile.folders.support, 'state.json'), stateText({
+  mkdirSync(profile.dataFolder, { recursive: true });
+  writeFileSync(join(profile.dataFolder, 'state.json'), stateText({
     hosts: [entry(GPU, 'gpu'), entry(LAB, 'lab')],
     folders: { [GPU]: [{ path: '~/train', lastOpened: null }], [LAB]: [{ path: '~/secret', lastOpened: null }, { path: '/srv/x', lastOpened: null }] },
   }));

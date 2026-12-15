@@ -126,6 +126,17 @@ describe('applyEvent', () => {
     c = applyEvents(c, [started('t'), { kind: 'note', turnId: null, text: 'Retrying', error: false }]);
     expect(c.turns[1]?.items.map((i) => i.kind)).toEqual(['note']);
   });
+
+  test('rolled back: the turn and those after it go, with what waited on them; one the app has no more changes nothing', () => {
+    const c: Conversation = {
+      ...emptyConversation,
+      turns: [turn('a', 'done', [user('u1', 'hi')]), turn('b', 'done', [user('u2', 'go')]), turn('notes', 'done', [note('app-0', 'Lost')])],
+      waiting: [waiting('k1', 'a'), waiting('k2', 'notes')],
+    };
+    const back = applyEvent(c, { kind: 'rolledBack', turnId: 'b' });
+    expect([back.turns.map((t) => t.id), back.waiting.map((w) => w.key)]).toEqual([['a'], ['k1']]);
+    expect(applyEvent(c, { kind: 'rolledBack', turnId: 'gone' })).toBe(c);
+  });
 });
 
 describe("mergeTurns: the agent's record and what the app saw", () => {

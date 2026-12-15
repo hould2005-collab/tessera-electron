@@ -9,6 +9,11 @@ export interface ListedSession {
   exited: boolean;
   /** "2h 45m 13s ago" */
   created: string;
+  /**
+   * Its holder's server speaks a protocol outside the app's window (hold-window.ts): started
+   * by an older or a newer Tessera. It is listed and can be ended, not opened.
+   */
+  startedBy?: 'older' | 'newer';
 }
 
 /** A session as parsed from a holder's own list, which doesn't say whose it is (0.2's parser answers this). */

@@ -1,5 +1,5 @@
 // The dev profile's zellij in a home of its own (`Profile.zellijHome`), and what an older dev
-// data version left here ended as This Mac connects (dev-spaces.ts). It runs in the test
+// data version left here ended as This Mac connects (spaces.ts). It runs in the test
 // profile with zellijHome switched on, under the test's root and HOME (harness.ts): version 0's
 // folder and socket folder are made there, never the user's.
 import { spawnSync } from 'node:child_process';

@@ -9,6 +9,9 @@ import { protocol, session, WebContentsView, type WebContents } from 'electron';
 import type { Store } from '../app/store';
 import type { Snapshot } from '../core/api';
 import type { Layout } from '../core/layout';
+import { pictureScheme, webRTCPolicy } from '../core/conversation-page';
+import { previewScheme } from '../core/conversation-preview';
+import { linkIds } from '../core/usage';
 import { docURL, navigation, zmfileScheme, type Doc } from '../core/viewer-doc';
 import type { Menus } from './menu';
 import type { AppWindow } from './window';
@@ -18,10 +21,16 @@ export const viewerPartition = 'zm-viewer';
 /** How long after a click or a key a navigation still counts as the person's. */
 const clickMs = 1000;
 
-/** Before the app is ready: `zmfile:` addresses have a host (the tab) and can be fetched and streamed. */
+/**
+ * Before the app is ready: `zmfile:` addresses have a host (the tab) and can be fetched and
+ * streamed. Electron takes the schemes once, so a conversation's are here too: a preview's
+ * frame and a picture, read as addresses (src/main/conversation-view.ts).
+ */
 export function registerViewerScheme(): void {
   protocol.registerSchemesAsPrivileged([
     { scheme: zmfileScheme, privileges: { standard: true, secure: true, supportFetchAPI: true, stream: true } },
+    { scheme: previewScheme, privileges: { standard: true } },
+    { scheme: pictureScheme, privileges: { standard: true } },
   ]);
 }
 
@@ -56,6 +65,8 @@ export class ViewerView {
     this.view.setBackgroundColor(background());
     this.view.setVisible(false);
     const wc = this.wc = this.view.webContents;
+    // A preview opened here sends no UDP of WebRTC's, as in its frame (`webRTCPolicy`).
+    wc.setWebRTCIPHandlingPolicy(webRTCPolicy);
     wc.on('input-event', (_e, input) => {
       if (input.type === 'mouseDown' || input.type === 'mouseUp' || input.type === 'rawKeyDown' || input.type === 'keyDown') this.lastInput = Date.now();
     });
@@ -159,16 +170,22 @@ export class ViewerView {
     const tab = l.id;
     const doc = this.d.store.viewer.doc(tab);
     const note = doc?.path === l.path && doc.content.kind === 'binary' ? l.path : null;
-    const n = navigation(url, { tab, current: this.wc.getURL(), clicked: this.clicked(), note });
+    const n = navigation(url, { tab, current: this.wc.getURL(), clicked: this.clicked(), note, fromMessage: this.d.store.viewer.showsMessagePage(this.wc.getURL()) });
     switch (n.kind) {
       case 'allow': return true;
-      case 'follow': this.d.store.viewer.follow(tab, n.path, n.line, n.isDirectory); return false;
+      case 'follow':
+        this.d.store.used(linkIds.viewerFollow, 'mouse');
+        this.d.store.viewer.follow(tab, n.path, n.line, n.isDirectory);
+        return false;
       case 'openOnMac': {
         const t = this.d.store.viewer.tabs.tabs.find((x) => x.id === tab);
-        if (t !== undefined) void this.d.store.dispatch({ kind: 'file', action: 'openOnMac', file: { host: t.host, path: n.path, line: null, isDirectory: false, session: t.session } });
+        if (t !== undefined) void this.d.store.dispatch({ kind: 'file', action: 'openOnMac', file: { host: t.host, path: n.path, line: null, isDirectory: false, session: t.session } }, 'mouse');
         return false;
       }
-      case 'external': this.d.openExternal(n.url); return false;
+      case 'external':
+        this.d.store.used(linkIds.viewerLink, 'mouse');
+        this.d.openExternal(n.url);
+        return false;
       case 'cancel': return false;
     }
   }
@@ -176,7 +193,8 @@ export class ViewerView {
   /** A right-click on a link to a file (a folder's row): the path's menu, for this tab's own host. */
   private linkMenu(link: string): void {
     const tab = this.d.store.viewer.tabs.tabs.find((t) => t.id === this.loaded?.id);
-    const n = tab === undefined ? null : navigation(link, { tab: tab.id, current: '', clicked: true, note: null });
+    // A page written from a message gets no menu for a path it names, as it goes nowhere.
+    const n = tab === undefined ? null : navigation(link, { tab: tab.id, current: '', clicked: true, note: null, fromMessage: this.d.store.viewer.showsMessagePage(this.wc.getURL()) });
     if (tab === undefined || n?.kind !== 'follow') return;
     this.d.menus.showFile({ host: tab.host, path: n.path, line: n.line, isDirectory: n.isDirectory, session: tab.session });
   }

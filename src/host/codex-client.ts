@@ -11,7 +11,7 @@ import type { Result } from '../core/cli';
 import { codexInitialize, codexInput, codexNotification, codexRequest, codexTurns, requestKey, unansweredNote } from '../core/codex-events';
 import type { ConversationEvent, Turn } from '../core/conversation';
 import { asObject, asString } from '../core/json';
-import type { AgentClient, ClientDeps, ConnectResult, ResumeResult, SendResult } from './agent-client';
+import type { AgentClient, ClientDeps, ConnectResult, ResumeResult, SendResult, ThreadHistory } from './agent-client';
 import { AgentProcess, answerMs } from './agent-process';
 import { rpcCodes, type JsonRpcConnection, type RpcAnswer } from './json-rpc';
 import type { PipedChild } from './process';
@@ -21,7 +21,13 @@ export type { SendResult };
 
 const failed = (a: RpcAnswer): string => (a.ok ? '' : a.error.message);
 
-export class CodexClient implements AgentClient {
+/** A thread's turns in an answer that carries them (`thread/read`, `fork`, `rollback`), or null when it hasn't them. */
+function recordedTurns(result: unknown): Turn[] | null {
+  const turns = asObject(asObject(result)?.thread)?.turns;
+  return Array.isArray(turns) ? codexTurns(turns) : null;
+}
+
+export class CodexClient implements AgentClient, ThreadHistory {
   /** Events for one thread. */
   onEvents: (threadId: string, events: ConversationEvent[]) => void = () => undefined;
   /** The process went, with why. */
@@ -32,6 +38,7 @@ export class CodexClient implements AgentClient {
   readonly replays = false;
   /** Codex keeps its threads: the next app-server opens them again. */
   readonly lost = null;
+  readonly history: ThreadHistory = this;
 
   private readonly process: AgentProcess;
   private readonly rpc: JsonRpcConnection;
@@ -88,6 +95,34 @@ export class CodexClient implements AgentClient {
     const a = await this.rpc.request('thread/resume', { threadId }, answerMs);
     if (!a.ok) return { ok: false, message: `Codex couldn't open the conversation again: ${failed(a)}` };
     return { ok: true, value: codexTurns(asObject(asObject(a.result)?.thread)?.turns) };
+  }
+
+  async read(threadId: string): Promise<Result<Turn[]>> {
+    const a = await this.rpc.request('thread/read', { threadId, includeTurns: true }, answerMs);
+    if (!a.ok) return { ok: false, message: `Codex couldn't read the conversation: ${failed(a)}` };
+    const turns = recordedTurns(a.result);
+    return turns === null ? { ok: false, message: 'Codex read the conversation without its turns.' } : { ok: true, value: turns };
+  }
+
+  /** A copy of the whole thread, open on this app-server, with Codex's own settings for it. */
+  async fork(threadId: string): Promise<Result<{ threadId: string; turns: Turn[] }>> {
+    const a = await this.rpc.request('thread/fork', { threadId }, answerMs);
+    if (!a.ok) return { ok: false, message: `Codex couldn't branch the conversation: ${failed(a)}` };
+    const id = asString(asObject(asObject(a.result)?.thread)?.id);
+    if (id === null) return { ok: false, message: 'Codex branched the conversation without an id.' };
+    // Codex says its answer has the turns; read when it hasn't.
+    const turns = recordedTurns(a.result);
+    if (turns !== null) return { ok: true, value: { threadId: id, turns } };
+    const r = await this.read(id);
+    return r.ok ? { ok: true, value: { threadId: id, turns: r.value } } : r;
+  }
+
+  /** Drops the last `count` turns from the thread's record; Codex leaves the files as they are. */
+  async rollback(threadId: string, count: number): Promise<Result<Turn[]>> {
+    const a = await this.rpc.request('thread/rollback', { threadId, numTurns: count }, answerMs);
+    if (!a.ok) return { ok: false, message: `Codex couldn't go back in the conversation: ${failed(a)}` };
+    const turns = recordedTurns(a.result);
+    return turns !== null ? { ok: true, value: turns } : this.read(threadId);
   }
 
   /**

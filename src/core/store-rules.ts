@@ -3,8 +3,10 @@
 
 import { agentTitle, launchable, type AgentPane } from './agents';
 import { finderCompare } from './folder-completion';
+import { sessionStatus } from './holder';
 import { agentForNewTab, type ToolState } from './host-setup';
 import { appendingPathComponent, standardizingPath } from './ns-path';
+import type { ListedSession } from './parsing';
 import type { RememberedFolder } from './state-file';
 import { abbreviate, displayPathForName, expand, nameForDisplayPath } from './session-name';
 import { fontSizes } from './terminal-look';
@@ -32,10 +34,12 @@ export interface SessionItem {
   displayPath: string | null;
   status: SessionStatus;
   lastOpened: number | null;
+  /** Kept by a server of a protocol the app doesn't speak (`ListedSession.startedBy`): it can be ended, not opened. */
+  startedBy?: 'older' | 'newer';
 }
 
 /** The sidebar rows of a host: its remembered folders merged with its live sessions. */
-export function sessionItems(folders: readonly RememberedFolder[], live: readonly { name: string; exited: boolean }[]): SessionItem[] {
+export function sessionItems(folders: readonly RememberedFolder[], live: readonly { name: string; exited: boolean; startedBy?: 'older' | 'newer' }[]): SessionItem[] {
   const byName = new Map<string, SessionItem>();
   for (const f of folders) {
     const name = nameForDisplayPath(f.path);
@@ -43,7 +47,7 @@ export function sessionItems(folders: readonly RememberedFolder[], live: readonl
   }
   for (const s of live) {
     const item = byName.get(s.name) ?? { name: s.name, displayPath: displayPathForName(s.name), status: 'closed', lastOpened: null };
-    byName.set(s.name, { ...item, status: s.exited ? 'exited' : 'running' });
+    byName.set(s.name, { ...item, status: s.exited ? 'exited' : 'running', ...(s.startedBy === undefined ? {} : { startedBy: s.startedBy }) });
   }
   return [...byName.values()].sort((a, b) => {
     if (a.displayPath !== null && b.displayPath !== null) return pathOrder(a.displayPath, b.displayPath);
@@ -116,6 +120,28 @@ export function followSwitch(moved: boolean, oldIsSelected: boolean): 'show' | '
  */
 export function endedViews(open: Iterable<string>, status: (name: string) => 'running' | 'exited' | 'closed'): string[] {
   return [...open].filter((n) => status(n) !== 'running');
+}
+
+/**
+ * A host's complete list against the last one: the zellij sessions that ran then and are listed
+ * as ended now (`ended`), whose views go, as a zellij page can stay painted after its last tab
+ * closes, without reloading; and, for the next list, the ones running now and those of the last
+ * that are missing from this one (`running`), so a list zellij failed to make forgets nothing.
+ * - Only a change counts: a page Resume opens attaches to a session still listed as ended, and
+ *   is left to attach.
+ * - Only one listed as ended: a name not listed at all may be a list zellij failed to make (its
+ *   script ends with 0, and an error reads as no sessions) or a session renamed in zellij, whose
+ *   page shows it under its new name. A session that is gone ends its page the old way, when
+ *   the page loads again and the host says it isn't there (`mayReload`).
+ */
+export function zellijEnded(before: readonly string[], live: readonly ListedSession[]): { ended: string[]; running: string[] } {
+  return {
+    ended: before.filter((n) => sessionStatus(live, n) === 'exited'),
+    running: [
+      ...live.filter((s) => s.holder === 'zellij' && !s.exited).map((s) => s.name),
+      ...before.filter((n) => sessionStatus(live, n) === 'closed'),
+    ],
+  };
 }
 
 /** ⌃↓ / ⌃↑ through the rows, round the ends. null when there are none. */
@@ -223,7 +249,7 @@ export function agentProblem(command: string, hostName: string, tool: ToolState 
 
 // Settings
 
-/** 0.2's UserDefaults keys, with what a missing one reads as. */
+/** What a missing setting reads as (the keys are settings-file.ts's). */
 export const settingsDefaults = {
   SidebarHidden: false,
   SidebarWidth: 260,

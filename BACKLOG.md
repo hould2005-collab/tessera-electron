@@ -7,14 +7,132 @@ Known problems and work not started, most useful first. Take an item off when it
 
 ## Found in 1.0
 
-- **`npm run test:host` and `npm run e2e` fail on a Mac with Codex 0.173** (`sessions.test.ts`;
-  `hold-view.spec.ts`, where the app quits and starts again). Its agent tab types `codex` into a
-  shell in the test's HOME, and that Codex starts an app-server daemon of its own
-  (`~/.codex/packages/app-server-daemon`) that outlives the session, so the harness finds the
-  test's processes still running; in `hold-view.spec.ts` the app started again shows a Codex
-  agent under the session and the replay never comes; it passes with `~/.local/bin` (where
-  `codex` is) left off the PATH. The tests take the developer's PATH, so what is installed there
-  changes them: a `codex` stand-in on the test's PATH would keep the real one out.
+- **Until zellij goes, a standard build acts on 0.2's zellij** (isolation, part A's review).
+  The standard profile still runs zellij in zellij's own socket folder with its web server on
+  port 8082. On its first connect it finds a web server it didn't start with its own config,
+  stops it and starts its own, on This Mac and on each host, and 0.2's and the owner's own
+  zellij sessions are listed and can be ended from it. Only the check that 0.2 isn't running
+  guards it. Don't install a standard build before the owner's clean-up of 0.2
+  (ISOLATION.md) and M7 step 9; `scripts/build.sh --install` doesn't refuse yet.
+- **The second 1.0 install deletes the kept 0.2 app** (part A's review). The first
+  `build.sh --install` keeps the app it replaces for `--rollback`; the next one replaces that
+  one. Copy 0.2's app first (ISOLATION.md, the clean-up's step 1).
+- **What was saved under a folder owed an import loses to it** (part A's review). After an
+  import failed, the app starts with no data and saves in the build's folder; a later run that
+  makes the import keeps that aside as "replaced", unread, and a build of a higher data version
+  imports from the version the import was owed from and removes the owed folder a version
+  later. Whether the import or what was used since should win is open; nothing merges them.
+- **A Markdown image's `stat` follows a symlink** (the previews' review). The read is kept to the
+  tab's folder (`readFileWithin`), but the `fileInfo` before it, for the cache, stats the link's
+  target, so a link to a dead network path can wait out its 10 s.
+- **A source file that can't be read is imported as absent** (part A's review). An import
+  reads each file of the older folder as text; one that can't be read (EACCES, EIO) is taken
+  for one that isn't there, and the import goes on without it.
+- **hold's guard reads the frame table in the Go comments, not the frames** (part A's review).
+  `test/core/versions.test.ts` hashes the comment tables in `hold/main.go` and `hold/link.go`:
+  a frame or a JSON payload (`S`, `n`, `l`, the attention facts) changed in code alone passes
+  `npm run check`; only `test/thismac/hold-sample.test.ts` (in `test:host`) runs a built server.
+  The hold-p3 sample covers about half of protocol 3 (not `G`, `C`, `P`'s answer, `r`, `m`,
+  `e`, `s`'s body, `I`, `K`, OSC 52). The data digest covers state.json's schema, not
+  agent-tabs' or usage's.
+- **Electron's own default folder is the standard profile's** (part A's review). With
+  `productName` Tessera, `userData` is `~/Library/Application Support/Tessera` until main sets
+  the profile's, and `crashDumps` is never set. Nothing was seen written there; not checked.
+- **A dev app of a later version exits silently while an older one (3 on) runs** (part A).
+  From version 3 dev versions share `Tessera-dev` and its instance lock.
+- **A preview can say a name to DNS** (conversation previews' review). WebRTC resolves a TURN
+  server's name before it turns to the proxy that goes nowhere, and a `<link
+  rel="dns-prefetch">` may be looked up too, in the frame and in the viewer: a preview an
+  attacker wrote could spell a secret into a name its resolver sees. Taking `RTCPeerConnection`
+  away from the frame (a script served before the block) and `x-dns-prefetch-control: off` would
+  close it; a test needs a resolver of its own to hear a lookup.
+- **Previews and pictures, smaller** (the same review): each `zmimage:` and `zmpreview:` request
+  parses the whole message again in main, and a streaming message's picture is asked for again at
+  each word (`no-store`); a data picture is decoded at each request. A preview whose script never
+  stops is untested (the frame is cross-site, so it should have a process of its own). The 404s
+  carry no policy (empty, and the frame's sandbox holds). A failed `setProxy` is only logged.
+  Preview files stay in the caches until the next Open in Viewer; opened on the Mac, one would
+  run in a browser with no policy.
+
+- **A branch Codex copied but the app didn't keep stays in Codex**. A branch copies the
+  thread, then drops the turns after the one chosen; when the copy's turns don't match what
+  was counted (a turn came meanwhile), or the drop fails, the app makes no tab, but the copy
+  is left on disk (`codex resume` lists it) and loaded on the app-server until it ends, its
+  events dropped as a thread no tab has. `thread/archive` (or unloading it) could put it
+  away.
+
+- **What is written in a conversation's edit box is lost when another tab is shown.** The
+  composer keeps each tab's draft, but the box editing the last prompt closes as the page
+  draws the other tab's turns, and its text goes. It could be kept by tab, as the composer's
+  is.
+
+- **Branch and Edit are refused past a turn with a prompt added as it ran** (`evenCut`), until
+  it is known whether Codex's rollback counts turns or prompts (docs/TESTING.md). Once tried,
+  the refusal can go, or the count be made in prompts.
+
+- **Branch and Edit are Codex's only, and only in the app** (copy, branch, edit). agy has no
+  way in ACP to copy a session or drop its last turns, so its tabs offer neither. `tessera`
+  has no verbs for them: an agent using Tessera can't branch a conversation or edit its last
+  prompt.
+
+- **No preview for Mermaid or Vega blocks** (Code and Preview). A conversation previews HTML
+  and SVG only: drawing a diagram or a chart needs Mermaid's or Vega's library in the app, which
+  isn't approved. With one, a block of `mermaid` or `vega-lite` could be drawn in the same
+  sandboxed frame, the library served by main with the block.
+
+- **A preview opened in the viewer can still reach a TURN server over TCP** (Code and Preview).
+  In the conversation nothing of a preview's leaves: its policy refuses every load, and its
+  WebRTC has no UDP and a proxy that goes nowhere. In the viewer it has the same policy and no
+  UDP, but the viewer's partition keeps its network, since an HTML file there may load from the
+  web; so a page made to could tell a server it was opened there. The viewer could show the
+  app's own files in a partition of their own.
+
+- **An HTML page that sets no background is drawn on Night's in the viewer** (the viewer; Code
+  and Preview). The viewer's view is painted the app's background (`Window.paint`), and a page
+  draws on it, so one that sets no colours shows black text on dark grey: a preview opened
+  there reads poorly, where its frame in the conversation is white, as a browser's page would
+  be. The view could be painted white while it shows an HTML file, and `paint` leave it so.
+
+- **agy's images aren't shown** (pictures in a conversation). Codex's prompt images, the images
+  it looks at or makes and a tool's image content are thumbnails; agy's (ACP's `image` content
+  in a prompt, a message or a tool's result) are still `[image]` in the text (`blockText`).
+
+- **A picture that came as data is kept only up to 4 MB of base64 (about 3 MB of image)**
+  (pictures in a conversation), as an item's text is kept to 4 MB: past it the thumbnail is its
+  name and size. A larger one (a screenshot of a big display) could be written to the caches
+  when it comes and named by that file, so the 20 MB the files' pictures may have applies.
+
+- **Copying a formula copies its MathML's text, not its TeX** (formulas). `$x^2$` selected
+  and copied gives "x2", and ⌘F finds it as "x2" too. (A message's Copy and a block's Copy in
+  a conversation give its Markdown, the TeX as written.) Temml can put the TeX beside the
+  MathML (`annotate`); a copy handler on both pages could then use it. Also left to Temml's
+  CSS, and not drawn: `\cancelto`'s arrow (a `data:` mask, which the conversation's policy
+  refuses), `align`'s equation numbers, and `\rule` in a conversation (its colour is dropped
+  with the rest). Dropped with the styles in a conversation too: negative spaces (`a\!b`,
+  `\kern-1em`) draw as none, and `\mathllap`, `\mathrlap` and `\mathclap` take their width.
+
+- **A conversation's formulas have a budget for each message, not for the conversation**
+  (formulas). Twenty finished messages of 13 kB, each with five formulas at what one may cost,
+  take some seconds on first draw (5.1 s before tokens were counted, 0.8 s since). The page is a
+  renderer process of its own, so the window and the terminals stay as they are; only the
+  conversation's page waits. A budget for the page (the messages drawn whole spending one, in
+  order) would bound it.
+
+- **A conversation's `$$` with no closer takes the rest of the message as code** (formulas).
+  While a message arrives, a `$$` line must run to the end (`settledParts`), and nothing marks a
+  message as finished, so `$$ is the pid` at a line's start shows the rest as code even once it
+  has. So does a `$$` block in a list item whose lines aren't indented (`- $$`, `x`, `$$`):
+  the item ends at `x`, and lines after it can't change it. The viewer reads both as text and
+  as a formula.
+
+- **An agent CLI on this Mac can still be found by a test's login shell.** The tests' PATH has
+  no `codex`, `claude` or `agy` (`test/support/agent-free.ts`): a folder holding one is
+  replaced by links to the rest of it, as on CI, since Codex 0.173 started an app-server
+  daemon that outlived the test. The app's lookups (`-ic`) and the panes' shells aren't login
+  shells; a login zsh runs `path_helper`, which puts `/etc/paths` and `/etc/paths.d` back
+  first (`/usr/local/bin`, Homebrew's `/opt/homebrew/bin`), so an agent installed there would
+  be found by one (only `editorCommand` starts one, for `$EDITOR`). The app's own lookups
+  after the shell keep to the test's HOME (`HostSide.homeAgentsOnly`).
 
 - **A path or an address that wraps onto the next row is cut at the row's end** (M7 step 6,
   commit 6a). The rules read one row at a time, as the shim's do on zellij's page: a long
@@ -58,10 +176,28 @@ Known problems and work not started, most useful first. Take an item off when it
   the bell and a failed exit. Not output not yet seen, a pane gone quiet, nor a command's end
   from OSC 133; nor a report's `progress` ("working 40%" in zellij), nor OSC 7's folder (an
   agent's `cwd` is the folder its pane started in).
-- **The app's terminals answer OSC 7501's `?` with ST,** whatever the question ended with:
-  xterm.js's handler doesn't say. hold and zellij answer with the question's own ending. A
-  program that waits for BEL wouldn't read it (Claude Code's own isn't checked yet,
-  docs/TESTING.md).
+
+- **What a hold session still lacks against a zellij one, for daily use** (part B's list,
+  against docs/0.2). Fixed there: `tessera` typed in a pane, a program's copy (OSC 52), the
+  status answer's ending, the packaged app's page. Left, each with its own entry here: no
+  answer to "where is the cursor" while no app is connected; agents' attention from output
+  not yet seen, a quiet pane and a command's end, a report's `progress`, and OSC 7's folder;
+  a paste over 768 KB; scrollback past hold's last 4 MB after a replay; a copy from a pane
+  no page holds; `tessera keys` with a key that has no bytes. Nothing resumes a session that
+  ended: by decision, hold has no resurrect. A session zellij holds isn't moved to hold; the
+  two run side by side (M7 step 8).
+
+- **`tessera keys` refuses a key a terminal has no bytes for, on a hold session** (part B):
+  `tessera keys . "Super a"` answers "“Super a” can't be written to a program in this kind
+  of session.", where zellij's `send-keys` takes it. hold writes bytes to the pane's
+  terminal, and ⌘ has none outside kitty's keyboard protocol; with that asked for by the
+  program (`KittyKeys`), the key could be written in its form.
+
+- **A program's copy from a hold pane no page holds is lost** (part B). OSC 52 is carried
+  out by the session's page, so a program in a session not yet opened in this run of the app
+  (an agent that copies while its session was never shown) copies nothing; zellij's page has
+  the same limit. A copy over 1 MB is dropped whole, and nothing says so. The headless
+  terminal could carry it out when no page holds the pane.
 
 - **A pane shown in a page comes twice over the link** (M7 step 5, commit 5). The app's
   headless terminal for the pane stays attached under the page, so hold sends the page's
@@ -214,12 +350,6 @@ Known problems and work not started, most useful first. Take an item off when it
   programs count it as two. Text after an emoji on a line may then sit a column off. The pane
   Tessera draws (M7) loads unicode11; today's page would need the shims to.
 
-- **0.2 and 1.0 write different config.kdl to the same file** (Day and Night, found in review).
-  Under the standard profile both apps keep a host's config in `~/.config/zellij-manager`, and
-  each rewrites it on connect; zellij reloads it live in every session. After 0.2 connects,
-  its `theme "dracula-velvet"` pins every session to Night, and a 1.0 that told them Day
-  doesn't know until it connects again. Only while both are in use.
-
 - **Day's ANSI white may not read on coloured backgrounds** (Day and Night, found in review).
   Day's white and bright white (`terminal-look.ts`, `config.kdl`'s Alucard Velvet) are greys
   chosen to read on the cream background, so white text on red or blue (`ls`'s setuid files,
@@ -287,9 +417,21 @@ Known problems and work not started, most useful first. Take an item off when it
   the page no longer shows.
 
 - **0.2 started while 1.0 runs isn't stopped** (M4 step 2). 1.0 won't start while 0.2 runs,
-  but 0.2 checks nothing: it takes `mac.sock` (so `tessera` on This Mac reaches 0.2), and both
-  write `state.json` and the settings, the last to quit winning. Only one should be open at a
-  time; 0.2 is changed only for bugs found in use.
+  but 0.2 checks nothing: started second, it stops the zellij web server on port 8082 that
+  1.0's standard profile uses, and starts its own. They share nothing else since the isolation
+  work (docs/ISOLATION.md), and this goes with zellij (part C). Until then only one should be
+  open at a time.
+
+- **A hold server outside the window is ended with a frame** (the isolation work, part A).
+  Kill and Delete on a session "Started by an older Tessera" run the app's `hold kill`, which
+  sends that server `K`. Nothing but a comment keeps a later protocol from changing `K`; the
+  guard's digest would show the change, not refuse it. Ending by the server's pid from the
+  list (SIGTERM, as the dev clean-up does) would need no frame.
+
+- **Two dev data versions can't run at once any more** (the isolation work, part A). From
+  version 3 every dev version shares `Tessera-dev` (Chromium's data and the single-instance
+  lock), as ISOLATION.md's identity sets, where each older version had a support folder of its
+  own. A second dev app at another version exits as a second instance.
 
 - **A channel ended for running past its time may still hold its ssh session.** The app
   kills its ssh at once and counts the session free, while sshd keeps it until the script
@@ -437,12 +579,17 @@ app. Next:
 
 - A private GitHub repository: a backup, and issues instead of this file. Needs the owner's OK
   before anything is pushed.
-- **Keeping a turn running through a drop** (M5): the owner's decision. Now a turn running
-  when its connection goes (the ssh connection dropped, the Mac asleep) is lost, with any
-  approval it waited on: the tab shows it cut off, with Send Again, and the history comes back
-  when the agent starts again (`thread/resume`, or `session/load` for an agy that has it). One
-  running when the app quits is lost too, and after the restart shows as stopped (Codex) or
-  done (agy), as the agent's record has it. Two ways to keep it, each against rule 5 as it
-  stands: Codex's `codex app-server daemon`, which needs Codex's standalone install, updates
-  itself and stays running on the host; or `bin/tessera` holding the agent on the host between
-  the app's connections.
+- **Keeping a turn running through a drop** (M5). Decided by the owner on 2026-12-08: keep
+  them, through hold, built after ISOLATION.md's part B. Now a turn running when its
+  connection goes (the ssh connection dropped, the Mac asleep) is lost, with any approval it
+  waited on: the tab shows it cut off, with Send Again, and the history comes back when the
+  agent starts again (`thread/resume`, or `session/load` for an agy that has it). One running
+  when the app quits is lost too, and after the restart shows as stopped (Codex) or done
+  (agy), as the agent's record has it. The two ways weighed in M5 were each against rule 5:
+  Codex's `codex app-server daemon`, which needs Codex's standalone install, updates itself
+  and stays running on the host; or `bin/tessera` holding the agent between the app's
+  connections. hold is already allowed to outlive the app (rule 5, ISOLATION.md's runtime), so
+  it keeps the agent's program and what it says while the app is away, and gives it back when
+  the app links again, as it does for a terminal. The turn goes on unseen meanwhile: files
+  change, and a question waits for the person's return. A change to hold's protocol, so it
+  raises P (and dev's data version).

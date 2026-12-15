@@ -12,7 +12,7 @@ printLogsOnFailure(() => t);
 test.beforeAll(async () => { t = await launchApp({ settings: { SidebarWidth: 300 } }); });
 test.afterAll(async () => { await t.close(); });
 
-const settings = () => JSON.parse(readFileSync(join(t.root, 'support/settings.json'), 'utf8')) as Record<string, unknown>;
+const settings = () => JSON.parse(readFileSync(join(t.root, 'support/data-v1/settings.json'), 'utf8')) as Record<string, unknown>;
 
 test('the window opens on the placeholder, with the sidebar as it was', async () => {
   await expect(t.page.getByText('Add a host to begin')).toBeVisible();
@@ -28,6 +28,8 @@ test('the sidebar hides and comes back; the setting is kept', async () => {
   await t.page.getByTitle('Show the sidebar (⌃⌘S)').click();
   await expect(t.page.getByRole('complementary', { name: 'Sidebar' })).toBeVisible();
   await until('the setting', () => settings().SidebarHidden === false);
+  // The data folder's stamp: this run saved in it, counted once however many saves (data-folders.ts).
+  expect(JSON.parse(readFileSync(join(t.root, 'support/data-v1/stamp.json'), 'utf8'))).toEqual({ count: 1 });
 });
 
 test('dragging the divider sets the width', async () => {

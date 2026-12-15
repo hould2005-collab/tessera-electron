@@ -2,6 +2,7 @@ import { describe, expect, test } from 'vitest';
 import type { Intent } from '../../src/core/api';
 import * as M from '../../src/core/menus';
 import * as P from '../../src/core/palette';
+import * as U from '../../src/core/usage';
 import { GPU, MAC, agent, host, ref, session, snapshot, some, world } from './snapshot-fixture';
 
 const state = (text: string, o: Partial<P.PaletteState> = {}): P.PaletteState => ({ text, highlighted: 0, moved: false, folders: null, ...o });
@@ -37,7 +38,7 @@ describe('the commands', () => {
     expect(P.resolve('fil', all)?.name).toBe('fill');
   });
   test('every shortcut in the menus is in "?"', () => {
-    for (const k of ['⌘K', '⇧⌘\\', '⌘/', '⌥⇧⌘V', '⇧⌘]  ⇧⌘[', '⌥⌘T', '⌘D  ⇧⌘D', '⌃Space', '⌃Space ,  [  r']) expect(P.shortcuts.some((s) => s.keys === k)).toBe(true);
+    for (const k of ['⌘K', '⇧⌘\\', '⌘/', '⌥⇧⌘V', '⇧⌘]  ⇧⌘[', '⌥⌘T', '⌘D  ⇧⌘D', '⌃Space', '⌃Space ,  [  r', '⌥⌘→  ⌥⌘←']) expect(P.shortcuts.some((s) => s.keys === k)).toBe(true);
   });
 });
 
@@ -272,6 +273,8 @@ describe('running a command', () => {
     expect(P.paletteRun(at(life), 'previews', 'off')).toEqual({ kind: 'intent', intent: { kind: 'previewMode', mode: 'off' } });
     expect(P.paletteRun(at(life), 'sidebar', '')).toEqual({ kind: 'intent', intent: { kind: 'sidebar', hidden: true } });
     expect(P.paletteRun(at(life), 'viewer', '')).toEqual({ kind: 'problem', text: P.problems.noViewer });
+    expect(P.paletteRun(at(life), 'next-file', '')).toEqual({ kind: 'problem', text: P.problems.noFile });
+    expect(P.resolve('prev-file', P.paletteCommands(null))?.name).toBe('previous-file');
     expect(P.paletteRun(at(ref(GPU, '~/train')), 'reconnect', '')).toEqual({ kind: 'intent', intent: { kind: 'reconnect', host: GPU } });
     expect(P.paletteRun(at(null), 'reconnect', '')).toEqual({ kind: 'intent', intent: { kind: 'reconnect', host: MAC } });
     expect(P.paletteRun(snapshot(), 'reconnect', '')).toEqual({ kind: 'problem', text: P.problems.noHostAtAll });
@@ -311,6 +314,7 @@ describe("the menus' actions in the palette", () => {
     [/^file\.newSession$/, ':new'],
     [/^file\.openFile$/, ':open'],
     [/^view\.sidebar$/, ':sidebar'], [/^view\.viewer$/, ':viewer'], [/^view\.fill$/, ':fill'],
+    [/^view\.nextFile$/, ':next-file'], [/^view\.previousFile$/, ':previous-file'],
     [/^view\.fontBigger$/, ':font +'], [/^view\.fontSmaller$/, ':font -'], [/^view\.fontReset$/, ':font 0'],
     [/^view\.previews\./, (id) => `:previews ${id.split('.')[2] ?? ''}`],
     [/^view\.appearance\./, (id) => `:appearance ${id.split('.')[2] ?? ''}`],
@@ -358,6 +362,8 @@ describe("the menus' actions in the palette", () => {
     }
     const line = typeof own[1] === 'string' ? own[1] : own[1](id);
     expect(asIntent(...p(line.slice(1)))).toEqual(it.intent);
+    // Counted as one action, from the menu or the palette (src/core/usage.ts).
+    expect(U.runId(P.paletteRun(s, ...p(line.slice(1))))).toBe(U.actionId(some(it.intent)));
   });
 });
 

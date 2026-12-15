@@ -19,9 +19,10 @@ export interface LookRun {
 
 export type TurnPart = { kind: 'item'; item: Item } | LookRun;
 
-/** An item's looks, when all it does is look and it wasn't declined. */
+/** An item's looks, when all it does is look and it wasn't declined. One with pictures is a row of its own, in view. */
 function looksOf(i: Item): Look[] | null {
   if ((i.kind !== 'command' && i.kind !== 'tool') || i.looks === undefined || i.looks.length === 0) return null;
+  if (i.kind === 'tool' && (i.pictures?.length ?? 0) > 0) return null;
   return i.status === 'declined' ? null : i.looks;
 }
 

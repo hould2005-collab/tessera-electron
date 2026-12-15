@@ -5,6 +5,7 @@ import { ipcMain } from 'electron';
 import type { Store } from '../app/store';
 import type { Intent, Query } from '../core/api';
 import { appChannels, isMessage, type Hello, type PageRequest } from '../core/app-page';
+import { pageVia } from '../core/usage';
 import type { Menus } from './menu';
 import type { Overlays } from './overlays';
 import type { TerminalPool } from './terminals';
@@ -20,9 +21,10 @@ export function connectPages(store: Store, w: AppWindow, d: PagesDeps): void {
     if (page === undefined) throw new Error('not an app page');
     return { page, seq, snapshot: store.snapshot() };
   });
-  ipcMain.on(appChannels.intent, (e, i: unknown) => {
-    if (!w.pages.has(e.sender) || !isMessage(i)) return;
-    store.dispatch(i as Intent).catch((err: unknown) => { log(`intent ${i.kind} failed: ${err instanceof Error ? err.stack ?? err.message : String(err)}`); });
+  ipcMain.on(appChannels.intent, (e, i: unknown, counted: unknown) => {
+    const page = w.pages.get(e.sender);
+    if (page === undefined || !isMessage(i)) return;
+    store.dispatch(i as Intent, pageVia(page, counted)).catch((err: unknown) => { log(`intent ${i.kind} failed: ${err instanceof Error ? err.stack ?? err.message : String(err)}`); });
   });
   ipcMain.handle(appChannels.query, (e, q: unknown) => {
     if (!w.pages.has(e.sender) || !isMessage(q)) throw new Error('not an app page');
@@ -47,6 +49,7 @@ function request(store: Store, w: AppWindow, d: PagesDeps, r: PageRequest): void
     case 'restoreFocus': w.restoreFocus(); break;
     case 'holdResizes': w.holdResizes(r.on); break;
     case 'menu': d.menus.showContext(r.menu, r.at); break;
+    case 'folderMenu': d.menus.showFolder(r.tab, r.at).catch((err: unknown) => { d.log(`folder menu: ${String(err)}`); }); break;
     case 'cornerSize':
       if (Number.isFinite(r.width) && Number.isFinite(r.height)) d.overlays.cornerMeasured(Math.ceil(r.width), Math.ceil(r.height));
       break;
@@ -54,7 +57,7 @@ function request(store: Store, w: AppWindow, d: PagesDeps, r: PageRequest): void
       // The size the session's terminal will have, where the refused panel is now.
       const l = w.layout();
       const { cols, rows } = d.terminals.sharingGrid(l.terminal ?? l.detail);
-      store.dispatch({ kind: 'turnOnSharing', ref: r.ref, cols, rows }).catch((err: unknown) => { d.log(`turn on sharing: ${String(err)}`); });
+      store.dispatch({ kind: 'turnOnSharing', ref: r.ref, cols, rows }, 'mouse').catch((err: unknown) => { d.log(`turn on sharing: ${String(err)}`); });
       break;
     }
   }

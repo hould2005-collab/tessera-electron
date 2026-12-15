@@ -14,7 +14,7 @@ body { display: flex; flex-direction: column; position: relative; }
 #bar .tab.shown { background: var(--tab-shown); color: var(--tab-text); }
 /* The name being typed: the key element sits at its end, with what an input method composes. */
 #bar .tab.renaming { box-shadow: inset 0 -2px var(--line-focused); min-width: 24px; }
-#bar .tab .draft { white-space: pre; }
+#bar .tab .draft, #bar .mode .draft { white-space: pre; }
 /* The keys' mode (the prefix, rename, scroll, resize), at the far end. */
 /* The mode is said even before the layout comes, while the bar's line is kept empty. */
 #bar .mode { margin-left: auto; padding: 0 12px; line-height: 24px; white-space: nowrap; color: var(--line-focused); visibility: visible; }

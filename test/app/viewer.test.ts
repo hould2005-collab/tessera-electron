@@ -45,7 +45,8 @@ function setup(files: Record<string, File> = {}) {
   });
   const b = fakeHost('B', 'other', { '/home/me/a.md': file('# B') });
   let changes = 0;
-  const v = new Viewer({ host: (id) => (id === 'A' ? a.host : id === 'B' ? b.host : undefined), changed: () => { changes += 1; }, watchMs: 0 });
+  let clock = 0;
+  const v = new Viewer({ host: (id) => (id === 'A' ? a.host : id === 'B' ? b.host : undefined), changed: () => { changes += 1; }, watchMs: 0, now: () => clock });
   /** Opens a file of A and waits for it to be read. */
   const open = async (path: string, line: number | null = null): Promise<Doc> => {
     v.open('A', path, line, 's1');
@@ -54,7 +55,7 @@ function setup(files: Record<string, File> = {}) {
     if (d === null) throw new Error('nothing open');
     return d;
   };
-  return { v, a, b, open, changes: () => changes };
+  return { v, a, b, open, changes: () => changes, tick: (ms: number) => { clock += ms; } };
 }
 
 /** The reads `open` started have finished: the fake host answers within a few turns. */
@@ -147,6 +148,179 @@ describe('tabs', () => {
     expect(v.tabs.width).toBe(700);
     v.setWidth(Number.NaN);
     expect(v.tabs.width).toBe(700);
+  });
+});
+
+describe("stepping through the folder's files", () => {
+  // /home/me's files in the viewer's order: a.md b.ts blob.bin c.py doc.pdf notes pic.png (site is a folder).
+  const name = (v: Viewer) => v.rows().tabs.find((t) => t.id === v.tabs.current)?.name;
+  test('next and previous in the order the viewer lists the folder, folders left out, stopping at either end', async () => {
+    const { v, open } = setup();
+    const first = await open('/home/me/a.md');
+    expect(await v.step(1, false)).toEqual({ kind: 'moved' });
+    expect(name(v)).toBe('b.ts');
+    // The tab moved under a new id: the old one's page gets nothing more.
+    expect(v.doc(first.id)).toBeNull();
+    expect(v.tabs.tabs).toHaveLength(1);
+    await settle();
+    expect(v.current()).toMatchObject({ path: '/home/me/b.ts', kind: { kind: 'code', lang: 'ts' }, content: { kind: 'text', text: 'let b = 1' } });
+    await v.step(1, false);
+    expect(name(v)).toBe('blob.bin');
+    await v.step(-1, false);
+    await v.step(-1, false);
+    expect(name(v)).toBe('a.md');
+    expect(await v.step(-1, false)).toEqual({ kind: 'beep' });
+    expect(name(v)).toBe('a.md');
+    await open('/home/me/pic.png');
+    expect(await v.step(1, false)).toEqual({ kind: 'beep' });
+    expect(await v.step(-1, false)).toEqual({ kind: 'moved' });
+    expect(name(v)).toBe('notes');
+  });
+  test('a step never changes a kept tab: from one, the file shows in the preview tab; a file a kept tab shows is selected', async () => {
+    const { v, open } = setup();
+    const a = await open('/home/me/a.md', 3);
+    v.keep(a.id);
+    await open('/home/me/c.py');
+    v.select(a.id);
+    expect(await v.step(1, false)).toEqual({ kind: 'moved' });
+    expect(v.rows().tabs.map((t) => [t.name, t.preview, t.line])).toEqual([['a.md', false, 3], ['b.ts', true, null]]);
+    expect(name(v)).toBe('b.ts');
+    // Back: a.md has the kept tab, which is selected; from it, b.ts again in the preview tab.
+    await v.step(-1, false);
+    expect(v.tabs.current).toBe(a.id);
+    await v.step(1, false);
+    await settle();
+    await v.step(1, false);
+    expect(v.rows().tabs.map((t) => [t.name, t.preview])).toEqual([['a.md', false], ['blob.bin', true]]);
+  });
+  test("kept b, preview a: → selects b, → again shows c in the preview tab and b stays", async () => {
+    const { v, open } = setup();
+    const b = await open('/home/me/b.ts');
+    v.keep(b.id);
+    await open('/home/me/a.md');
+    await v.step(1, false);
+    expect(v.tabs.current).toBe(b.id);
+    await v.step(1, false);
+    expect(v.rows().tabs.map((t) => [t.name, t.preview])).toEqual([['b.ts', false], ['blob.bin', true]]);
+    expect(name(v)).toBe('blob.bin');
+  });
+  test("a held key's repeat waits until the last step's file has shown; a press doesn't", async () => {
+    const { v, open } = setup();
+    await open('/home/me/a.md');
+    await v.step(1, false);
+    expect(v.current()?.content.kind).toBe('loading');
+    expect(await v.step(1, true)).toEqual({ kind: 'skip' });
+    await settle();
+    expect(await v.step(1, true)).toEqual({ kind: 'moved' });
+    expect(name(v)).toBe('blob.bin');
+    // Reached from the listing, it is a file while it loads.
+    expect(await v.step(1, false)).toEqual({ kind: 'moved' });
+    expect(name(v)).toBe('c.py');
+  });
+  test("a held key at either end, or with nothing to step, beeps once: its repeats do nothing", async () => {
+    const { v, open } = setup();
+    await open('/home/me/pic.png');
+    expect(await v.step(1, false)).toEqual({ kind: 'beep' });
+    expect(await v.step(1, true)).toEqual({ kind: 'skip' });
+    await open('/home/me/site');
+    expect(await v.step(1, true)).toEqual({ kind: 'skip' });
+    v.hide();
+    expect(await v.step(1, true)).toEqual({ kind: 'skip' });
+  });
+  test("a path not yet known to be a file isn't stepped from: an extensionless one may be a folder", async () => {
+    const { v } = setup();
+    v.open('A', '/home/me/site', null, null);
+    expect(v.rows().tabs[0]?.kind).not.toBe('directory');
+    expect(await v.step(1, false)).toEqual({ kind: 'beep' });
+    expect(await v.siblings(v.tabs.current ?? '')).toEqual({ kind: 'gone' });
+    expect(v.goTo(v.tabs.current ?? '', 'a.md')).toBe(false);
+    await settle();
+    expect(v.rows().tabs[0]?.kind).toBe('directory');
+    expect(await v.step(1, false)).toEqual({ kind: 'beep' });
+    v.open('A', '/home/me/notes', null, null);
+    expect(await v.step(1, false)).toEqual({ kind: 'beep' });
+    await settle();
+    expect(await v.step(1, false)).toEqual({ kind: 'moved' });
+    expect(name(v)).toBe('pic.png');
+  });
+  test('the folder is listed once for steps a few seconds apart; a listing that failed is tried again', async () => {
+    const { v, a, open, tick } = setup();
+    const list = a.host.listFolder.bind(a.host);
+    let listed = 0;
+    a.host.listFolder = (path) => { listed += 1; return list(path); };
+    await open('/home/me/a.md');
+    await v.step(1, false);
+    tick(2999);
+    await v.step(1, false);
+    expect(listed).toBe(1);
+    tick(1);
+    await v.step(1, false);
+    expect(listed).toBe(2);
+    expect(name(v)).toBe('c.py');
+    a.host.listFolder = () => { listed += 1; return Promise.resolve(null); };
+    tick(5000);
+    expect(await v.step(1, false)).toEqual({ kind: 'failed', message: "Couldn't list ~ on server." });
+    expect(name(v)).toBe('c.py');
+    // A held key's repeats don't list it again, nor say so again.
+    expect([await v.step(1, true), await v.step(1, true)]).toEqual([{ kind: 'skip' }, { kind: 'skip' }]);
+    expect(listed).toBe(3);
+    a.host.listFolder = (path) => { listed += 1; return list(path); };
+    expect(await v.step(1, false)).toEqual({ kind: 'moved' });
+    expect(listed).toBe(4);
+    expect(name(v)).toBe('doc.pdf');
+  });
+  test('steps pressed while a slow host lists the folder each go one on', async () => {
+    const { v, a, open } = setup();
+    const list = a.host.listFolder.bind(a.host);
+    let release: () => void = () => undefined;
+    a.host.listFolder = (path) => new Promise((r) => { release = () => { r(list(path)); }; });
+    await open('/home/me/a.md');
+    const one = v.step(1, false), two = v.step(1, false);
+    release();
+    expect([await one, await two]).toEqual([{ kind: 'moved' }, { kind: 'moved' }]);
+    expect(name(v)).toBe('blob.bin');
+  });
+  test('with no file on screen a step beeps: a folder, the viewer hidden, nothing open', async () => {
+    const { v, open } = setup();
+    expect(await v.step(1, false)).toEqual({ kind: 'beep' });
+    await open('/home/me/site');
+    expect(await v.step(1, false)).toEqual({ kind: 'beep' });
+    await open('/home/me/a.md');
+    v.hide();
+    expect(await v.step(1, false)).toEqual({ kind: 'beep' });
+  });
+  test("repeats while a failing listing is under way say nothing", async () => {
+    const { v, a, open } = setup();
+    let fail: () => void = () => undefined;
+    a.host.listFolder = () => new Promise((r) => { fail = () => { r(null); }; });
+    await open('/home/me/a.md');
+    const press = v.step(1, false), held = v.step(1, true);
+    fail();
+    expect([await press, await held]).toEqual([{ kind: 'failed', message: "Couldn't list ~ on server." }, { kind: 'skip' }]);
+  });
+  test("the name's menu: the folder's files and the tab's own; a pick moves the preview tab, only to a plain name beside it", async () => {
+    const { v, open } = setup();
+    const d = await open('/home/me/b.ts');
+    expect(await v.siblings(d.id)).toEqual({ kind: 'listed', names: ['a.md', 'b.ts', 'blob.bin', 'c.py', 'doc.pdf', 'notes', 'pic.png'], name: 'b.ts' });
+    expect(await v.siblings('nope')).toEqual({ kind: 'gone' });
+    // Only a change is a pick done (it is counted then).
+    expect([v.goTo(d.id, '../etc/passwd'), v.goTo(d.id, 'site/index.html'), v.goTo(d.id, 'b.ts'), v.goTo('nope', 'a.md')]).toEqual([false, false, false, false]);
+    expect(name(v)).toBe('b.ts');
+    expect(v.goTo(d.id, 'pic.png')).toBe(true);
+    expect(name(v)).toBe('pic.png');
+    await settle();
+    expect(v.current()?.content).toEqual({ kind: 'url' });
+    // From a kept tab, the pick shows in the preview tab.
+    const kept = v.tabs.current ?? '';
+    v.keep(kept);
+    expect(v.goTo(kept, 'a.md')).toBe(true);
+    expect(v.rows().tabs.map((t) => [t.name, t.preview])).toEqual([['pic.png', false], ['a.md', true]]);
+    // A folder's tab has no menu, and picks nothing.
+    v.open('A', '/home/me/site', null, null);
+    await settle();
+    const site = v.tabs.current ?? '';
+    expect(await v.siblings(site)).toEqual({ kind: 'gone' });
+    expect(v.goTo(site, 'a.md')).toBe(false);
   });
 });
 
@@ -266,6 +440,29 @@ describe('what a tab\'s page loads', () => {
     expect(r?.body).toContain('<h1>A</h1>');
     expect(r?.body).toContain('<script nonce="abc123">');
   });
+  test("a Markdown file is drawn by the drawer main gives, away from main; one it couldn't draw shows as its text", async () => {
+    const asked: string[] = [];
+    let answer: string | null = '<h1>From the worker</h1>';
+    const a = fakeHost('A', 'server', { '/home/me/a.md': file('# A $x$'), '/home/me/b.ts': file('let b') });
+    const v = new Viewer({ host: () => a.host, changed: () => undefined, watchMs: 0, drawMarkdown: (text) => { asked.push(text); return Promise.resolve(answer); } });
+    v.open('A', '/home/me/a.md', null, 's1');
+    await settle();
+    const d = v.current();
+    if (d === null) throw new Error('nothing open');
+    expect((await v.serve(url(d, '/home/me/a.md', '?page=1'), 'n'))?.body).toContain('<h1>From the worker</h1>');
+    answer = null;
+    const undrawn = (await v.serve(url(d, '/home/me/a.md', '?page=1'), 'n'))?.body;
+    expect(undrawn).toContain('class="banner"');
+    expect(undrawn).toContain('renderCode("# A $x$", "text", null);');
+    expect(asked).toEqual(['# A $x$', '# A $x$']);
+    v.open('A', '/home/me/b.ts', null, 's1');
+    await settle();
+    const b = v.current();
+    if (b === null) throw new Error('nothing open');
+    await v.serve(url(b, '/home/me/b.ts', '?page=1'), 'n');
+    expect(asked).toHaveLength(2);
+    v.stop();
+  });
   test('Markdown\'s pictures come from anywhere on its own host, sandboxed', async () => {
     const { v, a, b, open } = setup();
     const d = await open('/home/me/a.md');
@@ -286,6 +483,39 @@ describe('what a tab\'s page loads', () => {
       { path: '/home/me/site/index.html', root: '/home/me/site' }, { path: '/home/me/site/a.css', root: '/home/me/site' }, { path: '/home/me/a.md', root: '/home/me/site' },
     ]);
     expect(a.reads).toEqual([]);
+  });
+  test("a page the app wrote (Open in Viewer) is served with the app's policy for it, and only itself", async () => {
+    const { a } = setup({ '/c/previews/1/preview.html': file('<p>x</p>'), '/c/previews/1/a.png': { data: Uint8Array.of(137, 80, 78, 71), stamp: '1' } });
+    const asked: string[] = [];
+    const v = new Viewer({
+      host: () => a.host, changed: () => undefined, watchMs: 0,
+      ownPolicy: (host, path) => { asked.push(`${host} ${path}`); return path.endsWith('.html') ? 'own' : null; },
+    });
+    v.open('A', '/c/previews/1/preview.html', null, 's1');
+    await settle();
+    const d = v.current();
+    if (d === null) throw new Error('nothing open');
+    expect(await v.serve(url(d, '/c/previews/1/preview.html', '?v=1'), 'n')).toMatchObject({ type: 'text/html', policy: 'own' });
+    expect(await v.serve(url(d, '/c/previews/1/a.png'), 'n')).toMatchObject({ policy: null });
+    expect(asked).toEqual(['A /c/previews/1/preview.html']);
+    v.stop();
+  });
+  test("a page is known for one written from a message by the address loaded, whatever became of its tab", async () => {
+    const { a } = setup({ '/c/previews/1/preview.html': file('<p>x</p>'), '/w/b.md': file('# b') });
+    const v = new Viewer({ host: () => a.host, changed: () => undefined, watchMs: 0, messagePage: (path) => path.startsWith('/c/previews/') });
+    v.open('A', '/c/previews/1/preview.html', null, 's1');
+    await settle();
+    const d = v.current();
+    if (d === null) throw new Error('nothing open');
+    const page = url(d, '/c/previews/1/preview.html');
+    // The page asked to follow a file: its tab shows that one now, and the page still runs.
+    v.open('A', '/w/b.md', null, 's1');
+    await settle();
+    expect(v.current()?.path).toBe('/w/b.md');
+    expect(v.showsMessagePage(page)).toBe(true);
+    expect(v.showsMessagePage(url(d, '/w/b.md'))).toBe(false);
+    expect(v.showsMessagePage('https://example.com/')).toBe(false);
+    v.stop();
   });
   test('a tab in the background answers nothing, not even its own page', async () => {
     const { v, a, open } = setup();

@@ -1,14 +1,15 @@
 // The conversation's page on its own (conversation-demo.html), in Electron's Chromium with the
-// page's own policy and no main: the agent's Markdown drawn inert, links asked of main, the
-// composer's keys, the approval bar, the queue, and patches.
+// page's own policy and no main: the agent's Markdown drawn inert, its formulas, links asked of
+// main, the composer's keys, the viewer's step keys outside it, the approval bar, the queue, and
+// patches; Copy, Branch and Edit asked of main; ⌘F; Jump to the End and moving by turns.
 
 import { join } from 'node:path';
 import { _electron as electron, expect, test, type ElectronApplication, type Page } from '@playwright/test';
 import type { Conversation } from '../../src/core/conversation';
-import type { FromPage } from '../../src/core/conversation-page';
+import type { ConversationHead, FromPage } from '../../src/core/conversation-page';
 import type { ConversationPatch } from '../../src/core/conversation-patch';
 // Brings in `window.__convDemo`'s type.
-import { demoHead } from '../../src/renderer/demo/conversation-fixtures';
+import { demoEndedConversation, demoHead, demoLongConversation } from '../../src/renderer/demo/conversation-fixtures';
 
 const repo = join(import.meta.dirname, '../..');
 const demoPage = join(repo, 'out/renderer/conversation-demo.html');
@@ -45,6 +46,40 @@ test("the agent's Markdown: raw HTML is text, an image is its words, nothing in 
   await expect(md.locator('td').filter({ hasText: '0' })).toHaveCSS('text-align', 'right');
 });
 
+test("formulas: MathML Chromium draws in STIX Two Math, with nothing the page's policy refuses", async () => {
+  const refused: string[] = [];
+  const log = (m: { text(): string }) => { if (m.text().includes('Content Security Policy')) refused.push(m.text()); };
+  page.on('console', log);
+  await open();
+  const md = page.locator('.c-md').filter({ hasText: 'drops the last line' });
+  await expect(md.locator('p math')).toHaveCount(2);
+  await expect(md.locator('p math').first()).toBeVisible();
+  const display = md.locator('.c-math-display > math[display="block"]');
+  await expect(display).toBeVisible();
+  await expect(display).toHaveCSS('font-family', '"STIX Two Math", math');
+  // Laid out as a formula, not as a line of text: the sum's limits make it tall.
+  expect((await display.boundingBox())?.height).toBeGreaterThan(30);
+  // \boxed's frame: a class where Temml writes a style.
+  await expect(md.locator('.tml-fbox')).toHaveCSS('border-top-style', 'solid');
+  // ⌘F reads a formula as it is drawn, in its place in the line, and marks it there.
+  await page.keyboard.press('Meta+f');
+  const field = page.getByRole('textbox', { name: 'Find in the conversation' });
+  await field.pressSequentially('with n line ends');
+  await expect(page.locator('.c-find-count')).toHaveText('1 of 1');
+  await field.fill('');
+  await field.pressSequentially('LF');
+  await expect(page.locator('.c-find-count')).toHaveText('1 of 1');
+  const inFormula = await page.evaluate(() => {
+    const r = [...(CSS.highlights.get('c-find-now') ?? [])][0];
+    return r instanceof Range ? [r.toString(), r.startContainer.parentElement?.closest('math')?.getAttribute('display')] : null;
+  });
+  expect(inFormula).toEqual(['LF', 'block']);
+  await display.screenshot({ path: join(repo, 'test-results/pictures/conversation-find-formula.png') });
+  await field.press('Escape');
+  page.off('console', log);
+  expect(refused).toEqual([]);
+});
+
 test('a link is asked of main; the page stays where it is', async () => {
   await open();
   const url = page.url();
@@ -79,12 +114,30 @@ test("the composer: Return sends, ⇧Return is a new line, an input method's Ret
   expect((await asked()).filter((m) => m.kind === 'send')).toHaveLength(2);
 });
 
+test("⌥⌘→ ⌥⌘← outside the composer ask main for the viewer's next and previous file; in it they are the text's", async () => {
+  await open();
+  const box = page.locator('.c-input');
+  await expect(box).toBeFocused();
+  await box.press('Alt+Meta+ArrowRight');
+  expect((await asked()).filter((m) => m.kind === 'fileStep')).toEqual([]);
+  await box.evaluate((el) => { el.blur(); });
+  await page.keyboard.press('Alt+Meta+ArrowRight');
+  await page.keyboard.press('Alt+Meta+ArrowLeft');
+  // Not ⌘→ alone, nor with ⇧.
+  await page.keyboard.press('Meta+ArrowRight');
+  await page.keyboard.press('Alt+Shift+Meta+ArrowRight');
+  expect((await asked()).filter((m) => m.kind === 'fileStep')).toEqual([
+    { kind: 'fileStep', tab, delta: 1 },
+    { kind: 'fileStep', tab, delta: -1 },
+  ]);
+});
+
 test('Esc or ⌘. stops a running turn; with none running, they do nothing', async () => {
   await open();
   await page.locator('.c-input').press('Escape');
   await page.locator('.c-input').press('Meta+Period');
   await page.getByRole('button', { name: 'Stop' }).click();
-  expect((await asked()).filter((m) => m.kind === 'interrupt')).toEqual([{ kind: 'interrupt', tab }, { kind: 'interrupt', tab }, { kind: 'interrupt', tab }]);
+  expect((await asked()).filter((m) => m.kind === 'interrupt')).toEqual([{ kind: 'interrupt', tab, via: 'key' }, { kind: 'interrupt', tab, via: 'key' }, { kind: 'interrupt', tab, via: 'mouse' }]);
   await open('?state=empty');
   await page.locator('.c-input').press('Escape');
   expect((await asked()).filter((m) => m.kind === 'interrupt')).toEqual([]);
@@ -105,18 +158,18 @@ test("the approval bar: outside the Markdown, the command in full with its hidde
   await bar.getByRole('button', { name: 'Approve Once' }).click();
   await bar.getByRole('button', { name: 'Deny' }).click();
   expect((await asked()).filter((m) => m.kind === 'answer')).toEqual([
-    { kind: 'answer', tab, key: 'k1', approve: true },
-    { kind: 'answer', tab, key: 'k1', approve: false },
+    { kind: 'answer', tab, key: 'k1', approve: true, via: 'mouse' },
+    { kind: 'answer', tab, key: 'k1', approve: false, via: 'mouse' },
   ]);
 });
 
-/** A conversation of one running turn, sent whole after what the page has. */
-async function showWhole(conversation: Conversation): Promise<void> {
+/** A conversation, sent whole after what the page has. */
+async function showWhole(conversation: Conversation, head: ConversationHead = demoHead): Promise<void> {
   const seq = await page.evaluate(() => window.__convDemo?.seq ?? 0);
   await page.evaluate(([s, h, c]) => {
     if (window.__convDemo !== undefined) window.__convDemo.seq = s;
     window.__convDemo?.show({ kind: 'show', seq: s, head: h, conversation: c });
-  }, [seq + 1, demoHead, conversation] as const);
+  }, [seq + 1, head, conversation] as const);
 }
 const running = (items: Conversation['turns'][number]['items'], waiting: Conversation['waiting'] = []): Conversation =>
   ({ turns: [{ id: 'r1', state: 'running', error: null, items }], waiting, dropped: 0, droppedTurn: null, made: 1 });
@@ -242,7 +295,7 @@ test('⌘Return approves once from an empty composer, once the buttons are armed
   await expect(approve).toBeDisabled();
   await expect(approve).toBeEnabled();
   await box.press('Meta+Enter');
-  expect(await answers()).toEqual([{ kind: 'answer', tab, key: 'k7', approve: true }]);
+  expect(await answers()).toEqual([{ kind: 'answer', tab, key: 'k7', approve: true, via: 'key' }]);
   // The next question waits too; and the key held down doesn't answer it.
   await showWhole(running([], [question('k8', 'make install')]));
   await expect(page.locator('.c-ask-body')).toHaveText('make install');
@@ -251,7 +304,7 @@ test('⌘Return approves once from an empty composer, once the buttons are armed
   await box.dispatchEvent('keydown', { key: 'Enter', code: 'Enter', metaKey: true, repeat: true });
   expect((await answers()).length).toBe(1);
   await box.press('Meta+Enter');
-  expect((await answers()).at(-1)).toEqual({ kind: 'answer', tab, key: 'k8', approve: true });
+  expect((await answers()).at(-1)).toEqual({ kind: 'answer', tab, key: 'k8', approve: true, via: 'key' });
 });
 
 test('questions one at a time: the next starts at its top, its buttons waiting again', async () => {
@@ -461,4 +514,239 @@ test('a picture of the demo conversation, for a person to look at (test-results/
   // Its approval's buttons armed, as a person would see them after a moment.
   await expect(page.locator('.c-ask').getByRole('button', { name: 'Approve Once' })).toBeEnabled();
   await page.screenshot({ path: join(repo, 'test-results/pictures/conversation-demo.png') });
+});
+
+// MARK: Copy, Branch, Edit
+
+test("Copy: an agent's message, or a block of code in it, asked of main by its place; Copied for a moment", async () => {
+  await open();
+  const a2 = page.locator('.c-agent').filter({ hasText: 'drops the last line' });
+  await a2.hover();
+  await a2.locator('.c-copy').click();
+  await expect(a2.locator('.c-copy')).toHaveText('Copied');
+  await a2.locator('.c-copy-block').click();
+  await expect(a2.locator('.c-copy-block')).toHaveText('Copied');
+  expect((await asked()).filter((m) => m.kind === 'copy')).toEqual([
+    { kind: 'copy', tab, turn: 't2', item: 'a2', block: null },
+    { kind: 'copy', tab, turn: 't2', item: 'a2', block: 0 },
+  ]);
+  await expect(a2.locator('.c-copy')).toHaveText('Copy', { timeout: 3000 });
+  await expect(a2.locator('.c-copy-block')).toHaveText('Copy');
+});
+
+test('Branch: on each turn once none runs, saying first that only the conversation goes back; then asked of main', async () => {
+  await open();
+  // A turn running: neither Branch nor Edit.
+  await expect(page.locator('.c-branch, .c-edit-prompt')).toHaveCount(0);
+  await showWhole(demoEndedConversation());
+  await expect(page.locator('.c-branch')).toHaveCount(3);
+  const second = page.locator('.c-turn').nth(1);
+  await second.hover();
+  await second.locator('.c-branch').click();
+  const ask = second.getByRole('group', { name: 'Branch' });
+  await expect(ask).toContainText('A new conversation with the turns up to here. Only the conversation goes back: files stay as they are now.');
+  await page.screenshot({ path: join(repo, 'test-results/pictures/conversation-branch.png') });
+  await ask.getByRole('button', { name: 'Cancel' }).click();
+  await expect(ask).toHaveCount(0);
+  expect((await asked()).filter((m) => m.kind === 'branch')).toEqual([]);
+  await second.locator('.c-branch').click();
+  await ask.getByRole('button', { name: 'Branch' }).click();
+  expect((await asked()).filter((m) => m.kind === 'branch')).toEqual([{ kind: 'branch', tab, turn: 't2' }]);
+});
+
+test("Edit: the last prompt in a box in its place, saying what goes; Return sends it, Esc leaves it as it was", async () => {
+  await open();
+  await showWhole(demoEndedConversation());
+  const last = page.locator('.c-turn').last();
+  await expect(page.locator('.c-edit-prompt')).toHaveCount(1);
+  await last.hover();
+  await last.locator('.c-edit-prompt').click();
+  const box = last.getByRole('group', { name: 'Edit the prompt' });
+  const text = box.getByRole('textbox', { name: 'The prompt' });
+  await expect(text).toBeFocused();
+  await expect(text).toHaveValue('Now run them again');
+  await expect(box).toContainText('Replaces this prompt and drops its answer. Only the conversation goes back: files stay as they are now.');
+  await text.press('Escape');
+  await expect(box).toHaveCount(0);
+  await expect(last.locator('.c-user')).toHaveText('Now run them again');
+  await last.locator('.c-edit-prompt').click();
+  await text.fill('Run only the parser tests');
+  await text.press('Shift+Enter');
+  await text.pressSequentially('then the rest');
+  await page.screenshot({ path: join(repo, 'test-results/pictures/conversation-edit.png') });
+  await text.press('Enter');
+  await expect(box).toHaveCount(0);
+  expect((await asked()).filter((m) => m.kind === 'edit' || m.kind === 'send' || m.kind === 'interrupt')).toEqual([
+    { kind: 'edit', tab, turn: 't3', text: 'Run only the parser tests\nthen the rest' },
+  ]);
+});
+
+test("an edit left open as a prompt goes: kept, Send waiting with why; once its turn isn't the last, the text in the composer", async () => {
+  await open();
+  await showWhole(demoEndedConversation());
+  const last = page.locator('.c-turn').last();
+  await last.hover();
+  await last.locator('.c-edit-prompt').click();
+  const box = last.getByRole('group', { name: 'Edit the prompt' });
+  await box.getByRole('textbox', { name: 'The prompt' }).fill('Run only the parser tests');
+  // A prompt on its way (`tessera send`): the box stays, its text kept, Send waiting.
+  const queue = (sending: boolean) => page.evaluate(([t, x]) => { window.__convDemo?.show({ kind: 'queue', tab: t, queue: { rows: [], note: null, sending: x } }); }, [tab, sending] as const);
+  await queue(true);
+  await expect(box.getByRole('button', { name: 'Send' })).toBeDisabled();
+  await expect(box).toContainText('Wait for Codex to finish the turn first.');
+  await expect(box.getByRole('textbox', { name: 'The prompt' })).toHaveValue('Run only the parser tests');
+  // Its turn starts: this prompt is no longer the last, and what was written goes to the composer.
+  const c = demoEndedConversation();
+  await showWhole({ ...c, turns: [...c.turns, { id: 't4', state: 'running', error: null, items: [{ id: 'u4', kind: 'user', text: 'From tessera send', status: 'done', cut: 0 }] }] });
+  await queue(false);
+  await expect(page.getByRole('group', { name: 'Edit the prompt' })).toHaveCount(0);
+  await expect(page.locator('.c-composer .c-input')).toHaveValue('Run only the parser tests');
+  expect((await asked()).filter((m) => m.kind === 'edit')).toEqual([]);
+});
+
+test("an edit left open untouched: why it can't go, whatever that is; it just closes once its turn isn't the last", async () => {
+  await open();
+  const c = demoEndedConversation();
+  await showWhole(c);
+  const last = page.locator('.c-turn').last();
+  await last.hover();
+  await last.locator('.c-edit-prompt').click();
+  const box = last.getByRole('group', { name: 'Edit the prompt' });
+  await expect(box.getByRole('textbox', { name: 'The prompt' })).toHaveValue('Now run them again');
+  // Its turn's first items left out for the limits: not "wait for Codex".
+  await showWhole({ ...c, turns: c.turns.slice(-1), dropped: 40, droppedTurn: 't2' });
+  await expect(box).toContainText('The start of this turn was left out, so its prompt can’t be edited.');
+  await expect(box.getByRole('button', { name: 'Send' })).toBeDisabled();
+  // A turn from `tessera send`: the box goes, and the prompt already sent isn't put in the composer.
+  await showWhole({ ...c, turns: [...c.turns, { id: 't4', state: 'running', error: null, items: [{ id: 'u4', kind: 'user', text: 'From tessera send', status: 'done', cut: 0 }] }] });
+  await expect(page.getByRole('group', { name: 'Edit the prompt' })).toHaveCount(0);
+  await expect(page.locator('.c-composer .c-input')).toHaveValue('');
+});
+
+test('past a turn with a prompt added as it ran: Branch and Edit shown, refused, saying why', async () => {
+  await open();
+  const c = demoEndedConversation();
+  const steered = c.turns.map((t) => (t.id === 't3' ? { ...t, items: [...t.items, { id: 'u3b', kind: 'user' as const, text: 'and the slow ones', status: 'done' as const, cut: 0 }] } : t));
+  await showWhole({ ...c, turns: steered });
+  const why = 'Not yet past a turn with a prompt added as it ran: Codex may not go back as shown.';
+  // t1 and t2 would drop t3; from t3 nothing is dropped.
+  await expect(page.locator('.c-branch')).toHaveCount(3);
+  for (const i of [0, 1]) {
+    await expect(page.locator('.c-turn').nth(i).locator('.c-branch')).toBeDisabled();
+    await expect(page.locator('.c-turn').nth(i).locator('.c-branch')).toHaveAttribute('title', why);
+  }
+  await expect(page.locator('.c-turn').last().locator('.c-branch')).toBeEnabled();
+  await expect(page.locator('.c-edit-prompt')).toBeDisabled();
+  await expect(page.locator('.c-edit-prompt')).toHaveAttribute('title', why);
+});
+
+test('agy: Copy, but neither Branch nor Edit', async () => {
+  await open();
+  await showWhole(demoEndedConversation(), { ...demoHead, kind: 'agy' });
+  await expect(page.locator('.c-copy')).toHaveCount(2);
+  await expect(page.locator('.c-branch, .c-edit-prompt')).toHaveCount(0);
+});
+
+// MARK: Find, Jump to the End, by turns
+
+const scrolled = () => page.evaluate(() => {
+  const el = document.querySelector('.c-scroll');
+  if (el === null) return { top: -1, end: -1, turnAt: -1 };
+  const view = el.getBoundingClientRect().top;
+  // The turn whose top is at the top of the view.
+  const turnAt = [...el.querySelectorAll('.c-turn')].findIndex((t) => Math.abs(t.getBoundingClientRect().top - view) < 2);
+  return { top: el.scrollTop, end: el.scrollHeight - el.clientHeight, turnAt };
+});
+const marked = () => page.evaluate(() => [CSS.highlights.get('c-find')?.size ?? 0, CSS.highlights.get('c-find-now')?.size ?? 0]);
+
+test("⌘F: the matches in the turns marked and counted, ⌘G and Return go through them; Esc closes the field and doesn't stop the turn", async () => {
+  await open();
+  await showWhole(demoLongConversation());
+  await page.locator('.c-input').focus();
+  await page.keyboard.press('Meta+f');
+  const field = page.getByRole('textbox', { name: 'Find in the conversation' });
+  await expect(field).toBeFocused();
+  await field.pressSequentially('parser');
+  // In each prompt and each answer, not in the field or the buttons.
+  await expect(page.locator('.c-find-count')).toHaveText(/^\d+ of 24$/);
+  expect(await marked()).toEqual([24, 1]);
+  const at = async () => Number((await page.locator('.c-find-count').textContent())?.split(' ')[0]);
+  const first = await at();
+  await field.press('Enter');
+  expect(await at()).toBe(first % 24 + 1);
+  await field.press('Shift+Enter');
+  await page.keyboard.press('Meta+g');
+  await page.keyboard.press('Meta+Shift+g');
+  expect(await at()).toBe(first);
+  // The one shown is in view.
+  const inView = await page.evaluate(() => {
+    const r = [...(CSS.highlights.get('c-find-now') ?? [])][0];
+    const v = document.querySelector('.c-scroll')?.getBoundingClientRect();
+    if (!(r instanceof Range) || v === undefined) return false;
+    const b = r.getBoundingClientRect();
+    return b.top >= v.top && b.bottom <= v.bottom;
+  });
+  expect(inView).toBe(true);
+  await page.screenshot({ path: join(repo, 'test-results/pictures/conversation-find.png') });
+  // Across a word in bold, as it reads; its case counts only with a capital in it.
+  await field.fill('');
+  await field.pressSequentially('the parser keeps');
+  await expect(page.locator('.c-find-count')).toHaveText(/ of 12$/);
+  await field.fill('');
+  await field.pressSequentially('Parser');
+  await expect(page.locator('.c-find-count')).toHaveText('No match');
+  expect(await marked()).toEqual([0, 0]);
+  await field.fill('');
+  await field.pressSequentially('npm test');
+  await expect(page.locator('.c-find-count')).toHaveText(/ of 12$/);
+  await field.press('Escape');
+  await expect(field).toHaveCount(0);
+  expect(await marked()).toEqual([0, 0]);
+  await expect(page.locator('.c-input')).toBeFocused();
+  // ⌘F again: the last search, chosen to type over.
+  await page.keyboard.press('Meta+f');
+  await expect(field).toHaveValue('npm test');
+  await expect(page.locator('.c-find-count')).toHaveText(/ of 12$/);
+  await page.getByRole('button', { name: 'Done' }).click();
+  // Esc in the field with a turn running doesn't stop it.
+  await open();
+  await page.keyboard.press('Meta+f');
+  await field.pressSequentially('parse');
+  await field.press('Escape');
+  await expect(field).toHaveCount(0);
+  expect((await asked()).filter((m) => m.kind === 'interrupt')).toEqual([]);
+});
+
+test('Jump to the End when away from it; ⌥⌘↓ and ⌥⌘↑ go by turns, and past the last to the end', async () => {
+  await open();
+  await showWhole(demoLongConversation());
+  const jump = page.getByRole('button', { name: 'Jump to the end' });
+  const atEnd = (s: { top: number; end: number }) => Math.abs(s.end - s.top) < 2;
+  await expect.poll(async () => { const s = await scrolled(); return s.end > 0 && atEnd(s); }).toBe(true);
+  await expect(jump).toHaveCount(0);
+  await page.evaluate(() => { document.querySelector('.c-scroll')?.scrollTo({ top: 0 }); });
+  await expect(jump).toBeVisible();
+  await page.screenshot({ path: join(repo, 'test-results/pictures/conversation-jump.png') });
+  await jump.click();
+  await expect.poll(async () => atEnd(await scrolled())).toBe(true);
+  await expect(jump).toHaveCount(0);
+
+  // The fourth turn at the top: down to the fifth, up to the fourth and the third.
+  await page.evaluate(() => {
+    const el = document.querySelector('.c-scroll');
+    const t = el?.querySelectorAll('.c-turn')[3];
+    if (el != null && t !== undefined) el.scrollTop += t.getBoundingClientRect().top - el.getBoundingClientRect().top;
+  });
+  expect((await scrolled()).turnAt).toBe(3);
+  await page.locator('.c-input').focus();
+  await page.keyboard.press('Alt+Meta+ArrowDown');
+  expect((await scrolled()).turnAt).toBe(4);
+  await page.keyboard.press('Alt+Meta+ArrowUp');
+  await page.keyboard.press('Alt+Meta+ArrowUp');
+  expect((await scrolled()).turnAt).toBe(2);
+  for (let i = 0; i < 12; i++) await page.keyboard.press('Alt+Meta+ArrowDown');
+  expect(atEnd(await scrolled())).toBe(true);
+  await expect(jump).toHaveCount(0);
+  // Nothing typed into the composer by them.
+  await expect(page.locator('.c-input')).toHaveValue('');
 });

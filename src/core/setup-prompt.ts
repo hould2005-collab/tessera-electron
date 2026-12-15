@@ -35,7 +35,7 @@ export function sshCommand(destination: string): string {
   return `ssh -o BatchMode=yes ${eachChar(destination, '@._:/-[]') ? destination : shq(destination)}`;
 }
 
-export function fillSetupPrompt(template: string, f: SetupFacts, configFile = '.config/zellij-manager/config.kdl'): string {
+export function fillSetupPrompt(template: string, f: SetupFacts, configFile = '.config/tessera/config.kdl'): string {
   const system = f.system === '' ? 'unknown system' : f.system;
   const zshState = f.zsh === ''
     ? `${f.host} has no zsh yet: it comes from the system's package manager, which needs sudo, so ask me first.`

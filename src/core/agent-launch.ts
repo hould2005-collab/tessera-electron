@@ -29,6 +29,10 @@ export const agentFolders: readonly string[] = [
   '/opt/homebrew/bin', '/usr/local/bin', '/usr/bin', '/Applications/Codex.app/Contents/Resources',
 ];
 
+/** The folders the launch looks in after the shell: only HOME's where `homeAgentsOnly`. */
+export const agentPlaces = (h: HostSide): readonly string[] =>
+  h.homeAgentsOnly === true ? agentFolders.filter((d) => d.startsWith('"$HOME/')) : agentFolders;
+
 /**
  * sh: sets `c` to where the program named by `$n` is, in `places` or else under nvm's newest
  * node; empty when it is in neither. One text for the launch and for what the menus take as
@@ -51,7 +55,7 @@ fi
 export function agentTools(h: HostSide, o: Pick<LaunchOptions, 'places'> = {}): string {
   return `${tools(h)}
 for n in ${agents.map((a) => a.command).join(' ')}; do
-${lookIn(o.places ?? agentFolders)}  printf 'found_%s=%s\\n' "$n" "$c"
+${lookIn(o.places ?? agentPlaces(h))}  printf 'found_%s=%s\\n' "$n" "$c"
 done
 `;
 }
@@ -136,7 +140,7 @@ case "$c" in /*) ;; *) c="" ;; esac
 if [ -n "$c" ] && { [ ! -f "$c" ] || [ ! -x "$c" ]; }; then c=""; fi
 if [ -z "$c" ]; then
 n=${cmd}
-${lookIn(o.places ?? agentFolders)}fi
+${lookIn(o.places ?? agentPlaces(h))}fi
 if [ -z "$c" ]; then printf '%s\\n' ${agentMissing}; exit ${String(agentMissingStatus)}; fi
 d=\${c%/*}
 PATH="\${d:-/}:$PATH"; export PATH

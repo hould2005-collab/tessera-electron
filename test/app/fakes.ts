@@ -1,4 +1,5 @@
 // Stand-ins for Electron's pieces (src/app/platform.ts) that record what the store asks of them.
+import { isSettingsKey } from '../../src/core/settings-file';
 import type { AgentLink } from '../../src/app/conversations';
 import type { LinkState, Stuck } from '../../src/core/agent-link';
 import type { Result } from '../../src/core/cli';
@@ -38,7 +39,7 @@ export interface FakePlatform extends Platform {
   rec: Recorded;
   /** What a session's terminal shows, by `host\tsession`, for Open File. */
   screens: Map<string, ScreenRow[]>;
-  /** The settings as they stand: 0.2's UserDefaults. */
+  /** The settings as they stand. */
   values: Map<string, unknown>;
   /** What `focus()` answers. */
   screen: { active: boolean; windowShown: boolean };
@@ -89,7 +90,11 @@ export function fakePlatform(o: { settings?: Record<string, unknown>; fetch?: Fe
     copyItem: (path, isDirectory, pic) => { rec.items.push({ path, isDirectory, picture: pic }); return Promise.resolve(true); },
     downloadFinished: (path) => { rec.downloaded.push(path); },
     thumbnail: (data, pic, ext) => { rec.thumbnails.push({ picture: pic, ext, bytes: data.length }); return Promise.resolve(picture.answer); },
-    settings: { get: (k) => values.get(k), set: (k, v) => { values.set(k, v); } },
+    // As `FileSettings`: a key the table doesn't have isn't a setting.
+    settings: {
+      get: (k) => { if (!isSettingsKey(k)) throw new Error(`${k} isn't a setting`); return values.get(k); },
+      set: (k, v) => { if (!isSettingsKey(k)) throw new Error(`${k} isn't a setting`); values.set(k, v); },
+    },
     now: () => clock.at ?? Date.now(),
     fetch: o.fetch ?? ((url, init) => fetch(url, init)),
     downloads: noDownloads,
@@ -121,6 +126,20 @@ export class FakeLink implements AgentLink {
     this.calls.push(`start ${cwd}`);
     if (this.next.ok) { this.convs.set(this.next.value, emptyConversation); this.had.add(this.next.value); }
     return Promise.resolve(this.next);
+  }
+  /** What the next branchThread gives. */
+  nextBranch: Result<string> = { ok: true, value: 'branch-1' };
+  branchThread(threadId: string, turnId: string): Promise<Result<string>> {
+    this.calls.push(`branch ${threadId} ${turnId}`);
+    if (this.nextBranch.ok) { this.convs.set(this.nextBranch.value, emptyConversation); this.had.add(this.nextBranch.value); }
+    return Promise.resolve(this.nextBranch);
+  }
+  /** What the next dropLastTurn gives; the turn goes from the conversation when it is ok. */
+  nextDrop: Result<{ only: boolean }> = { ok: true, value: { only: false } };
+  dropLastTurn(threadId: string, turnId: string): Promise<Result<{ only: boolean }>> {
+    this.calls.push(`drop ${threadId} ${turnId}`);
+    if (this.nextDrop.ok) this.apply(threadId, { kind: 'rolledBack', turnId });
+    return Promise.resolve(this.nextDrop);
   }
   openThread(threadId: string, cwd: string): Promise<Result<null>> { this.calls.push(`open ${threadId} ${cwd}`); return Promise.resolve({ ok: true, value: null }); }
   closeThread(threadId: string): void { this.calls.push(`close ${threadId}`); }

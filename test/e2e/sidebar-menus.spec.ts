@@ -12,6 +12,7 @@ import { expect, test } from '@playwright/test';
 import type { Store } from '../../src/app/store';
 import { refusedTexts } from '../../src/core/detail';
 import { localEnvironment } from '../../src/core/environment';
+import { agentFree } from '../support/agent-free';
 import type { MenuEntry } from '../../src/core/menus';
 import { testProfile } from '../../src/core/profile';
 import type { Menus } from '../../src/main/menu';
@@ -35,7 +36,7 @@ test.beforeAll(async () => {
   // Started as a terminal elsewhere would: the app's zellij and web server, sharing off.
   const config = join(a().root, 'unshared.kdl');
   writeFileSync(config, `web_server_port ${String(a().port)}\nweb_sharing "off"\nshow_startup_tips false\nshow_release_notes false\n`);
-  const env = { ...localEnvironment(process.env, a().home, testProfile(a().root, a().port).zellijSocketDir ?? undefined), HOME: a().home, TERM: 'xterm-256color' };
+  const env = agentFree({ ...localEnvironment(process.env, a().home, testProfile(a().root, a().port).zellijSocketDir ?? undefined), HOME: a().home, TERM: 'xterm-256color' }, a().root);
   const r = spawnSync('zellij', ['--config', config, 'attach', '--create-background', NAME], { env, encoding: 'utf8', timeout: 20_000, stdio: ['ignore', 'pipe', 'pipe'] });
   if (r.status !== 0) throw new Error(`couldn't start ${NAME}: ${r.stderr}`);
   await until('the session listed', async () => {

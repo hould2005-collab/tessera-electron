@@ -1,0 +1,27 @@
+{
+  "version": 1,
+  "tabs": [
+    {
+      "host": "A0B1C2D3-E4F5-4677-8899-AABBCCDDEEFF",
+      "session": "~∕code∕x",
+      "kind": "codex",
+      "number": 2,
+      "threadId": "0198a7c2-thread",
+      "title": "Fix the import",
+      "folder": "/home/me/code/x"
+    },
+    {
+      "host": "6F1C2D3E-0A1B-4C5D-8E9F-001122334455",
+      "session": "~",
+      "kind": "agy",
+      "number": 1,
+      "threadId": "session-1",
+      "title": "",
+      "folder": "/Users/me"
+    }
+  ],
+  "next": {
+    "A0B1C2D3-E4F5-4677-8899-AABBCCDDEEFF\n~∕code∕x": 3,
+    "6F1C2D3E-0A1B-4C5D-8E9F-001122334455\n~": 2
+  }
+}

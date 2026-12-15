@@ -3,6 +3,8 @@
 // rows' ⌘1–9 hints, and Esc while the viewer fills the window. ⌥⌘[ ⌥⌘] go back and forward
 // through the sessions looked at, and ⌘↓ ⌘↑ to the next and previous session, but only from a
 // terminal or the window's page: in the viewer and a conversation's box they move the cursor.
+// ⌥⌘→ ⌥⌘← step the viewer through its file's folder from anywhere but the overlay's fields and
+// a conversation, whose page takes them itself outside its box (`fileStepKey`).
 // And the terminal's moves (M7): brackets, digits and arrows by the key's place, so ⇧⌘] is the
 // same key whatever ⇧ makes of ] and ⌥ doesn't turn ⌥⌘[ into ⌥⌘“; letters by their character,
 // as the menu takes them (⌘D is the key marked D on Dvorak too), by place only where ⌥ has
@@ -55,6 +57,8 @@ export function appKey(k: KeyPress, o: { filling: boolean; from: KeyFrom }): Key
   if (o.filling && k.key === 'Escape' && !k.meta && !k.control && !k.alt && !k.shift) return { kind: 'intent', intent: { kind: 'viewer', action: 'unfill' } };
   const session = sessionKey(k, o.from);
   if (session !== null) return { kind: 'intent', intent: session };
+  const step = fileStepFrom(o.from) ? fileStepKey(k) : null;
+  if (step !== null) return { kind: 'intent', intent: { kind: 'viewerStep', delta: step, repeat: k.isAutoRepeat } };
   const move = terminalMoveKey(k);
   if (move !== null) {
     // A key held down doesn't make a tab or pane per repeat.
@@ -74,6 +78,19 @@ export function sessionKey(k: KeyPress, from: KeyFrom): Intent | null {
   if (k.code === 'ArrowDown') return { kind: 'neighbour', delta: 1 };
   if (k.code === 'ArrowUp') return { kind: 'neighbour', delta: -1 };
   return null;
+}
+
+/**
+ * Where main takes ⌥⌘→ ⌥⌘←: not from the overlay (the palette and sheets are text, over the
+ * viewer), nor a conversation, where main can't see whether its box has the keys: its page
+ * asks for the step itself when the box doesn't.
+ */
+const fileStepFrom = (from: KeyFrom): boolean => from !== 'overlay' && from !== 'conversation';
+
+/** ⌥⌘→ ⌥⌘←, by the keys' place: the next (1) or previous (-1) file in the viewer's folder. */
+export function fileStepKey(k: { code: string; meta: boolean; control: boolean; alt: boolean; shift: boolean }): 1 | -1 | null {
+  if (!k.meta || !k.alt || k.control || k.shift) return null;
+  return k.code === 'ArrowRight' ? 1 : k.code === 'ArrowLeft' ? -1 : null;
 }
 
 /** The letter a key is marked with: its character, or with ⌥ (⌥T types †) the key at its place on a US keyboard. */

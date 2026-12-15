@@ -46,7 +46,7 @@ export function Viewer({ page, l }: { page: Page; l: Layout }): React.JSX.Elemen
         {tab !== undefined && (
           <div className="viewer-bar">
             <div className="viewer-where">
-              <div className="viewer-path selectable" title={tab.path}>{tab.display}{tab.line === null ? '' : `:${String(tab.line)}`}</div>
+              <ViewerPath tab={tab} page={page} />
               <div className="viewer-host">{hostName}</div>
             </div>
             {tab.kind !== 'directory' && (
@@ -68,6 +68,31 @@ export function Viewer({ page, l }: { page: Page; l: Layout }): React.JSX.Elemen
         )}
       </section>
     </>
+  );
+}
+
+/**
+ * Where the file is. A file's name is a button for its folder's other files (a menu of main's,
+ * which lists them through the host); the folder before it gives way first when there is no room.
+ */
+function ViewerPath({ tab, page }: { tab: ViewerTabRow; page: Page }): React.JSX.Element {
+  const line = tab.line === null ? '' : `:${String(tab.line)}`;
+  const folder = tab.display.slice(0, tab.display.length - tab.name.length);
+  if (tab.kind === 'directory' || !tab.display.endsWith(tab.name)) {
+    return <div className="viewer-path selectable" title={tab.path}>{tab.display}{line}</div>;
+  }
+  return (
+    <div className="viewer-path split selectable" title={tab.path}>
+      <span className="viewer-folder">{folder}</span>
+      <span className="viewer-name" role="button" aria-haspopup="menu" title="Files in this folder (⌥⌘← ⌥⌘→)"
+        onClick={(e) => {
+          // A drag that selected the path isn't a click on the name.
+          if (window.getSelection()?.isCollapsed === false) return;
+          const r = e.currentTarget.getBoundingClientRect();
+          page.request({ kind: 'folderMenu', tab: tab.id, at: { x: r.left, y: r.bottom + 2 } });
+        }}>{tab.name}</span>
+      {line !== '' && <span className="viewer-line">{line}</span>}
+    </div>
   );
 }
 

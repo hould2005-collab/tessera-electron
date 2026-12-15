@@ -26,3 +26,10 @@ test("a session started here is the test's alone", () => {
   expect(mac.zellij('attach', '--create-background', 'zmt-harness').ok).toBe(true);
   expect(mac.zellij('list-sessions', '--short', '--no-formatting').out.trim()).toBe('zmt-harness');
 });
+
+test("no agent CLI installed on this Mac is found by the test's shells", async () => {
+  for (const name of ['codex', 'claude', 'agy']) {
+    const r = await run('/bin/sh', ['-c', `command -v ${name}`], { env: mac.env, timeoutMs: 10_000 });
+    expect(r.stdout.trim(), name).toBe('');
+  }
+});

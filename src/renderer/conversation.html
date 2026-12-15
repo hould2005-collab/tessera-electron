@@ -2,8 +2,10 @@
 <html lang="en">
   <head>
     <meta charset="UTF-8" />
-    <!-- An agent's text is drawn here: nothing but the page's own scripts and styles. -->
-    <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; base-uri 'none'; form-action 'none'" />
+    <!-- An agent's text is drawn here: nothing but the page's own scripts and styles; pictures only
+         from the app's own address for them, and an SVG block's preview as data; a block of HTML's
+         preview in a frame of the app's own scheme (src/core/conversation-preview.ts). -->
+    <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; img-src zmimage: data:; frame-src zmpreview:; base-uri 'none'; form-action 'none'" />
     <title>Conversation</title>
   </head>
   <body>

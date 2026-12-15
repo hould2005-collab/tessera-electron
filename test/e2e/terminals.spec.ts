@@ -281,7 +281,7 @@ test("Day and Night: the app's pages, the terminal's own colours and zellij's th
   });
   // The settings are written a moment after a change (FileSettings), so they are waited for.
   const settings = () => {
-    const f = join(a().root, 'support/settings.json');
+    const f = join(a().root, 'support/data-v1/settings.json');
     return existsSync(f) ? JSON.parse(readFileSync(f, 'utf8')) as Record<string, unknown> : {};
   };
   const night = { source: 'dark', window: 'rgb(40, 42, 54)', terminal: { theme: '#282a36', cell: 0x282a36, page: 'rgb(40, 42, 54)' } };

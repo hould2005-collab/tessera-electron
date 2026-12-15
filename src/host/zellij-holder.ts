@@ -11,7 +11,7 @@ import { listPanesScript, focusScript, markSeenScript, newShellPane, newTabOutpu
 import { paneFocus, paneRead, paneSend, type Result } from '../core/cli';
 import { commandResult, succeeded, summary, transportFailed, type CommandResult } from '../core/command-result';
 import { isReady, PollHealth } from '../core/connection';
-import { agentsAfterPoll, sameAgents, sessionStatus, type NewTab, type Outcome, type PaneWatch, type SessionHolder, type SessionStatus, type TerminalView, type WatchEnd } from '../core/holder';
+import { agentsAfterPoll, NewestAnswer, sameAgents, sessionStatus, type NewTab, type Outcome, type PaneWatch, type SessionHolder, type SessionStatus, type TerminalView, type WatchEnd } from '../core/holder';
 import { createSession, deleteSession, ensureWebServer, freshToken, killSession, listSessions, revokeToken, shareSession, themeScript, waitForClient } from '../core/host-scripts';
 import { agentPoll, agentPollSupported, agentsDue, attachCommand, clientCount, hiddenClientCommand, zellijAttach } from '../core/host-sessions';
 import { writeZellijHome, zellijWrapper } from '../core/host-setup';
@@ -98,6 +98,7 @@ export class ZellijHolder implements SessionHolder {
   version = '';
   /** Why this host has no zellij the app can use, or null. */
   zellijProblem: string | null = null;
+  private readonly lists = new NewestAnswer();
   live: ListedSession[] = [];
   /** The web server's port as this Mac reaches it: its own on This Mac, the tunnel's over ssh. */
   localPort = 0;
@@ -320,11 +321,15 @@ export class ZellijHolder implements SessionHolder {
    */
   async refreshSessions(): Promise<boolean> {
     if (this.zellijPath === '') return false;
+    const asked = this.lists.ask();
     const r = await this.runZellij(listSessions(this.zellijPath), { timeoutMs: 15_000, rerun: true });
     // No session free on the connection this time: the connection is fine, the list unknown.
     if (r.sessionRefused) return true;
     // The host wasn't reached, or the web server has gone (the list script itself ends with 0).
     if (transportFailed(r) || !succeeded(r)) return false;
+    // A list that came back after a later one: the store would take a session that ran again
+    // for one that ended, and drop its new page.
+    if (!this.lists.take(asked)) return true;
     this.live = listedBy(this.holder, sessions(r.stdout));
     this.host.events.listed();
     return true;

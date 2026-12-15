@@ -2,10 +2,11 @@
 // bar's text, and the agent's Markdown drawn inert.
 
 import { describe, expect, test } from 'vitest';
-import { agentHTML, markdownLimit, settledParts } from '../../src/core/conversation-markdown';
+import { AgentDrawing, agentHTML, codeBlocks, markdownLimit, settledParts } from '../../src/core/conversation-markdown';
+import { mathBudget } from '../../src/core/markdown-math';
 import {
-  approvesOnce, askAllowed, askView, conversationLink, fileHref, linkAfterInput, linkAllowed, linkGap, linkScheme, maxExternal, maxPrompt, pageRequestAllowed, parseFromPage, reloadDelay,
-  composerHint, visibleBlanks, visibleControls, withUnsent,
+  afterInput, approvesOnce, askAllowed, askView, conversationLink, fileHref, linkAfterInput, linkAllowed, linkGap, linkScheme, maxExternal, maxPrompt, pageRequestAllowed, parseFromPage, reloadDelay,
+  composerHint, fileStepTake, gestureStep, visibleBlanks, visibleControls, withUnsent,
 } from '../../src/core/conversation-page';
 
 describe('what the page may ask', () => {
@@ -17,12 +18,23 @@ describe('what the page may ask', () => {
     expect(parseFromPage({ kind: 'interrupt', tab: 't' })).toEqual({ kind: 'interrupt', tab: 't' });
     for (const act of ['edit', 'remove', 'now']) expect(parseFromPage({ kind: 'queued', tab: 't', id: 3, act })).toEqual({ kind: 'queued', tab: 't', id: 3, act });
     expect(parseFromPage({ kind: 'startAgain', tab: 't', host: 'h' })).toEqual({ kind: 'startAgain', tab: 't' });
+    expect(parseFromPage({ kind: 'copy', tab: 't', turn: 'u', item: 'i', block: null, text: 'x' })).toEqual({ kind: 'copy', tab: 't', turn: 'u', item: 'i', block: null });
+    expect(parseFromPage({ kind: 'copy', tab: 't', turn: 'u', item: 'i', block: 0 })).toEqual({ kind: 'copy', tab: 't', turn: 'u', item: 'i', block: 0 });
+    expect(parseFromPage({ kind: 'branch', tab: 't', turn: 'u' })).toEqual({ kind: 'branch', tab: 't', turn: 'u' });
+    expect(parseFromPage({ kind: 'edit', tab: 't', turn: 'u', text: 'again' })).toEqual({ kind: 'edit', tab: 't', turn: 'u', text: 'again' });
+    // Whether a held key's repeat is main's to say, from the key it saw.
+    expect(parseFromPage({ kind: 'fileStep', tab: 't', delta: -1, repeat: false })).toEqual({ kind: 'fileStep', tab: 't', delta: -1 });
   });
   test('anything else is turned away', () => {
     for (const x of [null, 'ready', {}, { kind: 'send', tab: 't' }, { kind: 'answer', tab: 't', key: 'k', approve: 'yes' },
       { kind: 'send', tab: 't', text: 'x'.repeat(maxPrompt + 1) }, { kind: 'agentAnswer', tab: 't' }, { kind: 'link', tab: 1, href: 'x' },
       { kind: 'queued', tab: 't', id: 1, act: 'send' }, { kind: 'queued', tab: 't', id: '1', act: 'edit' }, { kind: 'queued', tab: 't', id: 1.5, act: 'now' },
-      { kind: 'queued', tab: 't', id: 0, act: 'now' }, { kind: 'queued', tab: 't', id: 2 ** 60, act: 'remove' }, { kind: 'startAgain' }, { kind: 'startAgain', tab: 2 }]) {
+      { kind: 'queued', tab: 't', id: 0, act: 'now' }, { kind: 'queued', tab: 't', id: 2 ** 60, act: 'remove' }, { kind: 'startAgain' }, { kind: 'startAgain', tab: 2 },
+      // A copy names what to copy, never the text: main copies from the conversation it has.
+      { kind: 'copy', tab: 't', turn: 'u', item: 'i' }, { kind: 'copy', tab: 't', turn: 'u', item: 'i', block: -1 }, { kind: 'copy', tab: 't', turn: 'u', item: 'i', block: 1.5 },
+      { kind: 'copy', tab: 't', turn: 'u', item: 7, block: null }, { kind: 'branch', tab: 't' }, { kind: 'branch', tab: 't', turn: 1 },
+      { kind: 'edit', tab: 't', turn: 'u' }, { kind: 'edit', tab: 't', turn: 'u', text: 'x'.repeat(maxPrompt + 1) },
+      { kind: 'fileStep', tab: 't', delta: 2 }, { kind: 'fileStep', tab: 't', delta: '1' }, { kind: 'fileStep', delta: 1 }]) {
       expect(parseFromPage(x)).toBeNull();
     }
   });
@@ -60,10 +72,69 @@ describe('a link in the agent’s text', () => {
     expect(at('a%00b')).toBeNull();
     expect(at('%0Aa')).toBeNull();
   });
+  test('Copy, Branch and Edit only just after a gesture in the page: the page never fills the clipboard, or branches, by itself', () => {
+    expect([afterInput(5, 5), afterInput(5, 5 + linkAfterInput), afterInput(5, 6 + linkAfterInput), afterInput(null, 5), afterInput(10, 5)]).toEqual([true, true, false, false, false]);
+  });
+  describe('the gesture rule: what main sees in the page, in order, and which asks it allows', () => {
+    type E = Parameters<typeof gestureStep>[1];
+    const mouse = (type: string): E => ({ kind: 'mouse', type });
+    const key = (key: string, type = 'keyDown', o: Partial<Extract<E, { kind: 'key' }>> = {}): E =>
+      ({ kind: 'key', type, key, meta: false, control: false, alt: false, isAutoRepeat: false, ...o });
+    const ask: E = { kind: 'ask', covered: false };
+    /** Each ask's answer, the events fed at the times given (ms). */
+    const run = (...steps: [number, E][]): (string | null)[] => {
+      let g: Parameters<typeof gestureStep>[0] = null;
+      const out: (string | null)[] = [];
+      for (const [at, e] of steps) {
+        const r = gestureStep(g, e, at);
+        g = r.gesture;
+        if (e.kind === 'ask') out.push(r.allowed);
+      }
+      return out;
+    };
+    test("a click: its release arms one, as a click fires after it; an ask on the press finds none", () => {
+      expect(run([0, mouse('mouseDown')], [1, ask], [2, mouse('mouseUp')], [3, ask])).toEqual([null, 'mouse']);
+      expect(run([0, mouse('mouseMove')], [1, mouse('mouseWheel')], [2, mouse('contextMenu')], [3, ask])).toEqual([null]);
+    });
+    test('one gesture, two asks: one allowed', () => {
+      expect(run([0, mouse('mouseUp')], [1, ask], [2, ask])).toEqual(['mouse', null]);
+      expect(run([0, key('Enter')], [1, ask], [2, ask])).toEqual(['key', null]);
+    });
+    test('Return as it is pressed, Space as it is let go (when a button fires); a Space held counts once', () => {
+      expect(run([0, key('Enter')], [1, ask])).toEqual(['key']);
+      expect(run([0, key('Enter', 'keyUp')], [1, ask])).toEqual([null]);
+      expect(run([0, key(' ')], [1, ask], [2, key(' ', 'keyDown', { isAutoRepeat: true })], [3, ask], [4, key(' ', 'keyUp')], [5, ask], [6, ask])).toEqual([null, null, 'key', null]);
+    });
+    test('a key repeated, another key, or one with ⌘, ⌃ or ⌥: none', () => {
+      expect(run([0, key('Enter', 'keyDown', { isAutoRepeat: true })], [1, ask])).toEqual([null]);
+      for (const k of [key('a'), key('a', 'keyUp'), key('Escape'), key('Enter', 'keyDown', { meta: true }), key(' ', 'keyUp', { control: true }), key('Enter', 'keyDown', { alt: true })]) {
+        expect(run([0, k], [1, ask])).toEqual([null]);
+      }
+    });
+    test("typed in the composer: a Return that sends a prompt, or a Space between words, allows one too, as main can't see the focus", () => {
+      const typed: [number, E][] = ['g', 'o', ' ', 'o', 'n'].flatMap((c, i): [number, E][] => [[i * 2, key(c)], [i * 2 + 1, key(c, 'keyUp')]]);
+      expect(run(...typed, [20, ask], [21, ask])).toEqual(['key', null]);
+      expect(run([0, key('Enter')], [1, ask])).toEqual(['key']);
+    });
+    test('only within a second of the gesture, and not while the view is covered', () => {
+      expect(run([0, mouse('mouseUp')], [linkAfterInput, ask])).toEqual(['mouse']);
+      expect(run([0, mouse('mouseUp')], [linkAfterInput + 1, ask])).toEqual([null]);
+      expect(run([0, mouse('mouseUp')], [1, { kind: 'ask', covered: true }], [2, ask])).toEqual([null, null]);
+    });
+  });
   test('a link only just after a click or a key in the page, and only as fast as a person clicks', () => {
     expect([linkAllowed(null, 5, 5), linkAllowed(1000, 1490, 1000 + linkGap - 1), linkAllowed(1000, 1490, 1000 + linkGap), linkAllowed(1000, 5, 10)]).toEqual([true, false, true, true]);
     // The page following one for itself: no input, or none lately.
     expect([linkAllowed(null, null, 5), linkAllowed(null, 0, linkAfterInput + 1), linkAllowed(null, 10, 5)]).toEqual([false, false, false]);
+  });
+  test("a step of the viewer's only for the ⌥⌘→ or ⌥⌘← main just saw go to the page: the page's own script can't make one", () => {
+    const k = { at: 100, delta: 1 as const, repeat: false };
+    expect(fileStepTake(k, 1, false, 100)).toEqual({ repeat: false });
+    expect(fileStepTake(k, 1, false, 100 + linkAfterInput)).toEqual({ repeat: false });
+    expect(fileStepTake({ ...k, repeat: true }, 1, false, 150)).toEqual({ repeat: true });
+    // Too late, the other way, no key, covered, or a clock gone back.
+    expect([fileStepTake(k, 1, false, 101 + linkAfterInput), fileStepTake(k, -1, false, 150), fileStepTake(null, 1, false, 150),
+      fileStepTake(k, 1, true, 150), fileStepTake(k, 1, false, 99)]).toEqual([null, null, null, null, null]);
   });
   test("main acts only on asks for the tab it shows: one host's agent text can't reach another's tab", () => {
     expect([askAllowed({ kind: 'send', tab: 'a', text: 'x' }, 'a'), askAllowed({ kind: 'answer', tab: 'b', key: 'k', approve: true }, 'a'),
@@ -187,6 +258,51 @@ describe("the agent's Markdown", () => {
     expect(html).toContain('<th class="c-align-center">a</th>');
     expect(html).toContain('<td class="c-align-right">2</td>');
   });
+  test("formulas, as MathML, with no style the page's policy refuses (markdown-math.test.ts has the rest)", () => {
+    const html = agentHTML('So $x^2$ and \\(y\\):\n\n$$\n\\boxed{\\color{red}{a}} = \\begin{pmatrix}1&2\\end{pmatrix}\n$$\n\n| $p$ | q |\n|:-:|--|\n| 1 | 2 |');
+    expect(html.match(/<math[ >]/g)).toHaveLength(4);
+    expect(html).toContain('<div class="c-math-display"><math display="block"');
+    expect(html).not.toMatch(/\sstyle=/);
+  });
+  test("a message's formulas have one budget: its parts spend it in order, each drawn once, as the whole would", () => {
+    // 178 kB of MathML each, all different: more than one message may draw.
+    const eq = (i: number): string => `a $${'\\equilibriumLeft{'.repeat(8)}x_{${String(i)}}${'}'.repeat(8)}$ b\n\n`;
+    const text = Array.from({ length: 60 }, (_, i) => eq(i)).join('');
+    const drawing = new AgentDrawing();
+    let had: string[] = [];
+    // As it comes, line by line.
+    for (const n of [0, ...[...text.matchAll(/\n/g)].map((m) => m.index + 1)]) {
+      const { parts, rest } = drawing.draw(text.slice(0, n));
+      expect(parts.slice(0, had.length)).toEqual(had);
+      had = parts;
+      if (n === text.length) expect(parts.join('') + rest).toBe(agentHTML(text));
+    }
+    const whole = agentHTML(text);
+    expect(whole).toContain('title="Not drawn: too many formulas here"');
+    expect(whole.match(/<math[ >]/g)?.length).toBeGreaterThan(5);
+    // Another text in the same place is drawn afresh.
+    expect(drawing.draw('One $x$.\n\nTwo.\n')).toEqual({ parts: [agentHTML('One $x$.\n\n')], rest: agentHTML('Two.\n') });
+  });
+  test("past the budget, a part that settled in one chunk draws as the whole does, and stays", () => {
+    // Eight paragraphs of formulas that take long to read, come at once: a part was left with
+    // one not drawn when its time ran out, and the whole, drawn later, had none.
+    const set = (i: number): string => `Para ${String(i)} $${String(i)}${'\\set{'.repeat(250)}x${'}{x}'.repeat(250)}$\n\n`;
+    const text = `${Array.from({ length: 8 }, (_, i) => set(i)).join('')}The end $z$`;
+    const drawing = new AgentDrawing();
+    const first = drawing.draw(text);
+    expect(first.parts).toHaveLength(7);
+    expect(first.parts.join('') + first.rest).toBe(agentHTML(text));
+    expect(first.parts.join('')).toContain('title="Not drawn: too many formulas here"');
+    const next = drawing.draw(`${text} and more`);
+    expect(next.parts).toEqual(first.parts);
+    expect(next.parts.join('') + next.rest).toBe(agentHTML(`${text} and more`));
+    expect(new AgentDrawing().draw(text)).toEqual(first);
+  });
+  test('a formula of its own is one part, open to the end until it closes, as a fence is', () => {
+    expect(settledParts('A.\n\n$$\nx\n\ny\n\nz')).toEqual({ parts: ['A.\n\n'], rest: '$$\nx\n\ny\n\nz' });
+    expect(settledParts('A.\n\n\\[\nx\n\n\\]\n\nB\n')).toEqual({ parts: ['A.\n\n', '\\[\nx\n\n\\]\n\n'], rest: 'B\n' });
+    expect(settledParts('A.\n$$\nx\n\ny\n$$\n\nB\n')).toEqual({ parts: ['A.\n$$\nx\n\ny\n$$\n\n'], rest: 'B\n' });
+  });
   test('a text being written: its ended blocks, each a part of its own, outside a fence', () => {
     expect(settledParts('One.\n\nTwo.\n\nThree\n')).toEqual({ parts: ['One.\n\n', 'Two.\n\n'], rest: 'Three\n' });
     expect(settledParts('One.\n\n```\na\n\nb')).toEqual({ parts: ['One.\n\n'], rest: '```\na\n\nb' });
@@ -240,7 +356,7 @@ describe("the agent's Markdown", () => {
   test('random Markdown: no part changes as it grows, and the parts draw as the whole does', () => {
     const lines = ['Para one.', '- a', '- b', '* c', '  continued', '1. x', '2. y', '2', '```', '```js', '~~~', '   ```', '    ```', '``` a`b',
       '    indented', '> quote', '# Head', '#', '===', '---', '***', '| a | b |', '|---|---|', '<div>', '</div>', '<pre>', '</pre>', '<!--', '-->',
-      'text with `code`', ' ', '', '', '', '\t'];
+      'text with `code`', '```math', '$$', '\\[', '\\]', '$x$ and $5', '$$ a $$', '\\(y\\)', '$$.', '\\],', '$$ a $$.', '- $$', '  $$', ' ', '', '', '', '\t'];
     let seed = 7;
     const next = (k: number): number => { seed = (seed * 1103515245 + 12345) % 2147483648; return seed % k; };
     for (let run = 0; run < 150; run++) {
@@ -253,7 +369,10 @@ describe("the agent's Markdown", () => {
         expect(parts.join('') + rest).toBe(text.slice(0, n));
         had = parts;
         if (text[n] === '\n' || n === text.length) {
-          expect(parts.map(agentHTML).join('') + agentHTML(rest), JSON.stringify(text.slice(0, n))).toBe(agentHTML(text.slice(0, n)));
+          const budget = mathBudget();
+          expect(parts.map((p) => agentHTML(p, budget)).join('') + agentHTML(rest, budget), JSON.stringify(text.slice(0, n))).toBe(agentHTML(text.slice(0, n)));
+          // Each block's Copy, counted in the page as drawn, is the block main copies.
+          expect(agentHTML(text.slice(0, n)).split('class="c-copy-block"').length - 1).toBe(codeBlocks(text.slice(0, n)).length);
         }
       }
     }

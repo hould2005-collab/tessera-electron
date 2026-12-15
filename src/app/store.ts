@@ -9,7 +9,10 @@ import { agentTitle } from '../core/agents';
 import { linkNote, startAgainOffer } from '../core/agent-link';
 import * as AT from '../core/agent-tabs';
 import { agentTitles, type AgentKind, type Conversation } from '../core/conversation';
+import { copiedText, previewSource } from '../core/conversation-actions';
 import { conversationLink, visibleControls, type ToPage } from '../core/conversation-page';
+import { pictureForViewer, pictureSource, pictureType, type PicturePlace } from '../core/conversation-pictures';
+import { snippetFile, snippetPolicy, viewerNeedsMac } from '../core/conversation-preview';
 import { noQueue, type QueueView } from '../core/prompt-queue';
 import { cannotType, editorFolder, editorSession, isAFolder, noSessionForEditor } from '../core/editor-tab';
 import type { PreviewCard } from '../core/hover-preview';
@@ -42,22 +45,25 @@ import { NavHistory } from '../core/navigation';
 import { abbreviate, displayPathForName, nameForDisplayPath } from '../core/session-name';
 import * as S from '../core/sidebar';
 import { tabShown } from '../core/tabs';
+import { actionId, conversationIds, countedWhenDone, linkIds, queueActId, runId, type Via } from '../core/usage';
 import { callerSocket } from '../core/socket-paths';
 import { HostAgentLink } from '../host/agent-link';
 import { CommandServer } from '../host/command-server';
 import { Host, type HostDeps, type HostEvents, type HostTiming } from '../host/host';
-import type { OlderDev } from '../host/dev-data';
+import type { OlderDev } from '../host/data-start';
 import { installZellij, runOnce } from '../host/installs';
 import { macRelay } from '../host/relay';
 import { appLogs, type Logs } from '../host/logs';
 import { itemName, localSize, TransferJob, type PasteItem } from '../host/transfers';
 import { writeAttachFile } from '../host/attach-terminal';
 import { runCLI } from './cli-runner';
+import { ConversationFiles, type LoadedPicture } from './conversation-files';
 import { Conversations, type AgentLink } from './conversations';
 import { plainText } from './copy-text';
 import { hoverPreview } from './hover-preview';
 import { MacFiles } from './mac-files';
 import type { Platform } from './platform';
+import { Usage } from './usage';
 import { Viewer } from './viewer';
 
 export interface StoreOptions {
@@ -77,10 +83,14 @@ export interface StoreOptions {
   agentLink?: (host: Host, kind: AgentKind) => AgentLink;
   /** Tessera's own holder is switched on, with its binaries in this folder (`HostDeps.hold`); main decides it with the profile. */
   hold?: { binaries: string } | null;
+  /** Told before each write in the data folder (`DataStamp.saving`). */
+  saving?: () => void;
   /** The dev profile's older data versions, for each host to end what they left there (`HostDeps.olderDev`). */
   olderDev?: OlderDev | null;
   /** Makes a host; tests give a stand-in. */
   host?: (config: HostConfig, deps: HostDeps, events: HostEvents) => Host;
+  /** The viewer's Markdown, drawn away from main (`ViewerDeps.drawMarkdown`); without it, in main. */
+  drawMarkdown?: (text: string) => Promise<string | null>;
 }
 
 type Ref = R.SessionRef;
@@ -144,6 +154,10 @@ export class Store {
   private readonly sockets = new Map<string, Promise<string | null>>();
   /** The agent tabs (M5). */
   readonly conversations: Conversations;
+  /** Conversations' pictures, and the files Open in Viewer writes. */
+  private readonly conversationFiles: ConversationFiles;
+  /** How often each thing is done, and how (`src/core/usage.ts`). */
+  readonly usage: Usage;
   /** The agent tab each session shows in place of its terminal, by session key. */
   private readonly shownTabs = new Map<string, number>();
   /** Each host's tabs as attention was last told of them, for the next update's `before`. */
@@ -167,7 +181,14 @@ export class Store {
     this.favourites = S.parseRefLines(s.get('FavoriteSessions'));
     this.order = S.parseRefLines(s.get('SessionOrder'));
     this.logs = appLogs(o.profile.folders.logs, o.home);
-    this.viewer = new Viewer({ host: (id) => this.host(id), changed: () => { this.changed(); }, watchMs: o.timing?.viewerMs });
+    this.conversationFiles = new ConversationFiles(`${o.profile.folders.caches}/previews`);
+    this.viewer = new Viewer({
+      host: (id) => this.host(id), changed: () => { this.changed(); }, watchMs: o.timing?.viewerMs, now: () => this.p.now(), drawMarkdown: o.drawMarkdown,
+      // A preview Open in Viewer wrote runs as it does in its frame: nothing from anywhere.
+      ownPolicy: (host, path) => snippetPolicy(this.host(host)?.isLocal === true, path, this.conversationFiles.folder),
+      // Any host: a page judged one wrongly is only held to less.
+      messagePage: (path) => snippetPolicy(true, path, this.conversationFiles.folder) !== null,
+    });
     this.macFiles = new MacFiles({
       cacheRoot: `${o.profile.folders.caches}/files`, downloads: o.profile.downloads,
       openPath: (path) => this.p.openPath(path),
@@ -183,7 +204,8 @@ export class Store {
     });
     this.server = new CommandServer((a) => runCLI(this, a), { log: (l) => { this.note(l); } });
     this.conversations = new Conversations({
-      file: `${o.profile.folders.support}/agent-tabs.json`,
+      file: `${o.profile.dataFolder}/agent-tabs.json`,
+      saving: o.saving,
       link: (host, kind) => { const h = this.host(host); return h === undefined ? null : this.agentLink(h, kind); },
       log: (l) => { this.webLog(l); },
       changed: () => { this.changed(); },
@@ -191,6 +213,7 @@ export class Store {
       statesChanged: (host) => { this.tabsChanged(host); },
       now: () => this.p.now(),
     });
+    this.usage = new Usage({ file: `${o.profile.dataFolder}/usage.json`, saving: o.saving, log: (l) => { this.note(l); }, now: () => this.p.now() });
   }
 
   private agentLink(h: Host, kind: AgentKind): AgentLink {
@@ -213,6 +236,7 @@ export class Store {
   static async start(o: StoreOptions): Promise<Store> {
     const store = new Store(o);
     store.saved = await store.load();
+    await store.usage.load();
     store.p.terminals.look({ fontDelta: store.fontDelta, previewMode: store.previewMode });
     store.p.appearance(store.appearance);
     // Listening before any host connects, so `tessera` works as soon as a host is ready.
@@ -364,7 +388,13 @@ export class Store {
 
   // MARK: Intents
 
-  async dispatch(i: Intent): Promise<void> {
+  /**
+   * Carries out an intent. `via`: the person did it, this way, and it is counted; the store's
+   * own intents, a palette command's (counted as the command) and `tessera`'s give none.
+   */
+  async dispatch(i: Intent, via?: Via): Promise<void> {
+    const done = () => { if (via !== undefined) this.used(actionId(i), via); };
+    if (!countedWhenDone(i)) done();
     switch (i.kind) {
       case 'select': this.select(i.ref); break;
       case 'open': this.showTerminal(i.ref); break;
@@ -470,7 +500,25 @@ export class Store {
         }
         break;
       case 'viewerWidth': this.viewer.setWidth(i.width); break;
+      case 'viewerStep': {
+        const r = await this.viewer.step(i.delta, i.repeat === true);
+        if (r.kind === 'moved') done(); else if (r.kind === 'beep') this.p.beep(); else if (r.kind === 'failed') this.say(r.message);
+        break;
+      }
+      case 'viewerSibling': if (this.viewer.goTo(i.id, i.name)) done(); break;
     }
+  }
+
+  /** The person did `id` (`src/core/usage.ts`); null is nothing to count. */
+  used(id: string | null, via: Via): void {
+    if (id !== null) this.usage.add(id, via);
+  }
+
+  /** The files beside a viewer tab's, for the menu on its name; null, with a note, when its folder can't be listed. */
+  async viewerFolder(id: string): Promise<{ names: string[]; name: string } | null> {
+    const r = await this.viewer.siblings(id);
+    if (r.kind === 'failed') this.say(r.message);
+    return r.kind === 'listed' ? r : null;
   }
 
   private say(problem: string | null): void {
@@ -500,9 +548,18 @@ export class Store {
       const socket = this.hostSocket(c);
       deps.commandSocket = () => socket;
     }
+    let runningZellij: readonly string[] = [];
     const events: HostEvents = {
       changed: () => { this.tellThemes(); this.changed(); },
       listed: (h) => {
+        // A list some holder has still to add to says nothing of what ended (a connect begins).
+        if (h.listComplete) {
+          const z = R.zellijEnded(runningZellij, h.live);
+          runningZellij = z.running;
+          for (const name of z.ended) {
+            if (this.attached.get(h.id)?.has(name) === true) this.terminalEnded(h.id, name);
+          }
+        }
         this.hostListed(h);
         this.tellThemes();
         // A list some holder has still to add to lacks sessions that run: their tabs stay.
@@ -716,10 +773,13 @@ export class Store {
   private async runCommand(name: string, arg: string): Promise<string | null> {
     const before = this.overlay;
     const r = paletteRun(this.snapshot(), name, arg);
+    // Counted here, or by `dispatch` once it is done (`countedWhenDone`).
+    const later = r.kind === 'intent' && countedWhenDone(r.intent);
+    if (!later) this.used(runId(r), 'palette');
     let problem: string | null = null;
     switch (r.kind) {
       case 'problem': return r.text;
-      case 'intent': await this.dispatch(r.intent); break;
+      case 'intent': await this.dispatch(r.intent, later ? 'palette' : undefined); break;
       case 'newSession': problem = await this.newSession(r.host, r.folder); break;
       case 'agentTab': {
         const t = await this.addAgentTab(r.ref, r.command, { remember: true, show: true });
@@ -1270,11 +1330,12 @@ export class Store {
    * A link clicked in the tab's conversation: a file opens in the viewer, on the tab's host and
    * in its folder. Returns a web address for the browser.
    */
-  followAgentLink(tab: AT.TabRef, href: string): string | null {
+  followAgentLink(tab: AT.TabRef, href: string, via?: Via): string | null {
     const t = this.conversations.find(tab);
     const h = t === undefined ? undefined : this.host(t.host);
     if (t === undefined || h === undefined) return null;
     const to = conversationLink(href, t.folder, h.home);
+    if (to !== null && via !== undefined) this.used(linkIds.conversationLink, via);
     if (to?.kind === 'external') return to.url;
     if (to?.kind === 'file') this.viewer.open(t.host, to.path, to.line, t.session);
     return null;
@@ -1331,10 +1392,108 @@ export class Store {
   }
 
   /** Edit, Remove or Send Now on a queued prompt, from the page: Edit's text goes back to the composer. */
-  async pageQueued(tab: AT.TabRef, key: string, id: number, act: 'edit' | 'remove' | 'now'): Promise<ToPage | null> {
-    if (act === 'now') { this.say(await this.conversations.sendQueuedNow(tab, id)); return null; }
+  async pageQueued(tab: AT.TabRef, key: string, id: number, act: 'edit' | 'remove' | 'now', via?: Via): Promise<ToPage | null> {
+    // Counted once it was done: a prompt already gone, or Send Now refused, isn't.
+    const done = () => { if (via !== undefined) this.used(queueActId(act), via); };
+    if (act === 'now') {
+      const queued = this.queueOf(tab).rows.some((r) => r.id === id);
+      const problem = await this.conversations.sendQueuedNow(tab, id);
+      if (queued && problem === null) done();
+      this.say(problem);
+      return null;
+    }
     const text = this.conversations.unqueue(tab, id);
+    if (text !== null) done();
     return act === 'edit' && text !== null ? { kind: 'unsent', tab: key, text } : null;
+  }
+
+  /** The last prompt, edited, from the page (Codex): sent in place of its turn; one that didn't go goes back to the composer, and why is said. */
+  async pageEdit(tab: AT.TabRef, key: string, turnId: string, text: string, via?: Via): Promise<ToPage | null> {
+    const problem = await this.conversations.editLast(tab, turnId, text);
+    if (problem === null && via !== undefined) this.used(conversationIds.edit, via);
+    this.say(problem);
+    return problem === null ? null : { kind: 'unsent', tab: key, text };
+  }
+
+  /** Copy, from the page: an agent's message as its Markdown, or a block of code in it, from the conversation the app has. */
+  pageCopy(tab: AT.TabRef, turnId: string, itemId: string, block: number | null, via?: Via): void {
+    const c = this.conversationOf(tab);
+    const text = c === null ? null : copiedText(c, turnId, itemId, block);
+    if (text === null) return;
+    this.p.writeClipboard(text);
+    if (via !== undefined) this.used(block === null ? conversationIds.copy : conversationIds.copyCode, via);
+  }
+
+  /** A picture of the tab's conversation, by its place, for its page; null when there is none there to draw. */
+  async conversationPicture(tab: AT.TabRef, p: Omit<PicturePlace, 'tab'>): Promise<LoadedPicture | null> {
+    const t = this.conversations.find(tab);
+    const h = t === undefined ? undefined : this.host(t.host);
+    const c = this.conversationOf(tab);
+    const s = t === undefined || h === undefined || c === null ? null : pictureSource(c, p, t.folder, h.home);
+    return s === null || h === undefined ? null : this.conversationFiles.picture(h, s);
+  }
+
+  /** A file of the app's on This Mac, opened in the viewer; false (and said) when This Mac isn't one of the hosts. */
+  private async openWritten(name: string, body: string | Uint8Array): Promise<boolean> {
+    const mac = this.hostList.find((h) => h.isLocal);
+    if (mac === undefined) { this.say(viewerNeedsMac); return false; }
+    this.viewer.open(mac.id, await this.conversationFiles.write(name, body), null, null);
+    return true;
+  }
+
+  /** Open in Viewer on a block's preview, from the page: the block, from the conversation the app has, as a file in the profile's caches. */
+  async pagePreview(tab: AT.TabRef, turnId: string, itemId: string, block: number, via?: Via): Promise<void> {
+    const c = this.conversationOf(tab);
+    const s = c === null ? null : previewSource(c, turnId, itemId, block);
+    if (s === null) return;
+    const f = snippetFile(s.kind, s.text);
+    if (await this.openWritten(f.name, f.body) && via !== undefined) this.used(conversationIds.openPreview, via);
+  }
+
+  /**
+   * A picture clicked, from the page: a file opens in the viewer on the tab's host, as a link to
+   * it would; data is written to a file in the profile's caches first.
+   */
+  async pagePicture(tab: AT.TabRef, p: Omit<PicturePlace, 'tab'>, via?: Via): Promise<void> {
+    const t = this.conversations.find(tab);
+    const h = t === undefined ? undefined : this.host(t.host);
+    const c = this.conversationOf(tab);
+    const s = t === undefined || h === undefined || c === null ? null : pictureSource(c, p, t.folder, h.home);
+    if (s === null || t === undefined) return;
+    if (s.kind === 'file') {
+      this.viewer.open(t.host, s.path, null, t.session);
+      if (via !== undefined) this.used(conversationIds.openPicture, via);
+      return;
+    }
+    const bytes = Buffer.from(s.data, 'base64');
+    const type = pictureType(bytes);
+    if (type === null) return;
+    const f = pictureForViewer(type, bytes);
+    if (await this.openWritten(f.name, f.body) && via !== undefined) this.used(conversationIds.openPicture, via);
+  }
+
+  /**
+   * Branch, from the page (Codex): a new tab in the session with the conversation up to the
+   * turn, shown unless the person went elsewhere meanwhile; what went wrong is said.
+   */
+  async pageBranch(tab: AT.TabRef, turnId: string, via?: Via): Promise<void> {
+    const ref = { host: tab.host, name: tab.session };
+    const before = this.selection === null ? null : key(this.selection);
+    const r = await this.conversations.branch(tab, turnId);
+    if (!r.ok) { this.say(r.message); return; }
+    if (via !== undefined) this.used(conversationIds.branch, via);
+    const n = r.value.number;
+    const h = this.host(tab.host);
+    // Deleted or forgotten while it branched: the tab has nowhere to be.
+    if (h === undefined || !this.items(h).some((it) => it.name === tab.session)) {
+      this.conversations.close({ ...tab, number: n });
+      this.say(R.noSuchSession(tab.session));
+      return;
+    }
+    const here = this.selection === null ? null : key(this.selection);
+    if (here === before) { this.showTab(ref, n); return; }
+    this.shownTabs.set(key(ref), n);
+    this.changed();
   }
 
   /** What the page shows of the tab's queue. */
@@ -1520,7 +1679,7 @@ export class Store {
     if (a !== undefined) this.say(await h.installAgent(a));
   }
 
-  private get setupPromptPath(): string { return `${this.o.profile.folders.support}/Setup Prompt.md`; }
+  private get setupPromptPath(): string { return `${this.o.profile.dataFolder}/Setup Prompt.md`; }
 
   private async copySetupPrompt(host: string): Promise<void> {
     const h = this.host(host);
@@ -1532,7 +1691,9 @@ export class Store {
 
   private async editSetupPrompt(): Promise<void> {
     const f = this.setupPromptPath;
-    await mkdir(this.o.profile.folders.support, { recursive: true });
+    // The file is the person's to change from here on: opening it counts as a change to the data.
+    this.o.saving?.();
+    await mkdir(this.o.profile.dataFolder, { recursive: true });
     await writeFile(f, R.setupPromptFile(defaultTemplate), { flag: 'wx' }).catch(() => undefined);
     // As 0.2: when no app opens .md files, TextEdit does.
     if (!await this.p.openPath(f)) await this.p.openWith(f, 'TextEdit');
@@ -1639,7 +1800,7 @@ export class Store {
 
   // MARK: state.json
 
-  private get statePath(): string { return `${this.o.profile.folders.support}/state.json`; }
+  private get statePath(): string { return `${this.o.profile.dataFolder}/state.json`; }
 
   private async load(): Promise<SavedState> {
     const text = await readFile(this.statePath, 'utf8').catch(() => null);
@@ -1647,7 +1808,7 @@ export class Store {
     const s = parseState(text);
     if (s !== null) return s;
     // Not a state 1.0 can read: kept aside rather than written over.
-    const aside = `${this.o.profile.folders.support}/state ${isoSeconds(new Date(this.p.now())).replaceAll(':', '-')} unreadable.json`;
+    const aside = `${this.o.profile.dataFolder}/state ${isoSeconds(new Date(this.p.now())).replaceAll(':', '-')} unreadable.json`;
     await rename(this.statePath, aside).catch(() => undefined);
     this.alert = `Tessera couldn't read its list of hosts, so it starts with none. The file is kept as “${aside.slice(aside.lastIndexOf('/') + 1)}”.`;
     return emptyState();
@@ -1656,8 +1817,9 @@ export class Store {
   /** Writes state.json (in order, whole: a new file renamed over the old). */
   private save(): void {
     const text = stateText(this.saved);
-    const dir = this.o.profile.folders.support;
+    const dir = this.o.profile.dataFolder;
     this.saving = this.saving.then(async () => {
+      this.o.saving?.();
       await mkdir(dir, { recursive: true });
       const part = `${this.statePath}.${String(process.pid)}.part`;
       await writeFile(part, text);
@@ -1678,6 +1840,8 @@ export class Store {
   /** Quitting: every host revokes its token and closes its connection. */
   async shutdown(): Promise<void> {
     this.stopped = true;
+    // Begun first: main stops waiting for the hosts after a while (`quitWaitMs`).
+    const usage = this.usage.stop();
     this.viewer.stop();
     for (const t of this.timers) clearTimeout(t);
     this.timers.clear();
@@ -1687,6 +1851,9 @@ export class Store {
     this.sockets.clear();
     await this.conversations.stop();
     await Promise.all(this.hostList.map((h) => h.stop()));
+    await usage;
+    // And what was done while the hosts were let go.
+    await this.usage.flush();
     await this.saving;
   }
 }

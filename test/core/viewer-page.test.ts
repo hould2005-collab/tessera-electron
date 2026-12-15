@@ -32,6 +32,12 @@ describe('viewer pages', () => {
     for (const s of scripts(html)) expect(() => new Function(s)).not.toThrow();
   });
   test('a message is escaped', () => { expect(P.messagePage('<x> & y', nonce)).toContain('<div class="message">&lt;x&gt; &amp; y</div>'); });
+  test("a formula is MathML, under the page's own policy (math.css is checked in markdown-math.test.ts)", () => {
+    const page = P.markdownPage('$$\n\\cancel{x}\n$$', nonce);
+    expect(page).toContain('<div class="math-display"><math display="block" class="tml-display"><menclose notation="updiagonalstrike">');
+    expect(page).toContain(P.viewerPolicy(nonce));
+    expect(page.match(/<script/g)).toHaveLength(1);
+  });
 });
 
 describe('the highlighter', () => {

@@ -16,6 +16,7 @@ import type { Picture } from '../core/hover-preview';
 import { setAppearance } from './appearance';
 import type { Notice } from '../core/attention';
 import type { Intent } from '../core/api';
+import type { Via } from '../core/usage';
 import { hostPartition } from '../core/terminal-page';
 
 export interface Recorded {
@@ -41,7 +42,7 @@ export interface MainPlatformDeps {
   /** Brings the window back as the Dock does: out of the Dock if minimised, then in front. */
   showWindow(): void;
   /** A notification was clicked: the store goes to its agent. */
-  dispatch(i: Intent): void;
+  dispatch(i: Intent, via: Via): void;
   log(line: string): void;
   record: boolean;
   /** The pasteboard Copy “name” writes: null is the Mac's own; tests name one of their own. */
@@ -101,7 +102,7 @@ export function electronPlatform(d: MainPlatformDeps): MainPlatform {
 
   const clicked = (n: Notice): void => {
     d.showWindow();
-    d.dispatch({ kind: 'focusAgent', host: n.host, session: n.session, paneID: n.paneID });
+    d.dispatch({ kind: 'focusAgent', host: n.host, session: n.session, paneID: n.paneID }, 'notification');
   };
 
   const post = (n: Notice): void => {

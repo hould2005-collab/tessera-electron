@@ -18,7 +18,7 @@ import { editorFolder, editorFrom, editorLine, editorName, editorProbe, editorTa
 import { afterWake, Connection, isReady, type HostState } from '../core/connection';
 import { isLocal, sshTarget, type HostConfig } from '../core/host-config';
 import { cp, open, realpath } from 'node:fs/promises';
-import { cleanSpacesScript, olderSpacesScript, parseOlderSpaces, removedVersions } from '../core/dev-spaces';
+import { cleanSpacesScript, olderSpacesScript, parseOlderSpaces, removedVersions } from '../core/spaces';
 import { hostZellijEnvironment, listFolders, probe, resolveFolder } from '../core/host-scripts';
 import { agentInstalled } from '../core/installs';
 import { agentLaunch, agentPrograms, agentTools, parseAgentTools } from '../core/agent-launch';
@@ -49,7 +49,7 @@ import { installZellij, runOnce } from './installs';
 import type { LogFile } from './logs';
 import { macRelay, type Relay } from './relay';
 import { fetchInto, sendItems, type PasteItem, type Progress, type Spawn, type TransferJob } from './transfers';
-import type { OlderDev } from './dev-data';
+import type { OlderDev } from './data-start';
 import { defaultTimeoutMs, run, start, stopGroup, type PipedChild } from './process';
 import type { ChildProcess } from 'node:child_process';
 import { SSHMaster, sshPath } from './ssh-master';
@@ -498,10 +498,16 @@ export class Host implements HostSessions {
     };
   }
 
-  /** The holder a session belongs to: the one that lists it, else the one a new session starts in. */
-  private of(session: string): SessionHolder {
+  /**
+   * The holder a session belongs to: the one that lists it, else the one a new session starts
+   * in. Not private: a test's host gives a holder of its own (test/host/hold-tessera.test.ts).
+   */
+  protected of(session: string): SessionHolder {
     return this.holders.get(holderFor(this.live, session, this.fresh)) ?? this.zellij;
   }
+
+  /** Which holder a session is in, for what differs by it in words (`firstPane`). */
+  holderOf(session: string): HolderKind { return this.of(session).holder; }
 
   /** A holder listed its sessions: every holder's as one list, then the store is told. */
   private listed(holder: HolderKind): void {
