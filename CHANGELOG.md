@@ -202,6 +202,8 @@ Versions before 1.0 were built in Swift. Their changes are in that repository's 
   command claimed to come from somewhere else.
 
 ### Fixed
+- The palette, the sheets and the questions keep the keyboard when the window comes to the front
+  just as they open. What was typed could go to the window behind them.
 - An input method's candidates come up at the cursor as a word starts. They sometimes came
   up where the last word had been typed, far off after the cursor had gone to another row,
   pane or tab, until the word was typed again.

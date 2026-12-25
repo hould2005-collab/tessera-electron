@@ -675,7 +675,8 @@ the one check that needs macOS's tar (sending files into a folder) is skipped; a
     items can't be clicked; Quit Session ends it and its terminal goes.
   - `overlays.spec.ts`, starting with no hosts: Add Host (File menu, by id) checks This Mac for
     real and adds it, and it connects; the overlay view covers the window only while something
-    is up, and has the keys (checked when macOS gives the window the keys). New Session lists
+    is up, and has the keys, also after the window's page takes them (checked when macOS gives
+    the window the keys). New Session lists
     This Mac's folders, completes with ⇥ and starts the session; the palette goes to a session,
     runs `:sidebar` through the store, and keeps a problem; Remove Host's question keeps the
     host on Esc; an alert takes Return. A transfer shows in the corner view, sized to its row

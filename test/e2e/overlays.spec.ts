@@ -54,7 +54,11 @@ const views = () => a().app.evaluate(() => {
     const v = list.find((x) => x.webContents.getURL().endsWith(`#${kind}`));
     return v === undefined ? null : { visible: v.getVisible(), bounds: v.getBounds(), focused: v.webContents.isFocused() };
   };
-  return { overlay: of('overlay'), corner: of('corner'), layout: tt.window.layout(), windowFocused: tt.window.win.isFocused() };
+  return {
+    overlay: of('overlay'), corner: of('corner'), layout: tt.window.layout(), windowFocused: tt.window.win.isFocused(),
+    // Who has the keys when the overlay hasn't: the window's page, or whichever main thinks.
+    pageFocused: tt.window.win.webContents.isFocused(), owner: tt.window.focused.getURL().split('#')[1] ?? '',
+  };
 });
 const overlayShown = async () => (await views()).overlay?.visible === true;
 
@@ -70,6 +74,12 @@ test('Add Host checks This Mac and adds it; the overlay covers the window while 
   let keys = v.windowFocused ? await views() : null;
   if (keys !== null) {
     await until('the overlay has the keys', async () => { keys = await views(); return keys.overlay?.focused === true || !keys.windowFocused; })
+      .catch((e: unknown) => { throw new Error(`${String(e)}: ${JSON.stringify(keys)}`); });
+  }
+  if (keys?.overlay?.focused === true) {
+    // The window's page takes them, as it can when the window becomes key: the overlay gets them back.
+    await a().app.evaluate(() => { (globalThis as unknown as { tesseraTest: TesseraTest }).tesseraTest.window.win.webContents.focus(); });
+    await until('the overlay has the keys back', async () => { keys = await views(); return keys.overlay?.focused === true || !keys.windowFocused; })
       .catch((e: unknown) => { throw new Error(`${String(e)}: ${JSON.stringify(keys)}`); });
   }
   if (keys?.overlay?.focused !== true) test.info().annotations.push({ type: 'not checked', description: "the window didn't have the keys" });

@@ -94,7 +94,7 @@ export class AppWindow {
     wc.on('will-navigate', (e) => { if (!samePage(e.url, wc.getURL())) e.preventDefault(); });
     wc.setWindowOpenHandler(() => ({ action: 'deny' }));
     wc.once('destroyed', () => { this.pages.delete(wc); });
-    wc.on('focus', () => { this.focusOwner = wc; });
+    wc.on('focus', () => { this.focusOwner = wc; this.keepModal(wc); });
   }
 
   /** Day or Night behind the window's page and every view, for what shows before a page draws. */
@@ -109,7 +109,7 @@ export class AppWindow {
     this.viewOf.set(wc, view);
     this.viewKind.set(wc, kind);
     for (const f of this.contentsHooks) f(wc, kind);
-    wc.on('focus', () => { this.focusOwner = wc; this.lastView = wc; });
+    wc.on('focus', () => { this.focusOwner = wc; this.lastView = wc; this.keepModal(wc); });
     wc.once('destroyed', () => { this.viewOf.delete(wc); this.viewKind.delete(wc); if (this.lastView === wc) this.lastView = null; });
   }
 
@@ -147,6 +147,21 @@ export class AppWindow {
     (this.shownLastView() ?? this.win.webContents).focus();
   }
 
+  /**
+   * `wc` got the keys: while the overlay is up it gets them back. The window's page can be given
+   * them as the window becomes key, just after the overlay came up, and what is typed next would
+   * go there. Not at once: another focus inside this one's event would be lost.
+   */
+  private keepModal(wc: WebContents): void {
+    const modal = this.modal;
+    if (modal === null || wc === modal) return;
+    setImmediate(() => {
+      // A window no longer key gets it right when it is again (`giveFocus`); focusing now would bring it to the front.
+      if (this.modal !== modal || modal.isDestroyed() || this.win.isDestroyed() || !this.win.isFocused()) return;
+      if (!modal.isFocused()) modal.focus();
+    });
+  }
+
   /** The keys go back to a view that had them before something covered it, if it is still on screen; else to the window's page. */
   giveBack(wc: WebContents | null): void {
     if (this.modal !== null) return;
@@ -155,7 +170,7 @@ export class AppWindow {
   }
 
   private giveFocus(): void {
-    let wc = this.focusOwner;
+    let wc = this.modal ?? this.focusOwner;
     // A view hidden since (a session switched away from) gives way to the window's page.
     if (wc.isDestroyed() || this.viewOf.get(wc)?.getVisible() === false) wc = this.focusOwner = this.win.webContents;
     if (!wc.isFocused()) wc.focus();
