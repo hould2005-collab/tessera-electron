@@ -89,7 +89,12 @@ jobs:
           if-no-files-found: ignore
           retention-days: 14
       # The app as scripts/build.sh packages it, with a test bundle id (dist/test).
+      # electron-builder signs nothing on a pull request unless told to, so that nobody's pull
+      # request can use a signing certificate. Here there is none: the app is signed ad hoc, and
+      # build.sh stops at one that isn't. With a real certificate in CI, take this out.
       - run: npm run e2e:packaged
+        env:
+          CSC_FOR_PULL_REQUEST: 'true'
       - name: Keep what the failed tests left
         if: failure()
         uses: actions/upload-artifact@v4
