@@ -490,7 +490,13 @@ the one check that needs macOS's tar (sending files into a folder) is skipped; a
   installed), so `made-on.txt` beside the pictures says how theirs draws, and on a Mac that
   draws otherwise, CI's included, the tests are skipped with the reason. They were made on
   macOS 26 at 2x with JetBrainsMono Nerd Font installed. The skip was tried with another
-  Mac's note in place.
+  Mac's note in place. The pictures leave scroll bars out (`screens.css`, through
+  `toHaveScreenshot`'s `stylePath`, its only way: it has no `style`, and one passed is
+  ignored): with "Show scroll bars: automatically", macOS has overlay bars until a mouse is
+  connected and classic ones after (AppKit says so a moment after it starts), and Chromium
+  follows. The pictures were made with overlay bars; the palette's list, which scrolls, then
+  differed by 2,866 pixels in Night and 1,421 in Day with a mouse in, and by none with the bars
+  left out. Not run since with a trackpad alone.
   `overlays.spec.ts`, the overlay's and the corner's pages (`demo.html?page=overlay`, and the
   queries the fake backend answers): the palette goes to a session by Return or a click and to
   an agent; ↑↓, ⌃N ⌃P, ⇧⇥ and ⇥ move; a command's folders are asked for, completed with ⇥ or
@@ -669,7 +675,8 @@ the one check that needs macOS's tar (sending files into a folder) is skipped; a
     items can't be clicked; Quit Session ends it and its terminal goes.
   - `overlays.spec.ts`, starting with no hosts: Add Host (File menu, by id) checks This Mac for
     real and adds it, and it connects; the overlay view covers the window only while something
-    is up, and has the keys (checked when macOS gives the window the keys). New Session lists
+    is up, and has the keys, also after the window's page takes them (checked when macOS gives
+    the window the keys). New Session lists
     This Mac's folders, completes with ⇥ and starts the session; the palette goes to a session,
     runs `:sidebar` through the store, and keeps a problem; Remove Host's question keeps the
     host on Esc; an alert takes Return. A transfer shows in the corner view, sized to its row

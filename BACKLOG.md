@@ -333,6 +333,21 @@ Known problems and work not started, most useful first. Take an item off when it
   The file's cases now have 20 s. If it fails again at 20 s it is a hang, not load: look at
   the second agent's start.
 
+- **`test/e2e/hold-view.spec.ts`, "scroll mode's search", sometimes fails at "marked as
+  before"**: once on CI (PR 8, 2026-12-15) and once in about 60 runs on a Mac. Day or Night is
+  changed, the matches are marked in its colours, it is changed back, and the first colours
+  aren't seen again within 10 s. The cause isn't known: either the page didn't hear the change
+  back, or the search made again for it (`panes.ts`, the `change` listener) drew no mark. The
+  second would be the app's bug, not the test's. The failure's message now says which.
+
+- **A channel sshd refused keeps its session counted until something else looks** (found
+  2026-12-15, reading `host.ts` after a CI failure; not tried). `run` goes on to a session of
+  its own when its channel is lost, but `session()` waits without `dropDeadChannels` unless
+  another channel is idle. On a host with a low MaxSessions and the others busy, that run
+  waits for one of them, though a session is free. Dropping the dead ones in that wait would
+  mend it. A refusal counts such a channel too when it was asked for at the same time, so the
+  limit learned can be one too high, until the next refusal.
+
 - **While hold isn't answering, only an open hold session says so** (M7 step 5, commits 3
   and 4). The line under a hold session's terminal gives the reason while there is no link.
   A host with no hold session open still looks like any other: its rows stay, a start is

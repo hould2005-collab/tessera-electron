@@ -1706,7 +1706,8 @@ tests:
   keeps which view should have focus and gives it back when the window becomes key (step 0),
   and which view had it last, for a click in the sidebar. Focus goes back only to a view still
   on screen: switched to a session that isn't running, its terminal is hidden, and the
-  window's page takes the keys instead. While the overlay is up it keeps focus; a view that
+  window's page takes the keys instead. While the overlay is up it keeps focus: whatever else
+  gets it (the window's page can, as the window becomes key) gives it back (`keepModal`). A view that
   wants it then (a terminal that loaded, one switched to from the palette) gets it when the
   overlay goes (`setModal`).
 - **`ipc.ts`:** the app's pages (the window's, the overlay's and the corner's; one bundle, told

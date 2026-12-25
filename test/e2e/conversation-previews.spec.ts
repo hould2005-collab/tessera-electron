@@ -185,9 +185,9 @@ test('pictures: thumbnails read from the host, a file gone as its name; a click 
   const md = turn.locator('.c-agent .c-md');
   // gone.png is an image too until its load fails: name the one measured.
   const shot = md.locator('img.c-md-picture[data-src="shot.png"]');
-  await expect.poll(() => shot.evaluate((x: HTMLImageElement) => x.naturalWidth)).toBe(240);
-  // gone.png loads as it comes into view, and becomes its name once that fails: below the fold
-  // in a smaller window (CI), it has to be brought there.
+  // It loads as it comes into view too, and can be below the fold in a smaller window (CI).
+  await expect.poll(() => shot.evaluate((x: HTMLImageElement) => { x.scrollIntoView(); return x.naturalWidth; })).toBe(240);
+  // gone.png as well, and it becomes its name once its load fails.
   await md.evaluate((el) => { el.querySelector('img[data-src="gone.png"]')?.scrollIntoView(); });
   await expect(md.locator('.c-image')).toHaveText(['[image: the logo]', '[image: the old one]']);
   // The page stays where the last test left it, away from the end.

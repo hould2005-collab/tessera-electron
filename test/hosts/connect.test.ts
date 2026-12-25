@@ -157,13 +157,16 @@ describe('the ways a host can refuse', () => {
     try {
       k.host.connect();
       await k.until(ready(k), 60_000);
+      // The connect's last check, after ready: one that asked for a session along with the three
+      // below was counted too, and the limit learned was 3 (seen on CI).
+      await k.until(() => k.host.editor !== null, 60_000);
       const n = k.rec.states.length;
       const three = () => Promise.all([1, 2, 3].map((i) => k.host.run(`sleep 1; echo ${String(i)}`)));
       const first = await three();
       // Which of the two new channels sshd refuses depends on which asked first.
       const got = first.map((r, i) => (r.sessionRefused ? 'refused' : r.stdout === `${String(i + 1)}\n` ? 'ran' : r.stdout));
       expect(got.toSorted()).toEqual(['ran', 'ran', 'refused']);
-      expect(k.rec.log.at(-1)).toBe(`${h.alias}: the host allows 2 ssh sessions; the rest wait`);
+      expect(k.rec.log.at(-1), k.rec.log.join(' | ')).toBe(`${h.alias}: the host allows 2 ssh sessions; the rest wait`);
       expect((await three()).map((r) => r.stdout)).toEqual(['1\n', '2\n', '3\n']);
       // A run that needs a session of its own still gets one: an idle channel gives way.
       expect((await k.host.runDirect('echo direct', { timeoutMs: 10_000 })).stdout).toBe('direct\n');
