@@ -138,6 +138,8 @@ test('⌘F finds in the turns; Jump to the End, away from it', async () => {
   await field.press('Escape');
   await expect(field).toHaveCount(0);
   const jump = page.getByRole('button', { name: 'Jump to the end' });
+  // Finding may have scrolled up to a match: how the text wraps, which differs between Macs, decides.
+  await page.evaluate(() => { const el = document.querySelector('.c-scroll'); el?.scrollTo({ top: el.scrollHeight }); });
   await expect(jump).toHaveCount(0);
   await page.evaluate(() => { document.querySelector('.c-scroll')?.scrollTo({ top: 0 }); });
   await expect(jump).toBeVisible();
